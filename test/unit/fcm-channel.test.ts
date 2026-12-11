@@ -84,7 +84,17 @@ describe('FCM channel', () => {
     const sender = new FakeSender();
     const { store, notifier, bg } = setup(sender);
     await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'tok', platform: 'android', app_version: null, last_seen_at: 'x' });
-    await store.run((tx) => notifier.notify(tx, { user_id: 'u1', category: 'advisories', kind: 'advisory.published', level: 'urgent', title: 'Flood', body: 'Evacuate', deep_link: 'milagros://inbox' }));
+    await store.run((tx) =>
+      notifier.notify(tx, {
+        user_id: 'u1',
+        category: 'advisories',
+        kind: 'advisory.published',
+        level: 'urgent',
+        title: 'Flood',
+        body: 'Evacuate',
+        deep_link: 'milagros://inbox',
+      }),
+    );
     await bg.drain();
     const m = sender.sent[0]!;
     assert.equal(m.android?.notification?.channelId, 'emergency');
@@ -104,23 +114,41 @@ describe('FCM channel', () => {
     for (const code of ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token']) {
       const sender = new FakeSender();
       sender.failures.set('tok-1', code);
-      await assert.rejects(new FcmChannel(sender).send({ transport: 'push', to: 'tok-1', message: wire }), (e: unknown) => e instanceof DeadPushTokenError && e.code === code);
+      await assert.rejects(
+        new FcmChannel(sender).send({ transport: 'push', to: 'tok-1', message: wire }),
+        (e: unknown) => e instanceof DeadPushTokenError && e.code === code,
+      );
     }
   });
 
   it('treats invalid-argument about the token as dead, but not about the payload', async () => {
     // The exact error Firebase returned for a fake token against milagros-mdrrmo.
     const sender = new FakeSender();
-    sender.failures.set('tok-1', { code: 'messaging/invalid-argument', message: 'The registration token is not a valid FCM registration token' });
-    await assert.rejects(new FcmChannel(sender).send({ transport: 'push', to: 'tok-1', message: wire }), (e: unknown) => e instanceof DeadPushTokenError);
-    sender.failures.set('tok-1', { code: 'messaging/invalid-argument', message: 'Invalid value at message.android.notification.channel_id' });
-    await assert.rejects(new FcmChannel(sender).send({ transport: 'push', to: 'tok-1', message: wire }), (e: unknown) => !(e instanceof DeadPushTokenError));
+    sender.failures.set('tok-1', {
+      code: 'messaging/invalid-argument',
+      message: 'The registration token is not a valid FCM registration token',
+    });
+    await assert.rejects(
+      new FcmChannel(sender).send({ transport: 'push', to: 'tok-1', message: wire }),
+      (e: unknown) => e instanceof DeadPushTokenError,
+    );
+    sender.failures.set('tok-1', {
+      code: 'messaging/invalid-argument',
+      message: 'Invalid value at message.android.notification.channel_id',
+    });
+    await assert.rejects(
+      new FcmChannel(sender).send({ transport: 'push', to: 'tok-1', message: wire }),
+      (e: unknown) => !(e instanceof DeadPushTokenError),
+    );
   });
 
   it('passes any other failure through, so the job is retried', async () => {
     const sender = new FakeSender();
     sender.failures.set('tok-1', 'messaging/server-unavailable');
-    await assert.rejects(new FcmChannel(sender).send({ transport: 'push', to: 'tok-1', message: wire }), (e: unknown) => !(e instanceof DeadPushTokenError) && (e as { code?: string }).code === 'messaging/server-unavailable');
+    await assert.rejects(
+      new FcmChannel(sender).send({ transport: 'push', to: 'tok-1', message: wire }),
+      (e: unknown) => !(e instanceof DeadPushTokenError) && (e as { code?: string }).code === 'messaging/server-unavailable',
+    );
   });
 
   it('does not send SMS or email', async () => {
@@ -132,24 +160,36 @@ describe('notifier with FCM', () => {
   it('forgets a dead device, still delivers to the live one, and does not retry', async () => {
     const sender = new FakeSender();
     const { store, notifier, bg, clock } = setup(sender);
-    const dead = await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'gone', platform: 'android', app_version: null, last_seen_at: 'x' });
+    const dead = await store
+      .repo(C.devices)
+      .insert({ user_id: 'u1', push_token: 'gone', platform: 'android', app_version: null, last_seen_at: 'x' });
     await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'live', platform: 'android', app_version: null, last_seen_at: 'x' });
     sender.failures.set('gone', 'messaging/registration-token-not-registered');
-    await store.run((tx) => notifier.notify(tx, { user_id: 'u1', category: 'requests', kind: 'k', level: 'success', title: 't', body: 'b' }));
+    await store.run((tx) =>
+      notifier.notify(tx, { user_id: 'u1', category: 'requests', kind: 'k', level: 'success', title: 't', body: 'b' }),
+    );
     await bg.drain();
     clock.advance(60_000);
     await bg.drain();
-    assert.deepEqual(sender.sent.map((m) => m.token), ['live']);
+    assert.deepEqual(
+      sender.sent.map((m) => m.token),
+      ['live'],
+    );
     assert.equal(await store.repo(C.devices).get(dead.id), null);
     const log = await store.repo(C.deliveryLog).all();
-    assert.deepEqual(log.map((l) => [l.to, l.status, l.provider]).sort(), [['gone', 'failed', 'fcm'], ['live', 'sent', 'fcm']]);
+    assert.deepEqual(log.map((l) => [l.to, l.status, l.provider]).sort(), [
+      ['gone', 'failed', 'fcm'],
+      ['live', 'sent', 'fcm'],
+    ]);
     assert.match(log.find((l) => l.to === 'gone')!.error!, /^unregistered/);
   });
 
   it('a temporary failure is retried and the device is kept', async () => {
     const sender = new FakeSender();
     const { store, notifier, bg, clock } = setup(sender);
-    const device = await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'flaky', platform: 'ios', app_version: null, last_seen_at: 'x' });
+    const device = await store
+      .repo(C.devices)
+      .insert({ user_id: 'u1', push_token: 'flaky', platform: 'ios', app_version: null, last_seen_at: 'x' });
     sender.failures.set('flaky', 'messaging/server-unavailable');
     await store.run((tx) => notifier.notify(tx, { user_id: 'u1', category: 'account', kind: 'k', level: 'info', title: 't', body: 'b' }));
     await bg.drain();
@@ -157,7 +197,10 @@ describe('notifier with FCM', () => {
     sender.failures.clear();
     clock.advance(60_000);
     await bg.drain();
-    assert.deepEqual(sender.sent.map((m) => m.token), ['flaky']);
+    assert.deepEqual(
+      sender.sent.map((m) => m.token),
+      ['flaky'],
+    );
     assert.notEqual(await store.repo(C.devices).get(device.id), null);
   });
 });

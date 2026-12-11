@@ -28,7 +28,7 @@ Review and approval are separate commands/actions; an authorized person may hold
 | --- | --- |
 | Context/access | GET alert-context, alert-office-access (View on Access / Permissions); PUT alert-office-access/:personId (no self, Super Admin or view-as writes) |
 | Canonical targeting | GET/POST alert-communities; GET/PATCH alert-communities/:id; GET/PUT alert-communities/:id/members/:userId (BE-21: one membership per community and resident; GET/PUT alert-memberships/:userId deprecated) |
-| Minimal references | GET alert-target-accounts/:userId?community_id=; GET alert-followup-owners/:personId?community_id= |
+| Minimal references | GET alert-target-accounts/:userId?community_id=; GET alert-followup-owners/:personId?community_id=; GET alert-followup-owners?community_id= (everyone the follow-up accepts as owner, names only; E2E 10 Dec 2026) |
 | Target source history | GET alert-targeting-history/:kind/:id, kind community or membership, ID is source record ID |
 | Advisories | GET/POST alert-advisories; GET/PATCH alert-advisories/:id |
 | Lifecycle | POST :id/review, approve, publish, withdraw, supersede, outreach, followup |

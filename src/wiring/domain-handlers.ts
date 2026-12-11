@@ -8,18 +8,27 @@ import { linkImportedRequests } from '../modules/imports/link.ts';
 import { rememberRequestFiles } from '../modules/masterfile/service.ts';
 import { expireStale } from '../modules/payments/service.ts';
 import { autoCloseWindows } from '../modules/tulong/service.ts';
-import { fanOut, remindEvents, runFanOutChunk, sendBroadcast, sendBroadcastChunk, recordFailedBroadcastChunk } from '../modules/notifications/service.ts';
+import {
+  fanOut,
+  remindEvents,
+  runFanOutChunk,
+  sendBroadcast,
+  sendBroadcastChunk,
+  recordFailedBroadcastChunk,
+} from '../modules/notifications/service.ts';
 import type { NewNotification } from '../modules/notifications/notifier.ts';
 import type { RepositoryFactory } from '../ports/repository.ts';
 import { balitaNotice, publishDuePosts } from '../modules/content/service.ts';
 import { CASE_EVENTS, caseNotice, enabledCaseNotices } from '../modules/notifications/case-notices.ts';
 import { buildExport, eraseResident } from '../modules/support/service.ts';
 import { CHAT_EVENT } from '../modules/request-chat/service.ts';
+import { INCIDENT_CHAT_EVENT } from '../modules/request-chat/incident.ts';
 import { runExport } from '../modules/reports/service.ts';
 import { retentionSweep } from '../modules/retention/sweep.ts';
 import { sweepSessions } from '../modules/identity/sessions.ts';
-import {processDelivery,recoverSending} from '../modules/alerts/delivery.ts';
-import {RETIRE_NOTICES_JOB,retireNoticesPage,type RetirePage} from '../modules/alerts/push.ts';
+import { processDelivery, recoverSending } from '../modules/alerts/delivery.ts';
+import { RETIRE_NOTICES_JOB, retireNoticesPage, type RetirePage } from '../modules/alerts/push.ts';
+import { STATUS, residentStatusLabel } from '../lib/status-labels.ts';
 
 /**
  * Composition root for background work: domain event handlers and job registrations, wired to module services.
@@ -27,18 +36,22 @@ import {RETIRE_NOTICES_JOB,retireNoticesPage,type RetirePage} from '../modules/a
  */
 export function registerDomainHandlers(deps: Deps, config: Config): void {
   const { events, notifier, store, jobs } = deps;
-  jobs.register('alert.dispatch',p=>processDelivery(deps,String(p['delivery_id']),String(p['attempt_id'])));
-  jobs.register('alert.recover',()=>recoverSending(deps));
-  jobs.register(RETIRE_NOTICES_JOB,p=>retireNoticesPage(deps,p as unknown as RetirePage));
-  jobs.every('alert.recover',60000);
+  jobs.register('alert.dispatch', (p) => processDelivery(deps, String(p['delivery_id']), String(p['attempt_id'])));
+  jobs.register('alert.recover', () => recoverSending(deps));
+  jobs.register(RETIRE_NOTICES_JOB, (p) => retireNoticesPage(deps, p as unknown as RetirePage));
+  jobs.every('alert.recover', 60000);
 
   events.on('account.registered', 'notify-welcome', async (e) => {
     const userId = String(e.payload['user_id']);
     await store.run((tx) =>
       notifier.notify(tx, {
-        user_id: userId, category: 'account', kind: 'account.welcome', level: 'info', event_id: e.id,
+        user_id: userId,
+        category: 'account',
+        kind: 'account.welcome',
+        level: 'info',
+        event_id: e.id,
         title: 'Welcome to Milagros',
-        body: `Your account ${String(e.payload['resident_no'])} is ready. Verify your identity to request Dokyu documents and Tulong assistance.`,
+        body: `Your account is ready. Your resident number is ${String(e.payload['resident_no'])}. Verify your identity to make Dokyu requests and Tulong applications.`,
         deep_link: 'milagros://verification',
         data: { resident_no: String(e.payload['resident_no']) },
       }),
@@ -50,16 +63,30 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     if (typeof userId !== 'string') return;
     await store.run((tx) =>
       notifier.notify(tx, {
-        user_id: userId, category: 'account', kind: 'resident.transferred', level: 'info', event_id: e.id,
+        user_id: userId,
+        category: 'account',
+        kind: 'resident.transferred',
+        level: 'info',
+        event_id: e.id,
         title: 'Your barangay was updated',
-        body: `The LGU moved your record from ${String(e.payload['from'])} to ${String(e.payload['to'])}.`,
+        body: `The LGU moved your record from Barangay ${String(e.payload['from'])} to Barangay ${String(e.payload['to'])}.`,
         deep_link: 'milagros://profile',
       }),
     );
   });
 
   // ---- Registration verification (Sprint 9)
-  const verifyNote = (type: string, handler: string, build: (p: Record<string, unknown>) => { kind: string; level: 'info' | 'success' | 'actionRequired' | 'warning'; title: string; body: string; deep_link: string }) =>
+  const verifyNote = (
+    type: string,
+    handler: string,
+    build: (p: Record<string, unknown>) => {
+      kind: string;
+      level: 'info' | 'success' | 'actionRequired' | 'warning';
+      title: string;
+      body: string;
+      deep_link: string;
+    },
+  ) =>
     events.on(type, handler, async (e) => {
       const userId = e.payload['user_id'];
       if (typeof userId !== 'string') return;
@@ -67,74 +94,172 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       await store.run((tx) => notifier.notify(tx, { user_id: userId, category: 'account', event_id: e.id, ...n }));
     });
   verifyNote('verification.submitted', 'notify-verification-submitted', (p) => ({
-    kind: 'verification.submitted', level: 'info', deep_link: 'milagros://verification',
+    kind: 'verification.submitted',
+    level: 'info',
+    deep_link: 'milagros://verification',
     title: p['status'] === 'Resubmitted' ? 'Verification resubmitted' : 'Verification received',
     body: 'Your barangay will review your valid ID and selfie. We will let you know once it is done.',
   }));
   verifyNote('verification.approved', 'notify-verification-approved', (p) => ({
-    kind: 'verification.approved', level: 'success', deep_link: 'milagros://home',
+    kind: 'verification.approved',
+    level: 'success',
+    deep_link: 'milagros://home',
     title: 'You are verified',
-    body: `Your Resident ID ${String(p['resident_no'])} is active. Dokyu documents and Tulong assistance are now open to you.`,
+    body: `Your Resident ID is active (resident number ${String(p['resident_no'])}). Dokyu requests and Tulong applications are now open to you.`,
   }));
   verifyNote('verification.rejected', 'notify-verification-rejected', (p) => ({
-    kind: 'verification.rejected', level: 'actionRequired', deep_link: 'milagros://verification',
-    title: 'Verification needs a fix', body: `${String(p['reason'])} ${String(p['fixes'])}`,
+    kind: 'verification.rejected',
+    level: 'actionRequired',
+    deep_link: 'milagros://verification',
+    title: 'Verification needs a fix',
+    body: `${String(p['reason'])} ${String(p['fixes'])}`,
   }));
   verifyNote('verification.info_requested', 'notify-verification-info-requested', (p) => ({
-    kind: 'verification.info_requested', level: 'actionRequired', deep_link: 'milagros://verification',
-    title: 'Your barangay needs more information', body: `${String(p['reason'])} ${String(p['message'])}`,
+    kind: 'verification.info_requested',
+    level: 'actionRequired',
+    deep_link: 'milagros://verification',
+    title: 'Your barangay needs more information',
+    body: `${String(p['reason'])} ${String(p['message'])}`,
   }));
   verifyNote('verification.revoked', 'notify-verification-revoked', (p) => ({
-    kind: 'verification.revoked', level: 'warning', deep_link: 'milagros://verification',
-    title: 'Your verification was revoked', body: `${String(p['reason'])} ${String(p['fixes'])}`,
+    kind: 'verification.revoked',
+    level: 'warning',
+    deep_link: 'milagros://verification',
+    title: 'Your verification was revoked',
+    body: `${String(p['reason'])} ${String(p['fixes'])}`,
   }));
 
   // ---- Requests (Sprints 13–15)
   /**
    * BE-15: which service a request notice is about (`data.service`, `dokyu` or `tulong`), read from the request itself, so
-   * the app labels the notice Tulong or Dokyu without needing the request cached or a DR-/AR- reference. Empty when the
-   * request is gone.
+   * the app labels the notice Tulong or Dokyu without needing the request cached or a reference prefix (DOK-/TUL-, and
+   * DR-/AR- before 24 Nov 2026). Empty when the request is gone.
    */
   const serviceOf = async (tx: RepositoryFactory, by: { id?: string | null; reference?: string }) => {
-    const row = by.id ? await tx.repo(C.requests).get(by.id) : by.reference ? await tx.repo(C.requests).findOne({ reference_no: by.reference }) : null;
+    const row = by.id
+      ? await tx.repo(C.requests).get(by.id)
+      : by.reference
+        ? await tx.repo(C.requests).findOne({ reference_no: by.reference })
+        : null;
     return row?.kind ?? '';
   };
-  const requestNote = (type: string, handler: string, build: (p: Record<string, unknown>) => { kind: string; level: 'info' | 'success' | 'actionRequired' | 'warning'; title: string; body: string } | null) =>
+  const requestNote = (
+    type: string,
+    handler: string,
+    build: (
+      p: Record<string, unknown>,
+    ) => { kind: string; level: 'info' | 'success' | 'actionRequired' | 'warning'; title: string; body: string } | null,
+  ) =>
     events.on(type, handler, async (e) => {
       const userId = e.payload['user_id'];
       if (typeof userId !== 'string') return;
       const n = build(e.payload);
       if (!n) return;
-      await store.run(async (tx) => notifier.notify(tx, {
-        user_id: userId, category: 'requests', event_id: e.id, deep_link: `milagros://requests/${e.entity_id}`,
-        data: { request_id: e.entity_id ?? '', reference: String(e.payload['reference'] ?? ''), service: await serviceOf(tx, { id: e.entity_id }) }, ...n,
-      }));
+      await store.run(async (tx) =>
+        notifier.notify(tx, {
+          user_id: userId,
+          category: 'requests',
+          event_id: e.id,
+          deep_link: `milagros://requests/${e.entity_id}`,
+          data: {
+            request_id: e.entity_id ?? '',
+            reference: String(e.payload['reference'] ?? ''),
+            service: await serviceOf(tx, { id: e.entity_id }),
+          },
+          ...n,
+        }),
+      );
     });
   requestNote('request.submitted', 'notify-request-submitted', (p) => ({
-    kind: 'request.submitted', level: 'info', title: p['kind'] === 'tulong' ? 'Application received' : 'Request received',
+    kind: 'request.submitted',
+    level: 'info',
+    title: p['kind'] === 'tulong' ? 'Application received' : 'Request received',
     body: `${String(p['type_name'])} · ${String(p['reference'])}. We will let you know as it moves along.`,
   }));
   requestNote('request.cancelled', 'notify-request-cancelled', (p) => ({
-    kind: 'request.cancelled', level: 'info', title: 'Request cancelled', body: `${String(p['reference'])} was cancelled.`,
+    kind: 'request.cancelled',
+    level: 'info',
+    title: p['kind'] === 'tulong' ? 'Application cancelled' : 'Request cancelled',
+    body: `${String(p['reference'])} was cancelled.`,
   }));
 
   /** Staff text as one sentence: a reason typed with or without its own full stop ends in exactly one. */
-  const sentence = (text: string) => { const t = text.trim(); return /[.!?]$/.test(t) ? t : `${t}.`; };
+  const sentence = (text: string) => {
+    const t = text.trim();
+    return /[.!?]$/.test(t) ? t : `${t}.`;
+  };
   requestNote('request.status_changed', 'notify-request-status', (p) => {
     const ref = `${String(p['type_name'])} · ${String(p['reference'])}`;
     const remarks = String(p['remarks'] ?? '');
-    if (remarks.startsWith('Claim code reissued')) return { kind: 'request.claim_code', level: 'info', title: 'New claim code', body: `${ref}: your new claim code is ${String(p['claim_code'] ?? '')}. The old one no longer works.` };
-    if (remarks.startsWith('Appeal filed')) return { kind: 'request.appeal_filed', level: 'info', title: 'Appeal received', body: `${ref}: a different officer will review the rejection.` };
-    if (remarks.startsWith('Appeal granted')) return { kind: 'request.appeal_granted', level: 'success', title: 'Appeal granted', body: `${ref} goes back to verification. ${remarks.slice('Appeal granted: '.length)}` };
-    if (remarks.startsWith('Appeal denied')) return { kind: 'request.appeal_denied', level: 'warning', title: 'Appeal denied', body: `${ref}: ${remarks.slice('Appeal denied: '.length)} This decision is final.` };
+    if (remarks.startsWith('Claim code reissued'))
+      return {
+        kind: 'request.claim_code',
+        level: 'info',
+        title: 'New claim code',
+        body: `${ref}: your new claim code is ${String(p['claim_code'] ?? '')}. The old one no longer works.`,
+      };
+    if (remarks.startsWith('Appeal filed'))
+      return {
+        kind: 'request.appeal_filed',
+        level: 'info',
+        title: 'Appeal received',
+        body: `${ref}: a different officer will review the rejection.`,
+      };
+    if (remarks.startsWith('Appeal granted'))
+      return {
+        kind: 'request.appeal_granted',
+        level: 'success',
+        title: 'Appeal granted',
+        body: `${ref} goes back to verification. ${remarks.slice('Appeal granted: '.length)}`,
+      };
+    if (remarks.startsWith('Appeal denied'))
+      return {
+        kind: 'request.appeal_denied',
+        level: 'warning',
+        title: 'Appeal denied',
+        body: `${ref}: ${remarks.slice('Appeal denied: '.length)} This decision is final.`,
+      };
     switch (p['status']) {
-      case 'Under Verification': return { kind: 'request.under_verification', level: 'info', title: 'Being verified', body: `${ref} is now being checked by the office.` };
-      case 'Under Review': return { kind: 'request.flagged', level: 'actionRequired', title: 'A requirement needs attention', body: `${ref}: ${sentence(String(p['flag'] ?? p['remarks'] ?? ''))} Replace it, then resubmit.` };
-      case 'Approved': return { kind: 'request.approved', level: 'success', title: p['kind'] === 'tulong' ? 'Application approved' : 'Request approved', body: `${ref} was approved.` };
-      case 'Mark to Release': return { kind: 'request.ready', level: 'success', title: 'Ready for release', body: `${ref} is ready.${p['claim_code'] ? ` Show claim code ${String(p['claim_code'])} when you pick it up.` : ''}` };
-      case 'Released': return { kind: 'request.released', level: 'success', title: 'Released', body: `${ref} was released.` };
-      case 'Rejected': return { kind: 'request.rejected', level: 'warning', title: p['kind'] === 'tulong' ? 'Application not approved' : 'Request not approved', body: `${ref}: ${String(p['remarks'] ?? '')}${p['guidance'] ? ` ${String(p['guidance'])}` : ''}` };
-      default: return null;
+      case STATUS.underVerification:
+        return {
+          kind: 'request.under_verification',
+          level: 'info',
+          title: 'Being verified',
+          body: `${ref} is now being checked by the office.`,
+        };
+      case STATUS.underReview:
+        return {
+          kind: 'request.flagged',
+          level: 'actionRequired',
+          title: 'A requirement needs attention',
+          body: `${ref}: ${sentence(String(p['flag'] ?? p['remarks'] ?? ''))} Replace it, then resubmit.`,
+        };
+      case STATUS.approved:
+        return {
+          kind: 'request.approved',
+          level: 'success',
+          title: p['kind'] === 'tulong' ? 'Application approved' : 'Request approved',
+          body: `${ref} was approved.`,
+        };
+      // MO-15 (Kim, 3 Dec 2026): residents read "Ready for pickup"; "Mark to Release" stays the stored status and staff term.
+      case STATUS.readyForRelease:
+        return {
+          kind: 'request.ready',
+          level: 'success',
+          title: residentStatusLabel(STATUS.readyForRelease),
+          body: `${ref} is ready for pickup.${p['claim_code'] ? ` Show claim code ${String(p['claim_code'])} when you claim it.` : ''}`,
+        };
+      case STATUS.released:
+        return { kind: 'request.released', level: 'success', title: STATUS.released, body: `${ref} was released.` };
+      case STATUS.rejected:
+        return {
+          kind: 'request.rejected',
+          level: 'warning',
+          title: p['kind'] === 'tulong' ? 'Application not approved' : 'Request not approved',
+          body: `${ref}: ${String(p['remarks'] ?? '')}${p['guidance'] ? ` ${String(p['guidance'])}` : ''}`,
+        };
+      default:
+        return null;
     }
   });
 
@@ -147,12 +272,42 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     if (typeof userId !== 'string' || !requestId) return;
     const auto = p['from'] === 'auto';
     const office = String(p['office_name']);
-    await store.run(async (tx) => notifier.notify(tx, {
-      user_id: userId, category: 'requests', kind: CHAT_EVENT, level: 'info', event_id: e.id,
-      title: auto ? `Automatic reply from ${office}` : `Message from ${office}`,
-      body: String(p['preview'] ?? '') || (p['has_photo'] ? 'Sent a photo' : ''),
-      deep_link: `milagros://requests/${requestId}/chat`, data: { request_id: requestId, reference: String(p['reference'] ?? ''), service: await serviceOf(tx, { id: requestId }) },
-    }));
+    await store.run(async (tx) =>
+      notifier.notify(tx, {
+        user_id: userId,
+        category: 'requests',
+        kind: CHAT_EVENT,
+        level: 'info',
+        event_id: e.id,
+        title: auto ? `Automatic reply from ${office}` : `Message from ${office}`,
+        body: String(p['preview'] ?? '') || (p['has_photo'] ? 'Sent a photo' : ''),
+        deep_link: `milagros://requests/${requestId}/chat`,
+        data: { request_id: requestId, reference: String(p['reference'] ?? ''), service: await serviceOf(tx, { id: requestId }) },
+      }),
+    );
+  });
+
+  // ---- Incident report chat (owner, 23 Nov 2026): as the request chat, for a Sakuna incident report; the target opens the
+  // report's chat. Same category as the command case notices (`requests`).
+  events.on(INCIDENT_CHAT_EVENT, 'notify-incident-chat', async (e) => {
+    const p = e.payload;
+    const userId = p['user_id'];
+    const caseId = e.entity_id;
+    if (typeof userId !== 'string' || !caseId) return;
+    const office = String(p['office_name']);
+    await store.run(async (tx) =>
+      notifier.notify(tx, {
+        user_id: userId,
+        category: 'requests',
+        kind: INCIDENT_CHAT_EVENT,
+        level: 'info',
+        event_id: e.id,
+        title: p['from'] === 'auto' ? `Automatic reply from ${office}` : `Message from ${office}`,
+        body: String(p['preview'] ?? '') || (p['has_photo'] ? 'Sent a photo' : ''),
+        deep_link: `milagros://command-reports/${caseId}/chat`,
+        data: { case_id: caseId, ref: String(p['ref'] ?? '') },
+      }),
+    );
   });
 
   // ---- Duplicate accounts (Sprint 11): match on register and nightly; tell the verified owner; tell a blocked second account.
@@ -161,7 +316,16 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       const account = e.entity_id ? await tx.repo(C.residentAccounts).get(e.entity_id) : null;
       if (!account) return;
       for (const d of await matchAccount(tx, deps.clock, account, 'register')) {
-        await events.emit(tx, { type: 'duplicate.flagged', entity: 'duplicate_candidate', entity_id: d.id, payload: { a_account_id: d.a_account_id, ref: d.ref } }, { actor_user_id: null });
+        await events.emit(
+          tx,
+          {
+            type: 'duplicate.flagged',
+            entity: 'duplicate_candidate',
+            entity_id: d.id,
+            payload: { a_account_id: d.a_account_id, ref: d.ref },
+          },
+          { actor_user_id: null },
+        );
       }
     });
   });
@@ -177,10 +341,15 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       const a = await tx.repo(C.residentAccounts).get(String(e.payload['a_account_id']));
       if (!a?.user_id || accessLevelOf(a.status) !== 'Verified') return;
       await notifier.notify(tx, {
-        user_id: a.user_id, category: 'account', kind: 'duplicate.detected', level: 'actionRequired', event_id: e.id,
+        user_id: a.user_id,
+        category: 'account',
+        kind: 'duplicate.detected',
+        level: 'actionRequired',
+        event_id: e.id,
         title: 'Duplicate account detected',
         body: 'Another account has been detected using information that appears to match your resident profile. Please confirm whether you created this account.',
-        deep_link: `milagros://duplicates/${e.entity_id ?? ''}`, data: { duplicate_id: e.entity_id ?? '', ref: String(e.payload['ref']) },
+        deep_link: `milagros://duplicates/${e.entity_id ?? ''}`,
+        data: { duplicate_id: e.entity_id ?? '', ref: String(e.payload['ref']) },
       });
     });
   });
@@ -188,12 +357,18 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     const userId = e.payload['b_user_id'];
     const same = e.payload['decision'] === 'same' || e.payload['response'] === 'confirmed';
     if (typeof userId !== 'string' || !same) return;
-    await store.run((tx) => notifier.notify(tx, {
-      user_id: userId, category: 'account', kind: 'duplicate.blocked', level: 'warning', event_id: e.id,
-      title: 'This account cannot be verified',
-      body: 'Milagros, Masbate follows a one-person, one-verified-account policy. Sign in with your verified account for Dokyu, Tulong and other verified services.',
-      deep_link: 'milagros://verification',
-    }));
+    await store.run((tx) =>
+      notifier.notify(tx, {
+        user_id: userId,
+        category: 'account',
+        kind: 'duplicate.blocked',
+        level: 'warning',
+        event_id: e.id,
+        title: 'This account cannot be verified',
+        body: 'Milagros, Masbate follows a one-person, one-verified-account policy. Sign in with your verified account for Dokyu, Tulong and other verified services.',
+        deep_link: 'milagros://verification',
+      }),
+    );
   };
   events.on('duplicate.settled', 'notify-duplicate-blocked', blockedNote);
   events.on('duplicate.answered', 'notify-duplicate-blocked-answer', blockedNote);
@@ -205,7 +380,7 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     });
   });
   jobs.register('duplicates.scan', async () => {
-    await store.run((tx) => scanAll(tx, deps.clock));
+    await scanAll(store, deps.clock);
   });
   jobs.every('duplicates.scan', 24 * 3600_000);
 
@@ -218,20 +393,36 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   events.on('payment.paid', 'notify-payment-paid', async (e) => {
     const userId = e.payload['user_id'];
     if (typeof userId !== 'string') return;
-    await store.run(async (tx) => notifier.notify(tx, {
-      user_id: userId, category: 'requests', kind: 'payment.paid', level: 'success', event_id: e.id, title: 'Payment received',
-      body: `We received ${String(e.payload['amount'])} (${String(e.payload['method'])}) for ${String(e.payload['request_ref'])}. Receipt ${String(e.payload['ref'])}.`,
-      deep_link: `milagros://requests/${String(e.payload['request_ref'])}`, data: { payment_ref: String(e.payload['ref']), service: await serviceOf(tx, { reference: String(e.payload['request_ref']) }) },
-    }));
+    await store.run(async (tx) =>
+      notifier.notify(tx, {
+        user_id: userId,
+        category: 'requests',
+        kind: 'payment.paid',
+        level: 'success',
+        event_id: e.id,
+        title: 'Payment received',
+        body: `We received ${String(e.payload['amount'])} (${String(e.payload['method'])}) for ${String(e.payload['request_ref'])}. Receipt ${String(e.payload['ref'])}.`,
+        deep_link: `milagros://requests/${String(e.payload['request_ref'])}`,
+        data: { payment_ref: String(e.payload['ref']), service: await serviceOf(tx, { reference: String(e.payload['request_ref']) }) },
+      }),
+    );
   });
   events.on('payment.refunded', 'notify-payment-refunded', async (e) => {
     const userId = e.payload['user_id'];
     if (typeof userId !== 'string') return;
-    await store.run(async (tx) => notifier.notify(tx, {
-      user_id: userId, category: 'requests', kind: 'payment.refunded', level: 'info', event_id: e.id, title: 'Payment refunded',
-      body: `${String(e.payload['amount'])} of payment ${String(e.payload['ref'])} for ${String(e.payload['request_ref'])} was refunded.`,
-      deep_link: `milagros://requests/${String(e.payload['request_ref'])}`, data: { payment_ref: String(e.payload['ref']), service: await serviceOf(tx, { reference: String(e.payload['request_ref']) }) },
-    }));
+    await store.run(async (tx) =>
+      notifier.notify(tx, {
+        user_id: userId,
+        category: 'requests',
+        kind: 'payment.refunded',
+        level: 'info',
+        event_id: e.id,
+        title: 'Payment refunded',
+        body: `${String(e.payload['amount'])} of payment ${String(e.payload['ref'])} for ${String(e.payload['request_ref'])} was refunded.`,
+        deep_link: `milagros://requests/${String(e.payload['request_ref'])}`,
+        data: { payment_ref: String(e.payload['ref']), service: await serviceOf(tx, { reference: String(e.payload['request_ref']) }) },
+      }),
+    );
   });
   jobs.register('payments.expire', async () => {
     await expireStale(deps);
@@ -250,12 +441,21 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     if (typeof userId !== 'string') return;
     const ref = String(e.payload['ref']);
     const closed = e.payload['status'] === 'Closed';
-    await store.run((tx) => notifier.notify(tx, {
-      user_id: userId, category: 'advisories', kind: 'incident.status_changed', level: closed ? 'success' : 'info', event_id: e.id,
-      title: closed ? 'Incident report closed' : 'MDRRMO acknowledged your report',
-      body: closed ? `${ref} was closed: ${String(e.payload['remarks'] ?? '')}`.trim() : `MDRRMO has seen ${ref} and is responding.`,
-      deep_link: `milagros://incidents/${ref}`, data: { ref, status: String(e.payload['status_label']) },
-    }));
+    await store.run((tx) =>
+      notifier.notify(tx, {
+        user_id: userId,
+        category: 'advisories',
+        kind: 'incident.status_changed',
+        level: closed ? 'success' : 'info',
+        event_id: e.id,
+        title: closed ? 'Incident report closed' : 'MDRRMO acknowledged your report',
+        body: closed
+          ? `${ref} was closed: ${String(e.payload['remarks'] ?? '')}`.trim()
+          : `The Municipal Disaster Risk Reduction Management Office has seen ${ref} and is responding.`,
+        deep_link: `milagros://incidents/${ref}`,
+        data: { ref, status: String(e.payload['status_label']) },
+      }),
+    );
   });
   // ---- Resident case updates (P1-PRE-04, IG-39): command stages, relief stages, family evacuation, fee assessed.
   // One handler per source event. A notice is sent only while its key is enabled in the `resident_case_notices`
@@ -284,7 +484,8 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       await sendBroadcastChunk(deps, String(p['broadcast_id']), p['user_ids'] as string[]);
     } catch (err) {
       // v1.1.5: the last attempt counts its residents as failed so the broadcast progress still completes.
-      if (job.attempts + 1 >= job.max_attempts) await recordFailedBroadcastChunk(deps, String(p['broadcast_id']), p['user_ids'] as string[]);
+      if (job.attempts + 1 >= job.max_attempts)
+        await recordFailedBroadcastChunk(deps, String(p['broadcast_id']), p['user_ids'] as string[]);
       throw err;
     }
   });
@@ -295,14 +496,26 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     // BL-34 (Q-74, still draft wording under Q-06): "{kind}: {title}", the first 90 characters of the text as the body.
     const notice = balitaNotice(e.payload);
     await fanOut(deps, {
-      category: 'balita', kind: 'post.published', title: notice.title, body: notice.body, deep_link: `milagros://balita/${e.entity_id}`,
-      barangay: typeof e.payload['barangay'] === 'string' ? e.payload['barangay'] : null, event_id: e.id, data: { post_id: String(e.entity_id) },
+      category: 'balita',
+      kind: 'post.published',
+      title: notice.title,
+      body: notice.body,
+      deep_link: `milagros://balita/${e.entity_id}`,
+      barangay: typeof e.payload['barangay'] === 'string' ? e.payload['barangay'] : null,
+      event_id: e.id,
+      data: { post_id: String(e.entity_id) },
     });
   });
   events.on('event.published', 'notify-events-optin', async (e) => {
     await fanOut(deps, {
-      category: 'events', kind: 'event.published', title: 'New event', body: String(e.payload['title']), deep_link: `milagros://events/${e.entity_id}`,
-      barangay: typeof e.payload['barangay'] === 'string' ? e.payload['barangay'] : null, event_id: e.id, data: { event_id: String(e.entity_id) },
+      category: 'events',
+      kind: 'event.published',
+      title: 'New event',
+      body: String(e.payload['title']),
+      deep_link: `milagros://events/${e.entity_id}`,
+      barangay: typeof e.payload['barangay'] === 'string' ? e.payload['barangay'] : null,
+      event_id: e.id,
+      data: { event_id: String(e.entity_id) },
     });
   });
   // BL-25: scheduled Balita drafts publish on time (each one fans out then).

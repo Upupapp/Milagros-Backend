@@ -31,6 +31,8 @@ interface MockAuthOptions {
   otpCode: string;
   /** Where the "SMS" goes (the server log). */
   onOtp?: (phone: string, code: string) => void;
+  /** scrypt cost (N) for new password hashes; scrypt's default (2^14) when unset. Each hash records its own cost. */
+  passwordCost?: number;
 }
 
 /**
@@ -54,7 +56,9 @@ export class MockAuthProvider implements AuthProvider {
     const mobile = normalizeMobile(phone);
     if (!mobile) throw new AuthError('INVALID_PHONE', 'Use a PH mobile number (11 digits starting 09)');
     const expiresAt = new Date(this.clock.now().getTime() + OTP_TTL_S * 1000);
-    const row = await this.store.repo(C.mockOtpChallenges).insert({ mobile, expires_at: expiresAt.toISOString(), attempts: 0, consumed_at: null });
+    const row = await this.store
+      .repo(C.mockOtpChallenges)
+      .insert({ mobile, expires_at: expiresAt.toISOString(), attempts: 0, consumed_at: null });
     this.options.onOtp?.(mobile, this.options.otpCode);
     return { challengeId: row.id, phone: mobile, expiresAt, devCode: this.options.otpCode };
   }
@@ -64,8 +68,10 @@ export class MockAuthProvider implements AuthProvider {
       const challenges = tx.repo(C.mockOtpChallenges);
       const ch = await challenges.get(challengeId);
       if (!ch || ch.consumed_at) return { error: new AuthError('OTP_INVALID', 'Unknown or used code request') };
-      if (new Date(ch.expires_at) <= this.clock.now()) return { error: new AuthError('OTP_EXPIRED', 'The code expired; request a new one') };
-      if (ch.attempts >= OTP_MAX_ATTEMPTS) return { error: new AuthError('OTP_TOO_MANY_ATTEMPTS', 'Too many attempts; request a new code') };
+      if (new Date(ch.expires_at) <= this.clock.now())
+        return { error: new AuthError('OTP_EXPIRED', 'The code expired; request a new one') };
+      if (ch.attempts >= OTP_MAX_ATTEMPTS)
+        return { error: new AuthError('OTP_TOO_MANY_ATTEMPTS', 'Too many attempts; request a new code') };
       if (code !== this.options.otpCode) {
         // Persist the failed attempt (so this unit of work commits, and we report the error after).
         await challenges.update(ch.id, { attempts: ch.attempts + 1 });
@@ -119,7 +125,8 @@ export class MockAuthProvider implements AuthProvider {
       throw new AuthError('INVALID_TOKEN', 'Invalid token');
     }
     if (claims.iss !== MOCK_ISSUER) throw new AuthError('INVALID_TOKEN', 'Invalid token');
-    if (typeof claims.iat !== 'number' || now - claims.iat > PHONE_PROOF_MAX_AGE_S) throw new AuthError('TOKEN_EXPIRED', 'The code was entered too long ago');
+    if (typeof claims.iat !== 'number' || now - claims.iat > PHONE_PROOF_MAX_AGE_S)
+      throw new AuthError('TOKEN_EXPIRED', 'The code was entered too long ago');
     return { phone: typeof claims.phone_number === 'string' ? claims.phone_number : null };
   }
 
@@ -131,12 +138,13 @@ export class MockAuthProvider implements AuthProvider {
         id: this.ids.uuid(),
         email,
         mobile,
-        password_hash: input.password === null ? null : await hashPassword(input.password),
+        password_hash: input.password === null ? null : await hashPassword(input.password, this.options.passwordCost),
         display_name: input.displayName,
       });
       return toIdentity(row);
     } catch (err) {
-      if (err instanceof UniqueViolationError) throw new AuthError('IDENTITY_EXISTS', 'An account with this email or mobile already exists');
+      if (err instanceof UniqueViolationError)
+        throw new AuthError('IDENTITY_EXISTS', 'An account with this email or mobile already exists');
       throw err;
     }
   }
@@ -179,8 +187,15 @@ export class MockAuthProvider implements AuthProvider {
       const now = this.clock.now();
       if (row.revoked_at) return { error: new AuthError('REFRESH_REVOKED', 'This session was signed out; sign in again') };
       if (row.used_at) {
-        for (const t of await tokens.all({ session_id: row.session_id })) if (!t.revoked_at) await tokens.update(t.id, { revoked_at: now.toISOString() });
-        return { error: new AuthError('REFRESH_REUSED', 'This refresh token was already used; the session is closed. Sign in again', row.session_id) };
+        for (const t of await tokens.all({ session_id: row.session_id }))
+          if (!t.revoked_at) await tokens.update(t.id, { revoked_at: now.toISOString() });
+        return {
+          error: new AuthError(
+            'REFRESH_REUSED',
+            'This refresh token was already used; the session is closed. Sign in again',
+            row.session_id,
+          ),
+        };
       }
       if (new Date(row.expires_at) <= now) return { error: new AuthError('REFRESH_EXPIRED', 'The session expired; sign in again') };
       if (tv !== row.token_version) return { error: new AuthError('REFRESH_REVOKED', 'Signed out everywhere; sign in again') };
@@ -214,23 +229,46 @@ export class MockAuthProvider implements AuthProvider {
       let n = 0;
       for (const t of await tokens.all()) {
         const spentAt = t.used_at ?? t.revoked_at;
-        if (t.expires_at <= nowIso || (spentAt !== null && spentAt < cutoff)) { await tokens.delete(t.id); n++; }
+        if (t.expires_at <= nowIso || (spentAt !== null && spentAt < cutoff)) {
+          await tokens.delete(t.id);
+          n++;
+        }
       }
       return n;
     });
   }
 
-  private async mint(tx: RepositoryFactory, identity: Identity, tokenVersion: number, sessionId: string, provedPhone?: string): Promise<IssuedToken> {
+  private async mint(
+    tx: RepositoryFactory,
+    identity: Identity,
+    tokenVersion: number,
+    sessionId: string,
+    provedPhone?: string,
+  ): Promise<IssuedToken> {
     const nowMs = this.clock.now().getTime();
     const iat = Math.floor(nowMs / 1000);
     const exp = iat + this.ttlSeconds;
-    const claims = { iss: MOCK_ISSUER, sub: identity.uid, iat, exp, tv: tokenVersion, sid: sessionId, jti: this.ids.uuid(), ...(provedPhone ? { phone_number: provedPhone } : {}) };
+    const claims = {
+      iss: MOCK_ISSUER,
+      sub: identity.uid,
+      iat,
+      exp,
+      tv: tokenVersion,
+      sid: sessionId,
+      jti: this.ids.uuid(),
+      ...(provedPhone ? { phone_number: provedPhone } : {}),
+    };
     const token = signJwt(claims, this.secret);
     const refreshToken = `mrt_${randomBytes(32).toString('base64url')}`;
     const refreshExpiresAt = new Date(nowMs + (this.options.refreshTtlSeconds ?? 30 * 86400) * 1000);
     await tx.repo(C.mockRefreshTokens).insert({
-      token_hash: sha256(refreshToken), session_id: sessionId, identity_id: identity.uid, token_version: tokenVersion,
-      expires_at: refreshExpiresAt.toISOString(), used_at: null, revoked_at: null,
+      token_hash: sha256(refreshToken),
+      session_id: sessionId,
+      identity_id: identity.uid,
+      token_version: tokenVersion,
+      expires_at: refreshExpiresAt.toISOString(),
+      used_at: null,
+      revoked_at: null,
     });
     return { token, expiresAt: new Date(exp * 1000), identity, refreshToken, refreshExpiresAt, sessionId };
   }

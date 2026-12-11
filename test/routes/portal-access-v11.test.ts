@@ -22,7 +22,10 @@ describe('v1.1 portal access APIs', () => {
   after(() => app.close());
 
   it('production sign-in returns { token, expires_at, user: { kind, … } } for staff and citizens', async () => {
-    for (const [identifier, kind] of [[staff('mswdo2'), 'staff'], [PERLITA, 'citizen']] as const) {
+    for (const [identifier, kind] of [
+      [staff('mswdo2'), 'staff'],
+      [PERLITA, 'citizen'],
+    ] as const) {
       const r = await call('POST', '/auth/sign-in', {}, { method: 'password', identifier, password: 'demo' });
       assert.equal(r.statusCode, 200, r.body);
       const b = r.json();
@@ -37,7 +40,10 @@ describe('v1.1 portal access APIs', () => {
     const plain = await call('GET', '/staff/users?limit=500', sa);
     assert.equal(plain.statusCode, 200);
     assert.ok(plain.json().items.length >= 5);
-    assert.ok(plain.json().items.every((u: Record<string, unknown>) => !('person' in u)), 'no person without include');
+    assert.ok(
+      plain.json().items.every((u: Record<string, unknown>) => !('person' in u)),
+      'no person without include',
+    );
     const rich = await call('GET', '/staff/users?limit=500&include=access', sa);
     assert.equal(rich.statusCode, 200);
     const items = rich.json().items as Array<Record<string, unknown> & { person_id: string; person: unknown }>;
@@ -46,7 +52,10 @@ describe('v1.1 portal access APIs', () => {
       const detail = (await call('GET', `/staff/users/${u.person_id}`, sa)).json();
       assert.deepEqual(u.person, detail.person, `${u.person_id} person matches the detail endpoint`);
       const { person: _p, ...rest } = u;
-      assert.deepEqual(rest, plain.json().items.find((x: { person_id: string }) => x.person_id === u.person_id));
+      assert.deepEqual(
+        rest,
+        plain.json().items.find((x: { person_id: string }) => x.person_id === u.person_id),
+      );
     }
     assert.equal((await call('GET', '/staff/users?include=everything', sa)).statusCode, 400);
   });
@@ -58,7 +67,13 @@ describe('v1.1 portal access APIs', () => {
     (store as { repo: typeof store.repo }).repo = ((spec: Parameters<typeof store.repo>[0]) => {
       const r = orig(spec);
       if (spec.name !== C.staffGrants.name && spec.name !== C.users.name) return r;
-      return new Proxy(r, { get: (t, k) => { if (typeof k === 'string' && k in counts) counts[k as keyof typeof counts]++; const v = (t as never)[k]; return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v; } });
+      return new Proxy(r, {
+        get: (t, k) => {
+          if (typeof k === 'string' && k in counts) counts[k as keyof typeof counts]++;
+          const v = (t as never)[k];
+          return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+        },
+      });
     }) as typeof store.repo;
     try {
       const r = await call('GET', '/staff/users?limit=500&include=access', sa);
@@ -67,7 +82,9 @@ describe('v1.1 portal access APIs', () => {
       assert.ok(n >= 5);
       // Auth guard (1 users lookup + 1 grants for the caller) + 1 users find + 1 grants find for the page.
       assert.ok(counts.find === 2 && counts.all + counts.get + counts.findOne <= 3, JSON.stringify({ n, ...counts }));
-    } finally { (store as { repo: typeof store.repo }).repo = orig; }
+    } finally {
+      (store as { repo: typeof store.repo }).repo = orig;
+    }
   });
 
   it('include=access stays behind the Admin users guard', async () => {
@@ -79,7 +96,15 @@ describe('v1.1 portal access APIs', () => {
   });
 
   it('CORS lets the portal send X-View-As and read the rate-limit headers', async () => {
-    const pre = await app.inject({ method: 'OPTIONS', url: '/api/v1/staff/me', headers: { origin: 'http://localhost:4200', 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization,x-view-as' } });
+    const pre = await app.inject({
+      method: 'OPTIONS',
+      url: '/api/v1/staff/me',
+      headers: {
+        origin: 'http://localhost:4200',
+        'access-control-request-method': 'GET',
+        'access-control-request-headers': 'authorization,x-view-as',
+      },
+    });
     assert.ok(pre.statusCode === 204 || pre.statusCode === 200, String(pre.statusCode));
     assert.match(String(pre.headers['access-control-allow-headers']), /x-view-as/i);
     const get = await app.inject({ method: 'GET', url: '/api/v1/health/live', headers: { origin: 'http://localhost:4200' } });
@@ -88,14 +113,22 @@ describe('v1.1 portal access APIs', () => {
   });
 
   it('roles: create → edit (versioned) → apply → delete is refused while held → delete; all audited', async () => {
-    const someRole = (await call('GET', '/staff/roles', sa)).json().items.find((r: { scope: string; grant: object }) => r.scope === 'lgu' && Object.keys(r.grant).length > 0);
+    const someRole = (await call('GET', '/staff/roles', sa))
+      .json()
+      .items.find((r: { scope: string; grant: object }) => r.scope === 'lgu' && Object.keys(r.grant).length > 0);
     const created = await call('POST', '/staff/roles', sa, { title: 'Records Clerk (Pilot)', scope: 'lgu', grant: someRole.grant });
     assert.equal(created.statusCode, 201, created.body);
     const role = created.json();
     assert.equal(role.key, 'records-clerk-pilot');
     assert.equal(role.built_in, false);
-    assert.equal((await call('POST', '/staff/roles', sa, { key: 'records-clerk-pilot', title: 'Again', scope: 'lgu', grant: {} })).json().error.code, 'DUPLICATE');
-    assert.equal((await call('POST', '/staff/roles', sa, { title: 'Bad', scope: 'lgu', grant: { nope: { subs: [], items: {} } } })).json().error.code, 'INVALID_GRANT');
+    assert.equal(
+      (await call('POST', '/staff/roles', sa, { key: 'records-clerk-pilot', title: 'Again', scope: 'lgu', grant: {} })).json().error.code,
+      'DUPLICATE',
+    );
+    assert.equal(
+      (await call('POST', '/staff/roles', sa, { title: 'Bad', scope: 'lgu', grant: { nope: { subs: [], items: {} } } })).json().error.code,
+      'INVALID_GRANT',
+    );
 
     const edited = await call('PATCH', '/staff/roles/records-clerk-pilot', sa, { note: 'Pilot in Tawad', expected_version: role.version });
     assert.equal(edited.statusCode, 200, edited.body);
@@ -105,9 +138,17 @@ describe('v1.1 portal access APIs', () => {
     assert.equal(stale.json().error.code, 'VERSION_CONFLICT');
 
     const target = (await call('GET', '/staff/users/editor1', sa)).json();
-    const applied = await call('POST', '/staff/users/editor1/apply-role', sa, { role_key: 'records-clerk-pilot', expected_version: target.version });
+    const applied = await call('POST', '/staff/users/editor1/apply-role', sa, {
+      role_key: 'records-clerk-pilot',
+      expected_version: target.version,
+    });
     assert.equal(applied.statusCode, 200, applied.body);
-    assert.equal((await call('POST', '/staff/users/editor1/apply-role', sa, { role_key: 'records-clerk-pilot', expected_version: target.version })).json().error.code, 'VERSION_CONFLICT');
+    assert.equal(
+      (
+        await call('POST', '/staff/users/editor1/apply-role', sa, { role_key: 'records-clerk-pilot', expected_version: target.version })
+      ).json().error.code,
+      'VERSION_CONFLICT',
+    );
     const inUse = await call('DELETE', '/staff/roles/records-clerk-pilot', sa);
     assert.equal(inUse.json().error.code, 'ROLE_IN_USE');
     assert.deepEqual(inUse.json().error.details.holders, ['editor1']);
@@ -117,7 +158,9 @@ describe('v1.1 portal access APIs', () => {
     const fresh = (await call('GET', '/staff/roles', sa)).json().items.find((r: { key: string }) => r.key === 'records-clerk-pilot');
     assert.equal((await call('DELETE', `/staff/roles/records-clerk-pilot?expected_version=${fresh.version - 1}`, sa)).statusCode, 409);
     assert.equal((await call('DELETE', `/staff/roles/records-clerk-pilot?expected_version=${fresh.version}`, sa)).statusCode, 204);
-    const actions = (await app.deps.store.repo(C.auditLog).all({ entity: 'role', entity_id: 'records-clerk-pilot' })).map((a) => a.action).sort();
+    const actions = (await app.deps.store.repo(C.auditLog).all({ entity: 'role', entity_id: 'records-clerk-pilot' }))
+      .map((a) => a.action)
+      .sort();
     assert.deepEqual(actions, ['role.create', 'role.delete', 'role.update']);
   });
 
@@ -127,12 +170,19 @@ describe('v1.1 portal access APIs', () => {
     assert.equal(e.statusCode, 200, e.body);
     assert.ok(e.json().customized_at);
     await seedReference(app.deps.store);
-    assert.equal((await call('GET', '/staff/roles', sa)).json().items.find((x: { key: string }) => x.key === r.key).note, 'Edited by the LGU');
+    assert.equal(
+      (await call('GET', '/staff/roles', sa)).json().items.find((x: { key: string }) => x.key === r.key).note,
+      'Edited by the LGU',
+    );
   });
 
   it('read-only staff cannot create, edit or delete roles', async () => {
     const viewer = bearer(await signIn(app, staff('viewer')));
-    for (const [m, url, body] of [['POST', '/staff/roles', { title: 'X', scope: 'lgu', grant: {} }], ['PATCH', '/staff/roles/x', { note: 'n' }], ['DELETE', '/staff/roles/x', undefined]] as const) {
+    for (const [m, url, body] of [
+      ['POST', '/staff/roles', { title: 'X', scope: 'lgu', grant: {} }],
+      ['PATCH', '/staff/roles/x', { note: 'n' }],
+      ['DELETE', '/staff/roles/x', undefined],
+    ] as const) {
       const r = await call(m, url, viewer, body);
       assert.equal(r.statusCode, 403, `${m} ${url}: ${r.body}`);
     }

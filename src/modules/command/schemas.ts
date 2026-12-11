@@ -1,78 +1,304 @@
-import {OwnAdmission} from './admission-schemas.ts';
+import { OwnAdmission } from './admission-schemas.ts';
 import { z } from 'zod';
 
-const text=(max=2000)=>z.string().trim().max(max);
-const required=(max=2000)=>text(max).min(1);
-const count=z.number().int().min(0).max(10000000).nullable();
-const stamp={actor_user_id:z.string(),acting_person_id:z.string(),recorded_at:z.string()};
-export const Phase=z.enum(['received','validated','dispatched','responding','closure_review','closed','legacy_closed']);
-export const Severity=z.enum(['critical','high','moderate','low','unknown']);
-export const Location=z.object({mode:z.enum(['manual','device_approximate','denied','unavailable']),description:required(1000),lat:z.number().min(-90).max(90).nullable(),lng:z.number().min(-180).max(180).nullable(),accuracy_m:z.number().positive().max(100000).nullable(),observed_at:z.iso.datetime({offset:true}).nullable()}).strict();
-export const Relation=z.object({kind:z.enum(['none','family','household']),reported_id:text(200),source:text(1000)}).strict();
-export const ReportFields=z.object({type:z.enum(['sos','rescue','flood','fire','landslide','medical','road','other']),title:required(140),reported_urgency:Severity,description:required(),people:count,households:count,location:Location,relation:Relation,evidence_ids:z.array(z.uuid()).max(5)}).strict();
-export type ReportFieldsType=z.infer<typeof ReportFields>;
-export const Create=z.object({client_uuid:z.uuid(),barangay_id:z.uuid().optional(),event_id:z.uuid().nullable(),data:ReportFields.extend({evidence_ids:z.array(z.uuid()).max(3)})}).strict();
-export const StaffCreate=Create.extend({data:ReportFields,barangay_id:z.uuid(),office_id:z.uuid(),reporter:required(200),source:z.enum(['hotline','walk_in','responder','barangay','other'])});
-export const Need=z.object({capability:z.enum(['rescue','medical','transport','fire','assessment','communications','general']),quantity:z.number().int().min(1).max(100000),unit:z.enum(['persons','units'])}).strict();
-/** A required text whose empty value gets a field-specific sentence (the 400's details[].message and top-level message). */
-const told=(empty:string,max=2000)=>z.string().trim().max(max).min(1,{error:empty});
-const Needs=z.object({
-  capability:z.enum(Need.shape.capability.options,{error:'Choose a capability for each requirement'}),
-  quantity:z.number({error:'Give a whole-number quantity for each requirement'}).int({error:'Give a whole-number quantity for each requirement'}).min(1,{error:'Each requirement needs a quantity of at least 1'}).max(100000),
-  unit:z.enum(Need.shape.unit.options,{error:'Choose persons or units for each requirement'}),
-}).strict();
-export const Triage=z.object({
-  decision:z.enum(['validate','needs_information','duplicate','not_actionable'],{error:'Choose a triage decision'}),
-  severity:z.enum(Severity.options,{error:'Choose a reviewed severity'}),
-  source:told('Add the triage source (who or what confirmed the report)',1000),
-  notes:told('Add private triage notes'),
-  location_reviewed:z.boolean({error:'Say whether the location was reviewed'}),source_checked:z.boolean({error:'Say whether the source was checked'}),
-  needs_reviewed:z.boolean({error:'Say whether the needs were reviewed'}),duplicates_checked:z.boolean({error:'Say whether duplicates were checked'}),
-  duplicate_of:z.uuid({error:'Select the incident this report duplicates, or send null'}).nullable(),
-  requirements:z.array(Needs,{error:'List the capability requirements'}).max(20,{error:'List at most 20 capability requirements'}),
-}).strict();
-export const Closure=z.object({outcome:z.enum(['resolved','referred','unable_to_complete']),summary:required(),people:count,evidence_ids:z.array(z.uuid()).max(5),exception:text(),handoff_required:z.boolean(),no_handoff_reason:text(1000),followup_owner_person_id:z.string().nullable(),followup:text(),admission_revision:z.number().int().positive().optional(),response_revision:z.number().int(),proposed_by_user_id:z.string(),proposed_at:z.string()});
-export const CaseData=z.object({
-  incident_id:z.uuid(),ref:z.string(),owner_user_id:z.string().nullable(),office_id:z.uuid(),barangay_id:z.uuid(),barangay:z.string(),event_id:z.uuid().nullable(),
-  intake:ReportFields,assessment:ReportFields,reporter:z.string(),intake_source:z.string(),phase:Phase,
-  legacy_origin:z.object({status:z.string(),normalized_photo:z.boolean()}).nullable(),
-  content_revision:z.number().int(),verified_revision:z.number().int().nullable(),
-  triage:Triage.extend(stamp).nullable(),response_revision:z.number().int(),evacuees_transported:z.boolean(),
-  response_evidence_ids:z.array(z.uuid()).max(5),last_response:z.object({action:z.string(),people:count,notes:z.string(),occurred_at:z.string()}).nullable(),
-  active_assignment_id:z.uuid().nullable(),current_handoff_id:z.uuid().nullable(),receiving_status:z.enum(['not_requested','pending','acknowledged','review_needed']),closure:Closure.nullable(),
-  retained_evidence_ids:z.array(z.uuid()).max(100),public_updates:z.array(z.object({phase:Phase,message:z.string(),occurred_at:z.string(),recorded_at:z.string()})).max(1000),
+const text = (max = 2000) => z.string().trim().max(max);
+const required = (max = 2000) => text(max).min(1);
+const count = z.number().int().min(0).max(10000000).nullable();
+const stamp = { actor_user_id: z.string(), acting_person_id: z.string(), recorded_at: z.string() };
+export const Phase = z.enum(['received', 'validated', 'dispatched', 'responding', 'closure_review', 'closed', 'legacy_closed']);
+export const Severity = z.enum(['critical', 'high', 'moderate', 'low', 'unknown']);
+const Location = z
+  .object({
+    mode: z.enum(['manual', 'device_approximate', 'denied', 'unavailable']),
+    description: required(1000),
+    lat: z.number().min(-90).max(90).nullable(),
+    lng: z.number().min(-180).max(180).nullable(),
+    accuracy_m: z.number().positive().max(100000).nullable(),
+    observed_at: z.iso.datetime({ offset: true }).nullable(),
+  })
+  .strict();
+const Relation = z.object({ kind: z.enum(['none', 'family', 'household']), reported_id: text(200), source: text(1000) }).strict();
+export const ReportFields = z
+  .object({
+    type: z.enum(['sos', 'rescue', 'flood', 'fire', 'landslide', 'medical', 'road', 'other']),
+    title: required(140),
+    reported_urgency: Severity,
+    description: required(),
+    people: count,
+    households: count,
+    location: Location,
+    relation: Relation,
+    evidence_ids: z.array(z.uuid()).max(5),
+  })
+  .strict();
+export type ReportFieldsType = z.infer<typeof ReportFields>;
+export const Create = z
+  .object({
+    client_uuid: z.uuid(),
+    barangay_id: z.uuid().optional(),
+    event_id: z.uuid().nullable(),
+    data: ReportFields.extend({ evidence_ids: z.array(z.uuid()).max(3) }),
+  })
+  .strict();
+export const StaffCreate = Create.extend({
+  data: ReportFields,
+  barangay_id: z.uuid(),
+  office_id: z.uuid(),
+  reporter: required(200),
+  source: z.enum(['hotline', 'walk_in', 'responder', 'barangay', 'other']),
 });
-export type CaseDataType=z.infer<typeof CaseData>;
-const row={id:z.uuid(),version:z.number().int(),created_at:z.string(),updated_at:z.string()};
-export const Case=CaseData.extend(row);
-export const FileInfo=z.object({id:z.uuid(),mime:z.string(),size:z.number(),sha256:z.string(),available:z.boolean(),original_name:z.string().nullable(),representation:z.enum(['original','legacy_normalized_copy'])});
-export const Bundle=z.object({incident:Case,evidence:z.array(FileInfo),evidence_digest:z.string(),dependencies:z.object({centre_admission:z.literal('unavailable'),relief:z.literal('unavailable'),alerts:z.literal('unavailable')})});
-export const Citizen=z.object({admission:OwnAdmission.optional(),...row,ref:z.string(),phase:Phase,reported:ReportFields,barangay_id:z.uuid(),tracking:z.array(z.object({phase:Phase,message:z.string(),occurred_at:z.string(),recorded_at:z.string()})),receiving_status:z.enum(['not_requested','pending','acknowledged','review_needed','admission_unavailable']),resolution:z.enum(['resolved','referred','unable_to_complete']).nullable(),delivery:z.literal('server_received'),staff_validation:z.enum(['pending','reviewed','closed_reviewed','legacy_unreviewed'])});
-export const Key=z.object({client_uuid:z.uuid(),expected_version:z.number().int().min(1)}).strict();
-export const Edit=Key.extend({data:ReportFields,reason:required(1000),event_id:z.uuid().nullable().optional()}).strict();
+const Need = z
+  .object({
+    capability: z.enum(['rescue', 'medical', 'transport', 'fire', 'assessment', 'communications', 'general']),
+    quantity: z.number().int().min(1).max(100000),
+    unit: z.enum(['persons', 'units']),
+  })
+  .strict();
+/** A required text whose empty value gets a field-specific sentence (the 400's details[].message and top-level message). */
+const told = (empty: string, max = 2000) => z.string().trim().max(max).min(1, { error: empty });
+const Needs = z
+  .object({
+    capability: z.enum(Need.shape.capability.options, { error: 'Choose a capability for each requirement' }),
+    quantity: z
+      .number({ error: 'Give a whole-number quantity for each requirement' })
+      .int({ error: 'Give a whole-number quantity for each requirement' })
+      .min(1, { error: 'Each requirement needs a quantity of at least 1' })
+      .max(100000),
+    unit: z.enum(Need.shape.unit.options, { error: 'Choose persons or units for each requirement' }),
+  })
+  .strict();
+const Triage = z
+  .object({
+    decision: z.enum(['validate', 'needs_information', 'duplicate', 'not_actionable'], { error: 'Choose a triage decision' }),
+    severity: z.enum(Severity.options, { error: 'Choose a reviewed severity' }),
+    source: told('Add the triage source (who or what confirmed the report)', 1000),
+    notes: told('Add private triage notes'),
+    location_reviewed: z.boolean({ error: 'Say whether the location was reviewed' }),
+    source_checked: z.boolean({ error: 'Say whether the source was checked' }),
+    needs_reviewed: z.boolean({ error: 'Say whether the needs were reviewed' }),
+    duplicates_checked: z.boolean({ error: 'Say whether duplicates were checked' }),
+    duplicate_of: z.uuid({ error: 'Select the incident this report duplicates, or send null' }).nullable(),
+    requirements: z
+      .array(Needs, { error: 'List the capability requirements' })
+      .max(20, { error: 'List at most 20 capability requirements' }),
+  })
+  .strict();
+const Closure = z.object({
+  outcome: z.enum(['resolved', 'referred', 'unable_to_complete']),
+  summary: required(),
+  people: count,
+  evidence_ids: z.array(z.uuid()).max(5),
+  exception: text(),
+  handoff_required: z.boolean(),
+  no_handoff_reason: text(1000),
+  followup_owner_person_id: z.string().nullable(),
+  followup: text(),
+  admission_revision: z.number().int().positive().optional(),
+  response_revision: z.number().int(),
+  proposed_by_user_id: z.string(),
+  proposed_at: z.string(),
+});
+/** The kinds of responder update staff record (`POST …/response` `action`). */
+const ResponseAction = z.enum(['en_route', 'arrived', 'assistance_started', 'evacuees_transported', 'escalation', 'update']);
+/** One line of the resident's tracking (the case's `public_updates`). */
+const TrackingUpdate = z.object({
+  phase: Phase,
+  message: z.string(),
+  occurred_at: z.string(),
+  recorded_at: z.string(),
+  kind: ResponseAction.optional().meta({
+    description:
+      'E2E 10 Dec 2026: on a responder update, the kind of update staff recorded (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`), so the app can say "Responders arrived" rather than the stock "Response update recorded". Absent on other updates and on updates recorded before.',
+  }),
+});
+/** E2E 10 Dec 2026: what a review found when it did not validate the report: not actionable, or a duplicate of another. */
+export const ReviewOutcome = z.enum(['not_actionable', 'duplicate']);
+export const CaseData = z.object({
+  incident_id: z.uuid(),
+  ref: z.string(),
+  owner_user_id: z.string().nullable(),
+  office_id: z.uuid(),
+  barangay_id: z.uuid(),
+  barangay: z.string(),
+  event_id: z.uuid().nullable(),
+  intake: ReportFields,
+  assessment: ReportFields,
+  reporter: z.string(),
+  intake_source: z.string(),
+  phase: Phase,
+  legacy_origin: z.object({ status: z.string(), normalized_photo: z.boolean() }).nullable(),
+  content_revision: z.number().int(),
+  verified_revision: z.number().int().nullable(),
+  triage: Triage.extend(stamp).nullable(),
+  response_revision: z.number().int(),
+  evacuees_transported: z.boolean(),
+  response_evidence_ids: z.array(z.uuid()).max(5),
+  last_response: z.object({ action: z.string(), people: count, notes: z.string(), occurred_at: z.string() }).nullable(),
+  active_assignment_id: z.uuid().nullable(),
+  current_handoff_id: z.uuid().nullable(),
+  receiving_status: z.enum(['not_requested', 'pending', 'acknowledged', 'review_needed']),
+  closure: Closure.nullable(),
+  retained_evidence_ids: z.array(z.uuid()).max(100),
+  public_updates: z.array(TrackingUpdate).max(1000),
+});
+export type CaseDataType = z.infer<typeof CaseData>;
+const row = { id: z.uuid(), version: z.number().int(), created_at: z.string(), updated_at: z.string() };
+export const Case = CaseData.extend(row);
+const FileInfo = z.object({
+  id: z.uuid(),
+  mime: z.string(),
+  size: z.number(),
+  sha256: z.string(),
+  available: z.boolean(),
+  original_name: z.string().nullable(),
+  representation: z.enum(['original', 'legacy_normalized_copy']),
+});
+export const Bundle = z.object({
+  incident: Case,
+  evidence: z.array(FileInfo),
+  evidence_digest: z.string(),
+  dependencies: z.object({
+    centre_admission: z.literal('unavailable'),
+    relief: z.literal('unavailable'),
+    alerts: z.literal('unavailable'),
+  }),
+});
+export const Citizen = z.object({
+  admission: OwnAdmission.optional(),
+  ...row,
+  ref: z.string(),
+  phase: Phase,
+  reported: ReportFields,
+  barangay_id: z.uuid(),
+  tracking: z.array(TrackingUpdate),
+  receiving_status: z.enum(['not_requested', 'pending', 'acknowledged', 'review_needed', 'admission_unavailable']),
+  resolution: z.enum(['resolved', 'referred', 'unable_to_complete']).nullable(),
+  delivery: z.literal('server_received'),
+  staff_validation: z.enum(['pending', 'reviewed', 'closed_reviewed', 'legacy_unreviewed']),
+  review_outcome: ReviewOutcome.nullable().meta({
+    description:
+      'E2E 10 Dec 2026: `not_actionable` or `duplicate` while the review that found it stands (staff then close the report without sending a team: closure review, then closed); null otherwise, including after the report is edited or reopened, or when staff validated it.',
+  }),
+});
+export const Key = z.object({ client_uuid: z.uuid(), expected_version: z.number().int().min(1) }).strict();
+export const Edit = Key.extend({ data: ReportFields, reason: required(1000), event_id: z.uuid().nullable().optional() }).strict();
 /** Sakuna step 6 (Kim, 20 Nov 2026): link a report to a disaster, or unlink it (null), at any phase; the phase stays. */
-export const LinkDisaster=Key.extend({event_id:z.uuid().nullable(),reason:text(1000).default('')}).strict();
-export const Verify=Key.extend({triage:Triage}).strict();
-export const PublicUpdate=z.object({public_message:text(500).default('')});
-export const Response=Key.extend({action:z.enum(['en_route','arrived','assistance_started','evacuees_transported','escalation','update']),occurred_at:z.iso.datetime({offset:true}),notes:required(),people:count,evidence_ids:z.array(z.uuid()).max(5),public_message:text(500).default('')}).strict();
-export const ResourceFields=z.object({name:required(200),kind:z.enum(['team','vehicle','equipment']),office_id:z.uuid(),barangay_ids:z.array(z.uuid()).min(1).max(27),lead_person_id:z.string().min(1),member_person_ids:z.array(z.string().min(1)).max(50),quantity:z.number().int().min(1).max(10000),capabilities:z.array(Need).min(1).max(20),notes:required()}).strict();
-export const Readiness=z.object({state:z.enum(['available','unavailable','maintenance']),source:required(1000),checked_at:z.iso.datetime({offset:true}),expires_at:z.iso.datetime({offset:true}),roster_checked:z.boolean(),equipment_checked:z.boolean(),comms_checked:z.boolean()}).strict();
-export const ResourceData=ResourceFields.extend({reserved_quantity:z.number().int().min(0),readiness:Readiness.extend(stamp).nullable(),readiness_fingerprint:z.string().nullable()});
-export type ResourceDataType=z.infer<typeof ResourceData>;
-export const Resource=ResourceData.extend(row);
-export const ResourceCreate=ResourceFields.extend({client_uuid:z.uuid()}).strict();
-export const ResourceEdit=Key.extend({data:ResourceFields}).strict();
-export const ResourceCheck=Key.extend({readiness:Readiness}).strict();
-export const Allocation=z.object({resource_id:z.uuid(),expected_version:z.number().int().min(1),quantity:z.number().int().min(1).max(10000)}).strict();
-export const Dispatch=Key.extend({resources:z.array(Allocation).min(1).max(20),lead_person_id:z.string().min(1),instructions:required(),suitability_attested:z.literal(true),proposed_destination:text(1000)}).strict();
-export const AssignmentData=z.object({incident_id:z.uuid(),office_id:z.uuid(),resources:z.array(z.object({resource_id:z.uuid(),quantity:z.number().int(),snapshot:Resource})),person_ids:z.array(z.string()),lead_person_id:z.string(),instructions:z.string(),proposed_destination:z.string(),allocated_by_user_id:z.string(),acting_person_id:z.string(),state:z.enum(['active','released']),release_reason:z.string().nullable(),released_at:z.string().nullable(),released_by_user_id:z.string().nullable()});
-export type AssignmentDataType=z.infer<typeof AssignmentData>;
-export const Assignment=AssignmentData.extend(row);
-export const HandoffData=z.object({incident_id:z.uuid(),event_id:z.uuid().nullable(),destination_office_id:z.uuid(),barangay_id:z.uuid(),receiver_user_id:z.string(),receiver_person_id:z.string(),response_revision:z.number().int(),summary:z.string(),reference:z.string(),state:z.enum(['pending','acknowledged']),acknowledged_at:z.string().nullable(),acknowledged_by_user_id:z.string().nullable()});
-export type HandoffDataType=z.infer<typeof HandoffData>;
-export const Handoff=HandoffData.extend(row);
-export const HandoffRequest=Key.extend({destination_office_id:z.uuid(),receiver_person_id:z.string().min(1),summary:required(),reference:required(200)}).strict();
-export const HandoffAck=Key.extend({handoff_expected_version:z.number().int().min(1),acknowledgement:required(1000)}).strict();
-export const ProposeClosure=Key.extend({expected_admission_revision:z.number().int().positive().optional(),closure:Closure.omit({admission_revision:true,response_revision:true,proposed_by_user_id:true,proposed_at:true}),public_message:text(500).default('')}).strict();
-export const Review=Key.extend({expected_admission_revision:z.number().int().positive().optional(),admission_review_attested:z.boolean().optional(),decision:z.enum(['approve','return','reopen']),reason:required(1000),evidence_attested:z.boolean(),evidence_digest:z.string().optional(),public_message:text(500).default('')}).strict();
-export const CaseHistory=z.object({...row,incident_id:z.uuid(),actor_user_id:z.string(),acting_person_id:z.string(),occurred_at:z.string(),recorded_at:z.string(),action:z.string(),source:z.string(),snapshot:Case});
+export const LinkDisaster = Key.extend({ event_id: z.uuid().nullable(), reason: text(1000).default('') }).strict();
+export const Verify = Key.extend({ triage: Triage }).strict();
+export const Response = Key.extend({
+  action: ResponseAction,
+  occurred_at: z.iso.datetime({ offset: true }),
+  notes: required(),
+  people: count,
+  evidence_ids: z.array(z.uuid()).max(5),
+  public_message: text(500).default(''),
+}).strict();
+export const ResourceFields = z
+  .object({
+    name: required(200),
+    kind: z.enum(['team', 'vehicle', 'equipment']),
+    office_id: z.uuid(),
+    barangay_ids: z.array(z.uuid()).min(1).max(27),
+    lead_person_id: z.string().min(1),
+    member_person_ids: z.array(z.string().min(1)).max(50),
+    quantity: z.number().int().min(1).max(10000),
+    capabilities: z.array(Need).min(1).max(20),
+    notes: required(),
+  })
+  .strict();
+const Readiness = z
+  .object({
+    state: z.enum(['available', 'unavailable', 'maintenance']),
+    source: required(1000),
+    checked_at: z.iso.datetime({ offset: true }),
+    expires_at: z.iso.datetime({ offset: true }),
+    roster_checked: z.boolean(),
+    equipment_checked: z.boolean(),
+    comms_checked: z.boolean(),
+  })
+  .strict();
+export const ResourceData = ResourceFields.extend({
+  reserved_quantity: z.number().int().min(0),
+  readiness: Readiness.extend(stamp).nullable(),
+  readiness_fingerprint: z.string().nullable(),
+});
+export type ResourceDataType = z.infer<typeof ResourceData>;
+export const Resource = ResourceData.extend(row);
+export const ResourceCreate = ResourceFields.extend({ client_uuid: z.uuid() }).strict();
+export const ResourceEdit = Key.extend({ data: ResourceFields }).strict();
+export const ResourceCheck = Key.extend({ readiness: Readiness }).strict();
+const Allocation = z
+  .object({ resource_id: z.uuid(), expected_version: z.number().int().min(1), quantity: z.number().int().min(1).max(10000) })
+  .strict();
+export const Dispatch = Key.extend({
+  resources: z.array(Allocation).min(1).max(20),
+  lead_person_id: z.string().min(1),
+  instructions: required(),
+  suitability_attested: z.literal(true),
+  proposed_destination: text(1000),
+}).strict();
+export const AssignmentData = z.object({
+  incident_id: z.uuid(),
+  office_id: z.uuid(),
+  resources: z.array(z.object({ resource_id: z.uuid(), quantity: z.number().int(), snapshot: Resource })),
+  person_ids: z.array(z.string()),
+  lead_person_id: z.string(),
+  instructions: z.string(),
+  proposed_destination: z.string(),
+  allocated_by_user_id: z.string(),
+  acting_person_id: z.string(),
+  state: z.enum(['active', 'released']),
+  release_reason: z.string().nullable(),
+  released_at: z.string().nullable(),
+  released_by_user_id: z.string().nullable(),
+});
+export type AssignmentDataType = z.infer<typeof AssignmentData>;
+export const Assignment = AssignmentData.extend(row);
+export const HandoffData = z.object({
+  incident_id: z.uuid(),
+  event_id: z.uuid().nullable(),
+  destination_office_id: z.uuid(),
+  barangay_id: z.uuid(),
+  receiver_user_id: z.string(),
+  receiver_person_id: z.string(),
+  response_revision: z.number().int(),
+  summary: z.string(),
+  reference: z.string(),
+  state: z.enum(['pending', 'acknowledged']),
+  acknowledged_at: z.string().nullable(),
+  acknowledged_by_user_id: z.string().nullable(),
+});
+export type HandoffDataType = z.infer<typeof HandoffData>;
+export const Handoff = HandoffData.extend(row);
+export const HandoffRequest = Key.extend({
+  destination_office_id: z.uuid(),
+  receiver_person_id: z.string().min(1),
+  summary: required(),
+  reference: required(200),
+}).strict();
+export const HandoffAck = Key.extend({ handoff_expected_version: z.number().int().min(1), acknowledgement: required(1000) }).strict();
+export const ProposeClosure = Key.extend({
+  expected_admission_revision: z.number().int().positive().optional(),
+  closure: Closure.omit({ admission_revision: true, response_revision: true, proposed_by_user_id: true, proposed_at: true }),
+  public_message: text(500).default(''),
+}).strict();
+export const Review = Key.extend({
+  expected_admission_revision: z.number().int().positive().optional(),
+  admission_review_attested: z.boolean().optional(),
+  decision: z.enum(['approve', 'return', 'reopen']),
+  reason: required(1000),
+  evidence_attested: z.boolean(),
+  evidence_digest: z.string().optional(),
+  public_message: text(500).default(''),
+}).strict();
+export const CaseHistory = z.object({
+  ...row,
+  incident_id: z.uuid(),
+  actor_user_id: z.string(),
+  acting_person_id: z.string(),
+  occurred_at: z.string(),
+  recorded_at: z.string(),
+  action: z.string(),
+  source: z.string(),
+  snapshot: Case,
+});

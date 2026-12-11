@@ -17,10 +17,14 @@ try {
   await app.ready();
   const { store } = app.deps;
   const items = await store.run((tx) => findTestRecords(tx));
-  for (const i of items) console.log(`${dry ? 'would remove' : 'remove'} ${i.kind} ${i.id}  "${i.text}"  (${i.reason}${i.kind === 'post' ? `; with ${i.comments} comment(s)` : ''})`);
+  for (const i of items)
+    console.log(
+      `${dry ? 'would remove' : 'remove'} ${i.kind} ${i.id}  "${i.text}"  (${i.reason}${i.kind === 'post' ? `; with ${i.comments} comment(s)` : ''})`,
+    );
   if (!items.length) console.log('Nothing to remove.');
   else if (dry) console.log(`\n${items.length} record(s) would be removed. Run again without --dry-run to remove them.`);
-  else console.log(`\nRemoved ${await removeTestRecords(store, items)} of ${items.length} record(s); each has an audit row (demo_cleanup.*).`);
+  else
+    console.log(`\nRemoved ${await removeTestRecords(store, items)} of ${items.length} record(s); each has an audit row (demo_cleanup.*).`);
 } finally {
   await app.close();
 }

@@ -7,29 +7,38 @@
  */
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { connect, createServer, type Socket } from 'node:net';
+import { connect, type Socket } from 'node:net';
 import { describe, it } from 'node:test';
 import { buildTestApp } from '../helpers.ts';
 import { C } from '../../src/data/collections.ts';
 
-async function freePort(): Promise<number> {
-  const s = createServer();
-  await new Promise<void>((r) => s.listen(0, '127.0.0.1', r));
-  const port = (s.address() as { port: number }).port;
-  await new Promise<void>((r) => s.close(() => r()));
-  if (port === 3000) return freePort();
-  return port;
+interface Server {
+  child: ChildProcessWithoutNullStreams;
+  port: number;
+  logs: () => string;
+  exited: Promise<number | null>;
 }
 
-interface Server { child: ChildProcessWithoutNullStreams; port: number; logs: () => string; exited: Promise<number | null> }
-
+/**
+ * The server binds a port the system picks (PORT=0, never 3000), read back from Fastify's "Server listening" line: a
+ * port picked first and bound later could be taken by a test running beside this one.
+ */
 async function startServer(extra: Record<string, string> = {}): Promise<Server> {
-  const port = await freePort();
   const child = spawn(process.execPath, ['--import', 'tsx', '--import', './test/fixtures/signal-bridge.mjs', 'src/server.ts'], {
     env: {
-      PATH: process.env['PATH'] ?? '', SystemRoot: process.env['SystemRoot'] ?? '', ENV_FILE: '/nonexistent',
-      NODE_ENV: 'development', HOST: '127.0.0.1', PORT: String(port), DATA_ADAPTER: 'memory', STORAGE: 'memory', AUTH_PROVIDER: 'mock',
-      SEED_DEMO_ON_BOOT: 'false', LOG_LEVEL: 'info', RATE_LIMIT: 'off', ...extra,
+      PATH: process.env['PATH'] ?? '',
+      SystemRoot: process.env['SystemRoot'] ?? '',
+      ENV_FILE: '/nonexistent',
+      NODE_ENV: 'development',
+      HOST: '127.0.0.1',
+      PORT: '0',
+      DATA_ADAPTER: 'memory',
+      STORAGE: 'memory',
+      AUTH_PROVIDER: 'mock',
+      SEED_DEMO_ON_BOOT: 'false',
+      LOG_LEVEL: 'info',
+      RATE_LIMIT: 'off',
+      ...extra,
     },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -37,7 +46,13 @@ async function startServer(extra: Record<string, string> = {}): Promise<Server> 
   child.stdout.on('data', (d) => (out += String(d)));
   child.stderr.on('data', (d) => (out += String(d)));
   const exited = new Promise<number | null>((r) => child.on('exit', (code) => r(code)));
-  await waitFor(() => out.includes('"msg":"API http'), () => out, 60_000);
+  await waitFor(
+    () => out.includes('"msg":"API http'),
+    () => out,
+    60_000,
+  );
+  const port = Number(/Server listening at http:\/\/127\.0\.0\.1:(\d+)/.exec(out)?.[1]);
+  assert.ok(port > 0 && port !== 3000, `no listening port in the log:\n${out}`);
   return { child, port, logs: () => out, exited };
 }
 
@@ -58,15 +73,28 @@ function slowRequest(port: number) {
   // The timeout case kills the server under this socket: a reset is expected there and is recorded, not thrown.
   sock.on('error', (e: NodeJS.ErrnoException) => (response += `[socket ${e.code}]`));
   const ended = new Promise<void>((r) => sock.on('close', () => r()));
-  sock.write(`POST /api/v1/dev/auth/sign-in HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body.slice(0, 10)}`);
+  sock.write(
+    `POST /api/v1/dev/auth/sign-in HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nConnection: close\r\n\r\n${body.slice(0, 10)}`,
+  );
   return { finish: () => sock.write(body.slice(10)), response: () => response, ended, sock };
 }
 
-const refused = (port: number) => new Promise<string>((resolve) => {
-  const s = connect(port, '127.0.0.1');
-  s.on('connect', () => { s.destroy(); resolve('connected'); });
-  s.on('error', (e: NodeJS.ErrnoException) => resolve(e.code ?? 'error'));
-});
+/** The server has the slow request's headers (Fastify logs each request as it starts), so it is in flight. */
+const started = (srv: Server) =>
+  srv
+    .logs()
+    .split('\n')
+    .some((l) => l.includes('"msg":"incoming request"') && l.includes('/dev/auth/sign-in'));
+
+const refused = (port: number) =>
+  new Promise<string>((resolve) => {
+    const s = connect(port, '127.0.0.1');
+    s.on('connect', () => {
+      s.destroy();
+      resolve('connected');
+    });
+    s.on('error', (e: NodeJS.ErrnoException) => resolve(e.code ?? 'error'));
+  });
 
 describe('graceful shutdown (server process)', () => {
   it('finishes the in-flight request, refuses new connections, closes and exits 0', async () => {
@@ -74,7 +102,7 @@ describe('graceful shutdown (server process)', () => {
     try {
       assert.equal((await fetch(`http://127.0.0.1:${srv.port}/api/v1/health/live`)).status, 200);
       const req = slowRequest(srv.port);
-      await new Promise((r) => setTimeout(r, 300)); // headers are in; the body is not complete
+      await waitFor(() => started(srv), srv.logs); // headers are in; the body is not complete
       srv.child.stdin.write('SIGTERM\n');
       await waitFor(() => srv.logs().includes('shutting down'), srv.logs);
       assert.equal(await refused(srv.port), 'ECONNREFUSED', 'no new connections once shutdown began');
@@ -84,32 +112,42 @@ describe('graceful shutdown (server process)', () => {
       assert.equal(await srv.exited, 0, srv.logs());
       assert.ok(srv.logs().includes('shut down cleanly'));
       assert.ok(!srv.logs().includes('synthetic-password'), 'request bodies are not logged');
-    } finally { srv.child.kill(); }
+    } finally {
+      srv.child.kill();
+    }
   });
 
   it('gives up after SHUTDOWN_TIMEOUT_MS when a request never finishes (exit 1)', async () => {
     const srv = await startServer({ SHUTDOWN_TIMEOUT_MS: '1500' });
     try {
       const req = slowRequest(srv.port);
-      await new Promise((r) => setTimeout(r, 300));
-      const started = Date.now();
+      await waitFor(() => started(srv), srv.logs);
+      const signalled = Date.now();
       srv.child.stdin.write('SIGINT\n');
       assert.equal(await srv.exited, 1, srv.logs());
-      const took = Date.now() - started;
+      const took = Date.now() - signalled;
       assert.ok(took >= 1400 && took < 10_000, `exited after ${took} ms`);
       assert.ok(srv.logs().includes('shutdown timed out'));
       req.sock.destroy();
-    } finally { srv.child.kill(); }
+    } finally {
+      srv.child.kill();
+    }
   });
 
-  it('a real SIGTERM (POSIX) shuts down cleanly', { skip: process.platform === 'win32' ? 'Windows cannot deliver SIGTERM to a child process' : false }, async () => {
-    const srv = await startServer();
-    try {
-      srv.child.kill('SIGTERM');
-      assert.equal(await srv.exited, 0, srv.logs());
-      assert.ok(srv.logs().includes('shut down cleanly'));
-    } finally { srv.child.kill(); }
-  });
+  it(
+    'a real SIGTERM (POSIX) shuts down cleanly',
+    { skip: process.platform === 'win32' ? 'Windows cannot deliver SIGTERM to a child process' : false },
+    async () => {
+      const srv = await startServer();
+      try {
+        srv.child.kill('SIGTERM');
+        assert.equal(await srv.exited, 0, srv.logs());
+        assert.ok(srv.logs().includes('shut down cleanly'));
+      } finally {
+        srv.child.kill();
+      }
+    },
+  );
 });
 
 describe('graceful shutdown (in process)', () => {
@@ -125,7 +163,10 @@ describe('graceful shutdown (in process)', () => {
     });
     const job = (await app.deps.jobs.enqueue('test.slow', {}))!;
     const stop = app.deps.background.stop.bind(app.deps.background);
-    app.deps.background.stop = async () => { await stop(); order.push('background stopped'); };
+    app.deps.background.stop = async () => {
+      await stop();
+      order.push('background stopped');
+    };
     const close = app.deps.store.close.bind(app.deps.store);
     let statusAtClose: string | undefined;
     app.deps.store.close = async () => {

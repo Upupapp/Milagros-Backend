@@ -7,7 +7,10 @@
 
 /** `dateOfBirth` → `date_of_birth`, `party1FullName` → `party1_full_name`; snake_case passes through. */
 export function snakeKey(k: string): string {
-  return k.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/([A-Z])([A-Z][a-z])/g, '$1_$2').toLowerCase();
+  return k
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1_$2')
+    .toLowerCase();
 }
 
 /** Answer keys in either casing → snake_case (later duplicates do not overwrite an explicit snake_case key). */

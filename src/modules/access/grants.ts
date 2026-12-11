@@ -1,17 +1,19 @@
 import { AppError } from '../../lib/errors.ts';
 import { normaliseActions, TAB_ITEMS, TABS, tabByKey, itemsOf, type Person, type TabGrant } from './engine.ts';
 import type { Scope } from './portal/types.ts';
+import { withCurrentSubs } from './retired-subs.ts';
 
 /**
  * Validates and normalises a grants tree sent by the Access editor, applying the portal's editing rules server-side:
  * - any action implies View; an item with no actions is dropped;
  * - on tabs granted per sub function (no item list), opening a sub function and View on it are the same tick;
  * - a tab opens with at least one sub function, so a tab left with none is dropped.
+ * - a retired sub function (retired-subs.ts; an older portal tab may still send it) is stored as the page it merged into.
  * Unknown tabs, sub functions, items or actions → 400 INVALID_GRANT.
  */
 export function normaliseGrantTree(tabs: Record<string, TabGrant>): Record<string, TabGrant> {
   const out: Record<string, TabGrant> = {};
-  for (const [key, g] of Object.entries(tabs)) {
+  for (const [key, g] of Object.entries(withCurrentSubs(tabs))) {
     const tab = tabByKey(key);
     if (!tab) throw invalid(`Unknown tab "${key}"`, { tab: key });
     const slugs = new Set(tab.subs.map((s) => s.slug));
@@ -67,7 +69,10 @@ interface AccessDiff {
  * the whole LGU only gives; going from the whole LGU to chosen barangays only takes; between barangay lists, each
  * barangay added gives and each removed takes.
  */
-export function accessDiff(before: { scope: Scope; tabs: Record<string, TabGrant> }, after: { scope: Scope; tabs: Record<string, TabGrant> }): AccessDiff {
+export function accessDiff(
+  before: { scope: Scope; tabs: Record<string, TabGrant> },
+  after: { scope: Scope; tabs: Record<string, TabGrant> },
+): AccessDiff {
   const a = tabAtoms(before.tabs);
   const b = tabAtoms(after.tabs);
   const added = [...b].filter((x) => !a.has(x));
@@ -84,7 +89,10 @@ export function accessDiff(before: { scope: Scope; tabs: Record<string, TabGrant
 }
 
 /** The portal's applyRole: the role's title and access replace what the person had. A barangay role keeps the barangays they already had. */
-export function applyRoleTo(p: Person, role: { key: string; title: string; scope: 'lgu' | 'barangay'; grant: Record<string, TabGrant> }): Person {
+export function applyRoleTo(
+  p: Person,
+  role: { key: string; title: string; scope: 'lgu' | 'barangay'; grant: Record<string, TabGrant> },
+): Person {
   return {
     ...p,
     role: role.title,

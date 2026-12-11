@@ -10,11 +10,11 @@
 //
 // Each real change writes one audit row (settings.advisory_push.update, actor "system (scripts/advisory-push.ts)").
 // The switch applies to advisories published after it changes; it never re-sends an advisory already published.
-import { buildApp } from '../src/app.ts';
-import { loadConfig } from '../src/config/env.ts';
-import { advisoryPushEnabled, setAdvisoryPush } from '../src/modules/alerts/push.ts';
+// The app is imported only after the arguments are checked, so a wrong argument answers at once instead of after
+// loading the whole server (the argument test timed out on a busy machine, 23 Nov 2026).
 
-const USAGE = 'Usage: npx tsx scripts/advisory-push.ts [--on | --off]\n  (no argument) show the switch\n  --on           push S04 advisories (owner approval, Q-06)\n  --off          inbox only (the default)';
+const USAGE =
+  'Usage: npx tsx scripts/advisory-push.ts [--on | --off]\n  (no argument) show the switch\n  --on           push S04 advisories (owner approval, Q-06)\n  --off          inbox only (the default)';
 const ACTOR = 'system (scripts/advisory-push.ts)';
 
 const args = process.argv.slice(2);
@@ -24,6 +24,9 @@ if (unknown.length || args.length > 1) {
   process.exit(1);
 }
 const next = args[0] === '--on' ? true : args[0] === '--off' ? false : null;
+const { buildApp } = await import('../src/app.ts');
+const { loadConfig } = await import('../src/config/env.ts');
+const { advisoryPushEnabled, setAdvisoryPush } = await import('../src/modules/alerts/push.ts');
 const app = await buildApp({ config: loadConfig({ BACKGROUND_WORKER: 'off', LOG_LEVEL: 'silent' }), logger: false });
 try {
   await app.ready();
@@ -33,9 +36,11 @@ try {
     if (!result.changed) console.log('No change (already set); nothing audited.');
   }
   const on = await store.run((tx) => advisoryPushEnabled(tx));
-  console.log(on
-    ? 'advisory_push ON: S04 advisories write the inbox row and push it through the Notifier (general advisories channel and quiet hours apply). Danger level: Emergency (always on, rings through quiet hours).'
-    : 'advisory_push off: S04 advisories write the inbox row only. No push.');
+  console.log(
+    on
+      ? 'advisory_push ON: S04 advisories write the inbox row and push it through the Notifier (general advisories channel and quiet hours apply). Danger level: Emergency (always on, rings through quiet hours).'
+      : 'advisory_push off: S04 advisories write the inbox row only. No push.',
+  );
 } finally {
   await app.close();
 }

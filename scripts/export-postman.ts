@@ -4,12 +4,35 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { buildApp } from '../src/app.ts';
 import { parseConfig } from '../src/config/env.ts';
 
-type Schema = { $ref?: string; type?: string | string[]; properties?: Record<string, Schema>; required?: string[]; items?: Schema; enum?: unknown[]; default?: unknown; anyOf?: Schema[]; oneOf?: Schema[]; format?: string; example?: unknown };
-type Op = { operationId?: string; summary?: string; tags?: string[]; security?: unknown[]; parameters?: Array<{ name: string; in: string; required?: boolean; description?: string }>; requestBody?: { content?: Record<string, { schema?: Schema }> } };
+type Schema = {
+  $ref?: string;
+  type?: string | string[];
+  properties?: Record<string, Schema>;
+  required?: string[];
+  items?: Schema;
+  enum?: unknown[];
+  default?: unknown;
+  anyOf?: Schema[];
+  oneOf?: Schema[];
+  format?: string;
+  example?: unknown;
+};
+type Op = {
+  operationId?: string;
+  summary?: string;
+  tags?: string[];
+  security?: unknown[];
+  parameters?: Array<{ name: string; in: string; required?: boolean; description?: string }>;
+  requestBody?: { content?: Record<string, { schema?: Schema }> };
+};
 
 const app = await buildApp({ config: parseConfig({ NODE_ENV: 'test', DATA_ADAPTER: 'memory', STORAGE: 'memory' }), logger: false });
 await app.ready();
-const doc = app.swagger() as unknown as { info: { version: string }; paths: Record<string, Record<string, Op>>; components?: { schemas?: Record<string, Schema> } };
+const doc = app.swagger() as unknown as {
+  info: { version: string };
+  paths: Record<string, Record<string, Op>>;
+  components?: { schemas?: Record<string, Schema> };
+};
 await app.close();
 
 const resolve = (s: Schema | undefined): Schema | undefined => (s?.$ref ? doc.components?.schemas?.[s.$ref.split('/').pop()!] : s);
@@ -23,12 +46,23 @@ function sample(s0: Schema | undefined, depth = 0): unknown {
   if (alt) return sample(alt.find((a) => resolve(a)?.type !== 'null') ?? alt[0], depth + 1);
   const type = Array.isArray(s.type) ? s.type.find((t) => t !== 'null') : s.type;
   switch (type) {
-    case 'object': return Object.fromEntries(Object.entries(s.properties ?? {}).filter(([k]) => s.required?.includes(k)).map(([k, v]) => [k, sample(v, depth + 1)]));
-    case 'array': return [];
-    case 'integer': case 'number': return 0;
-    case 'boolean': return false;
-    case 'string': return s.format === 'uuid' ? '{{$guid}}' : s.format === 'date-time' ? '2026-10-04T09:00:00.000Z' : '';
-    default: return null;
+    case 'object':
+      return Object.fromEntries(
+        Object.entries(s.properties ?? {})
+          .filter(([k]) => s.required?.includes(k))
+          .map(([k, v]) => [k, sample(v, depth + 1)]),
+      );
+    case 'array':
+      return [];
+    case 'integer':
+    case 'number':
+      return 0;
+    case 'boolean':
+      return false;
+    case 'string':
+      return s.format === 'uuid' ? '{{$guid}}' : s.format === 'date-time' ? '2026-10-04T09:00:00.000Z' : '';
+    default:
+      return null;
   }
 }
 
@@ -37,8 +71,13 @@ for (const [path, ops] of Object.entries(doc.paths)) {
   for (const [method, op] of Object.entries(ops)) {
     if (!['get', 'post', 'put', 'patch', 'delete'].includes(method)) continue;
     const tag = op.tags?.[0] ?? 'other';
-    const segs = path.replace(/^\//, '').split('/').map((p) => p.replace(/^\{(.+)\}$/, ':$1'));
-    const query = (op.parameters ?? []).filter((p) => p.in === 'query').map((p) => ({ key: p.name, value: '', disabled: !p.required, description: p.description ?? '' }));
+    const segs = path
+      .replace(/^\//, '')
+      .split('/')
+      .map((p) => p.replace(/^\{(.+)\}$/, ':$1'));
+    const query = (op.parameters ?? [])
+      .filter((p) => p.in === 'query')
+      .map((p) => ({ key: p.name, value: '', disabled: !p.required, description: p.description ?? '' }));
     const vars = (op.parameters ?? []).filter((p) => p.in === 'path').map((p) => ({ key: p.name, value: '' }));
     const json = op.requestBody?.content?.['application/json']?.schema;
     const item = {
@@ -47,7 +86,13 @@ for (const [path, ops] of Object.entries(doc.paths)) {
         method: method.toUpperCase(),
         ...(op.security?.length ? {} : { auth: { type: 'noauth' } }),
         header: json ? [{ key: 'Content-Type', value: 'application/json' }] : [],
-        url: { raw: `{{baseUrl}}${path.replace(/\{(.+?)\}/g, ':$1')}`, host: ['{{baseUrl}}'], path: segs, ...(query.length ? { query } : {}), ...(vars.length ? { variable: vars } : {}) },
+        url: {
+          raw: `{{baseUrl}}${path.replace(/\{(.+?)\}/g, ':$1')}`,
+          host: ['{{baseUrl}}'],
+          path: segs,
+          ...(query.length ? { query } : {}),
+          ...(vars.length ? { variable: vars } : {}),
+        },
         ...(json ? { body: { mode: 'raw', raw: JSON.stringify(sample(json), null, 2), options: { raw: { language: 'json' } } } } : {}),
         description: op.operationId ?? '',
       },
@@ -56,9 +101,17 @@ for (const [path, ops] of Object.entries(doc.paths)) {
   }
 }
 const collection = {
-  info: { name: `Milagros Backend API v${doc.info.version}`, schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json', description: 'Generated by scripts/export-postman.ts from the live OpenAPI document. Sign in with POST /dev/auth/sign-in and paste the token into {{token}}.' },
+  info: {
+    name: `Milagros Backend API v${doc.info.version}`,
+    schema: 'https://schema.getpostman.com/json/collection/v2.1.0/collection.json',
+    description:
+      'Generated by scripts/export-postman.ts from the live OpenAPI document. Sign in with POST /dev/auth/sign-in and paste the token into {{token}}.',
+  },
   auth: { type: 'bearer', bearer: [{ key: 'token', value: '{{token}}', type: 'string' }] },
-  variable: [{ key: 'baseUrl', value: 'http://127.0.0.1:3000/api/v1' }, { key: 'token', value: '' }],
+  variable: [
+    { key: 'baseUrl', value: 'http://127.0.0.1:3000/api/v1' },
+    { key: 'token', value: '' },
+  ],
   item: [...folders.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, item]) => ({ name, item })),
 };
 mkdirSync('docs', { recursive: true });

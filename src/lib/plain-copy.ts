@@ -13,11 +13,16 @@ const TAGS: RegExp[] = [
 export function plainMessage(_status: number, message: string): string {
   let m = message;
   for (const t of TAGS) m = m.replace(t, '');
-  m = m.replace(/`[^`]*`/g, 'it').replace(/\s{2,}/g, ' ').replace(/\s+([.,;:])/g, '$1').trim();
+  m = m
+    .replace(/`[^`]*`/g, 'it')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/\s+([.,;:])(?![A-Za-z0-9])/g, '$1')
+    .trim();
   return m ? m.charAt(0).toUpperCase() + m.slice(1) : message;
 }
 
 /** Words and shapes no message a person reads may carry (the test of every source message uses these). */
-const WORDS = /\b(canonical|fixtures?|contracts?|payloads?|endpoints?|mock|backend|dev|UUIDs?|idempoten\w*|digests?|schemas?|projections?|lineage|provenance|invariants?|manifest|namespace|invocation|authority|inferred?|nonexecution|ACLs?|sha-?256|synthetic)\b/i;
+const WORDS =
+  /\b(canonical|fixtures?|contracts?|payloads?|endpoints?|mock|backend|dev|UUIDs?|idempoten\w*|digests?|schemas?|projections?|lineage|provenance|invariants?|manifest|namespace|invocation|authority|inferred?|nonexecution|ACLs?|sha-?256|synthetic)\b/i;
 const SHAPES = /\bAPI\b|\bQ-\d+|\bQA\d+-\w+|\bS0\d\b|\([A-Z][A-Z0-9]*_[A-Z0-9_]+\)|\b[a-z]+_[a-z_]+\b/;
 export const BANNED = { test: (t: string) => WORDS.test(t) || SHAPES.test(t) };

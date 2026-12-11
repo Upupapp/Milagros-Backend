@@ -8,7 +8,7 @@ import { after, describe, it } from 'node:test';
 import { PgStore, type PgStoreOptions } from '../../src/adapters/data/postgres/pg-store.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { SequentialIdGen } from '../../src/ports/idgen.ts';
-import { defineCollection, InvalidValueError, type Row } from '../../src/ports/repository.ts';
+import { defineCollection, InvalidValueError, ReadOnlyUnitError, type Row } from '../../src/ports/repository.ts';
 import { dropSchemas, PG_SKIP, PG_URL, schemaName } from '../pg-schemas.ts';
 
 interface Counter extends Row {
@@ -21,7 +21,11 @@ describe('postgres store: instances, locks and failures', { skip: PG_SKIP }, () 
   const schemas: string[] = [];
   const stores: PgStore[] = [];
   const open = (schema: string, extra: Partial<PgStoreOptions> = {}) => {
-    const s = new PgStore({ connectionString: PG_URL!, schema, max: 4, ...extra }, new ManualClock('2026-11-09T00:00:00.000Z'), new SequentialIdGen());
+    const s = new PgStore(
+      { connectionString: PG_URL!, schema, max: 4, ...extra },
+      new ManualClock('2026-11-09T00:00:00.000Z'),
+      new SequentialIdGen(),
+    );
     stores.push(s);
     return s;
   };
@@ -79,6 +83,94 @@ describe('postgres store: instances, locks and failures', { skip: PG_SKIP }, () 
     await long;
   });
 
+  it('a read unit never waits on a held write lock, and sees the state before the open write unit (round 2, item 7)', async () => {
+    const schema = fresh();
+    const writer = open(schema);
+    // Its own store and a short lock_timeout: had the read unit queued for the write lock, it would fail with 55P03.
+    const reader = open(schema, { lockTimeoutMs: 300 });
+    const row = await writer.repo(Counters).insert({ key: 'k', n: 1 });
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const holding = new Promise<void>((r) => (started = r));
+    const long = writer.run(async (tx) => {
+      await tx.repo(Counters).update(row.id, { n: 2 }, 1);
+      await tx.repo(Counters).insert({ key: 'new', n: 0 });
+      started();
+      await held;
+    });
+    await holding;
+    try {
+      const t0 = Date.now();
+      // Several at once, on both stores: none of them queues behind the write unit.
+      const reads = await Promise.all(
+        [reader, writer, reader, writer].map((s) =>
+          s.read(async (tx) => ({ n: (await tx.repo(Counters).require(row.id)).n, rows: await tx.repo(Counters).count() })),
+        ),
+      );
+      const waited = Date.now() - t0;
+      assert.ok(waited < 2_000, `the read units waited ${waited} ms for the write lock`);
+      for (const r of reads) assert.deepEqual(r, { n: 1, rows: 1 }, 'a read unit sees committed state only');
+    } finally {
+      release();
+      await long;
+    }
+    assert.deepEqual(
+      await reader.read(async (tx) => ({ n: (await tx.repo(Counters).require(row.id)).n, rows: await tx.repo(Counters).count() })),
+      { n: 2, rows: 2 },
+    );
+  });
+
+  it('a writer never waits for an open read unit, and the read unit keeps its snapshot', async () => {
+    const schema = fresh();
+    const a = open(schema);
+    const b = open(schema, { lockTimeoutMs: 300 });
+    await a.repo(Counters).insert({ key: 'k', n: 1 });
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let started!: () => void;
+    const reading = new Promise<void>((r) => (started = r));
+    const read = a.read(async (tx) => {
+      const before = await tx.repo(Counters).count();
+      started();
+      await held;
+      return { before, after: await tx.repo(Counters).count() };
+    });
+    await reading;
+    const t0 = Date.now();
+    try {
+      await b.run(async (tx) => {
+        const k = await tx.repo(Counters).findOne({ key: 'k' });
+        await tx.repo(Counters).update(k!.id, { n: 5 }, k!.version);
+        await tx.repo(Counters).insert({ id: 'second-instance-row', key: 'other', n: 0 });
+      });
+      assert.ok(Date.now() - t0 < 2_000, 'the writer waited for the read unit');
+    } finally {
+      release();
+    }
+    assert.deepEqual(await read, { before: 1, after: 1 });
+    assert.equal(await a.repo(Counters).count(), 2);
+  });
+
+  it('a write inside a read unit is refused before it reaches the database; a read unit holds no write lock while it waits', async () => {
+    const schema = fresh();
+    const s = open(schema);
+    const row = await s.repo(Counters).insert({ key: 'k', n: 1 });
+    await s.read(async (tx) => {
+      await assert.rejects(tx.repo(Counters).update(row.id, { n: 9 }), ReadOnlyUnitError);
+      await assert.rejects(
+        s.run(async () => undefined),
+        ReadOnlyUnitError,
+      );
+      // The database refuses a write in a READ ONLY transaction too (SQLSTATE 25006), whatever path it came by.
+      await assert.rejects(
+        s.onConnection((db) => db.query(`UPDATE "${schema}"."pg_counters" SET version = version + 1`)),
+        (err: { code?: string }) => err.code === '25006',
+      );
+    });
+    assert.equal((await s.repo(Counters).require(row.id)).version, 1);
+  });
+
   it('a writer waiting longer than lock_timeout fails instead of hanging', async () => {
     const schema = fresh();
     const holder = open(schema);
@@ -122,7 +214,11 @@ describe('postgres store: instances, locks and failures', { skip: PG_SKIP }, () 
       process.off('uncaughtException', onUncaught);
     }
     assert.deepEqual(unhandled, [], 'no unhandled connection error');
-    assert.deepEqual((await st.repo(Counters).all()).map((r) => r.key), ['before'], 'the failed unit left nothing');
+    assert.deepEqual(
+      (await st.repo(Counters).all()).map((r) => r.key),
+      ['before'],
+      'the failed unit left nothing',
+    );
     await st.repo(Counters).insert({ key: 'next', n: 0 }); // the pool replaced the broken connection
     assert.equal(await st.repo(Counters).count(), 2);
   });
@@ -143,13 +239,28 @@ describe('postgres store: instances, locks and failures', { skip: PG_SKIP }, () 
     assert.equal(await st.repo(Counters).count(), 1);
     // Reads: no stored value can contain U+0000, so such a filter matches nothing (as on the other adapters) ...
     assert.equal(await st.repo(Counters).findOne({ key: 'bad\u0000key' }), null);
-    assert.deepEqual(await st.repo(Counters).find({ in: { key: ['good', 'bad\u0000key'] } }).then((r) => r.map((x) => x.key)), ['good']);
+    assert.deepEqual(
+      await st
+        .repo(Counters)
+        .find({ in: { key: ['good', 'bad\u0000key'] } })
+        .then((r) => r.map((x) => x.key)),
+      ['good'],
+    );
     // ... also nested in an object or array value (QA D8: that check never matched, and Postgres answered 400 instead).
     assert.deepEqual(await st.repo(Counters).find({ where: { key: { nested: 'bad\u0000' } as unknown as string } }), []);
     assert.deepEqual(await st.repo(Counters).find({ where: { key: ['x', 'bad\u0000'] as unknown as string } }), []);
-    assert.deepEqual(await st.repo(Counters).find({ in: { key: [{ k: 'bad\u0000' } as unknown as string, 'good'] } }).then((r) => r.map((x) => x.key)), ['good']);
+    assert.deepEqual(
+      await st
+        .repo(Counters)
+        .find({ in: { key: [{ k: 'bad\u0000' } as unknown as string, 'good'] } })
+        .then((r) => r.map((x) => x.key)),
+      ['good'],
+    );
     // ... and a range bound is cut at it: `lt: s + U+0000` is "<= s" (the delivery log's inclusive cursor), `gte` is "> s".
-    assert.deepEqual((await st.repo(Counters).find({ range: { field: 'key', lt: 'good\u0000' } })).map((x) => x.key), ['good']);
+    assert.deepEqual(
+      (await st.repo(Counters).find({ range: { field: 'key', lt: 'good\u0000' } })).map((x) => x.key),
+      ['good'],
+    );
     assert.deepEqual(await st.repo(Counters).find({ range: { field: 'key', gte: 'good\u0000' } }), []);
   });
 

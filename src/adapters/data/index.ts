@@ -7,7 +7,9 @@ import { MemoryEngine } from './memory/engine.ts';
 import { PgStore } from './postgres/pg-store.ts';
 
 type StoreConfig = Pick<Config, 'DATA_ADAPTER' | 'DATA_DIR'> &
-  Partial<Pick<Config, 'NODE_ENV' | 'SYNTHETIC_ARRIVAL' | 'DATABASE_URL' | 'DATABASE_SCHEMA' | 'DATABASE_POOL_MAX' | 'DATABASE_MIGRATIONS'>>;
+  Partial<
+    Pick<Config, 'NODE_ENV' | 'SYNTHETIC_ARRIVAL' | 'DATABASE_URL' | 'DATABASE_SCHEMA' | 'DATABASE_POOL_MAX' | 'DATABASE_MIGRATIONS'>
+  >;
 
 export function createDataStore(config: StoreConfig, clock: Clock, ids: IdGen): DataStore {
   switch (config.DATA_ADAPTER) {

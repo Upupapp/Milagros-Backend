@@ -4,8 +4,16 @@ import { C } from '../../data/collections.ts';
 import { CLASSES, CLASS_LABELS, type ClassLabel } from './options.ts';
 
 const EMPTY_HOUSEHOLD: HouseholdInfo = {
-  sitio_purok: null, complete_address: null, housing_ownership: null, housing_type: null, number_of_rooms: null,
-  water_source: null, toilet_facility: null, electricity_source: null, has_internet_access: null, monthly_income: null,
+  sitio_purok: null,
+  complete_address: null,
+  housing_ownership: null,
+  housing_type: null,
+  number_of_rooms: null,
+  water_source: null,
+  toilet_facility: null,
+  electricity_source: null,
+  has_internet_access: null,
+  monthly_income: null,
 };
 
 const filled = (v: unknown) => v !== null && v !== undefined && String(v).trim() !== '' && v !== '—';
@@ -15,9 +23,29 @@ const filled = (v: unknown) => v !== null && v !== undefined && String(v).trim()
  * (10 required fields), family 30 % (family name), household 30 % (barangay + 7 household fields).
  */
 export function completeness(ind: IndividualRow) {
-  const personalFlags = [ind.first_name, ind.last_name, ind.sex, ind.birthdate, ind.civil_status, ind.mobile, ind.barangay, ind.sitio_purok, ind.complete_address, ind.occupation].map(filled);
+  const personalFlags = [
+    ind.first_name,
+    ind.last_name,
+    ind.sex,
+    ind.birthdate,
+    ind.civil_status,
+    ind.mobile,
+    ind.barangay,
+    ind.sitio_purok,
+    ind.complete_address,
+    ind.occupation,
+  ].map(filled);
   const h = ind.household;
-  const householdFlags = [ind.barangay, h.sitio_purok, h.complete_address, h.housing_ownership, h.housing_type, h.water_source, h.toilet_facility, h.electricity_source].map(filled);
+  const householdFlags = [
+    ind.barangay,
+    h.sitio_purok,
+    h.complete_address,
+    h.housing_ownership,
+    h.housing_type,
+    h.water_source,
+    h.toilet_facility,
+    h.electricity_source,
+  ].map(filled);
   const personal = personalFlags.filter(Boolean).length / personalFlags.length;
   const family = filled(ind.family_name) ? 1 : 0;
   const household = householdFlags.filter(Boolean).length / householdFlags.length;
@@ -54,41 +82,114 @@ const s = (v: string | null | undefined) => v ?? '';
 export function toMobileIndividual(ind: IndividualRow) {
   return {
     individualId: ind.id,
-    firstName: ind.first_name, middleName: s(ind.middle_name), lastName: ind.last_name, suffix: s(ind.suffix),
-    sex: s(ind.sex), birthdate: ind.birthdate, civilStatus: s(ind.civil_status), mobile: s(ind.mobile), email: s(ind.email),
-    barangay: ind.barangay, barangayId: ind.barangay_id, sitioPurok: s(ind.sitio_purok), completeAddress: s(ind.complete_address),
-    occupation: s(ind.occupation), educationalAttainment: s(ind.educational_attainment), maidenName: s(ind.maiden_name),
-    placeOfBirth: s(ind.place_of_birth), schoolName: s(ind.school_name), yearOrGradeLevel: s(ind.year_or_grade_level),
-    degreeProgramOrCourse: s(ind.degree_program_or_course), lastSchoolAverageGrade: s(ind.last_school_average_grade),
-    communityInvolvement: s(ind.community_involvement), postGraduationPlans: s(ind.post_graduation_plans),
-    isSeniorCitizen: ind.is_senior_citizen, isPWD: ind.is_pwd, isSoloParent: ind.is_solo_parent, isVoter: ind.is_voter,
+    firstName: ind.first_name,
+    middleName: s(ind.middle_name),
+    lastName: ind.last_name,
+    suffix: s(ind.suffix),
+    sex: s(ind.sex),
+    birthdate: ind.birthdate,
+    civilStatus: s(ind.civil_status),
+    mobile: s(ind.mobile),
+    email: s(ind.email),
+    barangay: ind.barangay,
+    barangayId: ind.barangay_id,
+    sitioPurok: s(ind.sitio_purok),
+    completeAddress: s(ind.complete_address),
+    occupation: s(ind.occupation),
+    educationalAttainment: s(ind.educational_attainment),
+    maidenName: s(ind.maiden_name),
+    placeOfBirth: s(ind.place_of_birth),
+    schoolName: s(ind.school_name),
+    yearOrGradeLevel: s(ind.year_or_grade_level),
+    degreeProgramOrCourse: s(ind.degree_program_or_course),
+    lastSchoolAverageGrade: s(ind.last_school_average_grade),
+    communityInvolvement: s(ind.community_involvement),
+    postGraduationPlans: s(ind.post_graduation_plans),
+    isSeniorCitizen: ind.is_senior_citizen,
+    isPWD: ind.is_pwd,
+    isSoloParent: ind.is_solo_parent,
+    isVoter: ind.is_voter,
     isFourPsBeneficiary: ind.is_four_ps_beneficiary,
-    isFarmer: ind.is_farmer ?? false, isFisherfolk: ind.is_fisherfolk ?? false, rsbsaNo: ind.rsbsa_no ?? null, fishrNo: ind.fishr_no ?? null,
-    photoPath: null, photoBytesBase64: null, photoFileId: ind.photo_file_id, photoRemoved: false, documentPaths: [] as string[],
-    relationshipToHead: '', hasMilagrosMasbateAccount: ind.user_id !== null, linkedCitizenAccountId: ind.account_id,
-    familyId: null, householdId: null, source: ind.source,
+    isFarmer: ind.is_farmer ?? false,
+    isFisherfolk: ind.is_fisherfolk ?? false,
+    rsbsaNo: ind.rsbsa_no ?? null,
+    fishrNo: ind.fishr_no ?? null,
+    photoPath: null,
+    photoBytesBase64: null,
+    photoFileId: ind.photo_file_id,
+    photoRemoved: false,
+    documentPaths: [] as string[],
+    relationshipToHead: '',
+    hasMilagrosMasbateAccount: ind.user_id !== null,
+    linkedCitizenAccountId: ind.account_id,
+    familyId: null,
+    householdId: null,
+    source: ind.source,
   };
 }
 
 export function toMobileHousehold(ind: IndividualRow) {
   const h = ind.household;
   return {
-    barangay: ind.barangay, sitioPurok: s(h.sitio_purok), completeAddress: s(h.complete_address), housingOwnership: s(h.housing_ownership),
-    housingType: s(h.housing_type), numberOfRooms: h.number_of_rooms ?? 0, waterSource: s(h.water_source), toiletFacility: s(h.toilet_facility),
-    electricitySource: s(h.electricity_source), hasInternetAccess: h.has_internet_access ?? false, monthlyIncome: s(h.monthly_income),
+    barangay: ind.barangay,
+    sitioPurok: s(h.sitio_purok),
+    completeAddress: s(h.complete_address),
+    housingOwnership: s(h.housing_ownership),
+    housingType: s(h.housing_type),
+    numberOfRooms: h.number_of_rooms ?? 0,
+    waterSource: s(h.water_source),
+    toiletFacility: s(h.toilet_facility),
+    electricitySource: s(h.electricity_source),
+    hasInternetAccess: h.has_internet_access ?? false,
+    monthlyIncome: s(h.monthly_income),
   };
 }
 
 /** A new individual from the account (registration, demo seed, or a pre-Sprint-8 account on first read). */
-export function individualFromAccount(a: ResidentAccountRow, source = 'Mobile App'): Omit<IndividualRow, 'id' | 'version' | 'created_at' | 'updated_at'> {
+export function individualFromAccount(
+  a: ResidentAccountRow,
+  source = 'Mobile App',
+): Omit<IndividualRow, 'id' | 'version' | 'created_at' | 'updated_at'> {
   return {
-    account_id: a.id, user_id: a.user_id, first_name: a.first_name, middle_name: a.middle_name, last_name: a.last_name, suffix: a.suffix,
-    sex: a.sex, birthdate: a.birthdate, civil_status: a.civil_status, mobile: a.mobile, email: a.email, barangay: a.barangay,
-    barangay_id: a.barangay_id, sitio_purok: a.purok, complete_address: a.address, occupation: a.occupation, educational_attainment: null,
-    maiden_name: null, place_of_birth: null, school_name: null, year_or_grade_level: null, degree_program_or_course: null,
-    last_school_average_grade: null, community_involvement: null, post_graduation_plans: null, is_senior_citizen: false, is_pwd: false,
-    is_solo_parent: false, is_voter: false, is_four_ps_beneficiary: false, is_farmer: false, is_fisherfolk: false, rsbsa_no: null, fishr_no: null, photo_file_id: null, last_photo_change_at: null,
-    family_name: a.last_name, household: { ...EMPTY_HOUSEHOLD }, source,
+    account_id: a.id,
+    user_id: a.user_id,
+    first_name: a.first_name,
+    middle_name: a.middle_name,
+    last_name: a.last_name,
+    suffix: a.suffix,
+    sex: a.sex,
+    birthdate: a.birthdate,
+    civil_status: a.civil_status,
+    mobile: a.mobile,
+    email: a.email,
+    barangay: a.barangay,
+    barangay_id: a.barangay_id,
+    sitio_purok: a.purok,
+    complete_address: a.address,
+    occupation: a.occupation,
+    educational_attainment: null,
+    maiden_name: null,
+    place_of_birth: null,
+    school_name: null,
+    year_or_grade_level: null,
+    degree_program_or_course: null,
+    last_school_average_grade: null,
+    community_involvement: null,
+    post_graduation_plans: null,
+    is_senior_citizen: false,
+    is_pwd: false,
+    is_solo_parent: false,
+    is_voter: false,
+    is_four_ps_beneficiary: false,
+    is_farmer: false,
+    is_fisherfolk: false,
+    rsbsa_no: null,
+    fishr_no: null,
+    photo_file_id: null,
+    last_photo_change_at: null,
+    family_name: a.last_name,
+    household: { ...EMPTY_HOUSEHOLD },
+    source,
   };
 }
 
@@ -101,11 +202,23 @@ export async function ensureIndividual(tx: RepositoryFactory, account: ResidentA
 /** Fields mirrored onto resident_accounts (the account summary /auth/me and lists read). */
 export function accountMirror(ind: IndividualRow) {
   return {
-    first_name: ind.first_name, middle_name: ind.middle_name, last_name: ind.last_name, suffix: ind.suffix,
-    sex: ind.sex as ResidentAccountRow['sex'], birthdate: ind.birthdate, civil_status: ind.civil_status, occupation: ind.occupation,
-    barangay: ind.barangay, barangay_id: ind.barangay_id, purok: ind.sitio_purok, address: ind.complete_address,
-    mobile: ind.mobile, mobile_source: ind.mobile_source ?? null, mobile_verified_at: ind.mobile_verified_at ?? null,
-    email: ind.email, profile_completeness: completeness(ind).overall,
+    first_name: ind.first_name,
+    middle_name: ind.middle_name,
+    last_name: ind.last_name,
+    suffix: ind.suffix,
+    sex: ind.sex as ResidentAccountRow['sex'],
+    birthdate: ind.birthdate,
+    civil_status: ind.civil_status,
+    occupation: ind.occupation,
+    barangay: ind.barangay,
+    barangay_id: ind.barangay_id,
+    purok: ind.sitio_purok,
+    address: ind.complete_address,
+    mobile: ind.mobile,
+    mobile_source: ind.mobile_source ?? null,
+    mobile_verified_at: ind.mobile_verified_at ?? null,
+    email: ind.email,
+    profile_completeness: completeness(ind).overall,
   };
 }
 

@@ -15,9 +15,23 @@ type H = Record<string, string>;
 const ID = 'One (1) valid government-issued ID';
 /** Every key ServiceRequest.fromJson reads (mobile models/service_request.dart), with the JSON type it expects. */
 const FROM_JSON: Record<string, string> = {
-  id: 'string', referenceNumber: 'string', applicantId: 'string', applicantName: 'string', typeName: 'string', category: 'string', office: 'string',
-  purpose: 'string', submittedAt: 'string', status: 'string', statusHistory: 'array', attachments: 'array', expectedDays: 'string', formFields: 'object',
-  requiresPayment: 'boolean', fee: 'string', flaggedRequirements: 'array',
+  id: 'string',
+  referenceNumber: 'string',
+  applicantId: 'string',
+  applicantName: 'string',
+  typeName: 'string',
+  category: 'string',
+  office: 'string',
+  purpose: 'string',
+  submittedAt: 'string',
+  status: 'string',
+  statusHistory: 'array',
+  attachments: 'array',
+  expectedDays: 'string',
+  formFields: 'object',
+  requiresPayment: 'boolean',
+  fee: 'string',
+  flaggedRequirements: 'array',
 };
 
 describe('request submission (Sprint 13)', () => {
@@ -27,16 +41,26 @@ describe('request submission (Sprint 13)', () => {
   let sa: H;
   let perlitaUserId: string;
   const call = (method: string, url: string, headers: H = {}, payload?: unknown) =>
-    app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });
+    app.inject({
+      method: method as 'GET',
+      url: `/api/v1${url}`,
+      headers,
+      ...(payload === undefined ? {} : { payload: payload as object }),
+    });
   async function upload(h: H) {
-    const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#593' } }).png().toBuffer();
+    const png = await sharp({ create: { width: 32, height: 32, channels: 3, background: '#593' } })
+      .png()
+      .toBuffer();
     const mp = multipart({ purpose: 'requirement' }, { data: png, contentType: 'image/png', filename: 'id-front.png' });
-    return (await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, ...mp.headers }, payload: mp.payload })).json().id as string;
+    return (await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, ...mp.headers }, payload: mp.payload })).json()
+      .id as string;
   }
-  const file = async (h: H, body: Record<string, unknown>) => call('POST', '/citizen/requests', h, await withRequiredFiles(app, h, { client_uuid: randomUUID(), ...body }));
+  const file = async (h: H, body: Record<string, unknown>) =>
+    call('POST', '/citizen/requests', h, await withRequiredFiles(app, h, { client_uuid: randomUUID(), ...body }));
 
   before(async () => {
-    app = await buildDemoApp({}, { clock }); await reopenDokyu(app);
+    app = await buildDemoApp({}, { clock });
+    await reopenDokyu(app);
     perlita = bearer(await signIn(app, PERLITA));
     sa = bearer(await signIn(app, staff('sa')));
     perlitaUserId = (await call('GET', '/auth/me', perlita)).json().user.id;
@@ -45,14 +69,21 @@ describe('request submission (Sprint 13)', () => {
 
   it('form validation follows the wizard: visibleWhen, required, types, derivedAge, unknown keys', () => {
     const def = blankService('dokyu', 'test', 'Barangay');
-    def.formSpec = { steps: [{ label: 'A', fields: [
-      { key: 'dob', label: 'Date of birth', type: 'date', required: true },
-      { key: 'age', label: 'Age', type: 'derivedAge', required: false, derivedFromKey: 'dob' },
-      { key: 'kind', label: 'Kind', type: 'select', required: true, options: ['Single', 'Twin'] },
-      { key: 'order', label: 'Order', type: 'number', required: true, visibleWhenKey: 'kind', visibleWhenValueIn: ['Twin'] },
-      { key: 'tags', label: 'Tags', type: 'multiselect', required: false, options: ['a', 'b'] },
-      { key: 'agree', label: 'I confirm', type: 'checkbox', required: true },
-    ] }] };
+    def.formSpec = {
+      steps: [
+        {
+          label: 'A',
+          fields: [
+            { key: 'dob', label: 'Date of birth', type: 'date', required: true },
+            { key: 'age', label: 'Age', type: 'derivedAge', required: false, derivedFromKey: 'dob' },
+            { key: 'kind', label: 'Kind', type: 'select', required: true, options: ['Single', 'Twin'] },
+            { key: 'order', label: 'Order', type: 'number', required: true, visibleWhenKey: 'kind', visibleWhenValueIn: ['Twin'] },
+            { key: 'tags', label: 'Tags', type: 'multiselect', required: false, options: ['a', 'b'] },
+            { key: 'agree', label: 'I confirm', type: 'checkbox', required: true },
+          ],
+        },
+      ],
+    };
     const now = new Date('2026-10-04T01:00:00Z');
     const ok = validateAnswers(def, { dob: '2001-02-04', age: 99, kind: 'Single', order: 3, agree: true }, now);
     assert.deepEqual(ok.errors, {});
@@ -71,21 +102,30 @@ describe('request submission (Sprint 13)', () => {
     assert.equal((await file(sa, { service_key: 'dokyu_indigency' })).statusCode, 403);
   });
 
-  it('files a free Dokyu request: DR reference, free receipt (PAY), attachments, mobile JSON; a replay returns it with 200', async () => {
+  it('files a free Dokyu request: DOK reference, free receipt (PAY), attachments, mobile JSON; a replay returns it with 200', async () => {
     const fileId = await upload(perlita);
     const client_uuid = randomUUID();
-    const body = { client_uuid, service_key: 'dokyu_indigency', service_version: 1, purpose: 'For scholarship', form_fields: { purpose: 'Educational Assistance (e.g. Scholarship)' }, attachments: [{ requirement: ID, file_id: fileId }] };
+    const body = {
+      client_uuid,
+      service_key: 'dokyu_indigency',
+      service_version: 1,
+      purpose: 'For scholarship',
+      form_fields: { purpose: 'Educational Assistance (e.g. Scholarship)' },
+      attachments: [{ requirement: ID, file_id: fileId }],
+    };
     const res = await call('POST', '/citizen/requests', perlita, await withRequiredFiles(app, perlita, body));
     assert.equal(res.statusCode, 201, res.body);
     const r = res.json();
-    assert.match(r.referenceNumber, /^DR-2026-\d{4}$/);
+    assert.match(r.referenceNumber, /^DOK-2026-\d{4}$/);
     assert.equal(r.status, 'Submitted');
     assert.equal(r.category, 'dokyu');
     assert.equal(r.typeName, 'Certificate of Indigency');
     assert.equal(r.applicantName, 'Perlita Quiambao');
     assert.equal(r.barangay, 'Matanglad');
     assert.equal(r.item, 'Indigency');
-    assert.deepEqual(r.statusHistory, [{ status: 'Submitted', at: '2026-10-04T01:00:00.000Z', remarks: 'Request submitted via mobile app.', actor: 'Citizen', kind: 'step' }]);
+    assert.deepEqual(r.statusHistory, [
+      { status: 'Submitted', at: '2026-10-04T01:00:00.000Z', remarks: 'Request submitted via mobile app.', actor: 'Citizen', kind: 'step' },
+    ]);
     assert.equal(r.attachments[0].documentTypeLabel, ID);
     assert.equal(r.attachments[0].category, 'image');
     assert.equal(r.receipt.type, 'free');
@@ -101,9 +141,19 @@ describe('request submission (Sprint 13)', () => {
     assert.equal(again.json().referenceNumber, r.referenceNumber);
     assert.equal((await app.deps.store.repo(C.requests).all({ applicant_user_id: perlitaUserId })).length, 1);
     // The file is now part of the request: it cannot be attached to another one, only reused.
-    const reuseNo = await file(perlita, { service_key: 'dokyu_barangay_certification', form_fields: { purpose: 'Others' }, payment_method: 'Onsite', attachments: [{ requirement: ID, file_id: fileId }] });
+    const reuseNo = await file(perlita, {
+      service_key: 'dokyu_barangay_certification',
+      form_fields: { purpose: 'Others' },
+      payment_method: 'Onsite',
+      attachments: [{ requirement: ID, file_id: fileId }],
+    });
     assert.equal(reuseNo.json().error.code, 'FILE_IN_USE');
-    const reuse = await file(perlita, { service_key: 'dokyu_barangay_certification', form_fields: { purpose: 'Others' }, payment_method: 'Onsite', attachments: [{ requirement: ID, file_id: fileId, reuse: true }] });
+    const reuse = await file(perlita, {
+      service_key: 'dokyu_barangay_certification',
+      form_fields: { purpose: 'Others' },
+      payment_method: 'Onsite',
+      attachments: [{ requirement: ID, file_id: fileId, reuse: true }],
+    });
     assert.equal(reuse.statusCode, 201, reuse.body);
     await app.deps.background.drain();
     assert.ok((await app.deps.store.repo(C.notifications).all({ user_id: perlitaUserId })).some((n) => n.kind === 'request.submitted'));
@@ -122,20 +172,56 @@ describe('request submission (Sprint 13)', () => {
   });
 
   it('answers, requirements and versions are checked', async () => {
-    const bad = await file(perlita, { service_key: 'dokyu_barangay_clearance', payment_method: 'Onsite', form_fields: { purpose: 'Space travel', nickname: 'Perl' } });
+    const bad = await file(perlita, {
+      service_key: 'dokyu_barangay_clearance',
+      payment_method: 'Onsite',
+      form_fields: { purpose: 'Space travel', nickname: 'Perl' },
+    });
     assert.equal(bad.statusCode, 400);
     assert.equal(bad.json().error.code, 'FORM_INVALID');
     assert.deepEqual(Object.keys(bad.json().error.details.fields).sort(), ['date_of_birth', 'nickname', 'purpose']);
-    const req = await file(perlita, { service_key: 'dokyu_indigency', form_fields: { purpose: 'Others' }, attachments: [{ requirement: 'A photo of my cat', file_id: await upload(perlita) }] });
+    const req = await file(perlita, {
+      service_key: 'dokyu_indigency',
+      form_fields: { purpose: 'Others' },
+      attachments: [{ requirement: 'A photo of my cat', file_id: await upload(perlita) }],
+    });
     assert.equal(req.json().error.code, 'UNKNOWN_REQUIREMENT');
-    assert.equal((await file(perlita, { service_key: 'dokyu_indigency', service_version: 9, form_fields: { purpose: 'Others' } })).json().error.code, 'FORM_OUTDATED');
+    assert.equal(
+      (await file(perlita, { service_key: 'dokyu_indigency', service_version: 9, form_fields: { purpose: 'Others' } })).json().error.code,
+      'FORM_OUTDATED',
+    );
     assert.equal((await file(perlita, { service_key: 'dokyu_nope' })).statusCode, 404);
   });
 
-  it('Tulong: AR reference, no receipt, one active application per program; cancel frees it', async () => {
+  it('a request filed before the DOK/TUL numbers keeps its DR-/AR- number and is still found by it (owner, 24 Nov 2026)', async () => {
+    const repo = app.deps.store.repo(C.requests);
+    const dok = (await repo.all({ applicant_user_id: perlitaUserId })).find((r) => r.kind === 'dokyu')!;
+    const tul = await file(perlita, { service_key: 'tulong_medical', purpose: 'TEST synthetic older request' });
+    assert.equal(tul.statusCode, 201, tul.body);
+    const older = [
+      [dok.id, 'DR-2026-0042', 'dokyu'],
+      [tul.json().id as string, 'AR-2026-0042', 'tulong'],
+    ] as const;
+    for (const [id, old, kind] of older) {
+      await repo.update(id, { reference_no: old });
+      const res = await call('GET', `/citizen/requests/${old}`, perlita);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.deepEqual([res.json().id, res.json().referenceNumber, res.json().category], [id, old, kind]);
+    }
+    const cancel = await call('POST', '/citizen/requests/AR-2026-0042/cancel', perlita, { reason: 'Filed by mistake' });
+    assert.equal(cancel.statusCode, 200, cancel.body);
+    assert.equal(cancel.json().referenceNumber, 'AR-2026-0042');
+    await repo.update(dok.id, { reference_no: dok.reference_no }); // the Dokyu request the later cases use
+    const next = await file(perlita, { service_key: 'tulong_medical', purpose: 'TEST synthetic new request' });
+    assert.match(next.json().referenceNumber, /^TUL-2026-\d{4}$/, 'the counter goes on under the new prefix');
+    const res = await call('POST', `/citizen/requests/${next.json().id}/cancel`, perlita, { reason: 'Filed by mistake' });
+    assert.equal(res.statusCode, 200, res.body);
+  });
+
+  it('Tulong: TUL reference, no receipt, one active application per program; cancel frees it', async () => {
     const res = await file(perlita, { service_key: 'tulong_medical', purpose: 'Dental treatment' });
     assert.equal(res.statusCode, 201, res.body);
-    assert.match(res.json().referenceNumber, /^AR-2026-\d{4}$/);
+    assert.match(res.json().referenceNumber, /^TUL-2026-\d{4}$/);
     assert.equal(res.json().receipt, null);
     const twice = await file(perlita, { service_key: 'tulong_medical', purpose: 'Again' });
     assert.equal(twice.statusCode, 409);
@@ -143,7 +229,7 @@ describe('request submission (Sprint 13)', () => {
     const cancel = await call('POST', `/citizen/requests/${res.json().referenceNumber}/cancel`, perlita, { reason: 'Filed by mistake' });
     assert.equal(cancel.statusCode, 200, cancel.body);
     assert.equal(cancel.json().status, 'Cancelled');
-    assert.equal(cancel.json().statusHistory.at(-1).remarks, 'Cancelled by citizen: Filed by mistake');
+    assert.equal(cancel.json().statusHistory.at(-1).remarks, 'Cancelled by resident: Filed by mistake');
     assert.equal((await call('POST', `/citizen/requests/${res.json().id}/cancel`, perlita, {})).json().error.code, 'CANNOT_CANCEL');
     assert.equal((await file(perlita, { service_key: 'tulong_medical', purpose: 'Dental treatment' })).statusCode, 201);
   });
@@ -152,7 +238,12 @@ describe('request submission (Sprint 13)', () => {
     const first = await file(perlita, { service_key: 'tulong_burial', purpose: 'TEST synthetic burial aid' });
     assert.equal(first.statusCode, 201, first.body);
     const setStatus = (status: string) => app.deps.store.run((tx) => tx.repo(C.requests).update(first.json().id, { status }));
-    const expected: Array<[string, string]> = [['Approved', 'TULONG_ACTIVE_APPLICATION'], ['Mark to Release', 'TULONG_ACTIVE_APPLICATION'], ['Released', 'TULONG_RECEIVED'], ['Completed', 'TULONG_RECEIVED']];
+    const expected: Array<[string, string]> = [
+      ['Approved', 'TULONG_ACTIVE_APPLICATION'],
+      ['Mark to Release', 'TULONG_ACTIVE_APPLICATION'],
+      ['Released', 'TULONG_RECEIVED'],
+      ['Completed', 'TULONG_RECEIVED'],
+    ];
     for (const [status, code] of expected) {
       await setStatus(status);
       const again = await file(perlita, { service_key: 'tulong_burial', purpose: 'Again' });
@@ -161,25 +252,37 @@ describe('request submission (Sprint 13)', () => {
       assert.equal(again.json().error.details.reference, first.json().referenceNumber);
     }
     await setStatus('Approved');
-    assert.equal((await file(perlita, { service_key: 'tulong_burial', purpose: 'Again' })).json().error.message, 'You already have an active application for this assistance.');
+    assert.equal(
+      (await file(perlita, { service_key: 'tulong_burial', purpose: 'Again' })).json().error.message,
+      'You already have an active application for this assistance.',
+    );
   });
 
   it('eligibility and windows from the definition: age, once a year, slots', async () => {
     // Senior Citizen ID: 60 and above.
-    await call('PUT', '/staff/services/dokyu_senior_citizen_id/draft', sa, { definition: { eligibility: { minAge: 60, maxAge: null, barangays: [], oncePer: 'none' } } });
+    await call('PUT', '/staff/services/dokyu_senior_citizen_id/draft', sa, {
+      definition: { eligibility: { minAge: 60, maxAge: null, barangays: [], oncePer: 'none' } },
+    });
     assert.equal((await call('POST', '/staff/services/dokyu_senior_citizen_id/publish', sa)).statusCode, 200);
     const old = await file(perlita, { service_key: 'dokyu_senior_citizen_id', service_version: 2, form_fields: {} });
     assert.equal(old.json().error.code, 'NOT_ELIGIBLE');
     assert.equal(old.json().error.message, 'Applicants must be at least 60 years old.');
     // Residency: once a year.
-    await call('PUT', '/staff/services/dokyu_residency/draft', sa, { definition: { eligibility: { minAge: null, maxAge: null, barangays: [], oncePer: 'year' } } });
+    await call('PUT', '/staff/services/dokyu_residency/draft', sa, {
+      definition: { eligibility: { minAge: null, maxAge: null, barangays: [], oncePer: 'year' } },
+    });
     await call('POST', '/staff/services/dokyu_residency/publish', sa);
     const form = { residencyType: 'Permanent Resident', dateOfBirth: '2001-02-04', purpose: 'Proof of Residency' };
     const first = await file(perlita, { service_key: 'dokyu_residency', form_fields: form, payment_method: 'Onsite' });
     assert.equal(first.statusCode, 201, first.body);
-    assert.equal((await file(perlita, { service_key: 'dokyu_residency', form_fields: form, payment_method: 'Onsite' })).json().error.message, 'This resident already applied this year.');
+    assert.equal(
+      (await file(perlita, { service_key: 'dokyu_residency', form_fields: form, payment_method: 'Onsite' })).json().error.message,
+      'This resident already applied this year.',
+    );
     // First Time Job Seeker: one slot.
-    await call('PUT', '/staff/services/dokyu_first_time_jobseeker/draft', sa, { definition: { window: { mode: 'always', from: '', to: '', slots: 1 } } });
+    await call('PUT', '/staff/services/dokyu_first_time_jobseeker/draft', sa, {
+      definition: { window: { mode: 'always', from: '', to: '', slots: 1 } },
+    });
     await call('POST', '/staff/services/dokyu_first_time_jobseeker/publish', sa);
     const jf = { dateOfBirth: '2001-02-04', confirmFirstTime: true };
     assert.equal((await file(perlita, { service_key: 'dokyu_first_time_jobseeker', form_fields: jf })).statusCode, 201);
@@ -192,7 +295,11 @@ describe('request submission (Sprint 13)', () => {
   it('lists and opens my requests (with the pinned form); others cannot see them', async () => {
     const list = (await call('GET', '/citizen/requests', perlita)).json().items;
     assert.ok(list.length >= 6);
-    assert.ok(list.every((r: { submittedAt: string }, i: number, a: { submittedAt: string }[]) => i === 0 || a[i - 1]!.submittedAt >= r.submittedAt));
+    assert.ok(
+      list.every(
+        (r: { submittedAt: string }, i: number, a: { submittedAt: string }[]) => i === 0 || a[i - 1]!.submittedAt >= r.submittedAt,
+      ),
+    );
     const tulong = (await call('GET', '/citizen/requests?kind=tulong', perlita)).json().items;
     assert.ok(tulong.every((r: { category: string }) => r.category === 'tulong'));
     const indigency = list.find((r: { typeName: string }) => r.typeName === 'Certificate of Indigency');

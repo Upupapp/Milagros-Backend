@@ -15,7 +15,9 @@ import { caller, staff } from '../request-helpers.ts';
 import { dropSchemas, PG_SKIP, PG_URL, schemaName } from '../pg-schemas.ts';
 
 const SECRET = 'pg-persist-secret-pg-persist-secret-0123';
-const SIGNING = Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64');
+const SIGNING = Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString(
+  'base64',
+);
 
 describe('API on Postgres: restart and two instances', { skip: PG_SKIP }, () => {
   const schemas: string[] = [];
@@ -25,11 +27,21 @@ describe('API on Postgres: restart and two instances', { skip: PG_SKIP }, () => 
     await dropSchemas(...schemas);
   });
   const config = (schema: string, migrations: 'apply' | 'check') => ({
-    DATA_ADAPTER: 'postgres', DATABASE_URL: PG_URL, DATABASE_SCHEMA: schema, DATABASE_MIGRATIONS: migrations, DATABASE_POOL_MAX: 4,
-    AUTH_MOCK_SECRET: SECRET, FILES_URL_SECRET: SECRET, WALLET_ENC_KEY: SECRET, PAYMENTS_WEBHOOK_SECRET: SECRET, ID_SIGNING_KEY: SIGNING,
+    DATA_ADAPTER: 'postgres',
+    DATABASE_URL: PG_URL,
+    DATABASE_SCHEMA: schema,
+    DATABASE_MIGRATIONS: migrations,
+    DATABASE_POOL_MAX: 4,
+    AUTH_MOCK_SECRET: SECRET,
+    FILES_URL_SECRET: SECRET,
+    WALLET_ENC_KEY: SECRET,
+    PAYMENTS_WEBHOOK_SECRET: SECRET,
+    ID_SIGNING_KEY: SIGNING,
   });
   const open = async (schema: string, migrations: 'apply' | 'check', demo: boolean) => {
-    const app = demo ? await buildDemoApp(config(schema, migrations), { clock: new ManualClock('2026-11-09T01:00:00.000Z') }) : await buildTestApp(config(schema, migrations), { clock: new ManualClock('2026-11-09T02:00:00.000Z') });
+    const app = demo
+      ? await buildDemoApp(config(schema, migrations), { clock: new ManualClock('2026-11-09T01:00:00.000Z') })
+      : await buildTestApp(config(schema, migrations), { clock: new ManualClock('2026-11-09T02:00:00.000Z') });
     apps.push(app);
     return app;
   };
@@ -73,13 +85,22 @@ describe('API on Postgres: restart and two instances', { skip: PG_SKIP }, () => 
     const saB = bearer(await signIn(b, staff('sa')));
     const f = await commandFixture(a, sa);
     // The same triage sent through both instances with the same expected_version: exactly one applies.
-    const verify = (app: FastifyInstance, h: Record<string, string>) => caller(app)('POST', `${f.path}/verify`, h, { client_uuid: randomUUID(), expected_version: f.bundle.incident.version, triage: f.triage });
+    const verify = (app: FastifyInstance, h: Record<string, string>) =>
+      caller(app)('POST', `${f.path}/verify`, h, {
+        client_uuid: randomUUID(),
+        expected_version: f.bundle.incident.version,
+        triage: f.triage,
+      });
     const results = await Promise.all([verify(a, sa), verify(b, saB)]);
     assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 409], results.map((r) => r.body).join('\n'));
     // Citizen reports submitted concurrently through both instances get distinct references.
     const citizenA = bearer(await signIn(a, PERLITA));
     const citizenB = bearer(await signIn(b, PERLITA));
-    const reports = await Promise.all(Array.from({ length: 6 }, (_, i) => caller(i % 2 ? b : a)('POST', '/citizen/command-reports', i % 2 ? citizenB : citizenA, { ...f.body, client_uuid: randomUUID() })));
+    const reports = await Promise.all(
+      Array.from({ length: 6 }, (_, i) =>
+        caller(i % 2 ? b : a)('POST', '/citizen/command-reports', i % 2 ? citizenB : citizenA, { ...f.body, client_uuid: randomUUID() }),
+      ),
+    );
     for (const r of reports) assert.ok(r.statusCode < 300, r.body);
     const refs = reports.map((r) => r.json().ref as string);
     assert.equal(new Set(refs).size, refs.length, refs.join());
@@ -91,7 +112,9 @@ describe('API on Postgres: restart and two instances', { skip: PG_SKIP }, () => 
     const schema = schemaName('routes_pg_nul');
     schemas.push(schema);
     const app = await open(schema, 'apply', true);
-    const r = await caller(app)('PATCH', '/citizen/profile', bearer(await signIn(app, PERLITA)), { emergency_contact: { name: `Synthetic${String.fromCharCode(0)}contact`, relationship: 'Relative', number: '09190009004' } });
+    const r = await caller(app)('PATCH', '/citizen/profile', bearer(await signIn(app, PERLITA)), {
+      emergency_contact: { name: `Synthetic${String.fromCharCode(0)}contact`, relationship: 'Relative', number: '09190009004' },
+    });
     assert.equal(r.statusCode, 400, r.body);
     assert.equal(r.json().error.code, 'VALIDATION_FAILED');
   });

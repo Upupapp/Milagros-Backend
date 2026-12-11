@@ -18,7 +18,8 @@ API surface, sprints, open questions) is in [`docs/backend-sprint-plan.md`](docs
   local disk file storage, mock notification channel, mock payment provider. Real adapters (Firebase Auth staging,
   FCM, Postgres, S3) are opt-in by config and none is approved for production; no cloud servers and no deploys.
 - **API shapes kept from the inherited contract:** `GET /api/v1/auth/me` (status, access_level, capabilities) and
-  server-assigned references `DR-YYYY-####` (Dokyu), `AR-YYYY-####` (Tulong), `IR-YYYY-####` (Sakuna).
+  server-assigned references `DOK-YYYY-####` (Dokyu), `TUL-YYYY-####` (Tulong), `IR-YYYY-####` (Sakuna). Dokyu and
+  Tulong printed `DR-` and `AR-` until the owner's decision of 24 Nov 2026; requests filed before keep those numbers.
 - **No GitHub Actions** (no CI credits). The gate is a local pre-push hook running `npm run check`.
 - **Synthetic data only.** Never commit a real person's data, an ID scan, a secret or a key.
 - **Status labels come from the mobile app** (`lib/theme/app_status.dart`); never invent one.
@@ -29,9 +30,13 @@ API surface, sprints, open questions) is in [`docs/backend-sprint-plan.md`](docs
 Code only sees the ports in `src/ports/` (`Repository<T>`, `UnitOfWork`, `Clock`, `IdGen`). Two adapters implement them:
 `memory` (tests) and `file` (dev: one `data/<collection>.json` per collection, temp-file + rename writes, a `.lock`
 single-writer lock). Both pass the contract suite in `test/contract/repository.contract.ts`; the Postgres adapter
-(`DATA_ADAPTER=postgres`, not on `main`) passes it too when `MILAGROS_PG_TEST_URL` points at a database, and has numbered
+(`DATA_ADAPTER=postgres`, on `main`, opt-in) passes it too when `MILAGROS_PG_TEST_URL` points at a database, and has numbered
 migrations, a JSON-file import and a Postgres run of the whole suite ([docs/postgres.md](docs/postgres.md)). Rows carry `version` for optimistic concurrency; `store.run(fn)` is all-or-nothing.
-Reference numbers (`DR-/AR-/IR-/PAY-/MM-RES-YYYY-####`) come from gapless per-year counters in Manila time.
+`store.read(fn)` is the read-only unit of work (round 2, 23 Nov 2026): one consistent snapshot, no write lock, so pages
+that only read never queue behind writes on Postgres; any write inside it is refused. Lists and figures that must see
+every row either do (counted in the database where they can) or refuse with `409 TOO_MANY_RECORDS`
+(`src/lib/row-limits.ts`); none answers from the first 500 rows without saying so.
+Reference numbers (`DOK-/TUL-/IR-/PAY-/PR-/DP-/IMP-/DUP-/MM-RES-YYYY-####`, `src/modules/reference/sequences.ts`) come from gapless per-year counters in Manila time; sample and demo numbers have the same shape (standards batch 4).
 
 ## Architecture and hot paths (v1 review sweep)
 
@@ -86,7 +91,9 @@ curl -s localhost:3000/api/v1/auth/me -H "authorization: Bearer $TOKEN"    # sta
 ```
 
 `/api/v1/dev/*` exists only with `AUTH_PROVIDER=mock` outside production. `POST /api/v1/citizen/register` creates an
-Unverified account with a server-assigned `MM-RES-YYYY-####` number.
+Unverified account with a server-assigned `MM-RES-YYYY-####` number. A password it is sent must have at least 8
+characters with an uppercase and a lowercase letter, a number and a special character (`src/lib/password-policy.ts`);
+sign-in does not check the rule.
 
 ## Roadmap: 28 core sprints (local, no infrastructure)
 
@@ -133,14 +140,14 @@ against a hosted service, and **nothing is production-approved**.
 
 | Item | Implemented | Tested | External dependency | Production-approved |
 |---|---|---|---|---|
-| PostgreSQL data adapter (`DATA_ADAPTER=postgres`) | Yes, not on `main` (`feature/postgres-adapter`, Phase 2a on `feature/production-readiness`): one jsonb table per collection; numbered migrations (`npm run db:migrate`, `DATABASE_MIGRATIONS`); JSON file store import (`npm run db:import`) ([docs](docs/postgres.md)). Firebase citizen onboarding still needs the in-memory store | Against a local Postgres 16 (`MILAGROS_PG_TEST_URL`): repository contract, Postgres-only store, migration and import tests in `npm run check`; the whole suite on Postgres with `npm run test:pg-routes` (results in the docs) | A Postgres host (not chosen) | No |
-| S3-compatible storage (`STORAGE=s3`) | Yes, on `feature/postgres-adapter`; Phase 2b: timeouts, `503 STORAGE_UNAVAILABLE`, outage-safe deletes, Content-Type ([docs](docs/production.md#2-object-storage-storages3)) | Storage contract suite and `storage-s3.test.ts` against a local S3-compatible server (`MILAGROS_S3_TEST_ENDPOINT`) | A private bucket (not chosen) | No |
-| Several servers (`TRUST_PROXY`, `BACKGROUND_WORKER`, leased jobs) | Yes, on `feature/postgres-adapter`; Phase 2b: dead-letter for jobs that lose their worker, `npm run jobs:status`, separate worker instances ([docs](docs/production.md#3-background-jobs)) | `hardening.test.ts`, `events-jobs.test.ts`, `jobs-status.test.ts` | A proxy / load balancer | No |
+| PostgreSQL data adapter (`DATA_ADAPTER=postgres`) | Yes, on `main` (`src/adapters/data/postgres/`, opt-in; the default stays `file`): one jsonb table per collection; read units that take no write lock (round 2); numbered migrations (`npm run db:migrate`, `DATABASE_MIGRATIONS`); JSON file store import (`npm run db:import`) ([docs](docs/postgres.md)). Firebase citizen onboarding still needs the in-memory store | Against a local Postgres 16 (`MILAGROS_PG_TEST_URL`): repository contract, Postgres-only store, migration and import tests in `npm run check`; the whole suite on Postgres with `npm run test:pg-routes` (results in the docs) | A Postgres host (not chosen) | No |
+| S3-compatible storage (`STORAGE=s3`) | Yes, on `main` (`src/adapters/storage/s3.ts`, opt-in); Phase 2b: timeouts, `503 STORAGE_UNAVAILABLE`, outage-safe deletes, Content-Type ([docs](docs/production.md#2-object-storage-storages3)) | Storage contract suite and `storage-s3.test.ts` against a local S3-compatible server (`MILAGROS_S3_TEST_ENDPOINT`) | A private bucket (not chosen) | No |
+| Several servers (`TRUST_PROXY`, `BACKGROUND_WORKER`, leased jobs) | Yes, on `main` (opt-in); Phase 2b: dead-letter for jobs that lose their worker, `npm run jobs:status`, separate worker instances ([docs](docs/production.md#3-background-jobs)) | `hardening.test.ts`, `events-jobs.test.ts`, `jobs-status.test.ts` | A proxy / load balancer | No |
 | Production settings and keys (Phase 2b) | `NODE_ENV=production` refuses missing or weak keys, `TRUST_PROXY=true` and loose CORS origins; redacted request logs; graceful shutdown; `Dockerfile.production` ([docs](docs/production.md)) | `production-keys`, `api-security`, `graceful-shutdown`, `settings-docs` tests; the server run directly with a production config. **The container image was not built** (no Docker on the build machine) | Hosting provider, secret store | No |
 | Firebase Auth (`AUTH_PROVIDER=firebase`) | Yes, on `main`, as a **staging-only** candidate: email/password for pre-provisioned identities; phone OTP and sign-up answer `NOT_SUPPORTED` ([contract](docs/firebase-staging-contract.md)) | Unit and route tests with a fake gateway; an optional local emulator suite | Firebase project, Firestore user mapping, a service credential | No: the config refuses it with `NODE_ENV=production` |
 | Push (`NOTIFY=fcm`) | Yes, on `main` | `fcm-channel.test.ts` with a fake sender | Firebase project and a credential with the FCM Admin role | No |
 | Rate limits | In-process fixed window (`src/plugins/security.ts`), not `@fastify/rate-limit` | `hardening.test.ts` | A shared store if several servers run (open) | No |
-| SMS | No provider ([handoff](docs/sms-handoff.md)); sending answers `503 ADVISORY_PROVIDER_UNAVAILABLE` | n/a | An SMS aggregator (cost decision) | No |
+| SMS | Yes, on `main`, off by default: Semaphore (`SMS_PROVIDER=semaphore`, `src/adapters/alerts/semaphore.ts`) or the Firebase Twilio extension (`firebase-twilio`) ([docs](docs/sms.md)); without a provider, sending answers `503 ADVISORY_PROVIDER_UNAVAILABLE` | `semaphore-sms.test.ts`, `firebase-twilio-sms.test.ts`, `alerts-sms.test.ts` with fakes; no real message sent | An SMS provider account (cost decision, the owner's) | No |
 | Payments | Mock gateway only | `payments.test.ts` | LGU merchant account and Treasurer rules | No |
 | Hosting | **Undecided**: the LGU's choice. The older docs name both Linode (Caddy, pg-boss) and Google Cloud (Secret Manager, Cloud Armor, Cloud Tasks); neither is decided | n/a | The LGU | No |
 
@@ -159,7 +166,7 @@ cp .env.example .env.local  # optional; defaults are the local adapters. Every s
 npm run seed                # reference + demo data into ./data (JSON files; reference data also auto-loads on boot)
 npm run dev                 # http://localhost:3000/api/v1 · /docs (Swagger UI) · /openapi.json
 npm run dev:lan             # same, bound to 0.0.0.0 so a phone on the same Wi-Fi can reach it; prints the LAN URL
-npm run check               # typecheck + ESLint + node:test (fastify.inject) + Redocly OpenAPI lint
+npm run check               # typecheck + ESLint + Prettier check + node:test (fastify.inject) + Redocly OpenAPI lint
 ```
 
 | Script | What it does |
@@ -174,7 +181,8 @@ npm run check               # typecheck + ESLint + node:test (fastify.inject) + 
 | `test:pg-routes [filter]` | the test suite with the Postgres store instead of the in-memory one (needs `MILAGROS_PG_TEST_URL`, a scratch database) |
 | `typecheck` | `tsc --noEmit` |
 | `lint` | ESLint (typescript-eslint) |
-| `test [filter]` | node's built-in test runner over `test/**/*.test.ts` |
+| `format` / `format:check` | Prettier: rewrite, or only check, the TypeScript and JavaScript files (`.prettierrc.json`; `.prettierignore` leaves out prose, data, SQL and the vendored client copies). The one whole-repo formatting commit is in `.git-blame-ignore-revs`; `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes `git blame` skip it |
+| `test [filter]` | node's built-in test runner over `test/**/*.test.ts`, one file per core (2 to 4; `TEST_CONCURRENCY` overrides) |
 | `lint:openapi` | exports `build/openapi.json` from the route schemas and runs `redocly lint` |
 | `check` | all of the above; the pre-push gate |
 | `parity:refresh` | after re-vendoring a client file, record `test/fixtures/client-parity.json` (needs both client clones; prints the commit and branch it records and warns about a detached HEAD or local-only commits; see "Client parity" below) |
@@ -205,3 +213,7 @@ the MDRRMO roles' incident response and advisories, with the MDRRMO office for a
 Command & response; BE-18, 18 Nov 2026: Close on problem reports for the MIO and Approve for MSWDO staff, added only to
 the items a holder already works; owner, 21 Nov 2026: Damage & needs for the MDRRMO head, with every office for damage
 assessments, and a whole-LGU Coordination directory scope for every MDRRMO role holder who has none).
+A page the portal retires by merging it into another is listed in `src/modules/access/retired-subs.ts` (backend-only;
+owner, 7 Dec 2026: Dokyu's `requirements-and-forms` is `services-catalogue`): grants that name it are accepted on
+writes and read as the page it merged into, it is never listed, and stored grants are rewritten at boot. It works the
+same before and after the vendored nav.ts drops the page.

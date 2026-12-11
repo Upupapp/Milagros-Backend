@@ -21,7 +21,9 @@ const WRITES = ['Register evacuees', 'Manage evacuation', 'Receive evacuation', 
 describe('BE-22: the MDRRMO prints the evacuee roster (owner, 18 Nov 2026)', () => {
   let app: FastifyInstance;
   const clock = new ManualClock('2026-11-18T01:00:00.000Z');
-  beforeEach(async () => { app = await buildDemoApp({}, { clock }); });
+  beforeEach(async () => {
+    app = await buildDemoApp({}, { clock });
+  });
   afterEach(() => app.close());
 
   it('the vendored MDRRMO roles and the sample people read and export Evacuee monitoring, and write nothing there', () => {
@@ -46,11 +48,18 @@ describe('BE-22: the MDRRMO prints the evacuee roster (owner, 18 Nov 2026)', () 
     const call = caller(app);
     const mdrrmo = (await app.deps.store.repo(C.offices).findOne({ key: 'mdrrmo' }))!;
     for (const who of ['mdrrmo-head', 'mdrrmo1']) {
-      assert.deepEqual((await app.deps.store.repo(C.evacuationAccess).findOne({ person_id: who }))!.office_ids, [mdrrmo.id], `${who}: the seed gives the MDRRMO office`);
+      assert.deepEqual(
+        (await app.deps.store.repo(C.evacuationAccess).findOne({ person_id: who }))!.office_ids,
+        [mdrrmo.id],
+        `${who}: the seed gives the MDRRMO office`,
+      );
       const h = bearer(await signIn(app, staff(who)));
       const families = await call('GET', '/staff/evacuation-families', h);
       assert.equal(families.statusCode, 200, families.body);
-      assert.ok(families.json().items.some((b: { aggregate: { id: string } }) => b.aggregate.id === f.aggregateId), `${who} sees the family the roster prints`);
+      assert.ok(
+        families.json().items.some((b: { aggregate: { id: string } }) => b.aggregate.id === f.aggregateId),
+        `${who} sees the family the roster prints`,
+      );
       const centres = await call('GET', '/staff/evacuee-profiling/centres', h);
       assert.equal(centres.statusCode, 200, centres.body);
       const row = centres.json().items.find((c: { centre_id: string }) => c.centre_id === f.id);
@@ -62,7 +71,11 @@ describe('BE-22: the MDRRMO prints the evacuee roster (owner, 18 Nov 2026)', () 
       const file = await app.inject({ method: 'GET', url: `/api/v1/staff/evacuee-profiling/centres/${f.id}/export`, headers: h });
       assert.equal(file.statusCode, 200, file.body);
       // No write: registering a family is refused.
-      const reg = await call('POST', '/staff/evacuation-families', h, { client_uuid: randomUUID(), family_id: f.familyId, office_id: mdrrmo.id });
+      const reg = await call('POST', '/staff/evacuation-families', h, {
+        client_uuid: randomUUID(),
+        family_id: f.familyId,
+        office_id: mdrrmo.id,
+      });
       assert.equal(reg.statusCode, 403, reg.body);
     }
   });
@@ -79,7 +92,8 @@ describe('BE-22: the MDRRMO prints the evacuee roster (owner, 18 Nov 2026)', () 
       delete items['Evacuee monitoring'];
       await store.repo(C.staffGrants).update(row.id, { subs: row.subs.filter((s) => s !== 'evacuee-monitoring'), items });
       const acl = await store.repo(C.evacuationAccess).findOne({ person_id: id });
-      if (acl) await store.repo(C.evacuationAccess).update(acl.id, { office_ids: [], receiving_centre_ids: id === 'mdrrmo1' ? [centre] : [] });
+      if (acl)
+        await store.repo(C.evacuationAccess).update(acl.id, { office_ids: [], receiving_centre_ids: id === 'mdrrmo1' ? [centre] : [] });
     }
     const setting = (await store.repo(C.systemSettings).findOne({ key: rulingSetting(RULING) }))!;
     assert.ok(setting, 'the boot ran it already');
@@ -93,11 +107,21 @@ describe('BE-22: the MDRRMO prints the evacuee roster (owner, 18 Nov 2026)', () 
       const g = (await store.repo(C.staffGrants).findOne({ staff_id: p.id, tab: 'sakuna' }))!;
       // Added sub functions go after the stored ones (mergeGrant), so compare them as a set.
       const role = roleByKey(p.role_key!)!.grant['sakuna']!;
-      assert.deepEqual({ subs: [...g.subs].sort(), items: g.items }, { subs: [...role.subs].sort(), items: role.items }, `${id} holds the role's Sakuna access again`);
+      assert.deepEqual(
+        { subs: [...g.subs].sort(), items: g.items },
+        { subs: [...role.subs].sort(), items: role.items },
+        `${id} holds the role's Sakuna access again`,
+      );
       assert.deepEqual((await store.repo(C.evacuationAccess).findOne({ person_id: id }))!.office_ids, [mdrrmo.id]);
     }
-    assert.deepEqual((await store.repo(C.evacuationAccess).findOne({ person_id: 'mdrrmo1' }))!.receiving_centre_ids, [centre], 'receiving centres untouched');
-    const audits = (await store.repo(C.auditLog).all()).filter((a) => a.actor_name === 'system' && a.action === 'evacuation.office_access.ruling').map((a) => a.entity_id);
+    assert.deepEqual(
+      (await store.repo(C.evacuationAccess).findOne({ person_id: 'mdrrmo1' }))!.receiving_centre_ids,
+      [centre],
+      'receiving centres untouched',
+    );
+    const audits = (await store.repo(C.auditLog).all())
+      .filter((a) => a.actor_name === 'system' && a.action === 'evacuation.office_access.ruling')
+      .map((a) => a.entity_id);
     assert.ok(audits.includes('mdrrmo-head') && audits.includes('mdrrmo1'));
     // Once per environment.
     assert.ok((await applyRoleRulings(store, clock)).every((r) => r === null));
@@ -106,7 +130,9 @@ describe('BE-22: the MDRRMO prints the evacuee roster (owner, 18 Nov 2026)', () 
 
 describe('BE-22: a problem report closes before anyone replied, with the note as the answer (owner, 18 Nov 2026)', () => {
   let app: FastifyInstance;
-  beforeEach(async () => { app = await buildDemoApp({}, { clock: new ManualClock('2026-11-18T01:00:00.000Z') }); });
+  beforeEach(async () => {
+    app = await buildDemoApp({}, { clock: new ManualClock('2026-11-18T01:00:00.000Z') });
+  });
   afterEach(() => app.close());
 
   it('the MIO closes a new report with a note; without one it is refused naming the field; the resident reads the note', async () => {
@@ -114,7 +140,12 @@ describe('BE-22: a problem report closes before anyone replied, with the note as
     const nicanor = bearer(await signIn(app, NICANOR));
     const mio = bearer(await signIn(app, staff('mio1')));
     const viewer = bearer(await signIn(app, staff('viewer')));
-    const r = await call('POST', '/citizen/problem-reports', nicanor, { client_uuid: randomUUID(), category: 'App issue', screen: null, text: 'Sample: the same problem I reported yesterday.' });
+    const r = await call('POST', '/citizen/problem-reports', nicanor, {
+      client_uuid: randomUUID(),
+      category: 'App issue',
+      screen: null,
+      text: 'Sample: the same problem I reported yesterday.',
+    });
     assert.equal(r.statusCode, 201, r.body);
     const id = r.json().id as string;
     for (const body of [undefined, {}, { note: '   ' }]) {
@@ -122,16 +153,37 @@ describe('BE-22: a problem report closes before anyone replied, with the note as
       assert.equal(e.code, 'VALIDATION_FAILED', JSON.stringify(body));
       assert.equal(e.details[0].path, '/note');
     }
-    assert.equal((await call('POST', `/staff/problem-reports/${id}/close`, mio, { note: 'x' })).json().error.code, 'VALIDATION_FAILED', 'at least 5 characters');
-    assert.equal((await call('POST', `/staff/problem-reports/${id}/close`, viewer, { note: 'Not mine to close.' })).statusCode, 403, 'Close is still needed');
-    const c = await call('POST', `/staff/problem-reports/${id}/close`, mio, { note: 'This is the same as your report PR-sample; we are fixing it there.' });
+    assert.equal(
+      (await call('POST', `/staff/problem-reports/${id}/close`, mio, { note: 'x' })).json().error.code,
+      'VALIDATION_FAILED',
+      'at least 5 characters',
+    );
+    assert.equal(
+      (await call('POST', `/staff/problem-reports/${id}/close`, viewer, { note: 'Not mine to close.' })).statusCode,
+      403,
+      'Close is still needed',
+    );
+    const c = await call('POST', `/staff/problem-reports/${id}/close`, mio, {
+      note: 'This is the same as your report PR-sample; we are fixing it there.',
+    });
     assert.equal(c.statusCode, 200, c.body);
-    assert.deepEqual([c.json().status, c.json().replies.length, c.json().closing_note], ['Closed', 0, 'This is the same as your report PR-sample; we are fixing it there.']);
+    assert.deepEqual(
+      [c.json().status, c.json().replies.length, c.json().closing_note],
+      ['Closed', 0, 'This is the same as your report PR-sample; we are fixing it there.'],
+    );
     await app.deps.background.drain();
     const mine = (await call('GET', '/citizen/problem-reports', nicanor)).json().items.find((x: { id: string }) => x.id === id);
-    assert.deepEqual([mine.status_label, mine.replies.length, mine.closing_note], ['Completed', 0, 'This is the same as your report PR-sample; we are fixing it there.']);
-    const notice = (await call('GET', '/citizen/notifications?channel=account', nicanor)).json().items.find((n: { kind: string; data: { report_id?: string } }) => n.kind === 'support.closed' && n.data.report_id === id);
+    assert.deepEqual(
+      [mine.status_label, mine.replies.length, mine.closing_note],
+      ['Completed', 0, 'This is the same as your report PR-sample; we are fixing it there.'],
+    );
+    const notice = (await call('GET', '/citizen/notifications?channel=account', nicanor))
+      .json()
+      .items.find((n: { kind: string; data: { report_id?: string } }) => n.kind === 'support.closed' && n.data.report_id === id);
     assert.match(notice.body, /same as your report/);
-    assert.equal((await call('POST', `/staff/problem-reports/${id}/close`, mio, { note: 'Again, please.' })).json().error.code, 'INVALID_TRANSITION');
+    assert.equal(
+      (await call('POST', `/staff/problem-reports/${id}/close`, mio, { note: 'Again, please.' })).json().error.code,
+      'INVALID_TRANSITION',
+    );
   });
 });

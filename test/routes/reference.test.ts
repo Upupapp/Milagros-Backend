@@ -6,6 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import fixture from '../fixtures/app-status-labels.json' with { type: 'json' };
 import { buildTestApp } from '../helpers.ts';
+import { ManualClock } from '../../src/ports/clock.ts';
 import { barangayId } from '../../src/modules/reference/barangay-ref.ts';
 
 describe('reference routes', () => {
@@ -71,14 +72,16 @@ describe('file adapter through the app', () => {
   after(() => rmSync(dir, { recursive: true, force: true }));
 
   it('reference data and sequences survive a dev restart; reseeding on boot is idempotent', async () => {
-    const a = await buildTestApp({ DATA_ADAPTER: 'file', DATA_DIR: dir });
-    assert.equal(await a.deps.refs.next('DR'), 'DR-' + new Date(Date.now() + 8 * 3600e3).getUTCFullYear() + '-0001');
+    // One fixed clock for both boots: on the real clock a run across New Year (Manila) would restart the sequence.
+    const clock = new ManualClock('2026-10-04T01:00:00Z');
+    const a = await buildTestApp({ DATA_ADAPTER: 'file', DATA_DIR: dir }, { clock });
+    assert.equal(await a.deps.refs.next('DR'), 'DOK-2026-0001');
     await a.close();
 
-    const b = await buildTestApp({ DATA_ADAPTER: 'file', DATA_DIR: dir });
+    const b = await buildTestApp({ DATA_ADAPTER: 'file', DATA_DIR: dir }, { clock });
     const res = await b.inject({ method: 'GET', url: '/api/v1/barangays' });
     assert.equal(res.json().items.length, 27, 'no duplicates after a second boot');
-    assert.match(await b.deps.refs.next('DR'), /-0002$/);
+    assert.equal(await b.deps.refs.next('DR'), 'DOK-2026-0002');
     const ready = (await b.inject({ method: 'GET', url: '/api/v1/health/ready' })).json();
     assert.equal(ready.adapters.data, 'file');
     assert.equal(ready.checks.data, 'ok');

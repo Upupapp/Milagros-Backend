@@ -6,7 +6,7 @@ import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
  * title or text look like test records are touched; the seeded sample posts (is_sample) never are. Each removal leaves
  * one system audit row with what was removed. Used by scripts/demo-cleanup.ts (with --dry-run to list only).
  */
-export const TEST_PATTERNS: Array<{ why: string; re: RegExp }> = [
+const TEST_PATTERNS: Array<{ why: string; re: RegExp }> = [
   { why: 'starts with "TEST"', re: /^\s*\[?test\b/i },
   { why: 'mentions "side-by-side"', re: /side[\s-]by[\s-]side/i },
   { why: 'mentions "QA"', re: /\bQA\d*\b/ },
@@ -18,7 +18,14 @@ const why = (...texts: Array<string | null | undefined>) => {
   return null;
 };
 
-export interface CleanupItem { kind: 'post' | 'comment'; id: string; text: string; reason: string; post_id: string | null; comments?: number }
+interface CleanupItem {
+  kind: 'post' | 'comment';
+  id: string;
+  text: string;
+  reason: string;
+  post_id: string | null;
+  comments?: number;
+}
 
 /** What would be removed: test-looking posts (not samples) and test-looking comments on the posts that stay. */
 export async function findTestRecords(tx: RepositoryFactory): Promise<CleanupItem[]> {
@@ -42,15 +49,37 @@ export async function findTestRecords(tx: RepositoryFactory): Promise<CleanupIte
 
 async function audit(tx: RepositoryFactory, action: string, entity: string, id: string, before: unknown, actor: string) {
   await tx.repo(C.auditLog).insert({
-    actor_user_id: null, actor_person_id: null, actor_name: actor, viewing_as_person_id: null, viewing_as_name: null,
-    action, entity, entity_id: id, before, after: null, request_id: null, ip: null,
+    actor_user_id: null,
+    actor_person_id: null,
+    actor_name: actor,
+    viewing_as_person_id: null,
+    viewing_as_name: null,
+    action,
+    entity,
+    entity_id: id,
+    before,
+    after: null,
+    request_id: null,
+    ip: null,
   });
 }
-const postCopy = (p: PostRow) => ({ title: p.title, kind: p.kind, status: p.status, barangay: p.barangay, created_by: p.created_by, created_at: p.created_at, published_at: p.published_at });
+const postCopy = (p: PostRow) => ({
+  title: p.title,
+  kind: p.kind,
+  status: p.status,
+  barangay: p.barangay,
+  created_by: p.created_by,
+  created_at: p.created_at,
+  published_at: p.published_at,
+});
 const commentCopy = (c: PostCommentRow) => ({ post_id: c.post_id, status: c.status, created_at: c.created_at, body_chars: c.body.length });
 
 /** Removes each item in its own unit of work: a post with its comments, likes, saves and views; or one comment. */
-export async function removeTestRecords(store: DataStore, items: CleanupItem[], actor = 'system (scripts/demo-cleanup.ts)'): Promise<number> {
+export async function removeTestRecords(
+  store: DataStore,
+  items: CleanupItem[],
+  actor = 'system (scripts/demo-cleanup.ts)',
+): Promise<number> {
   let n = 0;
   for (const item of items) {
     const done = await store.run(async (tx) => {
@@ -63,7 +92,13 @@ export async function removeTestRecords(store: DataStore, items: CleanupItem[], 
       }
       const p = await tx.repo(C.posts).get(item.id);
       if (!p || p.is_sample) return false;
-      const children = { comments: await tx.repo(C.postComments).all({ post_id: p.id }), likes: await tx.repo(C.postLikes).all({ post_id: p.id }), saves: await tx.repo(C.postSaves).all({ post_id: p.id }), views: await tx.repo(C.postViews).all({ post_id: p.id }), viewers: await tx.repo(C.postViewers).all({ post_id: p.id }) };
+      const children = {
+        comments: await tx.repo(C.postComments).all({ post_id: p.id }),
+        likes: await tx.repo(C.postLikes).all({ post_id: p.id }),
+        saves: await tx.repo(C.postSaves).all({ post_id: p.id }),
+        views: await tx.repo(C.postViews).all({ post_id: p.id }),
+        viewers: await tx.repo(C.postViewers).all({ post_id: p.id }),
+      };
       for (const c of children.comments) await tx.repo(C.postComments).delete(c.id);
       for (const l of children.likes) await tx.repo(C.postLikes).delete(l.id);
       for (const s of children.saves) await tx.repo(C.postSaves).delete(s.id);
@@ -71,7 +106,18 @@ export async function removeTestRecords(store: DataStore, items: CleanupItem[], 
       for (const v of children.viewers) await tx.repo(C.postViewers).delete(v.id);
       for (const m of p.media) if (await tx.repo(C.files).get(m.file_id)) await tx.repo(C.files).update(m.file_id, { attached_to: null });
       await tx.repo(C.posts).delete(p.id);
-      await audit(tx, 'demo_cleanup.post_removed', 'post', p.id, { ...postCopy(p), reason: item.reason, removed_with_it: { comments: children.comments.length, likes: children.likes.length, saves: children.saves.length } }, actor);
+      await audit(
+        tx,
+        'demo_cleanup.post_removed',
+        'post',
+        p.id,
+        {
+          ...postCopy(p),
+          reason: item.reason,
+          removed_with_it: { comments: children.comments.length, likes: children.likes.length, saves: children.saves.length },
+        },
+        actor,
+      );
       return true;
     });
     if (done) n++;

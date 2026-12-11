@@ -15,10 +15,12 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C, type CommandCaseRow, type DamageRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { NextCursor, PageQuery } from '../../lib/http-schemas.ts';
+import { optionalPageAfterId } from '../../lib/pagination.ts';
+import { findWithin } from '../../lib/row-limits.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { can, canOpenSub } from '../access/engine.ts';
-import { subSlug } from '../access/portal/nav.ts';
+import { can } from '../access/engine.ts';
 import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
@@ -28,66 +30,120 @@ import { Sitrep, readSchedule, sitrep } from './sitrep.ts';
 import { canReadEvacueeRecords, evacueesRecorded } from './evacuee-records.ts';
 import type { Person } from '../access/portal/types.ts';
 import { disasterKey } from './key.ts';
+import { canReadDisasters, noticeDisasterStarted, opensSakuna } from './access.ts';
 
-export const MANAGE_DISASTERS = 'Manage disasters';
-const READ_SUBS = ['Reports & executive', 'Damage & needs', 'Command & response', 'Incident reports'];
-const opens = (p: Person, sub: string) => p.superAdmin || (canOpenSub(p, 'sakuna', subSlug(sub)) && can(p, 'sakuna', sub, 'View'));
-export const canReadDisasters = (p: Person) => READ_SUBS.some((s) => opens(p, s));
+const MANAGE_DISASTERS = 'Manage disasters';
+const opens = opensSakuna;
 export const canManageDisasters = (p: Person) =>
-  p.superAdmin || can(p, 'sakuna', 'Reports & executive', MANAGE_DISASTERS) || can(p, 'sakuna', 'Damage & needs', 'Consolidate assessments');
+  p.superAdmin ||
+  can(p, 'sakuna', 'Reports & executive', MANAGE_DISASTERS) ||
+  can(p, 'sakuna', 'Damage & needs', 'Consolidate assessments');
 
 const params = z.object({ id: z.uuid() });
 const bearer = [{ bearerAuth: [] }];
 const errors = errorResponses(400, 401, 403, 404, 409);
 const base = { tags: ['Sakuna'], security: bearer };
 
-export const Disaster = Event.omit({ request_hash: true, key: true }).extend({ hazard: Hazard, level: Level, state: DisasterState, ended_on: z.iso.date().nullable() });
+const Disaster = Event.omit({ request_hash: true, key: true }).extend({
+  hazard: Hazard,
+  level: Level,
+  state: DisasterState,
+  ended_on: z.iso.date().nullable(),
+});
 type DisasterOut = z.infer<typeof Disaster>;
 const Count = z.number().int();
 const Known = z.number().nullable().meta({ description: 'Sum of the records that state it; null when none do' });
 export const Figures = z.object({
-  incidents: z.object({ total: Count, open: Count, by_barangay: z.array(z.object({ barangay: z.string(), total: Count, open: Count })) }).nullable()
+  incidents: z
+    .object({ total: Count, open: Count, by_barangay: z.array(z.object({ barangay: z.string(), total: Count, open: Count })) })
+    .nullable()
     .meta({ description: 'Incident reports linked to this disaster in the barangays the person sees; null without access to incidents' }),
-  damage: z.object({
-    assessments: Count, validated: Count, families: Known, people: Known, houses_total: Known, houses_partial: Known,
-    by_barangay: z.array(z.object({ barangay: z.string(), families: Known, people: Known, houses_total: Known, houses_partial: Known })),
-  }).nullable().meta({ description: 'Damage assessments for this disaster; affected families and people come from validated assessments only' }),
+  damage: z
+    .object({
+      assessments: Count,
+      validated: Count,
+      families: Known,
+      people: Known,
+      houses_total: Known,
+      houses_partial: Known,
+      by_barangay: z.array(z.object({ barangay: z.string(), families: Known, people: Known, houses_total: Known, houses_partial: Known })),
+    })
+    .nullable()
+    .meta({ description: 'Damage assessments for this disaster; affected families and people come from validated assessments only' }),
   relief: z.object({ cycles: Count }).nullable().meta({ description: 'Relief cycles filed under this disaster' }),
-  evacuees_recorded: z.object({ families: Count, people: Count }).nullable()
-    .meta({ description: 'Evacuees on record (imported lists): families and people on the past evacuee lists imported for this disaster, never the live centre counts; null without access (municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive)' }),
+  evacuees_recorded: z.object({ families: Count, people: Count }).nullable().meta({
+    description:
+      'Evacuees on record (imported lists): families and people on the past evacuee lists imported for this disaster, never the live center counts; null without access (municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive)',
+  }),
 });
-export const Item = z.object({ disaster: Disaster, figures: Figures, sitrep: Sitrep });
-const Create = z.object({
-  client_uuid: z.uuid(), name: z.string().trim().min(1).max(200), hazard: Hazard, level: Level,
-  state: z.enum(['active', 'monitoring']), started_on: z.iso.date(), source: z.string().trim().min(1).max(1000),
-}).strict();
-const Update = z.object({
-  expected_version: z.number().int().min(1), level: Level.optional(), state: DisasterState.optional(), ended_on: z.iso.date().nullable().optional(),
-}).strict();
+const Item = z.object({ disaster: Disaster, figures: Figures, sitrep: Sitrep });
+const Create = z
+  .object({
+    client_uuid: z.uuid(),
+    name: z.string().trim().min(1).max(200),
+    hazard: Hazard,
+    level: Level,
+    state: z.enum(['active', 'monitoring']),
+    started_on: z.iso.date(),
+    source: z
+      .string()
+      .trim()
+      .max(1000)
+      .nullable()
+      .optional()
+      .meta({ description: 'Optional (owner, 23 Nov 2026). Omitted, null or blank is stored as null' }),
+  })
+  .strict();
+const Update = z
+  .object({
+    expected_version: z.number().int().min(1),
+    level: Level.optional(),
+    state: DisasterState.optional(),
+    ended_on: z.iso.date().nullable().optional(),
+  })
+  .strict();
 
 /** A stored event as a disaster; an event from before step 2 is an active "other" with no signal. */
 export function asDisaster(e: z.infer<typeof Event>): DisasterOut {
   const { request_hash: _h, key: _k, ...rest } = e;
-  void _h; void _k;
+  void _h;
+  void _k;
   return { ...rest, hazard: e.hazard ?? 'other', level: e.level ?? 'none', state: e.state ?? 'active', ended_on: e.ended_on ?? null };
 }
 
 const sumOf = (vals: (number | null)[]) => (vals.every((v) => v === null) ? null : vals.reduce<number>((a, v) => a + (v ?? 0), 0));
 const current = (r: DamageRow) => r.status === 'validated' && r.validated_revision === r.content_revision;
 
-/** The figures one person may see for one disaster: counts only, in their barangays. */
+/**
+ * The figures one person may see for one disaster: counts only, in their barangays. Counted in the database (round 2,
+ * item 8): incidents by barangay and phase, relief cycles and evacuee families are grouped counts, so a disaster with
+ * thousands of reports is counted in full without loading them.
+ */
 export async function figures(person: Person, tx: RepositoryFactory, eventId: string): Promise<z.infer<typeof Figures>> {
   let incidents: z.infer<typeof Figures>['incidents'] = null;
   if (opens(person, 'Incident reports') || opens(person, 'Command & response')) {
-    const rows = scopeList(person, 'sakuna', await tx.repo(C.commandCases).find({ where: { event_id: eventId } }), (r: CommandCaseRow) => r.barangay);
-    const isOpen = (r: CommandCaseRow) => r.phase !== 'closed' && r.phase !== 'legacy_closed';
-    const by = new Map<string, { total: number; open: number }>();
-    for (const r of rows) { const b = by.get(r.barangay) ?? { total: 0, open: 0 }; b.total++; if (isOpen(r)) b.open++; by.set(r.barangay, b); }
-    incidents = { total: rows.length, open: rows.filter(isOpen).length, by_barangay: [...by].map(([barangay, v]) => ({ barangay, ...v })).sort((a, b) => b.total - a.total || a.barangay.localeCompare(b.barangay)) };
+    const cases = tx.repo(C.commandCases);
+    const total = await cases.countBy('barangay', { where: { event_id: eventId } });
+    const closed = await cases.countBy('barangay', { where: { event_id: eventId }, in: { phase: CLOSED_PHASES } });
+    const by = scopeList(person, 'sakuna', Object.keys(total), (b) => b).map((barangay) => ({
+      barangay,
+      total: total[barangay]!,
+      open: total[barangay]! - (closed[barangay] ?? 0),
+    }));
+    incidents = {
+      total: by.reduce((n, b) => n + b.total, 0),
+      open: by.reduce((n, b) => n + b.open, 0),
+      by_barangay: by.sort((a, b) => b.total - a.total || a.barangay.localeCompare(b.barangay)),
+    };
   }
   let damage: z.infer<typeof Figures>['damage'] = null;
   if (opens(person, 'Damage & needs')) {
-    let rows = scopeList(person, 'sakuna', await tx.repo(C.damageAssessments).find({ where: { event_id: eventId } }), (r: DamageRow) => r.barangay);
+    let rows = scopeList(
+      person,
+      'sakuna',
+      await tx.repo(C.damageAssessments).find({ where: { event_id: eventId } }),
+      (r: DamageRow) => r.barangay,
+    );
     if (!person.superAdmin) {
       const acl = await tx.repo(C.damageAccess).findOne({ person_id: person.id });
       rows = rows.filter((r) => (acl?.office_ids ?? []).includes(r.office_id));
@@ -96,92 +152,193 @@ export async function figures(person: Person, tx: RepositoryFactory, eventId: st
     const by = new Map<string, DamageRow[]>();
     for (const r of valid) by.set(r.barangay, [...(by.get(r.barangay) ?? []), r]);
     damage = {
-      assessments: rows.length, validated: valid.length,
-      families: sumOf(valid.map((r) => r.data.families)), people: sumOf(valid.map((r) => r.data.people)),
-      houses_total: sumOf(valid.map((r) => r.data.houses_total)), houses_partial: sumOf(valid.map((r) => r.data.houses_partial)),
-      by_barangay: [...by].map(([barangay, rs]) => ({ barangay, families: sumOf(rs.map((r) => r.data.families)), people: sumOf(rs.map((r) => r.data.people)), houses_total: sumOf(rs.map((r) => r.data.houses_total)), houses_partial: sumOf(rs.map((r) => r.data.houses_partial)) }))
+      assessments: rows.length,
+      validated: valid.length,
+      families: sumOf(valid.map((r) => r.data.families)),
+      people: sumOf(valid.map((r) => r.data.people)),
+      houses_total: sumOf(valid.map((r) => r.data.houses_total)),
+      houses_partial: sumOf(valid.map((r) => r.data.houses_partial)),
+      by_barangay: [...by]
+        .map(([barangay, rs]) => ({
+          barangay,
+          families: sumOf(rs.map((r) => r.data.families)),
+          people: sumOf(rs.map((r) => r.data.people)),
+          houses_total: sumOf(rs.map((r) => r.data.houses_total)),
+          houses_partial: sumOf(rs.map((r) => r.data.houses_partial)),
+        }))
         .sort((a, b) => (b.families ?? -1) - (a.families ?? -1) || a.barangay.localeCompare(b.barangay)),
     };
   }
   let relief: z.infer<typeof Figures>['relief'] = null;
-  if (opens(person, 'Relief & logistics')) relief = { cycles: (await tx.repo(C.reliefCycles).find({ where: { event_id: eventId } })).length };
+  if (opens(person, 'Relief & logistics')) relief = { cycles: await tx.repo(C.reliefCycles).count({ event_id: eventId }) };
   const evacuees = canReadEvacueeRecords(person) ? await evacueesRecorded(tx, eventId) : null;
   return { incidents, damage, relief, evacuees_recorded: evacuees };
 }
 
 async function reader(req: FastifyRequest) {
   const ctx = await requireStaff(req);
-  if (!canReadDisasters(ctx.person)) throw new AppError(403, 'NO_ACCESS', 'You need access to Reports & executive, Damage & needs or Incident reports to see disasters');
+  if (!canReadDisasters(ctx.person))
+    throw new AppError(403, 'NO_ACCESS', 'You need access to Reports & executive, Damage & needs or Incident reports to see disasters');
   return ctx;
 }
 async function manager(req: FastifyRequest) {
   const ctx = await requireStaff(req);
-  if (!canManageDisasters(ctx.person)) throw new AppError(403, 'NO_ACCESS', 'You need the Manage disasters permission on Reports & executive to start or change a disaster');
-  if (!ctx.person.superAdmin && ctx.person.scope !== 'lgu') throw new AppError(403, 'MUNICIPAL_REVIEW_REQUIRED', 'Only staff who cover the whole municipality can start or change a disaster');
+  if (!canManageDisasters(ctx.person))
+    throw new AppError(403, 'NO_ACCESS', 'You need the Manage disasters permission on Reports & executive to start or change a disaster');
+  if (!ctx.person.superAdmin && ctx.person.scope !== 'lgu')
+    throw new AppError(403, 'MUNICIPAL_REVIEW_REQUIRED', 'Only staff who cover the whole municipality can start or change a disaster');
   return ctx;
 }
 const order = { active: 0, monitoring: 1, completed: 2 } as const;
+const CLOSED_PHASES: CommandCaseRow['phase'][] = ['closed', 'legacy_closed'];
+/**
+ * Disasters the list reads before it refuses with 409 TOO_MANY_RECORDS (round 2, item 8). It used to read the first 500
+ * and drop the rest without a word. Every disaster is listed now; `limit`/`cursor` page it, and only the page's
+ * disasters have their figures counted.
+ */
+const DISASTERS_MAX = 5000;
 /** One disaster per name and start date (the damage_events `key`). */
 
 export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store, clock } = app.deps;
 
-  app.get('/staff/disasters', {
-    preHandler: staffGuard({ tab: 'sakuna' }), schema: { ...base, operationId: 'listDisasters', summary: 'Disasters with the figures the person may see: active first, then monitoring, then completed; newest first within each', response: { 200: z.object({ items: z.array(Item) }), ...errors } },
-  }, async (req) => {
-    const ctx = await reader(req);
-    const rows = (await store.repo(C.damageEvents).find({ limit: 500 })).map(asDisaster)
-      .sort((a, b) => order[a.state] - order[b.state] || b.started_on.localeCompare(a.started_on) || b.created_at.localeCompare(a.created_at));
-    const schedule = await readSchedule(store), now = clock.now();
-    return { items: await Promise.all(rows.map(async (d) => ({ disaster: d, figures: await figures(ctx.person, store, d.id), sitrep: await sitrep(ctx.person, store, d, schedule, now) }))) };
-  });
+  app.get(
+    '/staff/disasters',
+    {
+      preHandler: staffGuard({ tab: 'sakuna' }),
+      schema: {
+        ...base,
+        operationId: 'listDisasters',
+        summary: 'Disasters with the figures the person may see: active first, then monitoring, then completed; newest first within each',
+        description:
+          'Every disaster (round 2, 23 Nov 2026: never the first 500 only). Without `limit` or `cursor` the whole list comes back as before; with them it is paged in the same order and `next_cursor` leads on. Past 5,000 disasters: 409 TOO_MANY_RECORDS.',
+        querystring: z.object(PageQuery),
+        response: { 200: z.object({ items: z.array(Item), next_cursor: NextCursor }), ...errors },
+      },
+    },
+    async (req) =>
+      store.read(async (tx) => {
+        const ctx = await reader(req);
+        const rows = (await findWithin(tx.repo(C.damageEvents), {}, DISASTERS_MAX, 'disasters'))
+          .map(asDisaster)
+          .sort(
+            (a, b) =>
+              order[a.state] - order[b.state] ||
+              b.started_on.localeCompare(a.started_on) ||
+              b.created_at.localeCompare(a.created_at) ||
+              a.id.localeCompare(b.id),
+          );
+        const page = optionalPageAfterId(rows, req.query.cursor, req.query.limit);
+        const schedule = await readSchedule(tx),
+          now = clock.now();
+        const items = await Promise.all(
+          page.items.map(async (d) => ({
+            disaster: d,
+            figures: await figures(ctx.person, tx, d.id),
+            sitrep: await sitrep(ctx.person, tx, d, schedule, now),
+          })),
+        );
+        return { items, next_cursor: page.next_cursor };
+      }),
+  );
 
-  app.get('/staff/disasters/:id', {
-    preHandler: staffGuard({ tab: 'sakuna' }), schema: { ...base, operationId: 'getDisaster', summary: 'One disaster and the figures the person may see', params, response: { 200: Item, ...errors } },
-  }, async (req) => {
-    const ctx = await reader(req);
-    const d = asDisaster(await store.repo(C.damageEvents).require(req.params.id));
-    return { disaster: d, figures: await figures(ctx.person, store, d.id), sitrep: await sitrep(ctx.person, store, d, await readSchedule(store), clock.now()) };
-  });
+  app.get(
+    '/staff/disasters/:id',
+    {
+      preHandler: staffGuard({ tab: 'sakuna' }),
+      schema: {
+        ...base,
+        operationId: 'getDisaster',
+        summary: 'One disaster and the figures the person may see',
+        params,
+        response: { 200: Item, ...errors },
+      },
+    },
+    async (req) => {
+      const ctx = await reader(req);
+      const d = asDisaster(await store.repo(C.damageEvents).require(req.params.id));
+      return {
+        disaster: d,
+        figures: await figures(ctx.person, store, d.id),
+        sitrep: await sitrep(ctx.person, store, d, await readSchedule(store), clock.now()),
+      };
+    },
+  );
 
-  app.post('/staff/disasters', {
-    preHandler: staffGuard({ tab: 'sakuna' }), schema: { ...base, operationId: 'createDisaster', summary: 'Start a disaster record (one per name and start date)', body: Create, response: { 201: Disaster, ...errors } },
-  }, async (req, reply) => {
-    const result = await store.run(async (tx) => {
-      const ctx = await manager(req);
-      const b = req.body; const digest = hash({ ...b, acting_person_id: ctx.person.id });
-      const old = await tx.repo(C.damageEvents).findOne({ client_uuid: b.client_uuid });
-      if (old) {
-        if (old.request_hash !== digest) throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This disaster was already sent with different details. Start again from the page.');
-        markNoChange(req); return asDisaster(old);
-      }
-      if (b.started_on > manilaDate(clock.now())) throw new AppError(400, 'INVALID_EVENT_DATE', 'A disaster can’t start in the future');
-      const key = disasterKey(b.name, b.started_on);
-      if (await tx.repo(C.damageEvents).findOne({ key })) throw new AppError(409, 'EVENT_ALREADY_EXISTS', 'A disaster with this name and start date already exists. Open that one.');
-      const saved = await tx.repo(C.damageEvents).insert({ ...b, key, request_hash: digest, ended_on: null });
-      await appendAudit(tx, req, { action: 'disaster.create', entity: 'damage_event', entity_id: saved.id, after: saved });
-      return asDisaster(saved);
-    });
-    return reply.code(201).send(result);
-  });
+  app.post(
+    '/staff/disasters',
+    {
+      preHandler: staffGuard({ tab: 'sakuna' }),
+      schema: {
+        ...base,
+        operationId: 'createDisaster',
+        summary: 'Start a disaster record (one per name and start date)',
+        body: Create,
+        response: { 201: Disaster, ...errors },
+      },
+    },
+    async (req, reply) => {
+      const result = await store.run(async (tx) => {
+        const ctx = await manager(req);
+        const b = req.body;
+        const digest = hash({ ...b, acting_person_id: ctx.person.id });
+        const old = await tx.repo(C.damageEvents).findOne({ client_uuid: b.client_uuid });
+        if (old) {
+          if (old.request_hash !== digest)
+            throw new AppError(
+              409,
+              'IDEMPOTENCY_CONFLICT',
+              'This disaster was already sent with different details. Start again from the page.',
+            );
+          markNoChange(req);
+          return asDisaster(old);
+        }
+        if (b.started_on > manilaDate(clock.now())) throw new AppError(400, 'INVALID_EVENT_DATE', 'A disaster can’t start in the future');
+        const key = disasterKey(b.name, b.started_on);
+        if (await tx.repo(C.damageEvents).findOne({ key }))
+          throw new AppError(409, 'EVENT_ALREADY_EXISTS', 'A disaster with this name and start date already exists. Open that one.');
+        const saved = await tx.repo(C.damageEvents).insert({ ...b, source: b.source || null, key, request_hash: digest, ended_on: null });
+        await appendAudit(tx, req, { action: 'disaster.create', entity: 'damage_event', entity_id: saved.id, after: saved });
+        await noticeDisasterStarted(tx, saved, { user_id: ctx.user.id, role: ctx.actor.role });
+        return asDisaster(saved);
+      });
+      return reply.code(201).send(result);
+    },
+  );
 
-  app.patch('/staff/disasters/:id', {
-    preHandler: staffGuard({ tab: 'sakuna' }), schema: { ...base, operationId: 'updateDisaster', summary: 'Change a disaster’s signal level or state; completing it records the end date (today if none is given)', params, body: Update, response: { 200: Disaster, ...errors } },
-  }, (req) => store.run(async (tx) => {
-    await manager(req);
-    const old = await tx.repo(C.damageEvents).require(req.params.id);
-    assertVersion('damage_event', old, req.body.expected_version);
-    const was = asDisaster(old);
-    const state = req.body.state ?? was.state;
-    const level = req.body.level ?? was.level;
-    let ended = req.body.ended_on !== undefined ? req.body.ended_on : was.ended_on;
-    if (state === 'completed') ended ??= manilaDate(clock.now());
-    else ended = null;
-    if (ended && ended < was.started_on) throw new AppError(400, 'INVALID_END_DATE', 'A disaster can’t end before it started');
-    if (ended && ended > manilaDate(clock.now())) throw new AppError(400, 'INVALID_END_DATE', 'A disaster can’t end in the future');
-    if (state === was.state && level === was.level && ended === was.ended_on && old.state !== undefined) { markNoChange(req); return was; }
-    const saved = await tx.repo(C.damageEvents).update(old.id, { hazard: was.hazard, level, state, ended_on: ended }, old.version);
-    await appendAudit(tx, req, { action: 'disaster.update', entity: 'damage_event', entity_id: saved.id, before: old, after: saved });
-    return asDisaster(saved);
-  }));
+  app.patch(
+    '/staff/disasters/:id',
+    {
+      preHandler: staffGuard({ tab: 'sakuna' }),
+      schema: {
+        ...base,
+        operationId: 'updateDisaster',
+        summary: 'Change a disaster’s signal level or state; completing it records the end date (today if none is given)',
+        params,
+        body: Update,
+        response: { 200: Disaster, ...errors },
+      },
+    },
+    (req) =>
+      store.run(async (tx) => {
+        await manager(req);
+        const old = await tx.repo(C.damageEvents).require(req.params.id);
+        assertVersion('damage_event', old, req.body.expected_version);
+        const was = asDisaster(old);
+        const state = req.body.state ?? was.state;
+        const level = req.body.level ?? was.level;
+        let ended = req.body.ended_on !== undefined ? req.body.ended_on : was.ended_on;
+        if (state === 'completed') ended ??= manilaDate(clock.now());
+        else ended = null;
+        if (ended && ended < was.started_on) throw new AppError(400, 'INVALID_END_DATE', 'A disaster can’t end before it started');
+        if (ended && ended > manilaDate(clock.now())) throw new AppError(400, 'INVALID_END_DATE', 'A disaster can’t end in the future');
+        if (state === was.state && level === was.level && ended === was.ended_on && old.state !== undefined) {
+          markNoChange(req);
+          return was;
+        }
+        const saved = await tx.repo(C.damageEvents).update(old.id, { hazard: was.hazard, level, state, ended_on: ended }, old.version);
+        await appendAudit(tx, req, { action: 'disaster.update', entity: 'damage_event', entity_id: saved.id, before: old, after: saved });
+        return asDisaster(saved);
+      }),
+  );
 };

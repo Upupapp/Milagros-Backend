@@ -15,7 +15,7 @@ export const TAB = 'residents';
 export const SUB = 'Barangay updates';
 export const SUBMIT = 'Submit barangay updates';
 export const APPROVE_VITAL = 'Approve births and deaths';
-export const APPROVE_MOVES = 'Approve moves';
+const APPROVE_MOVES = 'Approve moves';
 export const guard = { tab: TAB, sub: SUB, item: SUB, action: 'View' } as const;
 
 /** The action that decides an update of this kind: births and deaths go to the Civil Registrar, moves to the MPDC. */
@@ -24,7 +24,11 @@ export const canSubmit = (p: Person) => can(p, TAB, SUB, SUBMIT);
 export const canDecideKind = (p: Person, kind: BarangayUpdateKind) => can(p, TAB, SUB, decidingAction(kind));
 
 /** The update, for someone who may open Barangay updates and whose barangays include it. */
-export async function readable(req: FastifyRequest, tx: RepositoryFactory, id: string): Promise<{ ctx: Awaited<ReturnType<typeof requireStaff>>; row: BarangayUpdateRow }> {
+export async function readable(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  id: string,
+): Promise<{ ctx: Awaited<ReturnType<typeof requireStaff>>; row: BarangayUpdateRow }> {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, SUB);
   assertCan(ctx.person, TAB, SUB, 'View');

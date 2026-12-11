@@ -21,7 +21,8 @@ const repos: Record<Client, { path: string; present: boolean; name: string }> = 
   admin: { path: ADMIN_REPO, present: adminPresent(), name: 'Upupapp/Milagros-Admin-Portal' },
   mobile: { path: MOBILE_REPO, present: mobilePresent(), name: 'Upupapp/Milagros-Mobile' },
 };
-const git = (repo: string, ...args: string[]) => execFileSync('git', ['--no-optional-locks', '-C', repo, ...args], { encoding: 'utf8' }).trim();
+const git = (repo: string, ...args: string[]) =>
+  execFileSync('git', ['--no-optional-locks', '-C', repo, ...args], { encoding: 'utf8' }).trim();
 const lines = (s: string) => s.split('\n').filter(Boolean);
 
 const problems: string[] = [];
@@ -32,7 +33,8 @@ if (problems.length === 0) {
   for (const c of CHECKS) {
     const repo = repos[c.client].path;
     if (git(repo, 'status', '--porcelain', '--', c.source)) problems.push(`${c.client} ${c.source} has uncommitted changes`);
-    if (c.ours() !== c.theirs(readFileSync(resolve(repo, c.source), 'utf8'))) problems.push(`${c.id}: the vendored copy differs from ${c.client} ${c.source}; re-vendor it first`);
+    if (c.ours() !== c.theirs(readFileSync(resolve(repo, c.source), 'utf8')))
+      problems.push(`${c.id}: the vendored copy differs from ${c.client} ${c.source}; re-vendor it first`);
   }
 }
 if (problems.length) {
@@ -54,7 +56,9 @@ function describeHead(client: Client): Snapshot['clients'][Client] {
   if (!branch) warnings.push(`${client}: HEAD is detached, so the recorded commit is on no named branch`);
   const localOnly = lines(git(repo, 'rev-list', 'HEAD', '--not', '--remotes'));
   if (localOnly.length) {
-    warnings.push(`${client}: HEAD has ${localOnly.length} commit(s) on no remote-tracking branch (as of the last fetch); the recorded commit may exist only on this machine`);
+    warnings.push(
+      `${client}: HEAD has ${localOnly.length} commit(s) on no remote-tracking branch (as of the last fetch); the recorded commit may exist only on this machine`,
+    );
     const sources = CHECKS.filter((c) => c.client === client).map((c) => c.source);
     for (const t of lines(git(repo, 'log', '--format=%h %s', 'HEAD', '--not', '--remotes', '--', ...sources))) {
       warnings.push(`${client}:   local-only commit touching a vendored file: ${t}`);
@@ -70,4 +74,6 @@ const snapshot: Snapshot = {
 };
 writeFileSync(SNAPSHOT_URL, JSON.stringify(snapshot, null, 2) + '\n');
 for (const w of warnings) console.warn(`WARNING ${w}`);
-console.log(`client-parity snapshot: portal ${snapshot.clients.admin.commit.slice(0, 7)}, mobile ${snapshot.clients.mobile.commit.slice(0, 7)}, ${CHECKS.length} files${warnings.length ? ` (${warnings.length} warning(s) above)` : ''}`);
+console.log(
+  `client-parity snapshot: portal ${snapshot.clients.admin.commit.slice(0, 7)}, mobile ${snapshot.clients.mobile.commit.slice(0, 7)}, ${CHECKS.length} files${warnings.length ? ` (${warnings.length} warning(s) above)` : ''}`,
+);

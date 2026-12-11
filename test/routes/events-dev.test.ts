@@ -7,8 +7,15 @@ import { ManualClock } from '../../src/ports/clock.ts';
 import { PERLITA, bearer, buildDemoApp, buildTestApp, multipart, signIn } from '../helpers.ts';
 
 const reg = {
-  first_name: 'Juana', last_name: 'Dela Prueba', birthdate: '1995-03-12', sex: 'Female', mobile: '09175550199',
-  email: 'juana.events@example.com', barangay: 'Tawad', password: 'correct-horse', terms_accepted: true,
+  first_name: 'Juana',
+  last_name: 'Dela Prueba',
+  birthdate: '1995-03-12',
+  sex: 'Female',
+  mobile: '09175550199',
+  email: 'juana.events@example.com',
+  barangay: 'Tawad',
+  password: 'Correct-Horse1',
+  terms_accepted: true,
 };
 
 describe('domain events → mock notifications (Sprint 7)', () => {
@@ -23,10 +30,16 @@ describe('domain events → mock notifications (Sprint 7)', () => {
     const r = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', payload: reg });
     assert.equal(r.statusCode, 201, r.body);
     const token = r.json().token;
-    await app.inject({ method: 'POST', url: '/api/v1/devices', headers: bearer(token), payload: { push_token: 'fcm-juana-1', platform: 'android' } });
+    await app.inject({
+      method: 'POST',
+      url: '/api/v1/devices',
+      headers: bearer(token),
+      payload: { push_token: 'fcm-juana-1', platform: 'android' },
+    });
     const ev = await app.deps.store.repo(C.outboxEvents).all({ type: 'account.registered' });
     assert.equal(ev.length, 1);
-    const sent = (await app.inject({ method: 'GET', url: '/api/v1/dev/notifications/sent?identifier=juana.events@example.com' })).json().items;
+    const sent = (await app.inject({ method: 'GET', url: '/api/v1/dev/notifications/sent?identifier=juana.events@example.com' })).json()
+      .items;
     assert.equal(sent.length, 1);
     assert.equal(sent[0].status, 'sent');
     assert.equal(sent[0].to, 'fcm-juana-1');
@@ -63,7 +76,9 @@ describe('domain events → mock notifications (Sprint 7)', () => {
 
   it('time travel runs recurring jobs: the hourly orphan cleanup removes stale uploads', async () => {
     const h = bearer(await signIn(app, PERLITA));
-    const png = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#000' } }).png().toBuffer();
+    const png = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#000' } })
+      .png()
+      .toBuffer();
     const mp = multipart({ purpose: 'selfie' }, { data: png, contentType: 'image/png' });
     const f = (await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, ...mp.headers }, payload: mp.payload })).json();
     const res = (await app.inject({ method: 'POST', url: '/api/v1/dev/clock', payload: { advance: '3h' } })).json();
@@ -84,7 +99,12 @@ describe('dev clock and notification routes are mock-only', () => {
   it('do not exist when AUTH_PROVIDER is not mock', async () => {
     const app = await buildTestApp({ AUTH_PROVIDER: 'none' });
     try {
-      for (const [m, u] of [['GET', '/api/v1/dev/clock'], ['POST', '/api/v1/dev/clock'], ['GET', '/api/v1/dev/notifications/sent'], ['POST', '/api/v1/dev/jobs/run']] as const) {
+      for (const [m, u] of [
+        ['GET', '/api/v1/dev/clock'],
+        ['POST', '/api/v1/dev/clock'],
+        ['GET', '/api/v1/dev/notifications/sent'],
+        ['POST', '/api/v1/dev/jobs/run'],
+      ] as const) {
         assert.equal((await app.inject({ method: m, url: u, payload: m === 'POST' ? {} : undefined })).statusCode, 404, u);
       }
     } finally {

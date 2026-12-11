@@ -36,8 +36,14 @@ describe('postgres migrations', { skip: PG_SKIP }, () => {
     for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
     return dir;
   };
-  const store = (schema: string, migrations: 'check' | 'apply' | 'off') => new PgStore({ connectionString: PG_URL!, schema, migrations, max: 2 }, new ManualClock('2026-11-09T00:00:00.000Z'), new SequentialIdGen());
-  const tables = async (schema: string) => (await sql<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1 ORDER BY 1', [schema])).map((r) => r.t);
+  const store = (schema: string, migrations: 'check' | 'apply' | 'off') =>
+    new PgStore(
+      { connectionString: PG_URL!, schema, migrations, max: 2 },
+      new ManualClock('2026-11-09T00:00:00.000Z'),
+      new SequentialIdGen(),
+    );
+  const tables = async (schema: string) =>
+    (await sql<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1 ORDER BY 1', [schema])).map((r) => r.t);
   after(async () => {
     await Promise.all(pools.map((p) => p.end()));
     await dropSchemas(...schemas);
@@ -48,7 +54,10 @@ describe('postgres migrations', { skip: PG_SKIP }, () => {
     const s = fresh();
     const p = pool();
     const first = await migrate(p, s);
-    assert.deepEqual(first.applied, loadMigrations().map((m) => m.file));
+    assert.deepEqual(
+      first.applied,
+      loadMigrations().map((m) => m.file),
+    );
     const names = await tables(s);
     for (const spec of Object.values(C)) assert.ok(names.includes(spec.name), spec.name);
     assert.ok(names.includes('schema_migrations'));
@@ -67,9 +76,15 @@ describe('postgres migrations', { skip: PG_SKIP }, () => {
     const good = 'CREATE TABLE IF NOT EXISTS "alpha" (id text PRIMARY KEY);\n';
     const bad = 'CREATE TABLE "beta" (id text PRIMARY KEY);\nINSERT INTO "beta" VALUES (\'x\');\nSELECT * FROM "no_such_table";\n';
     let dir = folder({ [one]: good, '0002_two.sql': bad });
-    await assert.rejects(migrate(p, s, loadMigrations(dir)), (err: Error) => err instanceof MigrationError && /0002_two\.sql failed and was rolled back/.test(err.message));
+    await assert.rejects(
+      migrate(p, s, loadMigrations(dir)),
+      (err: Error) => err instanceof MigrationError && /0002_two\.sql failed and was rolled back/.test(err.message),
+    );
     assert.deepEqual(await tables(s), ['alpha', 'schema_migrations'], 'nothing from 0002 is left behind');
-    assert.deepEqual((await sql<{ version: number }>(`SELECT version FROM "${s}".schema_migrations`)).map((r) => r.version), [1]);
+    assert.deepEqual(
+      (await sql<{ version: number }>(`SELECT version FROM "${s}".schema_migrations`)).map((r) => r.version),
+      [1],
+    );
     dir = folder({ [one]: good, '0002_two.sql': 'CREATE TABLE "beta" (id text PRIMARY KEY);\n' });
     assert.deepEqual((await migrate(p, s, loadMigrations(dir))).applied, ['0002_two.sql']);
     assert.deepEqual(await tables(s), ['alpha', 'beta', 'schema_migrations']);
@@ -78,8 +93,14 @@ describe('postgres migrations', { skip: PG_SKIP }, () => {
   it('refuses to run when an applied migration changed or the database knows a migration the code does not', async () => {
     const s = fresh();
     const p = pool();
-    await migrate(p, s, loadMigrations(folder({ '0001_one.sql': 'CREATE TABLE "alpha" (id text);\n', '0002_two.sql': 'CREATE TABLE "beta" (id text);\n' })));
-    const edited = loadMigrations(folder({ '0001_one.sql': 'CREATE TABLE "alpha" (id text, extra text);\n', '0002_two.sql': 'CREATE TABLE "beta" (id text);\n' }));
+    await migrate(
+      p,
+      s,
+      loadMigrations(folder({ '0001_one.sql': 'CREATE TABLE "alpha" (id text);\n', '0002_two.sql': 'CREATE TABLE "beta" (id text);\n' })),
+    );
+    const edited = loadMigrations(
+      folder({ '0001_one.sql': 'CREATE TABLE "alpha" (id text, extra text);\n', '0002_two.sql': 'CREATE TABLE "beta" (id text);\n' }),
+    );
     await assert.rejects(migrate(p, s, edited), /0001_one\.sql changed after it was applied/);
     const older = loadMigrations(folder({ '0001_one.sql': 'CREATE TABLE "alpha" (id text);\n' }));
     await assert.rejects(migrate(p, s, older), /migration 2 \(two\) is applied .* unknown to this code/);
@@ -89,7 +110,10 @@ describe('postgres migrations', { skip: PG_SKIP }, () => {
   it('concurrent migrators apply each migration exactly once', async () => {
     const s = fresh();
     const results = await Promise.all([pool(), pool(), pool()].map((p) => migrate(p, s)));
-    assert.equal(results.reduce((n, r) => n + r.applied.length, 0), loadMigrations().length);
+    assert.equal(
+      results.reduce((n, r) => n + r.applied.length, 0),
+      loadMigrations().length,
+    );
     assert.equal(Number((await sql<{ n: string }>(`SELECT count(*) AS n FROM "${s}".schema_migrations`))[0]!.n), loadMigrations().length);
   });
 
@@ -147,7 +171,9 @@ describe('postgres migrations', { skip: PG_SKIP }, () => {
     const schema = fresh();
     // A schema "newer than the code": an applied migration this code does not know.
     await sql(`CREATE SCHEMA "${schema}"`);
-    await sql(`CREATE TABLE "${schema}".schema_migrations (version integer PRIMARY KEY, name text NOT NULL, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`);
+    await sql(
+      `CREATE TABLE "${schema}".schema_migrations (version integer PRIMARY KEY, name text NOT NULL, checksum text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`,
+    );
     await sql(`INSERT INTO "${schema}".schema_migrations (version, name, checksum) VALUES (9999, 'from_the_future', 'x')`);
     const res = spawnSync(process.execPath, ['--import', 'tsx', 'scripts/db-migrate.ts'], {
       env: { ...process.env, ENV_FILE: '/nonexistent', DATABASE_URL: PG_URL, DATABASE_SCHEMA: schema },

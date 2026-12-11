@@ -9,10 +9,23 @@ import { caller, staff } from '../request-helpers.ts';
 import { commandFixture } from '../command-fixtures.ts';
 
 describe('Sakuna step 6: linking an incident report to a disaster', () => {
-  let app: FastifyInstance; let call: ReturnType<typeof caller>; let sa: Record<string, string>; let eventId: string;
+  let app: FastifyInstance;
+  let call: ReturnType<typeof caller>;
+  let sa: Record<string, string>;
+  let eventId: string;
   beforeEach(async () => {
-    app = await buildDemoApp(); call = caller(app); sa = bearer(await signIn(app, staff('sa')));
-    const made = await call('POST', '/staff/disasters', sa, { client_uuid: randomUUID(), name: 'Sample typhoon', hazard: 'typhoon', level: 'signal_3', state: 'active', started_on: '2026-11-19', source: 'Sample bulletin' });
+    app = await buildDemoApp();
+    call = caller(app);
+    sa = bearer(await signIn(app, staff('sa')));
+    const made = await call('POST', '/staff/disasters', sa, {
+      client_uuid: randomUUID(),
+      name: 'Sample typhoon',
+      hazard: 'typhoon',
+      level: 'signal_3',
+      state: 'active',
+      started_on: '2026-11-19',
+      source: 'Sample bulletin',
+    });
     assert.equal(made.statusCode, 201, made.body);
     eventId = made.json().id;
   });
@@ -22,7 +35,11 @@ describe('Sakuna step 6: linking an incident report to a disaster', () => {
     const f = await commandFixture(app, sa, 'dispatched');
     const before = f.bundle.incident;
     assert.equal(before.phase, 'dispatched');
-    const linked = await call('POST', `${f.path}/disaster`, sa, { client_uuid: randomUUID(), expected_version: before.version, event_id: eventId });
+    const linked = await call('POST', `${f.path}/disaster`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: before.version,
+      event_id: eventId,
+    });
     assert.equal(linked.statusCode, 200, linked.body);
     const after = linked.json().incident;
     assert.equal(after.event_id, eventId);
@@ -32,11 +49,18 @@ describe('Sakuna step 6: linking an incident report to a disaster', () => {
     const history = (await call('GET', `${f.path}/history`, sa)).json().items;
     assert.ok(history.some((h: { action: string; source: string }) => h.action === 'link' && h.source === 'Linked to a disaster'));
     // The list filters by disaster, and "none" lists reports not linked to one.
-    const inDisaster = (await call('GET', `/staff/command-incidents?event_id=${eventId}`, sa)).json().items.map((i: { id: string }) => i.id);
+    const inDisaster = (await call('GET', `/staff/command-incidents?event_id=${eventId}`, sa))
+      .json()
+      .items.map((i: { id: string }) => i.id);
     assert.ok(inDisaster.includes(after.id));
     const unlinkedBefore = (await call('GET', '/staff/command-incidents?event_id=none', sa)).json().items.map((i: { id: string }) => i.id);
     assert.ok(!unlinkedBefore.includes(after.id));
-    const cleared = await call('POST', `${f.path}/disaster`, sa, { client_uuid: randomUUID(), expected_version: after.version, event_id: null, reason: 'Sample: not part of the typhoon' });
+    const cleared = await call('POST', `${f.path}/disaster`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: after.version,
+      event_id: null,
+      reason: 'Sample: not part of the typhoon',
+    });
     assert.equal(cleared.statusCode, 200, cleared.body);
     assert.equal(cleared.json().incident.event_id, null);
     assert.equal(cleared.json().incident.phase, 'dispatched');
@@ -47,20 +71,41 @@ describe('Sakuna step 6: linking an incident report to a disaster', () => {
     assert.equal(reg.statusCode, 200, reg.body);
     assert.ok(reg.json().items.some((i: { id: string }) => i.id === after.id));
     assert.equal(reg.json().sources.legacy.data?.excluded_by_filter, false);
-    await call('POST', `${f.path}/disaster`, sa, { client_uuid: randomUUID(), expected_version: cleared.json().incident.version, event_id: eventId });
+    await call('POST', `${f.path}/disaster`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: cleared.json().incident.version,
+      event_id: eventId,
+    });
     const regIn = (await call('GET', `/staff/incident-register?event_id=${eventId}`, sa)).json();
-    assert.deepEqual(regIn.items.map((i: { id: string }) => i.id), [after.id]);
+    assert.deepEqual(
+      regIn.items.map((i: { id: string }) => i.id),
+      [after.id],
+    );
     assert.equal(regIn.sources.legacy.data?.excluded_by_filter, true);
   });
 
   it('changing only the disaster in an edit no longer re-opens review; a stale version or unknown disaster is refused', async () => {
     const f = await commandFixture(app, sa, 'validated');
     const inc = f.bundle.incident;
-    const edited = await call('PATCH', f.path, sa, { client_uuid: randomUUID(), expected_version: inc.version, data: inc.assessment, reason: 'Sample: part of the typhoon', event_id: eventId });
+    const edited = await call('PATCH', f.path, sa, {
+      client_uuid: randomUUID(),
+      expected_version: inc.version,
+      data: inc.assessment,
+      reason: 'Sample: part of the typhoon',
+      event_id: eventId,
+    });
     assert.equal(edited.statusCode, 200, edited.body);
     assert.equal(edited.json().incident.phase, 'validated');
-    assert.equal((await call('POST', `${f.path}/disaster`, sa, { client_uuid: randomUUID(), expected_version: inc.version, event_id: null })).json().error.code, 'VERSION_CONFLICT');
-    const unknown = await call('POST', `${f.path}/disaster`, sa, { client_uuid: randomUUID(), expected_version: edited.json().incident.version, event_id: randomUUID() });
+    assert.equal(
+      (await call('POST', `${f.path}/disaster`, sa, { client_uuid: randomUUID(), expected_version: inc.version, event_id: null })).json()
+        .error.code,
+      'VERSION_CONFLICT',
+    );
+    const unknown = await call('POST', `${f.path}/disaster`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: edited.json().incident.version,
+      event_id: randomUUID(),
+    });
     assert.equal(unknown.statusCode, 404, unknown.body);
   });
 });

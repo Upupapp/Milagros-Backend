@@ -31,7 +31,8 @@ export const ADVISORY_PUSH_SETTING = 'advisory_push';
 
 /** True only when the `advisory_push` setting says `{ enabled: true }`; a missing or malformed row means off. */
 export async function advisoryPushEnabled(tx: RepositoryFactory): Promise<boolean> {
-  const value = (await tx.repo(C.systemSettings).findOne({ key: ADVISORY_PUSH_SETTING }))?.value as { enabled?: unknown } | null | undefined;
+  const value = (await tx.repo(C.systemSettings).findOne({ key: ADVISORY_PUSH_SETTING }))?.value as
+    { enabled?: unknown } | null | undefined;
   return value?.enabled === true;
 }
 
@@ -41,7 +42,11 @@ export async function advisoryPushEnabled(tx: RepositoryFactory): Promise<boolea
  * the given actor name. Setting the value it already has writes nothing; so does `off` when no row exists (the
  * default is already off).
  */
-export async function setAdvisoryPush(tx: RepositoryFactory, enabled: boolean, actorName = 'system'): Promise<{ enabled: boolean; changed: boolean }> {
+export async function setAdvisoryPush(
+  tx: RepositoryFactory,
+  enabled: boolean,
+  actorName = 'system',
+): Promise<{ enabled: boolean; changed: boolean }> {
   const repo = tx.repo(C.systemSettings);
   const cur = await repo.findOne({ key: ADVISORY_PUSH_SETTING });
   const before = (cur?.value as unknown) ?? null;
@@ -50,29 +55,46 @@ export async function setAdvisoryPush(tx: RepositoryFactory, enabled: boolean, a
   if (cur) await repo.update(cur.id, { value: after });
   else await repo.insert({ key: ADVISORY_PUSH_SETTING, value: after });
   await tx.repo(C.auditLog).insert({
-    actor_user_id: null, actor_person_id: null, actor_name: actorName, viewing_as_person_id: null, viewing_as_name: null,
-    action: `settings.${ADVISORY_PUSH_SETTING}.update`, entity: 'system_setting', entity_id: ADVISORY_PUSH_SETTING,
-    before: structuredClone(before), after, request_id: null, ip: null,
+    actor_user_id: null,
+    actor_person_id: null,
+    actor_name: actorName,
+    viewing_as_person_id: null,
+    viewing_as_name: null,
+    action: `settings.${ADVISORY_PUSH_SETTING}.update`,
+    entity: 'system_setting',
+    entity_id: ADVISORY_PUSH_SETTING,
+    before: structuredClone(before),
+    after,
+    request_id: null,
+    ip: null,
   });
   return { enabled, changed: true };
 }
 
-export type AdvisoryNotice = Required<Pick<NewNotification, 'user_id' | 'category' | 'kind' | 'level' | 'title' | 'body' | 'deep_link' | 'data' | 'event_id' | 'dedupe_key'>>;
+type AdvisoryNotice = Required<
+  Pick<NewNotification, 'user_id' | 'category' | 'kind' | 'level' | 'title' | 'body' | 'deep_link' | 'data' | 'event_id' | 'dedupe_key'>
+>;
 
 /** The inbox notice for one resident: the advisory's own title and body (BE-04). It proves no delivery. */
-export function advisoryNotice(a: AlertRow, userId: string): AdvisoryNotice {
+function advisoryNotice(a: AlertRow, userId: string): AdvisoryNotice {
   const level: NotificationLevel = a.content.level === 'danger' ? 'urgent' : a.content.level;
   return {
-    user_id: userId, category: 'advisories', kind: 'alert.published', level, title: a.content.title,
+    user_id: userId,
+    category: 'advisories',
+    kind: 'alert.published',
+    level,
+    title: a.content.title,
     body: a.content.body,
-    deep_link: `milagros://advisories/${a.id}`, data: { advisory_id: a.id, content_revision: String(a.content_revision), contract: 'S04-1' },
-    event_id: null, dedupe_key: `alert:${a.id}:${a.content_revision}`,
+    deep_link: `milagros://advisories/${a.id}`,
+    data: { advisory_id: a.id, content_revision: String(a.content_revision), contract: 'S04-1' },
+    event_id: null,
+    dedupe_key: `alert:${a.id}:${a.content_revision}`,
   };
 }
 
 /** `inbox_only`: the row alone, as before P1-MDR-03. `notifier`: the row plus a preference-aware push. */
-export type AdvisoryRoute = 'inbox_only' | 'notifier';
-export type AdvisoryRouteReason = 'push_switch_off' | 'template_paused' | 'push';
+type AdvisoryRoute = 'inbox_only' | 'notifier';
+type AdvisoryRouteReason = 'push_switch_off' | 'template_paused' | 'push';
 
 /**
  * Danger-level advisories (Q-06, advisory part: decided by the owner on 12 Nov 2026, "danger advisories send a push too").
@@ -86,7 +108,11 @@ export function dangerAdvisoryRoute(): AdvisoryRoute {
   return 'notifier';
 }
 
-export function advisoryRoute(a: AlertRow, pushEnabled: boolean, templatePaused: boolean): { route: AdvisoryRoute; reason: AdvisoryRouteReason } {
+export function advisoryRoute(
+  a: AlertRow,
+  pushEnabled: boolean,
+  templatePaused: boolean,
+): { route: AdvisoryRoute; reason: AdvisoryRouteReason } {
   if (!pushEnabled) return { route: 'inbox_only', reason: 'push_switch_off' };
   if (a.content.level === 'danger') {
     return { route: dangerAdvisoryRoute(), reason: 'push' };
@@ -95,7 +121,7 @@ export function advisoryRoute(a: AlertRow, pushEnabled: boolean, templatePaused:
   return { route: 'notifier', reason: 'push' };
 }
 
-export interface PublishedAudience {
+interface PublishedAudience {
   eligible: readonly { user_id: string; barangay?: string | null }[];
   templatePaused: boolean;
   /** Residents with the general advisories channel off (from the audience scope). */
@@ -111,7 +137,12 @@ export interface PublishedAudience {
  * Notifier cannot write it here because it looks templates up by kind, and this kind is `alert.published`. With the
  * switch off there is no push to hold, so nothing is logged, as before P1-MDR-03.
  */
-export async function noticePublished(tx: RepositoryFactory, deps: { notifier: Pick<Notifier, 'notify'>; channel: { kind: string } }, a: AlertRow, scope: PublishedAudience) {
+export async function noticePublished(
+  tx: RepositoryFactory,
+  deps: { notifier: Pick<Notifier, 'notify'>; channel: { kind: string } },
+  a: AlertRow,
+  scope: PublishedAudience,
+) {
   const decision = advisoryRoute(a, await advisoryPushEnabled(tx), scope.templatePaused);
   for (const account of scope.eligible) {
     const notice = advisoryNotice(a, account.user_id);
@@ -123,8 +154,17 @@ export async function noticePublished(tx: RepositoryFactory, deps: { notifier: P
     const row = await tx.repo(C.notifications).insert({ ...notice, read_at: null });
     if (decision.reason === 'template_paused') {
       await tx.repo(C.deliveryLog).insert({
-        notification_id: row.id, user_id: row.user_id, transport: 'push', provider: deps.channel.kind, broadcast_id: null, barangay: account.barangay ?? null,
-        device_id: null, to: null, status: scope.muted.has(row.user_id) ? 'muted' : 'paused', error: null, payload: null,
+        notification_id: row.id,
+        user_id: row.user_id,
+        transport: 'push',
+        provider: deps.channel.kind,
+        broadcast_id: null,
+        barangay: account.barangay ?? null,
+        device_id: null,
+        to: null,
+        status: scope.muted.has(row.user_id) ? 'muted' : 'paused',
+        error: null,
+        payload: null,
       });
     }
   }
@@ -149,7 +189,13 @@ export function retiredNotice(outcome: RetireOutcome, originalTitle: string): { 
     ? { title: `Withdrawn: ${originalTitle}`, body: 'This advisory was withdrawn. Open it to see the current status.' }
     : { title: `Updated: ${originalTitle}`, body: 'A newer version replaced this advisory. Open it to read the current one.' };
 }
-export interface RetirePage { advisory_id: string; outcome: RetireOutcome; revision: number; cursor: string | null; page: number }
+export interface RetirePage {
+  advisory_id: string;
+  outcome: RetireOutcome;
+  revision: number;
+  cursor: string | null;
+  page: number;
+}
 const retireKey = (p: RetirePage) => `alert-retire:${p.advisory_id}:${p.revision}:${p.page}`;
 export async function queueRetireNotices(jobs: Deps['jobs'], tx: RepositoryFactory, advisoryId: string, outcome: RetireOutcome) {
   const first: RetirePage = { advisory_id: advisoryId, outcome, revision: 1, cursor: null, page: 0 };
@@ -159,22 +205,42 @@ export async function retireNoticesPage(deps: Pick<Deps, 'store' | 'jobs'>, p: R
   await deps.store.run(async (tx) => {
     const a = await tx.repo(C.alertAdvisories).get(p.advisory_id);
     if (!a || p.revision > a.content_revision) return;
-    const page = await tx.repo(C.notifications).list({ where: { dedupe_key: `alert:${a.id}:${p.revision}` }, limit: FANOUT_CHUNK, cursor: p.cursor });
+    const page = await tx
+      .repo(C.notifications)
+      .list({ where: { dedupe_key: `alert:${a.id}:${p.revision}` }, limit: FANOUT_CHUNK, cursor: p.cursor });
     const prefix = p.outcome === 'withdrawn' ? 'Withdrawn: ' : 'Updated: ';
     let rewritten = 0;
     for (const n of page.items) {
-      if (n.kind !== 'alert.published' || n.data['advisory_id'] !== a.id || n.title.startsWith('Withdrawn: ') || n.title.startsWith('Updated: ')) continue;
+      if (
+        n.kind !== 'alert.published' ||
+        n.data['advisory_id'] !== a.id ||
+        n.title.startsWith('Withdrawn: ') ||
+        n.title.startsWith('Updated: ')
+      )
+        continue;
       const original = n.title === GENERIC_TITLE ? a.content.title : n.title;
       await tx.repo(C.notifications).update(n.id, retiredNotice(p.outcome, original));
       rewritten++;
     }
     await tx.repo(C.auditLog).insert({
-      actor_user_id: null, actor_person_id: null, actor_name: 'system (advisory notice rewrite)', viewing_as_person_id: null, viewing_as_name: null,
-      action: 'alert.notices_retired', entity: 'alert_advisory', entity_id: a.id, before: null,
-      after: { outcome: p.outcome, revision: p.revision, page: p.page, rows: rewritten, title_prefix: prefix.trim() }, request_id: null, ip: null,
+      actor_user_id: null,
+      actor_person_id: null,
+      actor_name: 'system (advisory notice rewrite)',
+      viewing_as_person_id: null,
+      viewing_as_name: null,
+      action: 'alert.notices_retired',
+      entity: 'alert_advisory',
+      entity_id: a.id,
+      before: null,
+      after: { outcome: p.outcome, revision: p.revision, page: p.page, rows: rewritten, title_prefix: prefix.trim() },
+      request_id: null,
+      ip: null,
     });
-    const next: RetirePage | null = page.next_cursor ? { ...p, cursor: page.next_cursor, page: p.page + 1 }
-      : p.revision < a.content_revision ? { ...p, revision: p.revision + 1, cursor: null, page: 0 } : null;
+    const next: RetirePage | null = page.next_cursor
+      ? { ...p, cursor: page.next_cursor, page: p.page + 1 }
+      : p.revision < a.content_revision
+        ? { ...p, revision: p.revision + 1, cursor: null, page: 0 }
+        : null;
     if (next) await deps.jobs.enqueue(RETIRE_NOTICES_JOB, { ...next }, { key: retireKey(next), tx });
   });
 }

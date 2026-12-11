@@ -82,7 +82,10 @@ export function parseFee(fee: string): { required: boolean; amount: number | nul
 }
 
 const ASSISTANCE_FORM: Record<string, 'Cash' | 'Goods' | 'Service'> = {
-  tulong_food: 'Goods', tulong_pwd_registration: 'Service', tulong_tesda_registration: 'Service', tulong_erpat_registration: 'Service',
+  tulong_food: 'Goods',
+  tulong_pwd_registration: 'Service',
+  tulong_tesda_registration: 'Service',
+  tulong_erpat_registration: 'Service',
 };
 
 /**
@@ -121,7 +124,8 @@ export const SAMPLE_SUFFIX = ` · ${SAMPLE_NOTE}`;
 /** The offered services whose fee and processing time come from the app template, not the LGU. */
 export const SAMPLE_VALUES: ReadonlySet<string> = new Set(['mcro_live_birth']);
 /** Whether any text of a definition is marked as a sample (CatalogItem.sample). */
-export const hasSampleText = (d: { fee: string; days: string; requirements: string[]; description: string }) => [d.fee, d.days, d.description, ...d.requirements].some((t) => t.includes(SAMPLE_NOTE) || /^Sample service/.test(t));
+export const hasSampleText = (d: { fee: string; days: string; requirements: string[]; description: string }) =>
+  [d.fee, d.days, d.description, ...d.requirements].some((t) => t.includes(SAMPLE_NOTE) || /^Sample service/.test(t));
 
 /**
  * Dokyu services the backend seeds that the app's catalogue (mock_catalog.dart, vendored as mobile-catalog.json) does
@@ -133,43 +137,71 @@ const BACKEND_DOCUMENTS: MobileCatalogItem[] = [
   {
     key: 'mcro_death_certificate',
     name: 'Death Certificate (Certified Copy)',
-    office: 'Office of the Municipal Civil Registrar',
+    office: "Municipal Civil Registrar's Office",
     fee: `${SAMPLE_NOTE} (fee assessed by the office)`,
     days: SAMPLE_NOTE,
-    requirements: [`One (1) valid government-issued ID (${SAMPLE_NOTE.toLowerCase()})`, `Details of the record being requested (${SAMPLE_NOTE.toLowerCase()})`],
+    requirements: [
+      `One (1) valid government-issued ID (${SAMPLE_NOTE.toLowerCase()})`,
+      `Details of the record being requested (${SAMPLE_NOTE.toLowerCase()})`,
+    ],
     process: ['Submit Request', 'Records Verification', 'Payment', 'Release'],
     icon: 'file-text',
   },
 ];
 const BACKEND_DESCRIPTION: Record<string, string> = {
-  mcro_death_certificate: 'Sample service: the fee, processing time and requirements are samples until the Office of the Municipal Civil Registrar confirms them.',
+  mcro_death_certificate:
+    "Sample service: the fee, processing time and requirements are samples until the Municipal Civil Registrar's Office confirms them.",
 };
 
 /**
  * Builds a schema-valid definition from an app CatalogItem. Status: Draft without a portal item; with one, Published for
  * Tulong and for the Dokyu services in DOKYU_INITIAL_OFFER, Archived (published, switched off) for the other Dokyu ones.
  */
-function definitionFromMobile(kind: 'dokyu' | 'tulong', m: MobileCatalogItem, createdBy = 'Mobile app catalogue (mock_catalog.dart)'): ServiceDefinition {
+function definitionFromMobile(
+  kind: 'dokyu' | 'tulong',
+  m: MobileCatalogItem,
+  createdBy = 'Mobile app catalog (mock_catalog.dart)',
+): ServiceDefinition {
   const mapped = PORTAL_ITEM[m.key];
   const offered = kind === 'tulong' || DOKYU_INITIAL_OFFER.includes(canonicalServiceKey(m.key));
   const barangay = m.office === 'Barangay Hall' || mapped?.group === 'Barangay';
   // Residents never pay for Tulong (decision 5). The app showed ₱100 on Social Pension until mobile 690df78 (now Free).
   const fee = kind === 'tulong' ? { required: false, amount: null } : parseFee(m.fee);
   return normalizeDefinitionKeys({
-    key: m.key, kind, name: m.name, group: mapped?.group ?? (kind === 'tulong' ? 'Social welfare' : 'Barangay'), office: m.office,
-    description: BACKEND_DESCRIPTION[m.key] ?? '', fee: kind === 'tulong' ? 'Free' : SAMPLE_VALUES.has(m.key) ? `${m.fee}${SAMPLE_SUFFIX}` : m.fee, payment: { ...fee, methods: ['GCash', 'Maya', 'Onsite'] },
+    key: m.key,
+    kind,
+    name: m.name,
+    group: mapped?.group ?? (kind === 'tulong' ? 'Social welfare' : 'Barangay'),
+    office: m.office,
+    description: BACKEND_DESCRIPTION[m.key] ?? '',
+    fee: kind === 'tulong' ? 'Free' : SAMPLE_VALUES.has(m.key) ? `${m.fee}${SAMPLE_SUFFIX}` : m.fee,
+    payment: { ...fee, methods: ['GCash', 'Maya', 'Onsite'] },
     days: SAMPLE_VALUES.has(m.key) ? `${m.days}${SAMPLE_SUFFIX}` : m.days,
-    requirements: [...m.requirements], process: [...m.process], handledBy: barangay ? 'barangay' : 'lgu',
-    formSpec: { steps: uniqueLabels(structuredClone(m.formSpec?.steps ?? [])) }, source: null,
-    status: !mapped ? 'Draft' : offered ? 'Published' : 'Archived', createdBy, version: 1,
+    requirements: [...m.requirements],
+    process: [...m.process],
+    handledBy: barangay ? 'barangay' : 'lgu',
+    formSpec: { steps: uniqueLabels(structuredClone(m.formSpec?.steps ?? [])) },
+    source: null,
+    status: !mapped ? 'Draft' : offered ? 'Published' : 'Archived',
+    createdBy,
+    version: 1,
     output: { what: m.name, validity: '', pickup: barangay ? 'Barangay hall' : 'Municipal office' },
     assistance: { form: ASSISTANCE_FORM[m.key] ?? 'Cash', amount: m.amount ?? '' },
     window: { mode: 'always', from: '', to: '', slots: null },
     eligibility: { minAge: null, maxAge: null, barangays: [], oncePer: 'none' },
     rejectionReasons: [...(m.demoRejectionReason ? [m.demoRejectionReason] : []), ...DEFAULT_REJECTION_REASONS],
-    staff: [], history: [
-      { version: 1, by: 'Seed', note: BACKEND_DESCRIPTION[m.key] ? 'Added by the backend seed as a sample (DOKYU-TWO-SERVICES.md)' : 'Imported from the mobile app catalogue' },
-      ...(mapped && !offered ? [{ version: 1, by: 'Seed', note: 'Status set to Archived (Dokyu limited to two documents, DOKYU-TWO-SERVICES.md)' }] : []),
+    staff: [],
+    history: [
+      {
+        version: 1,
+        by: 'Seed',
+        note: BACKEND_DESCRIPTION[m.key]
+          ? 'Added by the backend seed as a sample (DOKYU-TWO-SERVICES.md)'
+          : 'Imported from the mobile app catalog',
+      },
+      ...(mapped && !offered
+        ? [{ version: 1, by: 'Seed', note: 'Status set to Archived (Dokyu limited to two documents, DOKYU-TWO-SERVICES.md)' }]
+        : []),
     ],
   });
 }
@@ -181,14 +213,28 @@ function documentItems(): Array<{ m: MobileCatalogItem; by?: string }> {
     out.push({ m });
     // Once the app's catalogue lists a backend-only document itself (mobile efc2995 added the death certificate), the
     // vendored entry is the one seeded, so it is never seeded twice.
-    if (m.key === 'mcro_live_birth') out.push(...BACKEND_DOCUMENTS.filter((b) => !MOBILE_CATALOG.documentTypes.some((d) => d.key === b.key)).map((b) => ({ m: b, by: 'Backend seed (sample, DOKYU-TWO-SERVICES.md)' })));
+    if (m.key === 'mcro_live_birth')
+      out.push(
+        ...BACKEND_DOCUMENTS.filter((b) => !MOBILE_CATALOG.documentTypes.some((d) => d.key === b.key)).map((b) => ({
+          m: b,
+          by: 'Backend seed (sample, DOKYU-TWO-SERVICES.md)',
+        })),
+      );
   }
   return out;
 }
 
 export function seedDefinitions(): { def: ServiceDefinition; item: string; icon: string | null }[] {
   return [
-    ...documentItems().map(({ m, by }) => ({ def: definitionFromMobile('dokyu', m, by), item: PORTAL_ITEM[m.key]?.item ?? m.name, icon: m.icon ?? null })),
-    ...MOBILE_CATALOG.assistanceTypes.map((m) => ({ def: definitionFromMobile('tulong', m), item: PORTAL_ITEM[m.key]?.item ?? m.name, icon: m.icon ?? null })),
+    ...documentItems().map(({ m, by }) => ({
+      def: definitionFromMobile('dokyu', m, by),
+      item: PORTAL_ITEM[m.key]?.item ?? m.name,
+      icon: m.icon ?? null,
+    })),
+    ...MOBILE_CATALOG.assistanceTypes.map((m) => ({
+      def: definitionFromMobile('tulong', m),
+      item: PORTAL_ITEM[m.key]?.item ?? m.name,
+      icon: m.icon ?? null,
+    })),
   ];
 }

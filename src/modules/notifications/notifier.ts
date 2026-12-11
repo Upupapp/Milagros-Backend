@@ -1,4 +1,12 @@
-import { C, type DeliveryLogRow, type NotificationCategory, type NotificationLevel, type NotificationPreferenceRow, type NotificationRow, type PrefChannel } from '../../data/collections.ts';
+import {
+  C,
+  type DeliveryLogRow,
+  type NotificationCategory,
+  type NotificationLevel,
+  type NotificationPreferenceRow,
+  type NotificationRow,
+  type PrefChannel,
+} from '../../data/collections.ts';
 import { manilaMinutes } from '../../lib/time.ts';
 import type { Clock } from '../../ports/clock.ts';
 import type { JobQueue } from '../../ports/jobs.ts';
@@ -25,7 +33,14 @@ export interface NewNotification {
 const HIGH: NotificationCategory[] = ['requests', 'advisories', 'account'];
 
 /** Mobile notification preferences. Balita and Events are opt-in; Emergency advisories are always on. */
-export const DEFAULT_CHANNELS: Record<PrefChannel, boolean> = { requests: true, balita: false, events: false, general_advisories: true, emergency_advisories: true, account: true };
+export const DEFAULT_CHANNELS: Record<PrefChannel, boolean> = {
+  requests: true,
+  balita: false,
+  events: false,
+  general_advisories: true,
+  emergency_advisories: true,
+  account: true,
+};
 export const DEFAULT_QUIET = { enabled: false, start: '22:00', end: '06:00' };
 /** Opt-in channels: when off, nothing is written to the inbox either (they are fan-outs, not records). */
 const OPT_IN: PrefChannel[] = ['balita', 'events'];
@@ -50,7 +65,10 @@ function quietUntil(q: NotificationPreferenceRow['quiet_hours'], now: Date): Dat
 
 /** `{name}` placeholders: {title} and {body} are the built-in wording, other names come from `data`. */
 function render(template: string, vars: Record<string, string>): string {
-  return template.replace(/\{([a-z_]+)\}/g, (_m, k: string) => vars[k] ?? '').replace(/\s+/g, ' ').trim();
+  return template
+    .replace(/\{([a-z_]+)\}/g, (_m, k: string) => vars[k] ?? '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /**
@@ -62,7 +80,10 @@ export const PUSH_BODY_BYTES = 1500;
 export function pushBody(body: string, max = PUSH_BODY_BYTES): string {
   if (Buffer.byteLength(body, 'utf8') <= max) return body;
   let out = '';
-  for (const ch of body) { if (Buffer.byteLength(out + ch + '…', 'utf8') > max) break; out += ch; }
+  for (const ch of body) {
+    if (Buffer.byteLength(out + ch + '…', 'utf8') > max) break;
+    out += ch;
+  }
   return out.trimEnd() + '…';
 }
 
@@ -75,9 +96,31 @@ function fcmMessage(n: NotificationRow, token: string, quiet = false): PushMessa
     message: {
       token,
       notification: { title: n.title, body: pushBody(n.body) },
-      data: { notification_id: n.id, kind: n.kind, level: n.level, category: n.category, ...(n.deep_link ? { deep_link: n.deep_link } : {}), ...n.data, ...(quiet ? { quiet: 'true' } : {}) },
-      android: { priority: HIGH.includes(n.category) || n.level === 'urgent' ? 'high' : 'normal', notification: { channel_id: n.level === 'urgent' ? 'emergency' : n.category, ...(quiet ? { default_sound: false, notification_priority: 'PRIORITY_LOW' } : {}) } },
-      apns: { payload: { aps: { ...(quiet ? {} : { sound: 'default' }), 'thread-id': n.category, ...(n.level === 'urgent' ? { 'interruption-level': 'time-sensitive' } : {}) } } },
+      data: {
+        notification_id: n.id,
+        kind: n.kind,
+        level: n.level,
+        category: n.category,
+        ...(n.deep_link ? { deep_link: n.deep_link } : {}),
+        ...n.data,
+        ...(quiet ? { quiet: 'true' } : {}),
+      },
+      android: {
+        priority: HIGH.includes(n.category) || n.level === 'urgent' ? 'high' : 'normal',
+        notification: {
+          channel_id: n.level === 'urgent' ? 'emergency' : n.category,
+          ...(quiet ? { default_sound: false, notification_priority: 'PRIORITY_LOW' } : {}),
+        },
+      },
+      apns: {
+        payload: {
+          aps: {
+            ...(quiet ? {} : { sound: 'default' }),
+            'thread-id': n.category,
+            ...(n.level === 'urgent' ? { 'interruption-level': 'time-sensitive' } : {}),
+          },
+        },
+      },
     },
   };
 }
@@ -97,7 +140,13 @@ export class Notifier {
     private readonly channel: NotificationChannel,
     private readonly clock: Clock,
   ) {
-    jobs.register('notify.push', (p) => this.push(String(p['notification_id']), typeof p['suppress'] === 'string' ? (p['suppress'] as 'muted' | 'paused') : null, p['quiet'] === true));
+    jobs.register('notify.push', (p) =>
+      this.push(
+        String(p['notification_id']),
+        typeof p['suppress'] === 'string' ? (p['suppress'] as 'muted' | 'paused') : null,
+        p['quiet'] === true,
+      ),
+    );
   }
 
   async notify(tx: RepositoryFactory, input: NewNotification): Promise<NotificationRow | null> {
@@ -129,18 +178,35 @@ export class Notifier {
     let row: NotificationRow;
     try {
       row = await repo.insert({
-        user_id: input.user_id, category: input.category, kind: input.kind, level: input.level, title, body,
-        deep_link: input.deep_link ?? null, data: input.data ?? {}, event_id: input.event_id ?? null, read_at: null, dedupe_key: input.dedupe_key ?? null,
+        user_id: input.user_id,
+        category: input.category,
+        kind: input.kind,
+        level: input.level,
+        title,
+        body,
+        deep_link: input.deep_link ?? null,
+        data: input.data ?? {},
+        event_id: input.event_id ?? null,
+        read_at: null,
+        dedupe_key: input.dedupe_key ?? null,
       });
     } catch (err) {
       if (err instanceof UniqueViolationError) {
-        const again = input.event_id ? await repo.findOne({ event_id: input.event_id, user_id: input.user_id, kind: input.kind }) : input.dedupe_key ? await repo.findOne({ user_id: input.user_id, dedupe_key: input.dedupe_key }) : null;
+        const again = input.event_id
+          ? await repo.findOne({ event_id: input.event_id, user_id: input.user_id, kind: input.kind })
+          : input.dedupe_key
+            ? await repo.findOne({ user_id: input.user_id, dedupe_key: input.dedupe_key })
+            : null;
         if (again) return again;
       }
       throw err;
     }
     const quiet = !urgent && !suppress && pref ? quietUntil(pref.quiet_hours, this.clock.now()) !== null : false;
-    await this.jobs.enqueue('notify.push', { notification_id: row.id, ...(suppress ? { suppress } : {}), ...(quiet ? { quiet: true } : {}) }, { key: `push:${row.id}`, tx });
+    await this.jobs.enqueue(
+      'notify.push',
+      { notification_id: row.id, ...(suppress ? { suppress } : {}), ...(quiet ? { quiet: true } : {}) },
+      { key: `push:${row.id}`, tx },
+    );
     return row;
   }
 
@@ -150,7 +216,14 @@ export class Notifier {
     if (!n) return;
     const repo = this.store.repo(C.deliveryLog);
     const account = await this.store.repo(C.residentAccounts).findOne({ user_id: n.user_id });
-    const base = { notification_id: n.id, user_id: n.user_id, transport: 'push' as const, provider: this.channel.kind, broadcast_id: n.data['broadcast_id'] ?? null, barangay: account?.barangay ?? null };
+    const base = {
+      notification_id: n.id,
+      user_id: n.user_id,
+      transport: 'push' as const,
+      provider: this.channel.kind,
+      broadcast_id: n.data['broadcast_id'] ?? null,
+      barangay: account?.barangay ?? null,
+    };
     const log = (row: Pick<DeliveryLogRow, 'device_id' | 'to' | 'status' | 'error' | 'payload'>) => repo.insert({ ...base, ...row });
     if (suppress) {
       await log({ device_id: null, to: null, status: suppress, error: null, payload: null });
@@ -176,7 +249,12 @@ export class Notifier {
           // The app was uninstalled or the token was never real: forget the device and do not retry it.
           await log({ device_id: d.id, to: d.push_token, status: 'failed', error: `unregistered (${err.code})`, payload: msg.message });
           // Already gone (signed out meanwhile) is fine.
-          await this.store.repo(C.devices).delete(d.id).catch((e: unknown) => { if (!(e instanceof NotFoundError)) throw e; });
+          await this.store
+            .repo(C.devices)
+            .delete(d.id)
+            .catch((e: unknown) => {
+              if (!(e instanceof NotFoundError)) throw e;
+            });
           continue;
         }
         failure = err instanceof Error ? err : new Error(String(err));

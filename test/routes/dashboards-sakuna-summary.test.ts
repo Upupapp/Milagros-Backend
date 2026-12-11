@@ -10,10 +10,20 @@ import { physicalFixture } from '../relief-physical-fixtures.ts';
 import { manilaDate } from '../../src/lib/time.ts';
 
 describe('Dashboards: Sakuna summary counts (DB-12)', () => {
-  let app: FastifyInstance; let call: ReturnType<typeof caller>; let sa: H;
-  beforeEach(async () => { app = await buildDemoApp(); call = caller(app); sa = bearer(await signIn(app, staff('sa'))); });
+  let app: FastifyInstance;
+  let call: ReturnType<typeof caller>;
+  let sa: H;
+  beforeEach(async () => {
+    app = await buildDemoApp();
+    call = caller(app);
+    sa = bearer(await signIn(app, staff('sa')));
+  });
   afterEach(() => app.close());
-  const get = async (path: string, h: H, status = 200) => { const r = await call('GET', path, h); assert.equal(r.statusCode, status, r.body); return r.json(); };
+  const get = async (path: string, h: H, status = 200) => {
+    const r = await call('GET', path, h);
+    assert.equal(r.statusCode, status, r.body);
+    return r.json();
+  };
 
   it('damage: only submitted or validated assessments, by the barangay of the submission in range', async () => {
     const draft = await damageFixture(app, sa, 'draft');
@@ -24,12 +34,18 @@ describe('Dashboards: Sakuna summary counts (DB-12)', () => {
     assert.equal(body.damage.status, 'available', JSON.stringify(body.damage));
     assert.equal(body.damage.data.assessments_submitted, 1, 'the draft is not counted');
     assert.equal(body.damage.data.barangays_assessed, 1);
-    assert.deepEqual(body.damage.data.by_barangay.map((b: { barangay: string }) => b.barangay), [sub.barangay.name]);
+    assert.deepEqual(
+      body.damage.data.by_barangay.map((b: { barangay: string }) => b.barangay),
+      [sub.barangay.name],
+    );
     assert.equal(body.damage.data.barangays_in_scope, await app.deps.store.repo(C.barangays).count({}));
     void draft;
     // Equals the assessment list in the submitted states.
     const list = await get('/staff/damage-assessments?limit=100', sa);
-    assert.equal(list.items.filter((a: { status: string }) => ['submitted', 'validated'].includes(a.status)).length, body.damage.data.assessments_submitted);
+    assert.equal(
+      list.items.filter((a: { status: string }) => ['submitted', 'validated'].includes(a.status)).length,
+      body.damage.data.assessments_submitted,
+    );
     assert.equal(body.compare.blocks.damage.data.assessments_submitted, 0, 'nothing was submitted the day before');
     // Out of range: none.
     const old = await get('/staff/sakuna-analytics/summary?from=2020-01-01&to=2020-01-31', sa);
@@ -48,7 +64,10 @@ describe('Dashboards: Sakuna summary counts (DB-12)', () => {
     assert.ok(body.test_data_reasons.includes('TEST_STOCK'));
     const inventory = await get(`/staff/relief-inventory?warehouse_id=${f.warehouse.id}&limit=50`, sa);
     const mine = body.stock.data.items_low.filter((l: { warehouse_id: string }) => l.warehouse_id === f.warehouse.id);
-    assert.equal(mine.length, inventory.items.filter((l: { balance: { low_stock: boolean | null } }) => l.balance.low_stock === true).length);
+    assert.equal(
+      mine.length,
+      inventory.items.filter((l: { balance: { low_stock: boolean | null } }) => l.balance.low_stock === true).length,
+    );
     assert.equal(mine[0].lot_id, f.lot.id);
     assert.equal(mine[0].available, '3.750');
     assert.equal(mine[0].line, '4.000');
@@ -65,7 +84,15 @@ describe('Dashboards: Sakuna summary counts (DB-12)', () => {
 
   it('gates: no sub is 403; View without an office is denied with the reason', async () => {
     assert.equal((await call('GET', '/staff/sakuna-analytics/summary', bearer(await signIn(app, staff('editor1'))))).statusCode, 403);
-    await call('PUT', '/staff/users/viewer/grants', sa, { scope: 'lgu', tabs: { sakuna: { subs: ['damage-and-needs', 'relief-and-logistics'], items: { 'Damage & needs': ['View'], 'Relief & logistics': ['View'] } } } });
+    await call('PUT', '/staff/users/viewer/grants', sa, {
+      scope: 'lgu',
+      tabs: {
+        sakuna: {
+          subs: ['damage-and-needs', 'relief-and-logistics'],
+          items: { 'Damage & needs': ['View'], 'Relief & logistics': ['View'] },
+        },
+      },
+    });
     const v = await get('/staff/sakuna-analytics/summary', bearer(await signIn(app, staff('viewer'))));
     assert.deepEqual(v.damage.reasons, ['DAMAGE_OFFICE_UNASSIGNED']);
     assert.deepEqual(v.relief.reasons, ['RELIEF_OFFICE_UNASSIGNED']);

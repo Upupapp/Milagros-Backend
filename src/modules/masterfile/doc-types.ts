@@ -22,4 +22,5 @@ export function documentTypeFor(label: string): string {
 }
 
 /** Requirements the resident does not upload (an interview, a case study): never offered for upload or reuse. */
-export const isNotResidentUploaded = (label: string) => /brief interview|case study|case assessment|details of the record being requested/i.test(label);
+export const isNotResidentUploaded = (label: string) =>
+  /brief interview|case study|case assessment|details of the record being requested/i.test(label);

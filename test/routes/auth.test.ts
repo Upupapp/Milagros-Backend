@@ -47,7 +47,9 @@ describe('mock auth: sign-in and /auth/me', () => {
   });
 
   it('staff demo users sign in; /auth/me reports kind staff with no citizen tier', async () => {
-    const me = (await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: bearer(await signIn(app, 'mswdo2@milagros-admin.test')) })).json();
+    const me = (
+      await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: bearer(await signIn(app, 'mswdo2@milagros-admin.test')) })
+    ).json();
     assert.equal(me.kind, 'staff');
     assert.deepEqual(me.staff, { person_id: 'mswdo2', display_name: 'MSWDO Staff 2' });
     assert.equal(me.access_level, null);
@@ -56,7 +58,11 @@ describe('mock auth: sign-in and /auth/me', () => {
 
   it('wrong password and unknown user both → 401 INVALID_CREDENTIALS with the same message', async () => {
     const a = await app.inject({ method: 'POST', url: '/api/v1/dev/auth/sign-in', payload: { identifier: PERLITA, password: 'nope' } });
-    const b = await app.inject({ method: 'POST', url: '/api/v1/dev/auth/sign-in', payload: { identifier: 'ghost@example.com', password: 'demo' } });
+    const b = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dev/auth/sign-in',
+      payload: { identifier: 'ghost@example.com', password: 'demo' },
+    });
     assert.equal(a.statusCode, 401);
     assert.equal(b.statusCode, 401);
     assert.equal(a.json().error.code, 'INVALID_CREDENTIALS');
@@ -112,8 +118,15 @@ describe('mock auth: sign-in and /auth/me', () => {
     assert.equal((await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: bearer(fresh) })).statusCode, 200);
 
     await users.update(u.id, { disabled_at: '2026-10-04T01:00:00Z' });
-    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: bearer(fresh) })).json().error.code, 'ACCOUNT_DISABLED');
-    const blocked = await app.inject({ method: 'POST', url: '/api/v1/dev/auth/sign-in', payload: { identifier: 'tawad1@milagros-admin.test', password: 'demo' } });
+    assert.equal(
+      (await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: bearer(fresh) })).json().error.code,
+      'ACCOUNT_DISABLED',
+    );
+    const blocked = await app.inject({
+      method: 'POST',
+      url: '/api/v1/dev/auth/sign-in',
+      payload: { identifier: 'tawad1@milagros-admin.test', password: 'demo' },
+    });
     assert.equal(blocked.statusCode, 401);
     assert.equal(blocked.json().error.code, 'ACCOUNT_DISABLED');
     await users.update(u.id, { disabled_at: null });
@@ -122,12 +135,42 @@ describe('mock auth: sign-in and /auth/me', () => {
   it('GET /dev/users lists the synthetic demo accounts like the portal picker', async () => {
     const body = (await app.inject({ method: 'GET', url: '/api/v1/dev/users' })).json();
     assert.equal(body.password, 'demo');
-    assert.deepEqual(body.citizens.map((c: { resident_no: string }) => c.resident_no), [
-      'MM-RES-2024-9001', 'MM-RES-2024-9002', 'MM-RES-2024-9002-DUP',
-      // v1.1.1: portal E2E residents in Tawad and Bacolod.
-      'MM-RES-2024-9101', 'MM-RES-2024-9102', 'MM-RES-2024-9103', 'MM-RES-2024-9103-DUP', 'MM-RES-2024-9111', 'MM-RES-2024-9112', 'MM-RES-2024-9113', 'MM-RES-2024-9113-DUP',
-    ]);
-    assert.deepEqual(body.staff.map((s: { person_id: string }) => s.person_id), ['sa', 'mswdo2', 'mswdo-head', 'tawad1', 'editor1', 'viewer', 'mdrrmo-head', 'mdrrmo1', 'treasurer1', 'tawadtreas', 'mcr1', 'mio1', 'miostaff1', 'mpdc1']); // v1.1.6: + server-side Treasurers; BE-12: + the portal's MSWDO Head; Sakuna step 7: + the MPDC head (7799c6d), Civil Registrar staff; BE-13: + Information office head and staff; BE-14 (proposed): + the portal's MDRRMO Head and Staff 1 (a446300)
+    assert.deepEqual(
+      body.citizens.map((c: { resident_no: string }) => c.resident_no),
+      [
+        'MM-RES-2024-9001',
+        'MM-RES-2024-9002',
+        'MM-RES-2024-9002-DUP',
+        // v1.1.1: portal E2E residents in Tawad and Bacolod.
+        'MM-RES-2024-9101',
+        'MM-RES-2024-9102',
+        'MM-RES-2024-9103',
+        'MM-RES-2024-9103-DUP',
+        'MM-RES-2024-9111',
+        'MM-RES-2024-9112',
+        'MM-RES-2024-9113',
+        'MM-RES-2024-9113-DUP',
+      ],
+    );
+    assert.deepEqual(
+      body.staff.map((s: { person_id: string }) => s.person_id),
+      [
+        'sa',
+        'mswdo2',
+        'mswdo-head',
+        'tawad1',
+        'editor1',
+        'viewer',
+        'mdrrmo-head',
+        'mdrrmo1',
+        'treasurer1',
+        'tawadtreas',
+        'mcr1',
+        'mio1',
+        'miostaff1',
+        'mpdc1',
+      ],
+    ); // v1.1.6: + server-side Treasurers; BE-12: + the portal's MSWDO Head; Sakuna step 7: + the MPDC head (7799c6d), Civil Registrar staff; BE-13: + Information office head and staff; BE-14 (proposed): + the portal's MDRRMO Head and Staff 1 (a446300)
     const sa = body.staff.find((s: { person_id: string }) => s.person_id === 'sa');
     assert.equal(sa.super_admin, true);
     assert.equal(sa.tabs, 14);
@@ -138,14 +181,24 @@ describe('mock auth: sign-in and /auth/me', () => {
     const doc = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
     assert.deepEqual(doc.paths['/api/v1/auth/me'].get.security, [{ bearerAuth: [] }]);
     assert.ok(doc.components.securitySchemes.bearerAuth);
-    for (const p of ['/api/v1/citizen/register', '/api/v1/devices', '/api/v1/devices/{id}', '/api/v1/dev/auth/sign-in', '/api/v1/dev/users']) assert.ok(doc.paths[p], p);
+    for (const p of [
+      '/api/v1/citizen/register',
+      '/api/v1/devices',
+      '/api/v1/devices/{id}',
+      '/api/v1/dev/auth/sign-in',
+      '/api/v1/dev/users',
+    ])
+      assert.ok(doc.paths[p], p);
   });
 });
 
 describe('dev routes are absent unless AUTH_PROVIDER=mock outside production', () => {
   it('AUTH_PROVIDER=none: /dev/* → 404 and every token → 401', async () => {
     const app = await buildTestApp({ AUTH_PROVIDER: 'none' });
-    for (const [method, url] of [['POST', '/api/v1/dev/auth/sign-in'], ['GET', '/api/v1/dev/users']] as const) {
+    for (const [method, url] of [
+      ['POST', '/api/v1/dev/auth/sign-in'],
+      ['GET', '/api/v1/dev/users'],
+    ] as const) {
       const res = await app.inject({ method, url, payload: method === 'POST' ? { identifier: PERLITA, password: 'demo' } : undefined });
       assert.equal(res.statusCode, 404, url);
     }

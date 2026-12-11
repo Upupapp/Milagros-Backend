@@ -2,6 +2,642 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: after the end-to-end test (11 Dec 2026)
+
+OpenAPI refrozen. New response fields on the duplicate pairs and on verification submissions, and one new optional
+query parameter; nothing removed or renamed, no request field made required, no path, operationId or enum changes. One
+meaning change on an existing field (`decided_at` / `decided_by` of a Revoked verification submission) and new resident
+notice wording, below. The items marked 11 Dec 2026 were decided by the team on the owner's behalf.
+- **Staff duplicate pairs** (`GET /staff/duplicates`, `GET /staff/duplicates/{id}`, and the pair returned by
+  `POST /staff/duplicates/{id}/resolve` and `/reopen`): `match` stays what the matcher found when it flagged the pair (it
+  is never re-scored, and a pair is not settled because an account changed). New `match_now` (`{ rule, fields, score }`,
+  the same comparison on the two accounts as they are now, or null when they no longer match by any rule) and
+  `details_changed` (true when `match_now` is null or has another rule, other fields or another score). A page can then
+  say the details changed since the pair was flagged instead of showing "Same name" beside two different names.
+- **Resident duplicate alerts** (`GET /citizen/duplicates`, `POST /citizen/duplicates/{id}/resolve`): `matched` stays as
+  flagged; new `matched_now` (the details that match now, or null) and `details_changed`, with the same meaning.
+- **`GET /staff/command-people/{personId}`**: unchanged contract. Its two reads by person are now indexed on Postgres
+  too (migration 0017).
+- **`GET /staff/evacuation-family-identities`** (`listScopedEvacuationFamilyIdentities`, 11 Dec 2026): new optional
+  `q`, a name search. 2 to 100 characters after trimming (1 character is 400 `VALIDATION_FAILED`; empty means no
+  search), ignoring case and accents; a family matches when its family name, its head's name (also as "Last, First") or
+  any member's name contains it. One request reads at most 200 of the office's families (in the order of the plain
+  picker), so a page can hold fewer than `limit` families, or none, while `next_cursor` is set: follow `next_cursor`
+  until it is null to search them all. `unavailable` counts the matching families left out. Cursors are the plain
+  picker's, so a client can switch between the two. Without `q`, unchanged.
+- **Verification submissions** (`VerificationSubmission`: `GET /citizen/verification` `current`, and the citizen
+  submit and respond replies; `GET /staff/verification-queue` rows; `GET /staff/verification/{id}` `submission` and
+  `history[]`; the `submission` of `POST /staff/verification/{id}/decision` and
+  `POST /staff/residents/{id}/verification/revoke`), 11 Dec 2026: new `revoked_at` and `revoked_by` (the staff name),
+  null unless the submission is Revoked. A revocation no longer writes over the approval: for a Revoked submission,
+  `decided_at` / `decided_by` are now when and by whom it was **approved** (they were the revocation). `rejection.when`
+  stays the revocation time. A submission revoked before 11 Dec 2026 lost its approval: it reads `decided_at` /
+  `decided_by` null, and `revoked_at` / `revoked_by` hold what `decided_*` held. Clients that showed `decided_by` as the
+  revoker of a Revoked attempt should show `revoked_by`, and can list the approval from `decided_*`.
+- **Resident notices for incident reports** (11 Dec 2026):
+  - `case.command.closure_review`: the body adds, on a new line, the `public_message` staff sent with
+    `POST /staff/command-incidents/{id}/closure` ("Update the resident sees"), as `case.command.responding` already did.
+  - `case.command.closed`: for a report closed after a review found it not actionable, "Your report is closed. Staff
+    found nothing a response team could act on, so no team was sent. Thank you for reporting."; a duplicate, "Your
+    report is closed. Staff found it is about an incident already reported, and it is followed up with that report.
+    Thank you for reporting.". Otherwise unchanged.
+  - New `case.command.responders_arrived` (`Incident report <ref> · Processing` / "Responders have arrived at the
+    reported location.", and the staff's `public_message` on a new line; `data.kind` `arrived`; deep link
+    `milagros://command-reports/<id>`), from the new event `command.responders_arrived`: the first
+    `POST /staff/command-incidents/{id}/response` with `action: arrived` since the current dispatch, on an SOS or report
+    a resident sent. When that is also the first response, it is sent instead of `case.command.responding`. No notice
+    for the other response actions. On by the ruling `command_arrival_notice` (setting `resident_case_notices`).
+- **Postgres store** and **auth**: no contract change. Reads by a unique key can use its index on Postgres; the
+  per-request auth checks read their two independent inputs at once (nothing cached or skipped).
+
+## Unreleased: families without the app can be registered as evacuees (owner decision, 10 Dec 2026)
+
+OpenAPI refrozen. One new response field, and one response field that can now be null; no request, path, operationId or
+enum changes.
+- **Owner decision.** A family that is in the household records but whose resident account has no app sign-in (added by
+  staff at a desk, or imported) can be registered as evacuees and served through arrival, departure, transfer and
+  checkout. Staff confirm who they are in person; no app notice goes to them. A blocked account, a turned-off sign-in
+  and a household record needing correction are still refused (`EVAC_ACCOUNT_BLOCKED`, `EVAC_IDENTITY_INCONSISTENT`).
+  Relief, Resident ID QR and the resident's own screens still need an app sign-in.
+- **`GET /staff/evacuation-family-identities`** and **`GET /staff/evacuation-family-identities/{id}`**: such a family is
+  listed (it is no longer counted in `unavailable`), with the new `app_sign_in: false` and `identity:
+  "manual_confirmation_required"`. `app_sign_in` is true for every other family.
+- **Evacuation family records** (`POST /staff/evacuation-families` and every response carrying the registry aggregate):
+  `owner_user_id` is null for such a family. Clients that treated it as always set must allow null.
+
+## Unreleased: more fixes from the end-to-end test (10 Dec 2026, evening)
+
+OpenAPI to refreeze. One new operation and new response fields (two on preparedness history, one on citizen command
+reports, one optional on tracking updates, two optional on command resource history); a field that was always null now
+carries a number; the preparedness history's order and cursor change; one new resident notice. Nothing removed or
+renamed, no request field made required.
+- **`GET /staff/alert-followup-owners`** (`listAlertFollowupOwners`, new): `?community_id=<uuid>` (required, else 400
+  `VALIDATION_FAILED`) answers `{ items: [{ person_id, display_name }] }`, sorted by `display_name`: exactly the people
+  `POST /staff/alert-advisories/{id}/followup` accepts as `owner_person_id` for that community (an enabled staff account
+  with the community's advisory office, a Super Admin needing none, its barangay in scope, and Advisories & alerts View).
+  Same guard as `GET /staff/alert-followup-owners/{personId}`: Manage advisory followup, else 403; 403
+  `ALERT_OFFICE_UNASSIGNED` / `ALERT_OFFICE_OUT_OF_SCOPE` / `OUT_OF_SCOPE` for the community's office or barangay; 404 for
+  an unknown community.
+- **Advisory audience** (`audience.communities[]` in every advisory bundle and `GET /staff/alert-advisories/{id}/audience`):
+  `unresolved_registered` is the community's own figure, the residents with the app in its barangay whom none of the
+  advisory's communities reaches (communities in one barangay share it). It was always null. The advisory's
+  `unresolved_registered` total is unchanged. **`POST /staff/alert-advisories/{id}/publish`**: 409
+  `COVERAGE_FOLLOWUP_REQUIRED` now names only the communities where this figure, `missing_phone` or `missing_device` is
+  above 0; before, the total made every community need a follow-up.
+- **Advisory content** (`POST /staff/alert-advisories`, `PATCH /staff/alert-advisories/{id}`): an empty `body` is
+  400 `VALIDATION_FAILED` with "Message text is required" (it said "Authoritative body"), the portal's label for it.
+- **`GET /staff/barangays/{id}/preparedness/history`** (`getBarangayPreparednessHistory`): newest first by
+  (`created_at`, `id`), with a keyset cursor; a cursor from before reads as 400 `INVALID_CURSOR` (reload the history). Each
+  row has `actor_name` and `actor_role`, the staff person who acted and their role title at the time (null on rows recorded
+  before and on system rows, never guessed). A validation change with no evidence edit is `reason: "validate:<state>"`
+  (`validate:validated`, `validate:pending`, `validate:draft`); it was `edit::reopened:`. Evidence and planning-check
+  saves keep `edit:<changed fields>:reopened:<checks reopened>`.
+- **`GET /staff/verification-queue`** (and the `submission` in decision results): each row has `latest_attempt` (true on
+  the resident's latest attempt) and `latest_verification_status` (as on resident rows). A Rejected attempt with a later
+  one is history; the portal no longer lists it as waiting for the resident.
+- **`POST /staff/command-incidents/{id}/verify`** (`decision: not_actionable` or `duplicate`): the resident who filed
+  the report gets the new notice `command.review_outcome` (`Incident report <ref> · Under Review`; body: "Staff reviewed
+  your report and found nothing a response team can act on, so no team will be sent." or "… found it is about an
+  incident already reported. It is followed up with that report."; `data.outcome`), from the new event
+  `command.review_recorded`, in place of a phase notice and only when the finding is new. It is on by the ruling
+  `command_review_outcome_notice` (setting `resident_case_notices`). The tracking line is "Staff reviewed the report: not
+  actionable" or "Staff reviewed the report: a duplicate of another report" instead of "Staff review pending".
+- **`GET /citizen/command-reports`, `GET /citizen/command-reports/{id}`, `POST /citizen/command-reports`**: new
+  `review_outcome` (`not_actionable` | `duplicate` | null) while that review stands (also through closure review and
+  closure); null after an edit, a reopening or a validation.
+- **`case.command.closure_review` notice**: when closure was proposed straight from Submitted (the not-actionable or
+  duplicate path) the body is "Staff reviewed your report and are closing it without sending a response team." instead of
+  "The response is finished and is being verified before your report is closed."
+- **Tracking updates** (`tracking[]` on citizen command reports, `public_updates[]` on staff incidents): optional `kind`
+  on a responder update (`en_route`, `arrived`, `assistance_started`, `evacuees_transported`, `escalation`, `update`, the
+  `action` of `POST /staff/command-incidents/{id}/response`). Absent on other updates and on updates recorded before.
+- **`GET /staff/command-resources/{id}/history`** (`listCommandResourceHistory`): `allocated:<assignment id>` and
+  `released:<assignment id>` rows carry `incident_id` and `incident_ref` (the incident's IR-YYYY-#### reference), null
+  when the assignment can no longer be read; absent on other rows.
+
+## Unreleased: fixes from the end-to-end test (10 Dec 2026)
+
+Additive (OpenAPI refrozen: five new response fields and one new error code on an existing 403; nothing removed,
+renamed or made required in a request; no path, operationId or enum value changes). One behaviour change on an existing
+nullable field: a withdrawn advisory's `title` is no longer null for residents.
+- **`GET /staff/evacuation-family-identities`** (`listScopedEvacuationFamilyIdentities`): a family that cannot be
+  registered as it stands (`EVAC_ACCOUNT_BLOCKED` or `EVAC_IDENTITY_INCONSISTENT` on the single lookup) no longer turns the
+  whole page into that error; it is left out, and the new `unavailable` counts how many on this page were. A page can hold
+  fewer than `limit` items while `next_cursor` is set.
+- **`PATCH /staff/barangays/{id}/preparedness`** (`patchBarangayPreparedness`): `validation.state: "validated"` by the
+  user who recorded the current evidence, or while viewing as someone, is 403 `INDEPENDENT_VALIDATION_REQUIRED` with a
+  message the portal can show ("You recorded this assessment, so someone else must validate it…"). The assessment has
+  `recorded_by_user_id` (who last changed a field; absent on assessments last changed before this release). Returning
+  to pending or draft, planning checks and publication are unchanged.
+- **`GET /staff/residents`, `GET /staff/residents/{id}`, `GET /staff/registry/people`**: `latest_verification_status`
+  (`Pending Review` | `Resubmitted` | `Approved` | `Rejected` | `Revoked` | null), the latest verification submission's
+  status, as `GET /staff/verification-queue` names them. `Revoked` tells a revoked resident from a rejected one; the account
+  `status` stays `Rejected` for both (the canonical label). `Rejected` with `info_requested: true` is an open info request.
+- **`GET /citizen/alert-advisories/{id}`, `GET /citizen/alert-feed`, `GET /citizen/alert-notifications/{id}`**: a
+  `withdrawn` advisory now returns its `title` (it was null), so the app can show "Withdrawn · <title>", as the inbox row
+  already reads "Withdrawn: <title>" (BE-05). Body, authority, source, level, dates, audience label and actions stay null.
+  A `superseded` advisory is unchanged (`title` null; `replacement_id` when a current replacement is public).
+- **`PUT /citizen/household`** (`updateCitizenHousehold`): a stale `expected_version` is 409 `VERSION_CONFLICT` only
+  when the save would change something. The same save sent again (the app retrying after a lost reply, with the version
+  it read before) answers 200 with the saved household and writes nothing. There is no idempotency key on this route; the
+  app needs no change.
+- **`POST /staff/verification/{id}/decision`** (`decideVerification`): the same decision again by the same staff member
+  (approve on an Approved submission; reject with the same reason and fixes; request_info with the same reason and
+  message) answers 200 with the decision already recorded, and records nothing more. A different decision, or the same
+  one by someone else, is still 409 `NOT_OPEN`.
+- **`GET /staff/command-resources`, `GET /staff/command-resources/{id}`** (`listCommandResources`, `getCommandResource`):
+  new `allocated_to` (always present, empty when free): `[{ incident_id, reference, unit_reserved, responder_person_ids }]`,
+  each incident the unit is deployed on, or that holds a responder a dispatch of this unit would reserve (a team's roster,
+  a vehicle's driver). `reference` is the incident's IR number (null if the incident cannot be read). Such a unit has
+  `reason: "allocated_to_incident"` (new value of this free-text field) and `available_quantity: 0`. Other reasons are
+  unchanged.
+- **`POST /staff/command-incidents/{id}/dispatch`**: `CAPABILITY_SHORTFALL` (409) now says what is missing ("Still
+  missing: medical, 1 persons (needs 5, selected 4)") and adds `details.shortfalls` (`capability`, `unit`, `needed`,
+  `selected`, `missing`, one per short requirement); `details.capability` and `details.unit` are kept (the first one).
+  `RESPONDER_ALREADY_ALLOCATED` (409) names the incident ("…already deployed on IR-2026-0010…") and has `details`
+  `{ person_id, incident_id, reference, allocated_to }`. It is checked before readiness, so a team whose crew is out is
+  refused as allocated even when its readiness has also expired. A unit itself deployed elsewhere is
+  `RESOURCE_NOT_AVAILABLE` naming the incident, with `details.reason: "allocated_to_incident"` and `allocated_to`.
+- **`GET /staff/normal-checkout/families/{id}`** and **`…/source-options`**: a counter read that cannot be used says why
+  in `reasons[].detail` (code still `POPULATION_RECONCILIATION_REQUIRED`): "This center has no opening count yet…", "The
+  center's saved count no longer matches its recorded stays…", or the refusal's own message followed by "Contact the
+  coordinator…". It was the same "Contact the coordinator…" line in every case.
+  Each `counter_reads[]` entry has a new optional `centre_label` (the center's current name, null if unreadable).
+- **`GET /staff/registry/people`** and the registry exports/reports: same answer, read for the accounts in view only.
+- Unchanged, for the record: revoking stores and returns the submission as `Revoked`; a "request more info" closes its
+  submission as `Rejected` with `info_request` set (v1.1.1), so a history entry with `info_request` is an info request,
+  not a rejection.
+
+## Unreleased: contact audit names who acted (owner, 8 Dec 2026)
+
+Additive (OpenAPI refrozen: two new response fields; nothing removed, renamed or made required; no path, operationId,
+enum value or error `code` changes).
+- **`GET /staff/coordination-contacts/{id}/audit`** (`getCoordinationProtectedAudit`): each item has `actor_name`, the
+  signed-in staff person's display name as `GET /staff/audit-log` gives it, and `actor_role`, the role title that person
+  held when they acted. Both are nullable: `actor_role` is null on rows recorded before this change (it is stored from
+  now on, never guessed from today's role). They go to whoever may read that contact's audit (View coordination audit,
+  in scope), as before; `actor_user_id` and `acting_person_id` still need View coordination private. No resident data.
+
+## Unreleased: batch 4 decisions (owner, 8 Dec 2026)
+
+No breaking change (no path, operationId, field, enum value, stored status or error `code` changes; OpenAPI unchanged).
+- **Privacy requests.** `status_label` on `GET /citizen/privacy-requests` is now a canonical status label: `Submitted`
+  (was "Received"), `Under Verification` (was "Checking your identity"), `Completed` (unchanged) and `Cancelled` (was
+  "Declined"). A declined request does not read Rejected, which would promise the request appeal; privacy requests have
+  none. The stored `status` values are unchanged (`Pending Review`, `Under Verification`, `Released`, `Rejected`).
+- **Catalogue form steps** read in sentence case ("Personal information", was "Personal Information"), copied from the
+  app's mock_catalog.dart; a request's stored answers keep the step words they were filed with.
+
+## Unreleased: statuses, reference numbers and export file names (standards batch 4, owner, 6 Dec 2026)
+
+No breaking change (OpenAPI refrozen for one description; nothing removed, renamed or made required; no path,
+operationId, field, enum value, status value or error `code` changes). Clients read `error.code`, never the message.
+- **Reference numbers.** A duplicate pair flagged from now on is numbered `DUP-YYYY-####` (was `DUP-####`); pairs
+  flagged before keep their numbers, and `GET /staff/duplicates/{id}` still takes the id or either form of `ref`. Demo
+  data (demo builds only): the seeded requests are `DOK-2026-0014`–`0017` and `TUL-2026-0004`–`0006` (were `DOK-0014`…,
+  `TUL-0004`…), the paid one's receipt `PAY-2026-0014` (was `SAMPLE-PAY-0014`), the sample incident report `IR-2026-0001`
+  (was `SAMPLE-IR-0001`); a store seeded earlier is renumbered on its next demo boot. Import template sample rows:
+  `IR-2024-0001`/`0002`, `DV-2024-0001`, `CN-2024-0002`.
+- **Export file names** (`Content-Disposition`; clients that match a name should match the new one): every export,
+  report, PDF, template and data copy is `milagros-<what>[-<barangay>]-<YYYY-MM-DD>.<ext>` (Manila day; templates
+  `milagros-<what>-template.<ext>`). The old → new list is in CHANGELOG.md. `GET /files/{id}/raw` now names a staff export
+  or a data copy by the name it was made with (it was `<file id>.<ext>`); `GET /staff/evacuee-profiling/centres/{id}/export`'s
+  description says the partial file's name ends `-partial-<day>.xlsx` (was `-PARTIAL.xlsx`).
+- **Status words in text.** Status labels and stored values are unchanged. Texts that change: the overview and Sakuna
+  exports name the `legacy_closed` phase "Closed before this system"; refusal messages a resident reads (cancel, replace,
+  resubmit, the released document) say "Ready for pickup" where the status is Mark to Release.
+
+## Unreleased: Dokyu Services catalogue and Requirements & forms are one sub function, services-catalogue (owner, 7 Dec 2026)
+
+No breaking change (OpenAPI refrozen for two descriptions; nothing removed, renamed or made required; no path,
+operationId, field, enum value or error `code` changes). Clients read `error.code`, never the message.
+- **The old slug is still accepted on writes and mapped on reads.** `PUT /staff/users/{id}/grants` (`setStaffGrants`),
+  `POST /staff/roles` and `PATCH /staff/roles/{key}` take `requirements-and-forms` (or "Requirements & forms") in a
+  Dokyu grant's `subs` and store `services-catalogue` (no 400 `INVALID_GRANT`); sending both stores one. A stored grant
+  or role that still names it reads as `services-catalogue` in `GET /staff/me` (`person.tabs`, `sidebar`),
+  `GET /staff/users/{id}`, `GET /staff/users?include=access`, `GET /staff/roles` and `GET /staff/roles/{key}`. Whoever
+  had either keeps the Services page.
+- **Never listed.** `GET /staff/me` (`sidebar`) and `GET /staff/access/catalog` (`tabs[].subs`) no longer list
+  `requirements-and-forms`; Dokyu's sub functions are Request queue, Services catalogue, Fees, Release & pickup.
+- **Display name.** `GET /staff/access/catalog`: `services-catalogue` has `display_label` "Services" (was "Services
+  catalog"); refusals read "No access to Services"; the portal search shows the page and its services under "Services".
+- **OpenAPI text.** `listStaffServices` summary "Services / Programs (staff)"; `getStaffService` description names the
+  catalog page as Dokyu Services (which Requirements & forms merged into) or Tulong Programs.
+
+## Unreleased: wording and spelling in text people read (standards batch 3, owner, 6 Dec 2026)
+
+Additive (OpenAPI refrozen: two new response fields and description/summary wording; nothing removed, renamed or made
+required; no path, operationId, enum value or error `code` changes). Clients read `error.code`, never the message.
+- **`GET /staff/access/catalog`** (`getStaffAccessCatalog`): each tab has `display_label` (what staff see; the
+  `digital-id` tab reads "Resident ID", its `label` stays "Digital ID") and `item_labels` (display names for items
+  whose stored name differs: "Milagros Resident ID" → "Resident ID"). `subs[].display_label` now gives the American
+  spelling for the pages whose label carries the old one ("Evacuation centers", "Services catalog", "Center
+  readiness", "Center administrative review", "Center configuration", "Center profiles"), and `action_labels` for the
+  actions ("Prepare center readiness", …, "Manage relief catalog"). Grants keep the stored names.
+- **Text fields whose wording changes:**
+  - Notices: `request.cancelled` title "Application cancelled" for a Tulong application; the welcome body ("Your account
+    is ready. Your resident number is MM-RES-…. Verify your identity to make Dokyu requests and Tulong applications.");
+    `verification.approved` body ("Your Resident ID is active (resident number MM-RES-…). Dokyu requests and Tulong
+    applications are now open to you."); `request.fee_assessed` body ends "Open the application to see how to pay." on a
+    Tulong application.
+  - A resident's own cancellation remark: "Cancelled by resident." / "Cancelled by resident: <reason>" (was "citizen").
+  - Error messages (about 140): "citizen" → "resident"; British → American spelling; a message about one record names
+    it as a request (Dokyu) or an application (Tulong); "birth date"/"birthdate" → "date of birth"; "Milagros ID" →
+    "Resident ID". The full list is in the batch 3 report.
+  - Resident ID: the scan log `reason` for a QR that is not ours ("Not a Resident ID QR"); the card template field
+    labels "Resident number" and "Date of birth" (`GET /staff/id-templates`, keys unchanged); the release ID-check text
+    "Resident ID ending 1234".
+  - Duplicate pairs (`GET /staff/duplicates/{id}`): side `fields` read "Date of birth" (was "Birthday") and a missing value
+    "Not recorded".
+  - Exports: registry people column "Date of birth" (was "Birth date"), civil status and household option values in
+    sentence case; overview export part names "From sign-up to Resident ID" and "Resident IDs", sector classes in
+    sentence case; SitRep "Center" columns, "Center teams" and "Not recorded" for an unstated figure; American spelling
+    in Sakuna export titles, headers and notes; the released-document PDF says the resident "requested" it and "Not
+    recorded" for a missing "Released to" or receipt.
+  - Imports: the residents and Tulong past-records templates' column "Date of birth" (was "Birthdate"; "Birthdate" still
+    matches when reading a file).
+- **Unchanged on purpose:** `/citizen/…` paths, `kind: citizen`, the history actor `Citizen`, the incident source
+  `Citizen Portal`, status labels, reference numbers, option and enum values, error codes, access keys and slugs.
+
+## Unreleased: a household's applications for the household page (owner, 7 Dec 2026)
+
+Additive (OpenAPI refrozen: one new operation; nothing removed, renamed or made required).
+- **`GET /staff/households/{id}/applications`** (`getHouseholdApplications`): the Dokyu requests and Tulong
+  applications of a household's people with an account, for the household page's charts. Guard, `id` forms (household
+  id, or the head's account id / resident number) and barangay scope as `GET /staff/households/{id}` (`403 OUT_OF_SCOPE`
+  outside your barangays, `404 NOT_FOUND`). People read: the head and each member linked to a resident account whose
+  barangay is in your scope. Their requests are the ones `GET /staff/residents/{id}/requests` lists in `items` for each
+  of them (`possible` matches are not included). Query `months` (1 to 36, default 12; anything else
+  `400 VALIDATION_FAILED`): only requests submitted from the 1st of the month `months - 1` months ago (Manila time).
+  Reply: `household_id`, `months`, `from` (YYYY-MM-DD), `as_of` (ISO timestamp), `accounts` (people read), `items`
+  newest first (`id`, `reference_no`, `kind` `dokyu`|`tulong`, `service`, `status` as stored, `submitted_at`,
+  `closed_at`, `source`, `amount_centavos` from the payout or the imported release, else null, and `member`:
+  `member_id` (null for the head), `account_id`, `name`, `relationship` ("Head" or the member's relationship)),
+  `counts.dokyu` / `counts.tulong` (status → count, null for a withheld kind), `released_centavos` (cash released on
+  the Tulong items counted, status Released or Completed; null when Tulong is withheld) and `withheld`, exactly as on
+  the resident: Dokyu needs the Dokyu tab and Tulong the Tulong tab.
+
+## Unreleased: sectors filter on the Residents overview (owner, 7 Dec 2026)
+
+Additive (OpenAPI refrozen: four new optional query parameters and two new response fields; nothing removed, renamed or
+made required on input).
+- **`sector` on `GET /staff/resident-analytics`** (`getResidentAnalytics`): optional, one of `senior`, `pwd`,
+  `solo_parent`, `voter`, `four_ps`, `farmer`, `fisherfolk` (the registry's keys, as `GET /staff/registry/people`
+  `sector`); any other value is `400 VALIDATION_FAILED`. With it every block counts only residents in that sector, by
+  the registry's rule (the record's flags; senior also by age 60+ today; living people who have not moved out):
+  `registrations`, `verification`, `funnel`, `digital_id`, `channels` (accounts and staff-entered members),
+  `demographics`, `series` and `compare`; `households.households` is the households with at least one member (the head
+  included) in the sector. Scope (LGU or barangay) and `barangay_id` work as before. New response field `sector`
+  (the key, or `null` without the filter), also echoed as `filters.sector`; the `summary` sentences name the sector's
+  people ("2 persons with disability are registered.", "No senior citizens are waiting for verification now.").
+- **`sector` on `GET /staff/overview-exports/{page}`** (`exportOverview`): the same values, applied to the residents
+  page (the file equals the page, QA2-02) and named in the file's title; ignored by the other pages.
+- **`sectors` on `VerificationQueueRow`** (`listVerificationQueue` items, `getVerification` `submission`, and the
+  `decideVerification` reply's `submission`): the resident's sector keys in that order, by the same rule; `[]` when none
+  is recorded.
+- **`sector` on `GET /staff/verification-queue`** (`listVerificationQueue`): optional, the same keys (anything else
+  `400 VALIDATION_FAILED`); only residents in the sector (living, not moved out), with `total` counted after it. With
+  the default `status=open` its `total` equals the overview's `verification.waiting` for the same sector and scope.
+- **`sector` on `GET /staff/registry/exports/households`**: the parameter was already accepted; the file now holds only
+  households with at least one living member (the head included) in the sector. No schema change.
+- **`sector` on `GET /staff/households`** (`listHouseholds`): optional, the same keys; only households with at least one
+  member (the head included) in the sector, as the overview's `households.households` counts them. Neither list has a
+  filter object, so the sector is not echoed there.
+
+## Unreleased: people's names, barangays and offices in text people read (standards batch 2, owner, 6 Dec 2026)
+
+Additive (OpenAPI refrozen: one new optional request field; field descriptions updated; nothing removed or renamed;
+the refreeze also picks up batch 1's `amount_due` description). Names come from `src/lib/format-name.ts`.
+- **`suffix` on `PATCH /staff/residents/{id}`** (`updateResident`): optional, trimmed, at most 10 characters, nullable.
+  It is part of the locked name: the stored suffix (or empty/null when there is none) is accepted and changes nothing;
+  any other value is `409 NAME_LOCKED` with `details.field: 'suffix'`. Endpoints that already took `suffix`, unchanged:
+  `POST /citizen/register` (`registerCitizen`), `PATCH /citizen/profile` (`updateCitizenProfile`, `personal.suffix`,
+  locked after verification like the rest of the name), `POST /staff/residents` (`addResident`), and the citizen
+  registry and evacuee imports (a Suffix column). The Tulong past-records import (`tulong_history`) now has an optional
+  Suffix column too (template column 5, after Middle name).
+- **Text fields whose wording changes** (clients read `error.code`, never the message):
+  - Names: advisory community members' `display_name` ("Juan Dela Cruz" → "Juan P. Dela Cruz Jr." when the resident has
+    a middle name or suffix); a new incident report's stored `reporter`; relief `family_label` / `family.label` /
+    `family.family_name` ("Juan P. Dela Cruz family") and the head's `name` in the relief intake family; the Affected
+    people `farmers_fisherfolk[].name` of a family head (now the full name, like the members); the evacuee import's
+    candidate `name`. The `POST /staff/exports` residents CSV `name` column and the registry households export's Head
+    column read "Dela Cruz, Juan Pedro Jr.".
+  - Barangays: registry report `summary` ("As of …, Barangay Tawad has …", "Barangay Tawad is the most complete …"),
+    overview `summary` sentences ("… in Barangay Tawad …"), the `resident.transferred` notice body ("… from Barangay
+    Tawad to Barangay Bacolod."), the Barangay updates `404 NOT_FOUND` messages, import row messages ("Barangay Tawad is
+    outside your barangays."). Newly seeded barangay halls are named "Barangay Tawad Hall"; the certificate of a
+    barangay-handled document reads "Issued on … at Barangay Tawad Hall."
+  - Offices: `403 CASHIER_ROLE_REQUIRED` / `403 WRONG_LEVEL` messages ("Municipal Treasurer's Office"), the Barangay
+    updates `403 MISSING_ACTION` message, the older-app incident acknowledgement body ("The Municipal Disaster Risk
+    Reduction Management Office has seen IR-… and is responding."), and a newly seeded office directory (full office
+    names, roles.ts head titles).
+
+## Unreleased: dates, times and money in text people read (standards batch 1, owner, 6 Dec 2026)
+
+Text only (OpenAPI unchanged apart from one field description; no field, path, enum value or shape changes; JSON
+timestamps stay ISO and amounts stay integer centavos). Text the backend writes for people now follows one style, from
+`src/lib/format-date.ts` and `src/lib/format-money.ts`: dates "24 Nov 2026", with a time "24 Nov 2026, 3:42 PM", always
+Manila time; printed documents "24 November 2026"; CSV cells "2026-11-24 15:42"; money "₱1,234.00" (always two
+decimals). Clients read `error.code`, never the message, so no client logic changes. Text fields whose wording changes:
+- **Money, always two decimals:** request `amount_due` and `payment_instructions` ("₱1,250" → "₱1,250.00", "₱0" →
+  "₱0.00"); the fee `POST /staff/requests/{id}/fee` stores in `fee` and quotes in the history note and the fee notice
+  ("₱1,250" → "₱1,250.00"; fees saved before keep their text), and so the receipt `amount` that repeats it; the overview `summary` sentences ("₱1,500 was
+  collected…" → "₱1,500.00 was collected…"); the dev checkout page. Payment and Tulong payout `amount` already read
+  "₱1,234.00" (unchanged).
+- **Events `date_label`** (and `/events` `date`) when staff leave it blank, and the sample events: day first ("Dec 8,
+  2026" → "8 Dec 2026", "Oct 14–15, 2026" → "14–15 Oct 2026", "Nov 30 – Dec 1, 2026" → "30 Nov – 1 Dec 2026"). A label
+  staff typed is kept as typed.
+- **Registry reports** (`GET /staff/registry/reports/{key}`, JSON and files): `period` and `summary` "As of November 24,
+  2026" → "As of 24 November 2026"; `generated` "… on November 24, 2026 3:42 PM by …" → "… on 24 November 2026, 3:42 PM
+  by …". The list PDFs' "Made …" line reads "Made 24 Nov 2026, 3:42 PM".
+- **Messages and labels with a date** (was "2026-11-24", a UTC day in some): `409 CHAT_CLOSED` ("This chat closed on 24
+  Nov 2026, …", now the Manila day), the appeal `blocked` reason ("… ended on 24 Nov 2026."), the profile-photo cooldown
+  message, the duplicate-account side labels ("Signed up 24 Nov 2026", "Verified since …", "Second sign-up, …",
+  "Imported registry record, …"), Resident ID history `what` ("… valid until 24 Nov 2031") and the verify `reason`
+  ("Expired on 24 Nov 2031"), the privacy erasure `reason` ("Kept until 24 Nov 2027 …"), the payment reconciliation
+  `409 ALREADY_RECONCILED` / `409 NOT_RECONCILED` / `404` messages, import row messages (dates and "₱1,500.00"), and the
+  "Disaster started" staff notice detail ("Started 24 Nov 2026 · …").
+- **Files:** the `POST /staff/exports` CSV time columns (`registered_at`, `submitted_at`, `updated_at`, `paid_at`,
+  `reported_at`) read "2026-11-24 15:42" in Manila time (were UTC ISO timestamps); `amount_php` stays a plain number
+  ("1234.00"). Overview, Balita and Sakuna PDF/Word files print times as "24 Nov 2026, 3:42 PM" (the Balita workbook now
+  has real date-time cells); the Dokyu certificate reads "Issued on 24 November 2026" (was "November 24, 2026"); the
+  privacy data copy's README reads "Prepared 24 Nov 2026, 3:42 PM (Manila time, UTC+8)". The executive disaster report
+  CSV/JSON (`generated_at`, `effective_cutoff`: ISO timestamps for machines, with `display_timezone`) is unchanged.
+
+## Unreleased: "Ready for pickup" in the resident's Mark to Release notice (MO-15, Kim, 3 Dec 2026)
+
+Text only (OpenAPI unchanged). The `request.ready` notification (inbox, push) a resident gets when a request reaches
+Mark to Release: title "Ready for release" → **"Ready for pickup"**; body "`<service> · <ref>` is ready. Show claim
+code XXXX when you pick it up." → **"`<service> · <ref>` is ready for pickup. Show claim code XXXX when you claim
+it."** (without a claim code: "… is ready for pickup."). The status value stays `Mark to Release`, and the kind stays
+`request.ready`. A staff-edited template for this kind still overrides the built-in text.
+
+## Unreleased: look up my own command by client_uuid (BE-01, UI/UX review 3 Dec 2026)
+
+Additive (OpenAPI refrozen: one new operation and one new schema, `OwnCommandLookup`; nothing removed or renamed).
+- New **`GET /staff/command-commands/{client_uuid}`** (`getOwnCommandCommand`): whether a Sakuna command & response
+  command the signed-in staff person sent with this `client_uuid` was saved, for the portal to settle a command whose
+  reply it never got. Any signed-in staff person; no new permission and no Command & response grant needed. Reads only
+  the signed-in person's own commands (while viewing as someone, still the signed-in person's).
+  - `200 { found: true, result_kind: 'case' | 'resource', result_id, incident_id, created_at }`: saved. `result_id` is
+    the incident or resource the command changed; `incident_id` is null for a resource command; `created_at` is when
+    the command was saved.
+  - `200 { found: false }`: no saved command of yours with this `client_uuid`: unknown, another person's, or refused.
+    A command is saved in the same transaction as its change, so a refused (4xx) or failed command is never found.
+    Never 404, so a missing route stays distinguishable. To retry safely, resend the same `client_uuid`.
+  - `400 VALIDATION_FAILED` (not a uuid), `401 UNAUTHORIZED` (no sign-in), `403 STAFF_ONLY` (a resident's token) or `403 NO_ACCESS`
+    (no staff profile).
+
+## Unreleased: occupancy for LGU-wide staff and the Relief distribution report (owner, 1 Dec 2026)
+
+Additive (OpenAPI refrozen: one new operation, one new response field, one new dataset value and one optional query
+parameter; nothing removed or renamed).
+- `GET /staff/sakuna-analytics/evacuation-centres` (`getCentreAnalytics`): **`managed.data.basis`**
+  `'assigned' | 'lgu_wide'`. `lgu_wide`: a Super Admin, or Centre readiness "View readiness private" with a whole-LGU
+  Sakuna scope, reads every managed centre in the barangay filter without an assignment (it was denied
+  `READINESS_CENTRE_UNASSIGNED` before). `assigned`: a narrower scope reads only its assigned centres, and with none the
+  block is still denied `READINESS_CENTRE_UNASSIGNED`. `assigned_centres` keeps its name and counts the centres read.
+- New **`GET /staff/sakuna-analytics/relief-distribution`** (`getSakunaReliefDistribution`): query `from`, `to`,
+  `barangay_ids` (comma-separated, each in your Sakuna scope) and `event_id` (uuid or `none`). Returns `totals`
+  `{ releases, families, releases_without_family, barangays }`, `by_barangay` `[{ barangay_id, barangay, releases,
+  families, items: [{ item_id, item, unit, quantity, releases }] }]`, `by_item` `[{ item_id, item, unit, quantity,
+  releases, families, barangays }]`, `newest` (25, newest first: `recorded_at, barangay, item, quantity, unit,
+  warehouse`; no family or person) and `left_out` `{ no_barangay_recorded, outside_your_barangays }`. Quantities are
+  exact decimal strings. Relief & logistics View and a relief office (none: 403 `RELIEF_OFFICE_UNASSIGNED`).
+- `GET /staff/sakuna-exports/{dataset}` (`exportSakunaDataset`): new dataset **`relief-distribution`** (the same figures
+  as one table) and optional query **`barangay_ids`**. Needs Export reports on Reports & executive (else 403
+  `EXPORT_NOT_GRANTED`); audited as `sakuna.export`.
+
+## Unreleased: Sakuna dashboard additions (owner, 30 Nov 2026)
+
+Additive (OpenAPI refrozen: new optional response fields, two optional query parameters and one enum value; nothing
+removed or renamed). Every new figure keeps the endpoint's own gate, scope and filters; older clients ignore it.
+- `GET /staff/sakuna-analytics/incidents` (`getIncidentAnalytics`): **`active`** `{ total, with_location, items: [{ id,
+  reference_no, type, barangay, phase, lat, lng, updated_at, sos }] } | null`. The command cases active now (every phase
+  but `closed` and `legacy_closed`), the same set as `command.data.active_now`: your command office and event
+  assignment and Sakuna barangays, with `barangay_id`, `event_id` (a disaster id, or `none`), `type` and `source`; the
+  date range does not apply (it is now). `items`: newest `updated_at` first (then id), at most 200; `total` counts them
+  all, `with_location` those with both coordinates. `lat`/`lng` are the reported coordinates (null without a location);
+  every case listed is one you can open. `sos` is `type === 'sos'`. Older-app reports are not listed (they have no
+  command phase). Null when the `command` block is denied or unavailable, or past the local bound.
+- `GET /staff/sakuna-analytics/advisories` (`getAdvisoryAnalytics`): **`in_effect_items`** `[{ id, title, level,
+  area_label, published_at, event_id }] | null`: the S04 advisories `managed.data.in_effect_now` counts, newest
+  `published_at` first, at most 20; `area_label` is "Whole municipality" or the target communities by name (A to Z,
+  comma-separated); `event_id` is always null. Null when `managed` is denied or unavailable. Older advisories are not
+  listed. New query **`event_id`** (uuid or `none`): accepted, **not applied**, because advisories carry no disaster
+  link; when sent, `not_available` has `{ metric: 'event_id', reason }`.
+- `GET /staff/sakuna-analytics/evacuation-centres` (`getCentreAnalytics`): **`open_centres`** (centres with anyone
+  checked in now) and **`families_sheltered`** (families with a member checked in now, each once), both under the
+  roster's scope (Evacuee monitoring, your evacuation offices and barangays) and null when the roster is not readable.
+  `families_sheltered` is new as a total (`roster.data.by_centre[].present_families` is per centre;
+  `managed.data.present_families` covers approved readiness centres only). **`support_needs`** `{ families_sheltered,
+  families_with_record, needs: [{ key, label, families }], by_centre: [{ centre_id, needs: { [key]: n } }] } | null`:
+  from each sheltered family's household vulnerability record (any member). Keys and labels (the app's words), always
+  in this order: `infant` (Infant), `senior` (Senior citizen), `pwd` (Person with disability), each a member marked
+  "yes"; `medical` (Medical support during evacuation), `mobility` (Help with walking or moving),
+  `assisted_evacuation` (Help to evacuate), each a member whose support is "required". A family counts once per need
+  and may count in several; a family with no record counts in none (`families_with_record` says how many have one).
+  Pregnancy and nursing are not recorded, so there is no such need. Needs Evacuee monitoring "View evacuee needs";
+  **`support_needs_reason`** `ROSTER_NOT_AVAILABLE | NEEDS_NOT_GRANTED | null` says why it is null.
+- `GET /staff/sakuna-analytics/summary` (`getSakunaSummaryAnalytics`): in `relief.data`, **`relief_by_barangay`**
+  `[{ barangay_id, barangay, releases, families }]` (the releases in range by the barangay each was authorised for,
+  distinct families; most releases first; only barangays in your Sakuna scope and the `barangay_id` filter) and
+  **`relief_by_item`** `[{ item, quantity, unit }]` (`quantity` an exact decimal string, one row per item and unit
+  code, item name A to Z). New query **`event_id`** (uuid or `none`) for the relief block only: releases whose relief
+  intake is mapped to a relief cycle linked to that disaster; the review queue is then not counted
+  (`pending_review_reason` gains **`NOT_BY_EVENT`**). `filters.event_id` echoes it.
+- `GET /staff/overview-exports/sakuna`: the file adds "Active incidents now" (without coordinates), "Families sheltered
+  and their needs" and "Advisories in effect now (S04)", each under the export gate of its block, and the relief lists
+  in "Relief releases"; `event_id` reaches the relief block.
+
+## Unreleased: Tulong people served by age (owner, 30 Nov 2026)
+
+Additive (OpenAPI refrozen: three response fields added to the Tulong `classes` block; nothing removed or renamed).
+- `GET /staff/service-analytics?kind=tulong` (`getServiceAnalytics`), `classes.data` gains `by_age`:
+  `[{ band, count, display, suppressed, range }]` for the bands `0-17`, `18-59`, `60+` and `not_recorded`, always in
+  that order. Each person with an approved Tulong application in the range (the people `approved_applicants` counts,
+  under the same `from`/`to`, `barangay_id` and `service_key`) is counted once, by whole years on today's Manila date
+  from the resident profile's birthdate; no profile or no birthdate is `not_recorded`. The bands add up to
+  `approved_applicants`.
+- **Small numbers (owner, 30 Nov 2026),** on the whole selection (not per barangay): with 1 to 4 approved applicants
+  every band is hidden: `by_age_hidden_table` true, every `count` null, `display` "hidden", `suppressed` `hidden`, and
+  `by_age_sentence` "Too few residents in this selection to show safely". Otherwise `by_age_hidden_table` is false,
+  `by_age_sentence` null, and a band of 1 to 4 has `count` null, `suppressed` `under_5`, `display` "<5" and `range`
+  {1, 4}; a band of 0 or 5 and more shows its exact count. None approved: every band is 0. Show `display` when `count` is
+  null. The `by_class` figures are unchanged and unsuppressed. `compare=previous` does not compare the bands.
+- `GET /staff/overview-exports/tulong`: the "Approved applicants by class" block writes the bands ("By age · 0-17" …,
+  "<5" for a small band) or, when hidden, one "By age" row with the sentence.
+
+## Unreleased: staff notices (owner, 27 Nov 2026)
+
+Additive (OpenAPI refrozen: four operations, one tag and one optional response field added; nothing removed or renamed).
+- **New `GET /staff/notices`** (`listStaffNotices`): the signed-in staff person's own system notices, newest first, with
+  `category`, `unread=true`, `q` (words in the title or detail), `since` (ISO time), `limit` (1 to 100, default 30) and
+  `cursor`. Answers `{ items, next_cursor, unread, counts }`: `counts` are the caller's unread notices per category
+  (`imports`, `exports`, `advisories`, `access`, `sakuna`, `system`), ignoring `category` and `q`; `unread` is their
+  sum. A row (`StaffNotice`) is `{ id, category, level (info|success|warning), title, detail, link, link_label,
+  created_at, read_at }`; `link` is an in-portal path starting with "/" or null. `400 INVALID_CURSOR` for a cursor the
+  server did not issue. Any signed-in staff person (the Super Admin too); citizens get `403`.
+- **New `POST /staff/notices/{id}/read`** (`readStaffNotice`) → `{ notice }`: idempotent (the first read time stays);
+  someone else's notice is `404 NOT_FOUND`. **New `POST /staff/notices/read-all`** (`readAllStaffNotices`), body
+  optional (`{}`, `{ category }` or none) → `{ updated }`. Read markers: not audited.
+- **New `POST /staff/notices/announce`** (`announceStaffNotice`) `{ title, detail?, link?, link_label?, client_uuid? }` →
+  `{ sent }`: one `system` notice to every active staff person. The signed-in Super Admin only, not while viewing as
+  someone (`403 FORBIDDEN` otherwise). `link` must be an in-portal path (`400 VALIDATION_FAILED`), `link_label` needs
+  `link`. `client_uuid` is an optional addition to the agreed contract: sent again, nobody gets a second notice, no
+  audit row, same `sent`. Audited (`staff_notice.announce`).
+- **What writes notices** (each once per event, in the event's own unit of work): an import finished or undone (to who
+  ran it); a background CSV export ready (to its requester); a scheduled broadcast sent, a broadcast that could not
+  reach everyone, and an advisory send whose attempts could not all be delivered (to the sender); someone else changing a
+  person's permissions, barangays, role, role title or office assignments (to that person); a disaster record started
+  (to everyone who can open Sakuna › Disasters, except who started it); and announcements. docs/client-guide.md lists
+  the wording and links.
+- `GET /staff/settings/retention`: `last_sweep.staff_notices_removed` (optional; absent on runs before this change): the
+  daily sweep removes staff notices older than 90 days.
+
+## Unreleased: citizen password rule (owner, 26 Nov 2026)
+
+Stricter input on one operation; no operation, field or status code added or removed (OpenAPI refrozen: one field's
+description, `minLength` and example).
+- `POST /citizen/register` (`registerCitizen`): `password`, when sent, must have at least 8 characters (at most 128) with at least 1 uppercase letter, 1 lowercase letter, 1 number and 1 special character (anything that is not a letter or a number; a space does not count). Letters and
+  numbers from any alphabet count (`Ñandú-clave7` passes). It was 8 to 128 characters of anything. A password that
+  breaks the rule answers `400 VALIDATION_FAILED` with one `details[]` item at path `/password`; the message names what
+  is missing, for example `Password needs an uppercase letter and a number`. Clients branch on the code and the path,
+  never on the message. This covers mock password registration and enabled Firebase Email/Password onboarding,
+  including a retry of an unfinished onboarding (its password must meet the rule too). Registering with a Bearer token
+  and no password is unchanged.
+- No other route sets a citizen's password (there is no password change or reset route). Not checked, on purpose:
+  `POST /auth/sign-in` and `POST /dev/auth/sign-in` (`password` stays 1 to 128 characters, so accounts made before the
+  rule and the demo accounts, password `demo`, still sign in) and the staff mock-auth user creation
+  (`POST /staff/users`, mock auth only).
+
+## Unreleased: Dokyu and Tulong references read DOK and TUL (owner, 24 Nov 2026)
+
+Visible format change; no operation, field or status code changed (OpenAPI refrozen: one description).
+- `POST /citizen/requests` (and the staff walk-in filing) number a new Dokyu request `DOK-YYYY-####` and a new Tulong
+  request `TUL-YYYY-####`, where they were `DR-YYYY-####` and `AR-YYYY-####`. The yearly counters carry on. Requests
+  filed earlier keep their DR-/AR- numbers, and every route that takes a reference (`/citizen/requests/{id}`, its
+  cancel, resubmit and appeal, the staff request routes, payments) still finds them. A client must not tell Dokyu from
+  Tulong by the prefix: use the request's `category`/`kind`, or a notice's `data.service`.
+- Demo builds (`SEED_DEMO_REQUESTS=true`): the seeded requests are `DOK-0014`..`DOK-0017` and `TUL-0004`..`TUL-0006`
+  (were `SAMPLE-DOK-`/`SAMPLE-TUL-`), same ids; a server seeded before renumbers them, and their notices, on its next
+  boot.
+- The stored `reference_formats` system setting (not served by a route) reads `DOK-YYYY-####` and `TUL-YYYY-####`.
+
+## Unreleased: import QA fixes (owner-approved, 24 Nov 2026)
+
+Additive (OpenAPI refrozen: one operation, one optional request field and two response fields added; nothing removed or renamed).
+- **New `POST /staff/centre-imports/{id}/rows`** (`commitCentreCsvRows`): up to 50 previewed centre rows in one request,
+  each committed exactly as `POST /staff/centre-imports/{id}/rows/{key}` (its own ticket, `client_uuid`, decision,
+  checks, result and audit row). The reply lists each row's `result`, or an `error` {code, message} for a row refused
+  with 400/404/409/422 (the others go on). A batch sent again answers with the recorded results and saves nothing twice.
+  A 200-row file is now 4 writes against the per-user write limit, not 200 (it stopped after about 150). 401/403/429
+  stop the request; the rows before it stay saved and are recovered with `GET /staff/centre-imports/{id}`.
+- Centre CSV: a line whose first cell starts with `#` is a note, not a row (the template's instructions and examples).
+  Preview messages are in plain words with the template's column names ("Check these columns in this row: status
+  (Standby, Open, Full or Closed)."), and a centre already in the list says so.
+- `POST /staff/imports`: optional `total_rows` (the file's rows, from parse); `Import` adds `total_rows` (null on
+  older imports), so an import that stopped partway can say how many rows were never sent.
+- `Import` adds `undo_removed` {created, linked}: after undo, the records it removed by their rows' outcome (`counts`
+  keep what the import did). Null before undo and on imports undone earlier.
+- Evacuee lists: a family is saved whole or not at all. When the head's row (or, with no head, the first row) needs
+  fixing, check and import mark the family's other rows "Family not saved because the head's row (row N) needs
+  fixing." A family whose people an earlier import already listed in one family joins that family (and gives its
+  centre to members listed under none), so a corrected file never splits a family in two.
+
+## Unreleased: blank lines of the evacuee form are skipped, not errors (imports QA, 23 Nov 2026)
+
+Additive (OpenAPI refrozen: two response fields added; nothing removed or renamed).
+- `POST /staff/imports/{kind}/parse`: new `blank_lines`, the lines left out as blank that were not wholly empty (for a
+  "N blank lines skipped" line). On the `evacuees` form (the LGU Pre-Disaster Profile) a line holding only row numbers,
+  formula results such as 0, `-` or "Please choose" is blank; before, its empty numbered rows came back as rows and each
+  read "Last name is missing. First name is missing.". An .xlsx formula saved without its result now reads empty, not 0.
+- `POST /staff/imports/{kind}/check`: new `summary.blank`, the blank lines sent; they get no item. `POST
+  /staff/imports/{id}/rows`: a blank line sent is saved as `skipped`, message "Blank line: skipped.". A row with a name,
+  or with any other real value, is not blank: without a name it still fails as before.
+
+## Unreleased: one "too many records" error, and lists that never stop at 500 (round 2, owner, 23 Nov 2026)
+
+Additive (OpenAPI refrozen: optional query parameters and response fields added, one status documented on one route;
+nothing removed or renamed).
+- **New error code `409 TOO_MANY_RECORDS`**, `details: {max, what}`: a list, figure or check that must see every
+  record and would see more than its bound refuses instead of answering from part of them. The message says what to
+  narrow. It replaces these codes, which no client read: `ADVISORY_DELIVERY_LOCAL_LIMIT`, `ADVISORY_SEND_LOCAL_LIMIT`,
+  `ALERT_AUDIENCE_LOCAL_LIMIT`, `ALERT_HISTORY_LOCAL_LIMIT` (409) and `ARRIVAL_LOCAL_LIMIT`, `CENTRE_LOCAL_LIMIT`,
+  `CHECKOUT_LOCAL_LIMIT`, `CONFIG_LOCAL_LIMIT`, `COVERAGE_LOCAL_LIMIT`, `DIRECTORY_LOCAL_LIMIT`,
+  `INTAKE_LOCAL_LIMIT`, `PLANNING_LOCAL_LIMIT`, `RULE_LOCAL_LIMIT` (503; now 409, documented on those routes), and
+  `EVAC_LOCAL_LIMIT` (409). Unchanged, because the Admin Portal reads them: `ANALYTICS_LOCAL_LIMIT`,
+  `REGISTER_LOCAL_LIMIT` (409), `READINESS_LOCAL_LIMIT`, `OVERVIEW_STOCK_LOCAL_LIMIT` (503), `RELIEF_LOCAL_LIMIT`
+  (409); `COMMAND_ACTIVE_LOCAL_LIMIT` stays a valid `command_counts_reasons` value. `GET /staff/hotlines` documents 409.
+- `GET /staff/disasters`: every disaster (it listed the first 500 and dropped the rest). Optional `limit` (1-200) and
+  `cursor`; the reply adds `next_cursor` (null without paging, as before the whole list comes back). Past 5,000
+  disasters: 409 `TOO_MANY_RECORDS`.
+- `GET /staff/disasters/{id}/teams`: every centre in the person's barangays and every staff account (they stopped at
+  500 centres and 1,000 staff). Optional `limit`/`cursor` page the centres in the same order; the reply adds
+  `next_cursor`. The team history and the personnel CSV read every centre and staff account too.
+- `POST /staff/disasters/{id}/sitreps`: a new SitRep counts every evacuation centre (it counted the first 500), every
+  family its validated assessments name and every evacuee record. Saved SitReps are unchanged.
+- Disaster figures (`GET /staff/disasters`, `GET /staff/disasters/{id}`): same fields, counted in the database.
+- `GET /staff/command-overview`: `active_incidents` and `affected_barangays` are counted in full (a grouped count);
+  they were null past 5,000 active cases. `command_counts_complete` is now always true.
+- `GET /staff/disaster-report-context`: `events` lists every disaster (it listed the latest 100) and `roles` every role
+  (it stopped at 500).
+- No other shape changed. Behind the scenes (no contract change): GET handlers that only read run in read-only units
+  of work that never wait for writes on Postgres (CHANGELOG, round 2 item 7).
+
+## Unreleased: personal-data audit trail (owner-approved round 2, 23 Nov 2026)
+
+No contract change (OpenAPI unchanged). `GET /staff/audit-log` now also lists staff reads of residents' personal data
+(actions ending `.read`, `.list` and similar, `after: {route, params?, filter?}`), `file.url_issue` for a staff signed
+URL to a resident's file, and residents' own writes (`actor_name: "Resident"`, `actor_user_id` the resident's user,
+`after: {route, fields}` with field names only). In rows written from now on, personal values in `before`/`after` read
+`"[withheld]"`; the keys stay. Details: `docs/security.md` (personal-data audit trail).
+
+## Unreleased: a disaster's source is optional (owner, 23 Nov 2026)
+
+Additive (OpenAPI refrozen: an input made optional, a response field made nullable; nothing removed or renamed). The
+owner removed Source from the portal's "Start a disaster record" form.
+- `POST /staff/disasters` and `POST /staff/damage-events`: `source` is optional. Omitted, `null` or blank (after
+  trimming) is stored as `null`; a given source is kept as before (at most 1000 characters). An idempotent retry must
+  send the same body, as before.
+- `Disaster.source` (`GET /staff/disasters`, `GET|PATCH /staff/disasters/{id}`) and the damage event's `source`
+  (`GET /staff/damage-events`) are `string | null`. Records started before keep theirs, and so do imported past
+  disasters (a blank Source column still reads "Imported past report"). `PATCH` never took a source and leaves it as it is.
+- SitReps and their CSV, Excel and PDF files never used the source; they work the same for a disaster without one.
+
+## Unreleased: incident report chat (owner, 23 Nov 2026)
+
+Additive (OpenAPI refrozen: six operations, one enum value and descriptions added; nothing removed or renamed). The
+request chat (BE-10) for Sakuna incident reports: one chat per report a resident filed in the app, between that
+resident and the Command & response staff who can open the report (tag `request-chat`).
+- Resident: `GET /citizen/command-reports/{id}/chat?after=`, `POST /citizen/command-reports/{id}/chat/messages`
+  `{client_uuid, body?, file_id?}` (201; the same `client_uuid` again 200), `POST /citizen/command-reports/{id}/chat/read`
+  `{up_to}` (204). Opens like `GET /citizen/command-reports/{id}`: 403 `INCIDENT_NOT_OWNED` for another resident's report.
+- Staff: `GET /staff/command-incidents/{id}/chat`, `POST /staff/command-incidents/{id}/chat/messages`,
+  `POST /staff/command-incidents/{id}/chat/read` (the staff report routes' own path, `command-incidents`). Reading
+  follows `GET /staff/command-incidents/{id}` (Command & response View, command office and disaster assignment,
+  barangay scope); replying needs the Respond action (`can_reply`; 403 `MISSING_ACTION`). A report staff entered with no
+  resident account: 409 `NO_RESIDENT_ACCOUNT`.
+- Shapes are the request chat's: `ChatMessage` (`request_id` carries the report id), `ChatState` (`closed_reason` is
+  `request_closed` for a report too), `ChatRequestCard` with `kind: "incident"`, `reference` the IR- reference,
+  `type_name` the app's incident type ("Flooding"), `status` the app's label for the phase.
+- Lists: `GET /citizen/request-chats` also lists the resident's reports (`kind: "incident"`, every report, as for
+  requests); `GET /staff/request-chats` also lists incident chats with a message on reports the person can open;
+  `kind=incident` filters to them. `ChatRequestCard.kind` and the staff `kind` filter gain `incident`. A client that
+  only knows `dokyu` and `tulong` gets rows it cannot open with the request chat routes; skip `kind: incident` rows
+  until the client handles them.
+- Closing: open while the report is open; 30 days after it is closed (`closed` or `legacy_closed`) it reads only
+  (409 `CHAT_CLOSED`); a reopened report opens its chat again.
+- A staff or automatic message writes an inbox notice (`category: requests`, `kind: command.chat_message`, title
+  `Message from <office>` / `Automatic reply from <office>`, deep link `milagros://command-reports/<id>/chat`, data
+  `{case_id, ref}`) and a push; staff messages within 2 minutes of a notified one share it. Reading the chat marks
+  those notices read up to that message. Every post is audited (`command.chat_message`, entity `command_incident`).
+- The MDRRMO office (the office the app files reports under) joins the chat offices: `GET|POST /staff/chat-quick-replies`
+  and `GET|PUT /staff/chat-settings` take it; editing needs Respond on Command & response.
+- Incident chat photos (`chat_photo`) open for the resident, the sender and staff who can open the report only.
+- Not an emergency channel. Nothing is returned for this; clients show "For emergencies call 911" on the chat.
+- Package version not bumped, as for the other additive changes since 1.18.0.
+
 ## Unreleased: MDRRMO damage figures and hotlines (owner, 21 Nov 2026)
 
 No contract change (no field, status code or operation changed). Access data only:

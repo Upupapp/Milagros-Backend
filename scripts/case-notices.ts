@@ -14,7 +14,14 @@ import { CASE_NOTICES, enabledCaseNotices, setEnabledCaseNotices } from '../src/
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--enable');
-const next = args.includes('--off') ? [] : at >= 0 ? (args[at + 1] ?? '').split(',').map((k) => k.trim()).filter(Boolean) : null;
+const next = args.includes('--off')
+  ? []
+  : at >= 0
+    ? (args[at + 1] ?? '')
+        .split(',')
+        .map((k) => k.trim())
+        .filter(Boolean)
+    : null;
 const app = await buildApp({ config: loadConfig({ BACKGROUND_WORKER: 'off', LOG_LEVEL: 'silent' }), logger: false });
 try {
   await app.ready();
@@ -23,9 +30,13 @@ try {
   if (next) await store.run((tx) => setEnabledCaseNotices(tx, next, 'system (scripts/case-notices.ts)'));
   const on = await store.run((tx) => enabledCaseNotices(tx));
   for (const [key, def] of Object.entries(CASE_NOTICES)) {
-    console.log(`${on.has(key) ? 'ON ' : 'off'}  ${key}\n     when: ${def.when}\n     draft: ${def.title({ ref: '<ref>' })} / ${def.body({ ref: '<ref>', reference: '<reference>', type_name: '<service>' })}\n     opens: ${def.deepLink({ intake_id: '<intake id>' }, '<id>')}`);
+    console.log(
+      `${on.has(key) ? 'ON ' : 'off'}  ${key}\n     when: ${def.when}\n     draft: ${def.title({ ref: '<ref>' })} / ${def.body({ ref: '<ref>', reference: '<reference>', type_name: '<service>' })}\n     opens: ${def.deepLink({ intake_id: '<intake id>' }, '<id>')}`,
+    );
   }
-  console.log(`\n${on.size} of ${Object.keys(CASE_NOTICES).length} on. Command notices: owner ruling 18 Nov 2026; the rest are drafts pending Q-06.`);
+  console.log(
+    `\n${on.size} of ${Object.keys(CASE_NOTICES).length} on. Command notices: owner ruling 18 Nov 2026; the rest are drafts pending Q-06.`,
+  );
 } finally {
   await app.close();
 }

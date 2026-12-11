@@ -1,0 +1,387 @@
+// Item 16 (RA 10173, owner-approved round 2, 23 Nov 2026): staff reads of residents' personal data and residents' own
+// writes leave one audit row each, with the route, record id, filter keys and field names but never the content; new
+// audit rows withhold personal values in before/after. Which routes are covered: audit-coverage.test.ts.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { after, before, describe, it } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import { C, type AuditLogRow } from '../../src/data/collections.ts';
+import { AUDITED_READS, minimise, WITHHELD } from '../../src/modules/audit/policy.ts';
+import { markPersonalRead } from '../../src/modules/audit/personal.ts';
+import { bearer, buildDemoApp, NICANOR, reopenDokyu, signIn } from '../helpers.ts';
+import { uploadAs, verifiedCitizen, withRequiredFiles } from '../request-helpers.ts';
+
+type H = Record<string, string>;
+
+describe('personal-data audit (item 16)', () => {
+  let app: FastifyInstance;
+  let sa: H;
+  let ana: Awaited<ReturnType<typeof verifiedCitizen>>;
+
+  const call = async (method: string, url: string, headers: H, payload?: unknown) => {
+    const rid = `pd-${randomUUID()}`;
+    const res = await app.inject({
+      method: method as 'GET',
+      url: `/api/v1${url}`,
+      headers: { ...headers, 'x-request-id': rid },
+      ...(payload === undefined ? {} : { payload: payload as object }),
+    });
+    const rows = await app.deps.store.repo(C.auditLog).all({ request_id: rid });
+    return { res, rows };
+  };
+  /** Exactly one row, with this action; its text holds none of `secrets`. */
+  const one = (rows: AuditLogRow[], action: string, secrets: string[] = []) => {
+    assert.equal(rows.length, 1, JSON.stringify(rows));
+    const row = rows[0]!;
+    assert.equal(row.action, action);
+    const text = JSON.stringify(row);
+    for (const s of secrets) assert.ok(!text.includes(s), `audit row carries "${s}": ${text}`);
+    return row;
+  };
+
+  before(async () => {
+    app = await buildDemoApp();
+    await reopenDokyu(app);
+    sa = bearer(await signIn(app, 'sa@milagros-admin.test'));
+    ana = await verifiedCitizen(app, { first: 'Anatalia', last: 'Privado', mobile: '09175550123', barangay: 'Matanglad' });
+  });
+  after(() => app.close());
+
+  describe('staff reads', () => {
+    it('a resident list read leaves one row with the filter, free-text values withheld; the detail read names the record', async () => {
+      const l = await call('GET', '/staff/residents?q=Anatalia&barangay=Matanglad', sa);
+      assert.equal(l.res.statusCode, 200, l.res.body);
+      const row = one(l.rows, 'resident.list', ['Anatalia']);
+      assert.equal(row.entity_id, null);
+      assert.deepEqual(row.after, { route: 'GET /staff/residents', filter: { q: WITHHELD, barangay: 'Matanglad', limit: 50 } });
+      assert.equal(row.actor_name, 'Super Admin');
+      const d = await call('GET', `/staff/residents/${ana.accountId}`, sa);
+      assert.equal(d.res.statusCode, 200, d.res.body);
+      const r = one(d.rows, 'resident.read', ['Anatalia', 'Privado', '09175550123', '1988-03-15']);
+      assert.equal(r.entity, 'resident');
+      assert.equal(r.entity_id, ana.accountId);
+      assert.deepEqual(r.after, { route: 'GET /staff/residents/:id' });
+    });
+
+    it('a failed read leaves no row', async () => {
+      const { res, rows } = await call('GET', '/staff/residents/no-such-resident', sa);
+      assert.equal(res.statusCode, 404);
+      assert.equal(rows.length, 0);
+      const guest = await call('GET', `/staff/residents/${ana.accountId}`, {});
+      assert.equal(guest.res.statusCode, 401);
+      assert.equal(guest.rows.length, 0);
+    });
+
+    it('household, verification, duplicate and Resident ID reads are audited', async () => {
+      const a = (await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9101' }))!;
+      const h = (await app.deps.store.repo(C.households).findOne({ owner_account_id: a.id }))!;
+      one((await call('GET', `/staff/households/${h.id}`, sa)).rows, 'household.read');
+      one((await call('GET', '/staff/households', sa)).rows, 'household.list');
+      const s = (await app.deps.store.repo(C.verificationSubmissions).findOne({ account_id: ana.accountId }))!;
+      const v = await call('GET', `/staff/verification/${s.id}`, sa);
+      assert.equal(v.res.statusCode, 200, v.res.body);
+      assert.equal(one(v.rows, 'verification_submission.read', ['Anatalia']).entity_id, s.id);
+      one((await call('GET', '/staff/verification-queue', sa)).rows, 'verification_submission.list');
+      const other = (await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9001' }))!;
+      const dup = await app.deps.store.run((tx) =>
+        tx.repo(C.duplicateCandidates).insert({
+          ref: 'DUP-2026-0901',
+          a_account_id: other.id,
+          b_account_id: ana.accountId,
+          barangay: 'Matanglad',
+          barangay_id: a.barangay_id,
+          match: { rule: 'name_birthdate', fields: ['name', 'birthdate'], score: 80 },
+          detected_by: 'scan',
+          status: 'open',
+          resolution: null,
+          citizen_response: null,
+          citizen_responded_at: null,
+          merged_request_ids: [],
+          decided_by_user_id: null,
+          decided_by: null,
+          decided_at: null,
+          history: [],
+        }),
+      );
+      const d = await call('GET', `/staff/duplicates/${dup.id}`, sa);
+      assert.equal(d.res.statusCode, 200, d.res.body);
+      assert.equal(one(d.rows, 'duplicate_candidate.read', ['Anatalia']).entity_id, dup.id);
+      one((await call('GET', '/staff/resident-ids', sa)).rows, 'resident_id.list');
+      one((await call('GET', '/staff/id-scans', sa)).rows, 'id_scan.list');
+    });
+
+    it('a staff signed URL for an ID scan or selfie is audited; the resident opening their own is not; public content is not', async () => {
+      const s = (await app.deps.store.repo(C.verificationSubmissions).findOne({ account_id: ana.accountId }))!;
+      const staffUrl = await call('GET', `/files/${s.selfie_file_id}/url`, sa);
+      assert.equal(staffUrl.res.statusCode, 200, staffUrl.res.body);
+      const row = one(staffUrl.rows, 'file.url_issue');
+      assert.equal(row.entity_id, s.selfie_file_id);
+      assert.equal((row.after as { purpose: string }).purpose, 'selfie');
+      assert.ok(!JSON.stringify(row).includes('sig='), 'the signed URL itself is not stored');
+      const own = await call('GET', `/files/${s.id_scan_file_id}/url`, ana.h);
+      assert.equal(own.res.statusCode, 200, own.res.body);
+      assert.equal(own.rows.length, 0);
+      const banner = await uploadAs(app, sa, 'banner');
+      const pub = await call('GET', `/files/${banner}/url`, sa);
+      assert.equal(pub.res.statusCode, 200, pub.res.body);
+      assert.equal(pub.rows.length, 0);
+    });
+
+    it('request detail and chat reads are audited (Dokyu/Tulong)', async () => {
+      const r = await app.inject({
+        method: 'POST',
+        url: '/api/v1/citizen/requests',
+        headers: ana.h,
+        payload: await withRequiredFiles(app, ana.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }),
+      });
+      assert.ok(r.statusCode < 300, r.body);
+      const id = r.json().id as string;
+      const d = await call('GET', `/staff/requests/${id}`, sa);
+      assert.equal(d.res.statusCode, 200, d.res.body);
+      assert.equal(one(d.rows, 'request.read', ['Anatalia']).entity_id, id);
+      const chat = await call('GET', `/staff/requests/${id}/chat`, sa);
+      assert.equal(chat.res.statusCode, 200, chat.res.body);
+      one(chat.rows, 'request.chat_read');
+      const l = await call('GET', '/staff/requests?kind=tulong', sa);
+      assert.equal(l.res.statusCode, 200, l.res.body);
+      assert.equal((one(l.rows, 'request.list').after as { filter: { kind: string } }).filter.kind, 'tulong');
+    });
+
+    it('privacy request, problem report and incident report reads are audited', async () => {
+      const p = await app.inject({
+        method: 'POST',
+        url: '/api/v1/citizen/privacy-requests',
+        headers: ana.h,
+        payload: { type: 'correct', details: 'My birthdate is wrong' },
+      });
+      assert.equal(p.statusCode, 201, p.body);
+      const pr = await call('GET', `/staff/privacy-requests/${p.json().id}`, sa);
+      assert.equal(pr.res.statusCode, 200, pr.res.body);
+      one(pr.rows, 'privacy_request.read', ['My birthdate is wrong']);
+      const b = await app.inject({
+        method: 'POST',
+        url: '/api/v1/citizen/problem-reports',
+        headers: ana.h,
+        payload: { client_uuid: randomUUID(), category: 'Account', text: 'Cannot change my photo please help' },
+      });
+      assert.ok(b.statusCode < 300, b.body);
+      one((await call('GET', `/staff/problem-reports/${b.json().id}`, sa)).rows, 'problem_report.read', ['Cannot change']);
+      const nh = bearer(await signIn(app, NICANOR));
+      const inc = await app.inject({
+        method: 'POST',
+        url: '/api/v1/citizen/incidents',
+        headers: nh,
+        payload: { client_uuid: randomUUID(), type: 'flood', description: 'Water at the house of my neighbour' },
+      });
+      assert.ok(inc.statusCode < 300, inc.body);
+      const i = await call('GET', `/staff/incidents/${inc.json().id}`, sa);
+      assert.equal(i.res.statusCode, 200, i.res.body);
+      one(i.rows, 'incident.read', ['neighbour']);
+    });
+
+    it('every audited list route without parameters leaves one row on success and none on refusal', async () => {
+      for (const [key, rule] of Object.entries(AUDITED_READS)) {
+        if (key.includes(':')) continue;
+        const { res, rows } = await call('GET', key.slice(4), sa);
+        if (res.statusCode < 300) one(rows, rule.action);
+        else assert.equal(rows.length, 0, `${key} → ${res.statusCode} left a row`);
+      }
+    });
+
+    it('a handler that already audits its read (vulnerability) gets no second row', async () => {
+      const a = (await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9101' }))!;
+      const f = (await app.deps.store.repo(C.families).findOne({ owner_account_id: a.id }))!;
+      const { res, rows } = await call('GET', `/staff/families/${f.id}/vulnerability`, sa);
+      assert.equal(res.statusCode, 200, res.body);
+      one(rows, 'vulnerability.read');
+    });
+
+    it('fails closed: when the read cannot be audited the data is not sent', async () => {
+      const app2 = await buildDemoApp({}, {}, (a) => {
+        a.get('/api/v1/staff/test-personal', { schema: { hide: true } }, async (req) => {
+          markPersonalRead(req, { action: 't.read', entity: 'resident', entity_id: 'x', after: { bad: () => 1 } });
+          return { secret: 'Anatalia Privado' };
+        });
+      });
+      try {
+        const res = await app2.inject({ method: 'GET', url: '/api/v1/staff/test-personal' });
+        assert.equal(res.statusCode, 500, res.body);
+        assert.ok(!res.body.includes('Anatalia'), res.body);
+      } finally {
+        await app2.close();
+      }
+    });
+  });
+
+  describe("residents' own writes", () => {
+    it('registration, profile and household edits record the resident by user id and field names only', async () => {
+      const reg = await call(
+        'POST',
+        '/citizen/register',
+        {},
+        {
+          first_name: 'Rosalinda',
+          last_name: 'Tagaytay',
+          birthdate: '1990-01-02',
+          sex: 'Female',
+          mobile: '09175550456',
+          email: 'rosalinda.tagaytay@example.com',
+          barangay: 'Matanglad',
+          password: 'Sample-Pass1',
+          terms_accepted: true,
+        },
+      );
+      assert.equal(reg.res.statusCode, 201, reg.res.body);
+      const userId = reg.res.json().me.user.id as string;
+      const r = one(reg.rows, 'resident.register', [
+        'Rosalinda',
+        'Tagaytay',
+        '09175550456',
+        'rosalinda.tagaytay',
+        '1990-01-02',
+        'Sample-Pass1',
+      ]);
+      assert.equal(r.actor_user_id, userId);
+      assert.equal(r.actor_name, 'Resident');
+      assert.equal(r.entity_id, reg.res.json().me.account.id);
+      assert.ok((r.after as { fields: string[] }).fields.includes('first_name'));
+      const h = bearer(await signIn(app, 'rosalinda.tagaytay@example.com', 'Sample-Pass1'));
+      const p = await call('PATCH', '/citizen/profile', h, {
+        personal: { occupation: 'Seamstress', complete_address: 'Purok 3, near the chapel' },
+      });
+      assert.equal(p.res.statusCode, 200, p.res.body);
+      const pr = one(p.rows, 'resident.profile_update', ['Seamstress', 'chapel', 'Rosalinda']);
+      assert.equal(pr.actor_user_id, userId);
+      assert.equal(pr.actor_person_id, null);
+      assert.deepEqual((pr.after as { fields: string[] }).fields.sort(), ['personal.complete_address', 'personal.occupation']);
+      const add = await call('POST', '/citizen/family-members', h, {
+        full_name: 'Juanito Tagaytay',
+        relationship_to_head: 'Son',
+        birthdate: '2015-05-05',
+      });
+      assert.equal(add.res.statusCode, 201, add.res.body);
+      const memberId = add.res.json().individualId as string;
+      assert.equal(one(add.rows, 'household.member_add', ['Juanito', '2015-05-05']).entity_id, memberId);
+      const upd = await call('PATCH', `/citizen/family-members/${memberId}`, h, { occupation: 'Student' });
+      assert.equal(upd.res.statusCode, 200, upd.res.body);
+      assert.deepEqual(one(upd.rows, 'household.member_update', ['Student']).after, {
+        route: 'PATCH /citizen/family-members/:id',
+        fields: ['occupation'],
+      });
+      const del = await call('DELETE', `/citizen/family-members/${memberId}`, h);
+      assert.equal(del.res.statusCode, 200, del.res.body);
+      assert.equal(one(del.rows, 'household.member_remove').entity_id, memberId);
+    });
+
+    it('uploads with a personal purpose, verification, requests and privacy requests are audited; settings are not', async () => {
+      const h = bearer(await signIn(app, NICANOR));
+      const id = await call('POST', '/files', h);
+      assert.equal(id.res.statusCode, 400, 'not multipart');
+      assert.equal(id.rows.length, 0);
+      const before = await app.deps.store.repo(C.auditLog).count({ actor_user_id: ana.userId });
+      const fileId = await uploadAs(app, ana.h, 'id_scan');
+      const up = (await app.deps.store.repo(C.auditLog).find({ where: { actor_user_id: ana.userId }, limit: 500 })).filter(
+        (a) => a.entity_id === fileId,
+      );
+      assert.equal(up.length, 1);
+      assert.equal(up[0]!.action, 'file.upload');
+      assert.deepEqual(up[0]!.after, { route: 'POST /files', fields: [], purpose: 'id_scan' });
+      assert.equal(await app.deps.store.repo(C.auditLog).count({ actor_user_id: ana.userId }), before + 1);
+      const r = await call(
+        'POST',
+        '/citizen/requests',
+        ana.h,
+        await withRequiredFiles(app, ana.h, {
+          client_uuid: randomUUID(),
+          service_key: 'dokyu_indigency',
+          form_fields: { purpose: 'Medical Assistance' },
+          citizen_remarks: 'For my mother in Masbate',
+        }),
+      );
+      assert.ok(r.res.statusCode < 300, r.res.body);
+      const created = one(r.rows, 'request.create', ['my mother']);
+      assert.equal((created.after as { service_key: string }).service_key, 'dokyu_indigency');
+      const c = await call('POST', `/citizen/requests/${r.res.json().id}/cancel`, ana.h, { reason: 'No longer needed by my family' });
+      assert.equal(c.res.statusCode, 200, c.res.body);
+      assert.equal(one(c.rows, 'request.withdraw', ['my family']).entity_id, r.res.json().id);
+      const pv = await call('POST', '/citizen/privacy-requests', ana.h, { type: 'access', details: 'Send me everything you hold' });
+      assert.equal(pv.res.statusCode, 201, pv.res.body);
+      assert.equal((one(pv.rows, 'privacy_request.create', ['everything']).after as { type: string }).type, 'access');
+      const pref = await call('PUT', '/citizen/notification-preferences', ana.h, { channels: { advisories: true } });
+      assert.ok(pref.res.statusCode < 500, pref.res.body);
+      assert.equal(pref.rows.length, 0);
+      const staffUpload = await uploadAs(app, sa, 'banner');
+      assert.equal(await app.deps.store.repo(C.auditLog).count({ entity_id: staffUpload }), 0, 'public content uploads are not personal');
+    });
+
+    it('incident reports and account deletion requests are audited', async () => {
+      const nh = bearer(await signIn(app, NICANOR));
+      const inc = await call('POST', '/citizen/incidents', nh, {
+        client_uuid: randomUUID(),
+        type: 'flood',
+        description: 'Flood beside the Sarmiento house',
+      });
+      assert.ok(inc.res.statusCode < 300, inc.res.body);
+      assert.equal(one(inc.rows, 'incident.report', ['Sarmiento']).entity_id, inc.res.json().id);
+      const who = await verifiedCitizen(app, { first: 'Leaving', last: 'Resident', mobile: '09175550789', barangay: 'Matanglad' });
+      const del = await call('DELETE', '/citizen/account', who.h);
+      assert.equal(del.res.statusCode, 202, del.res.body);
+      const row = one(del.rows, 'privacy_request.account_deletion');
+      assert.equal(row.actor_user_id, who.userId);
+      assert.equal(row.entity_id, del.res.json().id);
+    });
+  });
+
+  describe('minimised before/after (new rows)', () => {
+    it('a staff edit of a resident keeps the changed field names and the version, not the values', async () => {
+      const cur = (await app.inject({ method: 'GET', url: `/api/v1/staff/residents/${ana.accountId}`, headers: sa })).json();
+      const { res, rows } = await call('PATCH', `/staff/residents/${ana.accountId}`, sa, {
+        occupation: 'Fish vendor',
+        address: 'Sitio Lagundi, near the pier',
+        expected_version: cur.version,
+      });
+      assert.equal(res.statusCode, 200, res.body);
+      const row = one(rows, 'resident.update', ['Fish vendor', 'Lagundi', 'Anatalia', '09175550123']);
+      const a = row.after as Record<string, unknown>,
+        b = row.before as Record<string, unknown>;
+      assert.equal(a['occupation'], WITHHELD);
+      assert.equal(a['name'], WITHHELD);
+      assert.equal(a['id'], ana.accountId);
+      assert.equal(a['residentNo'], ana.residentNo);
+      assert.deepEqual([...(a['changed'] as string[])].sort(), ['complete_address', 'occupation']);
+      assert.equal(typeof a['version'], 'number');
+      assert.equal(b['occupation'], '', 'an empty value is kept: it reveals nothing');
+    });
+
+    it('a staff household member edit keeps the member id and field names only', async () => {
+      const a = (await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9101' }))!;
+      const h = (await app.deps.store.repo(C.households).findOne({ owner_account_id: a.id }))!;
+      const m = (await app.deps.store.repo(C.familyMembers).find({ where: { household_id: h.id }, limit: 50 }))[0]!;
+      const { res, rows } = await call('PATCH', `/staff/households/${h.id}/members/${m.id}`, sa, {
+        occupation: 'Boat builder',
+        expected_version: m.version,
+      });
+      assert.equal(res.statusCode, 200, res.body);
+      const row = one(rows, 'household.member_update', ['Boat builder']);
+      assert.deepEqual(row.after, { id: m.id, occupation: WITHHELD });
+    });
+
+    it('only personal fields are withheld, and LGU contact data on non-resident records is kept', () => {
+      assert.deepEqual(minimise('directory_office', { name: 'MDRRMO', phone: '0917 000 0000', head_name: 'Sample Head', status: 'Live' }), {
+        name: 'MDRRMO',
+        phone: '0917 000 0000',
+        head_name: 'Sample Head',
+        status: 'Live',
+      });
+      assert.deepEqual(minimise('staff_user', { first_name: 'X', birthdate: '2000-01-01', email: 'sa@milagros-admin.test' }), {
+        first_name: WITHHELD,
+        birthdate: WITHHELD,
+        email: 'sa@milagros-admin.test',
+      });
+      assert.deepEqual(
+        minimise('resident', { name: 'X', mobile: null, members: [{ id: 'm1', full_name: 'Y', sex: 'Male' }], changed: ['sex'] }),
+        { name: WITHHELD, mobile: null, members: [{ id: 'm1', full_name: WITHHELD, sex: WITHHELD }], changed: ['sex'] },
+      );
+    });
+  });
+});

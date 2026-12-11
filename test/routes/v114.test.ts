@@ -31,7 +31,9 @@ describe('v1.1.4', () => {
 
   const code = (r: { json: () => { error?: { code: string } } }) => r.json().error?.code;
   const upload = async (purpose: string, w: number, h: number, as: H = sa) => {
-    const png = await sharp({ create: { width: w, height: h, channels: 3, background: '#4a7' } }).png().toBuffer();
+    const png = await sharp({ create: { width: w, height: h, channels: 3, background: '#4a7' } })
+      .png()
+      .toBuffer();
     const mp = multipart({ purpose }, { data: png, contentType: 'image/png', filename: 'x.png' });
     return app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...as, ...mp.headers }, payload: mp.payload });
   };
@@ -54,10 +56,17 @@ describe('v1.1.4', () => {
   describe('b. program window conflicts', () => {
     it('a stale window version is 409 VERSION_CONFLICT with expected/actual', async () => {
       const w0 = (await call('GET', '/staff/programs/tulong_medical/window', sa)).json();
-      const r = await call('PUT', '/staff/programs/tulong_medical/window', sa, { open: false, reason: 'Budget used up', expected_version: w0.version + 7 });
+      const r = await call('PUT', '/staff/programs/tulong_medical/window', sa, {
+        open: false,
+        reason: 'Budget used up',
+        expected_version: w0.version + 7,
+      });
       assert.equal(r.statusCode, 409);
       assert.equal(code(r), 'VERSION_CONFLICT');
-      assert.deepEqual({ e: r.json().error.details.expected, a: r.json().error.details.actual, v: r.json().error.details.version }, { e: w0.version + 7, a: w0.version, v: w0.version });
+      assert.deepEqual(
+        { e: r.json().error.details.expected, a: r.json().error.details.actual, v: r.json().error.details.version },
+        { e: w0.version + 7, a: w0.version, v: w0.version },
+      );
     });
   });
 
@@ -85,7 +94,11 @@ describe('v1.1.4', () => {
     it('post media: staff and the uploader only until the post is published', async () => {
       const media = await uploadAs(app, sa, 'post_media');
       assert.equal((await call('GET', `/files/${media}/url`, citizen)).statusCode, 403, 'unattached upload');
-      const d = await call('POST', '/staff/posts', sa, { title: 'Draft media check', body: 'This draft has a picture that is not public yet.', media: [{ file_id: media }] });
+      const d = await call('POST', '/staff/posts', sa, {
+        title: 'Draft media check',
+        body: 'This draft has a picture that is not public yet.',
+        media: [{ file_id: media }],
+      });
       assert.equal(d.statusCode, 201, d.body);
       assert.equal((await call('GET', `/files/${media}/url`, citizen)).statusCode, 403, 'draft post');
       assert.equal((await call('GET', `/public-files/${media}`)).statusCode, 404);
@@ -97,7 +110,12 @@ describe('v1.1.4', () => {
     });
     it('event image: staff and the uploader only until the event is published', async () => {
       const img = await uploadAs(app, sa, 'post_media');
-      const e = await call('POST', '/staff/events', sa, { title: 'Draft event image', starts_on: '2026-12-01', venue: 'Municipal Gym', image_file_id: img });
+      const e = await call('POST', '/staff/events', sa, {
+        title: 'Draft event image',
+        starts_on: '2026-12-01',
+        venue: 'Municipal Gym',
+        image_file_id: img,
+      });
       assert.equal(e.statusCode, 201, e.body);
       assert.equal((await call('GET', `/files/${img}/url`, citizen)).statusCode, 403);
       assert.equal((await call('GET', `/files/${img}/url`, editor)).statusCode, 200);
@@ -114,8 +132,18 @@ describe('v1.1.4', () => {
       assert.equal(bad.statusCode, 422);
       assert.equal(code(bad), 'IMAGE_ASPECT_RATIO');
       const d = bad.json().error.details;
-      assert.deepEqual({ purpose: d.purpose, expected: d.expected, expected_ratio: d.expected_ratio, actual_ratio: d.actual_ratio, width: d.width, height: d.height, tolerance: d.tolerance },
-        { purpose: 'banner', expected: '16:9', expected_ratio: 1.778, actual_ratio: 1, width: 1000, height: 1000, tolerance: 0.03 });
+      assert.deepEqual(
+        {
+          purpose: d.purpose,
+          expected: d.expected,
+          expected_ratio: d.expected_ratio,
+          actual_ratio: d.actual_ratio,
+          width: d.width,
+          height: d.height,
+          tolerance: d.tolerance,
+        },
+        { purpose: 'banner', expected: '16:9', expected_ratio: 1.778, actual_ratio: 1, width: 1000, height: 1000, tolerance: 0.03 },
+      );
       assert.equal((await upload('poster', 900, 1200)).statusCode, 201);
       assert.equal(code(await upload('poster', 1200, 900)), 'IMAGE_ASPECT_RATIO');
       assert.equal((await upload('welcome_screen', 540, 1170)).statusCode, 201);
@@ -131,9 +159,16 @@ describe('v1.1.4', () => {
       assert.equal(r.statusCode, 201, r.body);
       assert.equal(r.json().purpose, 'welcome_screen');
       assert.equal(code(await upload('welcome', 1600, 900)), 'IMAGE_ASPECT_RATIO');
-      const png = await sharp({ create: { width: 18, height: 39, channels: 3, background: '#4a7' } }).png().toBuffer();
+      const png = await sharp({ create: { width: 18, height: 39, channels: 3, background: '#4a7' } })
+        .png()
+        .toBuffer();
       const mp = multipart({}, { data: png, contentType: 'image/png', filename: 'w.png' });
-      const q = await app.inject({ method: 'POST', url: '/api/v1/files?purpose=welcome', headers: { ...sa, ...mp.headers }, payload: mp.payload });
+      const q = await app.inject({
+        method: 'POST',
+        url: '/api/v1/files?purpose=welcome',
+        headers: { ...sa, ...mp.headers },
+        payload: mp.payload,
+      });
       assert.equal(q.statusCode, 201, q.body);
       assert.equal(q.json().purpose, 'welcome_screen');
       const w = await call('PATCH', '/staff/welcome-screens/2', sa, { photo_file_id: r.json().id });
@@ -146,7 +181,10 @@ describe('v1.1.4', () => {
       const r = await call('PATCH', '/staff/welcome-screens/1', sa, { photo_file_id: banner });
       assert.equal(r.statusCode, 422);
       assert.equal(code(r), 'IMAGE_ASPECT_RATIO');
-      assert.deepEqual({ f: r.json().error.details.field, e: r.json().error.details.expected, p: r.json().error.details.file_purpose }, { f: 'photo_file_id', e: '9:19.5', p: 'banner' });
+      assert.deepEqual(
+        { f: r.json().error.details.field, e: r.json().error.details.expected, p: r.json().error.details.file_purpose },
+        { f: 'photo_file_id', e: '9:19.5', p: 'banner' },
+      );
       assert.equal((await app.deps.store.repo(C.files).get(banner))!.attached_to, null, 'nothing attached on refusal');
       // A banner-purpose file in the welcome shape (uploaded before v1.1.4) still attaches.
       const legacy = await uploadAs(app, sa, 'banner');
@@ -154,14 +192,19 @@ describe('v1.1.4', () => {
       assert.equal((await call('PATCH', '/staff/welcome-screens/1', sa, { photo_file_id: legacy })).statusCode, 200);
       // A poster file on a banner is checked against 16:9 too.
       const poster = await uploadAs(app, sa, 'poster');
-      assert.equal(code(await call('POST', '/staff/banners', sa, { alt: 'Poster on a banner', photo_file_id: poster })), 'IMAGE_ASPECT_RATIO');
+      assert.equal(
+        code(await call('POST', '/staff/banners', sa, { alt: 'Poster on a banner', photo_file_id: poster })),
+        'IMAGE_ASPECT_RATIO',
+      );
     });
     it('the tolerance is configurable (IMAGE_ASPECT_TOLERANCE)', async () => {
       const loose = await buildDemoApp({ IMAGE_ASPECT_TOLERANCE: 0.5 });
       try {
         const h = bearer(await signIn(loose, staff('sa')));
         assert.ok(await uploadAs(loose, h, 'banner', [32, 24]), '4:3 passes at ±50%');
-      } finally { await loose.close(); }
+      } finally {
+        await loose.close();
+      }
     });
   });
 
@@ -172,10 +215,26 @@ describe('v1.1.4', () => {
       const [muted, withDevice] = [tawad[0]!, tawad[1]!];
       await app.deps.store.run(async (tx) => {
         const existing = await tx.repo(C.notificationPreferences).findOne({ user_id: muted.user_id! });
-        const channels = { requests: true, balita: false, events: false, general_advisories: false, emergency_advisories: true, account: true };
+        const channels = {
+          requests: true,
+          balita: false,
+          events: false,
+          general_advisories: false,
+          emergency_advisories: true,
+          account: true,
+        };
         if (existing) await tx.repo(C.notificationPreferences).update(existing.id, { channels });
-        else await tx.repo(C.notificationPreferences).insert({ user_id: muted.user_id, channels, quiet_hours: { enabled: false, start: '22:00', end: '06:00' } } as never);
-        await tx.repo(C.devices).insert({ user_id: withDevice.user_id, push_token: `tok-${randomUUID()}`, platform: 'android', app_version: null, last_seen_at: new Date().toISOString() } as never);
+        else
+          await tx
+            .repo(C.notificationPreferences)
+            .insert({ user_id: muted.user_id, channels, quiet_hours: { enabled: false, start: '22:00', end: '06:00' } } as never);
+        await tx.repo(C.devices).insert({
+          user_id: withDevice.user_id,
+          push_token: `tok-${randomUUID()}`,
+          platform: 'android',
+          app_version: null,
+          last_seen_at: new Date().toISOString(),
+        } as never);
       });
       const info = await call('GET', '/staff/advisories/audience-count?level=Info&barangays=Tawad', sa);
       assert.equal(info.statusCode, 200, info.body);

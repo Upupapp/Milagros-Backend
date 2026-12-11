@@ -34,11 +34,23 @@ describe('object storage hang on Postgres (QA D1)', { skip: PG_SKIP }, () => {
     const port = (silent.address() as { port: number }).port;
     // Short server-side limits: if anything still held a transaction open across the hang, the server would close the
     // connection after 2 s (the crash QA saw after 60 s) and a waiting writer would fail after 5 s.
-    store = new PgStore({ connectionString: PG_URL!, schema, max: 4, lockTimeoutMs: 5_000, idleInTransactionTimeoutMs: 2_000 }, new ManualClock('2026-11-09T03:00:00.000Z'), randomIdGen);
+    store = new PgStore(
+      { connectionString: PG_URL!, schema, max: 4, lockTimeoutMs: 5_000, idleInTransactionTimeoutMs: 2_000 },
+      new ManualClock('2026-11-09T03:00:00.000Z'),
+      randomIdGen,
+    );
     // The S3 adapter with its production timeouts (no test override): the hang must end on its own, well below the
     // store's lock_timeout (30 s) and idle_in_transaction_session_timeout (60 s).
     const app = await buildDemoApp(
-      { STORAGE: 's3', S3_BUCKET: 'milagros-test', S3_ENDPOINT: `http://127.0.0.1:${port}`, S3_FORCE_PATH_STYLE: 'true', S3_ACCESS_KEY_ID: 'S3RVER', S3_SECRET_ACCESS_KEY: 'S3RVER', S3_PREFIX: 'fix2-hang/' },
+      {
+        STORAGE: 's3',
+        S3_BUCKET: 'milagros-test',
+        S3_ENDPOINT: `http://127.0.0.1:${port}`,
+        S3_FORCE_PATH_STYLE: 'true',
+        S3_ACCESS_KEY_ID: 'S3RVER',
+        S3_SECRET_ACCESS_KEY: 'S3RVER',
+        S3_PREFIX: 'fix2-hang/',
+      },
       { store },
     );
     const unhandled: unknown[] = [];
@@ -49,13 +61,20 @@ describe('object storage hang on Postgres (QA D1)', { skip: PG_SKIP }, () => {
       const h = bearer(await signIn(app, PERLITA));
       const files = () => app.deps.store.repo(C.files).count();
       const before = await files();
-      const mp = '--b\r\ncontent-disposition: form-data; name="purpose"\r\n\r\nrequirement\r\n--b\r\ncontent-disposition: form-data; name="file"; filename="x.pdf"\r\ncontent-type: application/pdf\r\n\r\n%PDF-1.4 synthetic\r\n--b--\r\n';
+      const mp =
+        '--b\r\ncontent-disposition: form-data; name="purpose"\r\n\r\nrequirement\r\n--b\r\ncontent-disposition: form-data; name="file"; filename="x.pdf"\r\ncontent-type: application/pdf\r\n\r\n%PDF-1.4 synthetic\r\n--b--\r\n';
       const t0 = Date.now();
-      const upload = app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, 'content-type': 'multipart/form-data; boundary=b' }, payload: mp }).then((r) => ({ r, ms: Date.now() - t0 }));
+      const upload = app
+        .inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, 'content-type': 'multipart/form-data; boundary=b' }, payload: mp })
+        .then((r) => ({ r, ms: Date.now() - t0 }));
 
       await new Promise((r) => setTimeout(r, 1_500)); // the upload is now waiting on the silent endpoint
       const t1 = Date.now();
-      const write = await app.inject({ method: 'POST', url: '/api/v1/dev/auth/sign-in', payload: { identifier: NICANOR, password: 'demo' } });
+      const write = await app.inject({
+        method: 'POST',
+        url: '/api/v1/dev/auth/sign-in',
+        payload: { identifier: NICANOR, password: 'demo' },
+      });
       const writeMs = Date.now() - t1;
       assert.equal(write.statusCode, 200, write.body);
       assert.ok(writeMs < 3_000, `another resident's sign-in (a write) took ${writeMs} ms during the hang`);
@@ -70,7 +89,11 @@ describe('object storage hang on Postgres (QA D1)', { skip: PG_SKIP }, () => {
 
       // Past the idle-in-transaction limit: nothing was left holding a connection, and the store still writes.
       await new Promise((r) => setTimeout(r, 2_500));
-      assert.equal((await app.inject({ method: 'POST', url: '/api/v1/dev/auth/sign-in', payload: { identifier: PERLITA, password: 'demo' } })).statusCode, 200);
+      assert.equal(
+        (await app.inject({ method: 'POST', url: '/api/v1/dev/auth/sign-in', payload: { identifier: PERLITA, password: 'demo' } }))
+          .statusCode,
+        200,
+      );
     } finally {
       await app.close();
       process.off('uncaughtException', onUncaught);

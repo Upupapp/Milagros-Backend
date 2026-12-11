@@ -1,6 +1,12 @@
 import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
 import { getMessaging, type TokenMessage } from 'firebase-admin/messaging';
-import { DeadPushTokenError, type NotificationChannel, type OutboundMessage, type PushMessage, type SendResult } from '../../ports/notify.ts';
+import {
+  DeadPushTokenError,
+  type NotificationChannel,
+  type OutboundMessage,
+  type PushMessage,
+  type SendResult,
+} from '../../ports/notify.ts';
 
 /** The one Firebase Messaging call this adapter makes; tests pass a fake. */
 export interface FcmSender {
@@ -15,7 +21,7 @@ const DEAD_TOKEN_CODES = new Set(['messaging/registration-token-not-registered',
  * registration token", seen against milagros-mdrrmo on 2026-11-07). The same code also covers a bad payload, which
  * must not drop the device, so it counts as dead only when the message is about the token.
  */
-export function isDeadToken(code: string, message: string): boolean {
+function isDeadToken(code: string, message: string): boolean {
   return DEAD_TOKEN_CODES.has(code) || (code === 'messaging/invalid-argument' && /registration token/i.test(message));
 }
 

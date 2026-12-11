@@ -53,7 +53,8 @@ export function loadMigrations(dir = MIGRATIONS_DIR): Migration[] {
     out.push({ version: Number(m[1]), name: m[2]!, file, sql, checksum: createHash('sha256').update(sql).digest('hex') });
   }
   out.forEach((mig, i) => {
-    if (mig.version !== i + 1) throw new MigrationError(`${mig.file}: expected migration number ${String(i + 1).padStart(4, '0')} (no gaps or duplicates)`);
+    if (mig.version !== i + 1)
+      throw new MigrationError(`${mig.file}: expected migration number ${String(i + 1).padStart(4, '0')} (no gaps or duplicates)`);
   });
   return out;
 }
@@ -132,14 +133,14 @@ function withoutLiterals(sql: string): string {
   return out;
 }
 
-export interface AppliedMigration {
+interface AppliedMigration {
   version: number;
   name: string;
   checksum: string;
   applied_at: string;
 }
 
-export interface MigrationStatus {
+interface MigrationStatus {
   schema: string;
   /** Whether the tracking table exists (false: never migrated). */
   tracked: boolean;
@@ -162,22 +163,38 @@ export async function migrationStatus(db: Db, schema: string, migrations = loadM
   const found = await db.query<{ t: string | null }>('SELECT to_regclass($1) AS t', [`"${schema}".${MIGRATIONS_TABLE}`]);
   const tracked = found.rows[0]?.t != null;
   const applied = tracked
-    ? (await db.query<AppliedMigration>(`SELECT version, name, checksum, applied_at::text AS applied_at FROM ${q(schema)}.${MIGRATIONS_TABLE} ORDER BY version`)).rows
+    ? (
+        await db.query<AppliedMigration>(
+          `SELECT version, name, checksum, applied_at::text AS applied_at FROM ${q(schema)}.${MIGRATIONS_TABLE} ORDER BY version`,
+        )
+      ).rows
     : [];
   const problems: string[] = [];
   const done = new Map(applied.map((a) => [a.version, a]));
   for (const a of applied) {
     const mig = migrations.find((m) => m.version === a.version);
-    if (!mig) problems.push(`migration ${a.version} (${a.name}) is applied in ${schema} but unknown to this code (the database is newer than the code)`);
-    else if (mig.checksum !== a.checksum || mig.name !== a.name) problems.push(`migration ${mig.file} changed after it was applied to ${schema} (checksum mismatch); add a new migration instead of editing an applied one`);
+    if (!mig)
+      problems.push(
+        `migration ${a.version} (${a.name}) is applied in ${schema} but unknown to this code (the database is newer than the code)`,
+      );
+    else if (mig.checksum !== a.checksum || mig.name !== a.name)
+      problems.push(
+        `migration ${mig.file} changed after it was applied to ${schema} (checksum mismatch); add a new migration instead of editing an applied one`,
+      );
   }
   const pending = migrations.filter((m) => !done.has(m.version));
   const lastApplied = applied.at(-1)?.version ?? 0;
-  if (pending.some((p) => p.version < lastApplied)) problems.push(`migrations ${pending.filter((p) => p.version < lastApplied).map((p) => p.file).join(', ')} are older than the last applied one (${lastApplied}) but were never applied`);
+  if (pending.some((p) => p.version < lastApplied))
+    problems.push(
+      `migrations ${pending
+        .filter((p) => p.version < lastApplied)
+        .map((p) => p.file)
+        .join(', ')} are older than the last applied one (${lastApplied}) but were never applied`,
+    );
   return { schema, tracked, applied, pending, problems };
 }
 
-export interface MigrateResult {
+interface MigrateResult {
   schema: string;
   applied: string[];
   alreadyApplied: number;
@@ -188,7 +205,12 @@ export interface MigrateResult {
  * commit together). Refuses to start when `migrationStatus` reports a problem. Safe to run again: applied migrations
  * are skipped. Concurrent callers wait for each other (advisory lock).
  */
-export async function migrate(pool: pg.Pool, schema: string, migrations = loadMigrations(), log: (line: string) => void = () => undefined): Promise<MigrateResult> {
+export async function migrate(
+  pool: pg.Pool,
+  schema: string,
+  migrations = loadMigrations(),
+  log: (line: string) => void = () => undefined,
+): Promise<MigrateResult> {
   const s = q(schema);
   const { client, release } = await checkout(pool);
   let broken: Error | undefined;
@@ -210,7 +232,11 @@ export async function migrate(pool: pg.Pool, schema: string, migrations = loadMi
           await client.query('BEGIN');
           await client.query(`SET LOCAL search_path TO ${s}`);
           await client.query(mig.sql);
-          await client.query(`INSERT INTO ${s}.${MIGRATIONS_TABLE} (version, name, checksum) VALUES ($1, $2, $3)`, [mig.version, mig.name, mig.checksum]);
+          await client.query(`INSERT INTO ${s}.${MIGRATIONS_TABLE} (version, name, checksum) VALUES ($1, $2, $3)`, [
+            mig.version,
+            mig.name,
+            mig.checksum,
+          ]);
           await client.query('COMMIT');
         } catch (err) {
           try {
@@ -218,7 +244,9 @@ export async function migrate(pool: pg.Pool, schema: string, migrations = loadMi
           } catch (rollbackErr) {
             broken = rollbackErr instanceof Error ? rollbackErr : new Error(String(rollbackErr));
           }
-          throw new MigrationError(`migration ${mig.file} failed and was rolled back (nothing from it was applied): ${(err as Error).message}`);
+          throw new MigrationError(
+            `migration ${mig.file} failed and was rolled back (nothing from it was applied): ${(err as Error).message}`,
+          );
         }
         applied.push(mig.file);
         log(`applied ${mig.file}`);
@@ -246,7 +274,10 @@ const DROP_INDEX = /^DROP INDEX IF EXISTS "([a-z0-9_]+)";$/;
  * The tables and indexes the migration files create, replaying CREATE TABLE / CREATE INDEX / DROP INDEX lines in
  * order (a later definition of an index replaces an earlier one). Other statements (data fixes) are ignored here.
  */
-export function declaredObjects(migrations: Migration[]): { tables: Map<string, string>; indexes: Map<string, { table: string; sql: string }> } {
+export function declaredObjects(migrations: Migration[]): {
+  tables: Map<string, string>;
+  indexes: Map<string, { table: string; sql: string }>;
+} {
   const tables = new Map<string, string>();
   const indexes = new Map<string, { table: string; sql: string }>();
   for (const mig of migrations) {
@@ -269,7 +300,7 @@ export function declaredObjects(migrations: Migration[]): { tables: Map<string, 
   return { tables, indexes };
 }
 
-export interface CollectionPlan {
+interface CollectionPlan {
   /** Statements that bring the migrations up to the collections (new tables, new or changed indexes, dropped indexes). */
   statements: string[];
   /** Tables the migrations create that no collection uses any more. Never dropped automatically (they hold data). */
@@ -284,7 +315,8 @@ export function planCollections(specs: ReadonlyArray<SpecShape>, migrations: Mig
   const wantedTables = new Set<string>();
   const byName = new Map<string, SpecShape>();
   for (const spec of specs) {
-    if (spec.name === MIGRATIONS_TABLE) throw new MigrationError(`collection name ${MIGRATIONS_TABLE} is reserved for the migrations table`);
+    if (spec.name === MIGRATIONS_TABLE)
+      throw new MigrationError(`collection name ${MIGRATIONS_TABLE} is reserved for the migrations table`);
     const prior = byName.get(spec.name);
     if (prior && prior !== spec) throw new MigrationError(`collection ${spec.name} is defined twice with different specs`);
     byName.set(spec.name, spec);
@@ -312,5 +344,10 @@ export function planCollections(specs: ReadonlyArray<SpecShape>, migrations: Mig
 
 /** The body of a new migration file for `plan`. */
 export function renderMigration(title: string, plan: CollectionPlan): string {
-  return [`-- ${title}`, '-- Generated by `npm run db:migration:new` from src/data/collections.ts. Runs with search_path = the target schema.', ...plan.statements, ''].join('\n');
+  return [
+    `-- ${title}`,
+    '-- Generated by `npm run db:migration:new` from src/data/collections.ts. Runs with search_path = the target schema.',
+    ...plan.statements,
+    '',
+  ].join('\n');
 }

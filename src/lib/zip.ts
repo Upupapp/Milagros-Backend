@@ -100,15 +100,24 @@ export function unzip(b: Buffer): Map<string, Buffer> {
  */
 export function readZip(b: Buffer, maxEntryBytes?: number): Map<string, Buffer> {
   let eocd = -1;
-  for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 0xffff); i--) if (b.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 22 - 0xffff); i--)
+    if (b.readUInt32LE(i) === 0x06054b50) {
+      eocd = i;
+      break;
+    }
   if (eocd < 0) throw new Error('Not a zip file');
   const count = b.readUInt16LE(eocd + 10);
   let p = b.readUInt32LE(eocd + 16);
   const out = new Map<string, Buffer>();
   for (let n = 0; n < count; n++) {
     if (b.readUInt32LE(p) !== 0x02014b50) throw new Error('Bad zip central directory');
-    const flags = b.readUInt16LE(p + 8), method = b.readUInt16LE(p + 10), packed = b.readUInt32LE(p + 20);
-    const nameLen = b.readUInt16LE(p + 28), extraLen = b.readUInt16LE(p + 30), commentLen = b.readUInt16LE(p + 32), local = b.readUInt32LE(p + 42);
+    const flags = b.readUInt16LE(p + 8),
+      method = b.readUInt16LE(p + 10),
+      packed = b.readUInt32LE(p + 20);
+    const nameLen = b.readUInt16LE(p + 28),
+      extraLen = b.readUInt16LE(p + 30),
+      commentLen = b.readUInt16LE(p + 32),
+      local = b.readUInt32LE(p + 42);
     if (flags & 1) throw new Error('Encrypted zip entries are not supported');
     const name = b.toString('utf8', p + 46, p + 46 + nameLen);
     const start = local + 30 + b.readUInt16LE(local + 26) + b.readUInt16LE(local + 28);

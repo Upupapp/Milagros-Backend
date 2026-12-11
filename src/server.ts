@@ -10,10 +10,12 @@ try {
 } catch (err) {
   if (!(err instanceof ConfigError)) throw err;
   // One line per setting, by name; the messages never contain a value (secrets stay out of the logs).
-  process.stderr.write(`Refusing to start: invalid configuration\n${err.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n')}\n`);
+  process.stderr.write(
+    `Refusing to start: invalid configuration\n${err.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`).join('\n')}\n`,
+  );
   process.exit(1);
 }
-if(config.RECOVERY_EXISTING_STORE)throw new Error('Recovery requires separately reviewed dedicated launcher');
+if (config.RECOVERY_EXISTING_STORE) throw new Error('Recovery requires separately reviewed dedicated launcher');
 const app = await buildApp({ config });
 
 /**
@@ -29,7 +31,10 @@ const shutdown = async (signal: string) => {
     process.exit(1);
   }
   closing = true;
-  app.log.info({ signal, timeout_ms: config.SHUTDOWN_TIMEOUT_MS }, 'shutting down: no new connections; finishing in-flight requests and background work');
+  app.log.info(
+    { signal, timeout_ms: config.SHUTDOWN_TIMEOUT_MS },
+    'shutting down: no new connections; finishing in-flight requests and background work',
+  );
   const timer = setTimeout(() => {
     app.log.error({ timeout_ms: config.SHUTDOWN_TIMEOUT_MS }, 'shutdown timed out; exiting with work unfinished');
     // Give a job still running back to the queue (not counted as an attempt), allowing it at most one more second.

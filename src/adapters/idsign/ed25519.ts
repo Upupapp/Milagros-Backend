@@ -26,16 +26,26 @@ class Ed25519IdSigner implements IdSigner {
 
   verify(token: string): IdQrPayload {
     const parts = token.trim().split('.');
-    if (parts.length !== 3) throw new QrInvalidError('Not a Milagros ID QR');
+    if (parts.length !== 3) throw new QrInvalidError('Not a Resident ID QR');
     const [head, body, sig] = parts as [string, string, string];
     let header: { alg?: string; typ?: string; kid?: string };
-    try { header = JSON.parse(Buffer.from(head, 'base64url').toString('utf8')); } catch { throw new QrInvalidError('Not a Milagros ID QR'); }
-    if (header.alg !== 'EdDSA' || header.typ !== TYP) throw new QrInvalidError('Not a Milagros ID QR');
+    try {
+      header = JSON.parse(Buffer.from(head, 'base64url').toString('utf8'));
+    } catch {
+      throw new QrInvalidError('Not a Resident ID QR');
+    }
+    if (header.alg !== 'EdDSA' || header.typ !== TYP) throw new QrInvalidError('Not a Resident ID QR');
     if (header.kid !== this.kid) throw new QrInvalidError('Signed with an unknown key');
-    if (!verify(null, Buffer.from(`${head}.${body}`), this.pub, Buffer.from(sig, 'base64url'))) throw new QrInvalidError('The signature does not match (edited or forged)');
+    if (!verify(null, Buffer.from(`${head}.${body}`), this.pub, Buffer.from(sig, 'base64url')))
+      throw new QrInvalidError('The signature does not match (edited or forged)');
     let p: IdQrPayload;
-    try { p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { throw new QrInvalidError('Unreadable payload'); }
-    if (p.v !== 1 || typeof p.n !== 'string' || typeof p.g !== 'number' || typeof p.exp !== 'string') throw new QrInvalidError('Unreadable payload');
+    try {
+      p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+    } catch {
+      throw new QrInvalidError('Unreadable payload');
+    }
+    if (p.v !== 1 || typeof p.n !== 'string' || typeof p.g !== 'number' || typeof p.exp !== 'string')
+      throw new QrInvalidError('Unreadable payload');
     return p;
   }
 
@@ -47,10 +57,10 @@ class Ed25519IdSigner implements IdSigner {
 
 /** The env key (base64 PKCS#8 PEM); else on the file adapter a key generated once into DATA_DIR; else a per-process key (never in production). */
 export function createIdSigner(config: Config): IdSigner {
-  if(config.RECOVERY_EXISTING_STORE){
-    if(config.ID_SIGNING_KEY || config.DATA_ADAPTER!=='file')throw new Error('Recovery signing override forbidden');
-    const key=createPrivateKey(readFileSync(join(resolve(config.DATA_DIR),'.id-signing-key.pem'),'utf8'));
-    if(key.asymmetricKeyType!=='ed25519')throw new Error('Recovery signing key invalid');
+  if (config.RECOVERY_EXISTING_STORE) {
+    if (config.ID_SIGNING_KEY || config.DATA_ADAPTER !== 'file') throw new Error('Recovery signing override forbidden');
+    const key = createPrivateKey(readFileSync(join(resolve(config.DATA_DIR), '.id-signing-key.pem'), 'utf8'));
+    if (key.asymmetricKeyType !== 'ed25519') throw new Error('Recovery signing key invalid');
     return new Ed25519IdSigner(key);
   }
   if (config.ID_SIGNING_KEY) return new Ed25519IdSigner(createPrivateKey(Buffer.from(config.ID_SIGNING_KEY, 'base64').toString('utf8')));

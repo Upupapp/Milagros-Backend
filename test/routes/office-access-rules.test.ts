@@ -25,7 +25,12 @@ describe('office assignments: reads and write rules', () => {
   let sa: H;
   let offices: string[];
   const call = (method: string, url: string, headers: H, payload?: unknown) =>
-    app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });
+    app.inject({
+      method: method as 'GET',
+      url: `/api/v1${url}`,
+      headers,
+      ...(payload === undefined ? {} : { payload: payload as object }),
+    });
 
   /** A synthetic non-Super Admin administrator: editor1 with the listed Permissions actions only. */
   async function administrator(actions: string[]) {
@@ -37,7 +42,8 @@ describe('office assignments: reads and write rules', () => {
     assert.equal(res.statusCode, 200, res.body);
     return bearer(await signIn(app, email('editor1')));
   }
-  const version = async (spec: (typeof FOUR)[number]['spec'], person: string) => (await app.deps.store.repo(spec).findOne({ person_id: person }))?.version ?? 0;
+  const version = async (spec: (typeof FOUR)[number]['spec'], person: string) =>
+    (await app.deps.store.repo(spec).findOne({ person_id: person }))?.version ?? 0;
   const counts = async () => ({
     audit: await app.deps.store.repo(C.auditLog).count(),
     rows: await Promise.all(FOUR.map((d) => app.deps.store.repo(d.spec).count())),
@@ -51,7 +57,8 @@ describe('office assignments: reads and write rules', () => {
     // BE-14 (approved by the owner, 19 Nov 2026): the demo MDRRMO people are seeded with the MDRRMO office for advisories and Command & response,
     // and (owner, 21 Nov 2026) the MDRRMO head with every office for damage assessments. These tests start from no rows, so those are taken out here.
     for (const spec of [C.commandAccess, C.alertAccess, C.damageAccess]) {
-      for (const row of await app.deps.store.repo(spec).all()) if (['mdrrmo-head', 'mdrrmo1'].includes(row.person_id)) await app.deps.store.repo(spec).delete(row.id);
+      for (const row of await app.deps.store.repo(spec).all())
+        if (['mdrrmo-head', 'mdrrmo1'].includes(row.person_id)) await app.deps.store.repo(spec).delete(row.id);
     }
   });
   afterEach(() => app.close());
@@ -63,7 +70,10 @@ describe('office assignments: reads and write rules', () => {
       assert.equal(empty.statusCode, 200, `${d.key} ${empty.body}`);
       assert.deepEqual(empty.json().items, [], d.key);
       assert.equal(empty.json().offices.length, await app.deps.store.repo(C.offices).count(), d.key);
-      assert.ok(empty.json().offices.every((o: { id: string; name: string }) => o.id && o.name), d.key);
+      assert.ok(
+        empty.json().offices.every((o: { id: string; name: string }) => o.id && o.name),
+        d.key,
+      );
       const put = await call('PUT', `${d.path}/viewer`, sa, { expected_version: 0, office_ids: [offices[1], offices[0]] });
       assert.equal(put.statusCode, 200, `${d.key} ${put.body}`);
       const before = await counts();
@@ -125,7 +135,12 @@ describe('office assignments: reads and write rules', () => {
         assert.equal(top.json().error.code, 'SUPER_ADMIN_IMMUTABLE', d.key);
       }
       // editor1 holds Grant and Revoke, so only the view-as rule refuses this.
-      const viewAs = await call('PUT', `${d.path}/viewer`, { ...sa, 'x-view-as': 'editor1' }, { expected_version: 0, office_ids: [offices[0]] });
+      const viewAs = await call(
+        'PUT',
+        `${d.path}/viewer`,
+        { ...sa, 'x-view-as': 'editor1' },
+        { expected_version: 0, office_ids: [offices[0]] },
+      );
       assert.equal(viewAs.statusCode, 403, `${d.key} ${viewAs.body}`);
       assert.equal(viewAs.json().error.code, 'OFFICE_ACCESS_ACTUAL_ACTOR_REQUIRED', d.key);
       const unknown = await call('PUT', `${d.path}/nobody-here`, admin, { expected_version: 0, office_ids: [] });
@@ -145,7 +160,10 @@ describe('office assignments: reads and write rules', () => {
     const user = (await call('GET', '/staff/users/viewer', sa)).json();
     const off = await call('PATCH', '/staff/users/viewer', sa, { expected_version: user.version, disabled: true });
     assert.equal(off.statusCode, 200, off.body);
-    const give = await call('PUT', path, sa, { expected_version: 1, office_ids: [...offices, (await app.deps.store.repo(C.offices).find({ limit: 3 }))[2]!.id] });
+    const give = await call('PUT', path, sa, {
+      expected_version: 1,
+      office_ids: [...offices, (await app.deps.store.repo(C.offices).find({ limit: 3 }))[2]!.id],
+    });
     assert.equal(give.statusCode, 409, give.body);
     assert.equal(give.json().error.code, 'ASSIGNMENT_TARGET_DISABLED');
     const narrow = await call('PUT', path, sa, { expected_version: 1, office_ids: [offices[0]], event_ids: [] });
@@ -162,17 +180,35 @@ describe('office assignments: reads and write rules', () => {
   it('evacuation and relief reads are for the actual Super Admin, like their writes', async () => {
     const admin = await administrator(['View', 'Grant', 'Revoke']);
     const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!;
-    const evac = await call('PUT', `/staff/evacuation-office-access/${profile.id}`, sa, { expected_version: 0, office_ids: [offices[0]], receiving_centre_ids: [] });
+    const evac = await call('PUT', `/staff/evacuation-office-access/${profile.id}`, sa, {
+      expected_version: 0,
+      office_ids: [offices[0]],
+      receiving_centre_ids: [],
+    });
     assert.equal(evac.statusCode, 200, evac.body);
-    const relief = await call('PUT', `/staff/relief-access/${profile.id}`, sa, { expected_version: 0, office_ids: [offices[0]], warehouse_ids: [] });
+    const relief = await call('PUT', `/staff/relief-access/${profile.id}`, sa, {
+      expected_version: 0,
+      office_ids: [offices[0]],
+      warehouse_ids: [],
+    });
     assert.equal(relief.statusCode, 200, relief.body);
-    for (const [path, extra] of [['/staff/evacuation-office-access', 'receiving_centre_ids'], ['/staff/relief-access', 'warehouse_ids']] as const) {
+    for (const [path, extra] of [
+      ['/staff/evacuation-office-access', 'receiving_centre_ids'],
+      ['/staff/relief-access', 'warehouse_ids'],
+    ] as const) {
       const r = await call('GET', path, sa);
       assert.equal(r.statusCode, 200, r.body);
       // BE-22: the demo MDRRMO Head and MDRRMO Staff 1 hold the MDRRMO office for Evacuee monitoring (from their role).
       const items = r.json().items as Array<Record<string, unknown>>;
-      if (extra === 'receiving_centre_ids') assert.deepEqual(items.filter((i) => String(i.person_id).startsWith('mdrrmo')).map((i) => i.person_id), ['mdrrmo-head', 'mdrrmo1']);
-      assert.deepEqual(items.filter((i) => !String(i.person_id).startsWith('mdrrmo')).map((i) => [i.person_id, i.office_ids, i[extra], i.version]), [['viewer', [offices[0]], [], 1]]);
+      if (extra === 'receiving_centre_ids')
+        assert.deepEqual(
+          items.filter((i) => String(i.person_id).startsWith('mdrrmo')).map((i) => i.person_id),
+          ['mdrrmo-head', 'mdrrmo1'],
+        );
+      assert.deepEqual(
+        items.filter((i) => !String(i.person_id).startsWith('mdrrmo')).map((i) => [i.person_id, i.office_ids, i[extra], i.version]),
+        [['viewer', [offices[0]], [], 1]],
+      );
       assert.ok(r.json().offices.length >= 2);
       for (const headers of [admin, { ...sa, 'x-view-as': 'editor1' }]) {
         const denied = await call('GET', path, headers);
@@ -242,11 +278,17 @@ describe('office assignments: reads and write rules', () => {
 
   it('evacuation and relief take offices, centres and warehouses away from a turned-off staff member, never give them', async () => {
     const f = await reliefFixture(app);
-    const office = f.office.id, other = offices.find((o) => o !== office)!;
+    const office = f.office.id,
+      other = offices.find((o) => o !== office)!;
     const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!;
-    const centre = randomUUID(), centre2 = randomUUID();
-    const evac = `/staff/evacuation-office-access/${profile.id}`, relief = `/staff/relief-access/${profile.id}`;
-    assert.equal((await call('PUT', evac, sa, { expected_version: 0, office_ids: [office, other], receiving_centre_ids: [centre] })).statusCode, 200);
+    const centre = randomUUID(),
+      centre2 = randomUUID();
+    const evac = `/staff/evacuation-office-access/${profile.id}`,
+      relief = `/staff/relief-access/${profile.id}`;
+    assert.equal(
+      (await call('PUT', evac, sa, { expected_version: 0, office_ids: [office, other], receiving_centre_ids: [centre] })).statusCode,
+      200,
+    );
     assert.equal((await call('PUT', relief, sa, { expected_version: 0, office_ids: [office, other], warehouse_ids: [] })).statusCode, 200);
     await turnOff('viewer');
     const rows = async () => ({
@@ -256,7 +298,14 @@ describe('office assignments: reads and write rules', () => {
     });
     const before = await rows();
     for (const [path, body] of [
-      [evac, { expected_version: 1, office_ids: [office, other, (await app.deps.store.repo(C.offices).find({ limit: 3 }))[2]!.id], receiving_centre_ids: [centre] }],
+      [
+        evac,
+        {
+          expected_version: 1,
+          office_ids: [office, other, (await app.deps.store.repo(C.offices).find({ limit: 3 }))[2]!.id],
+          receiving_centre_ids: [centre],
+        },
+      ],
       [evac, { expected_version: 1, office_ids: [office, other], receiving_centre_ids: [centre, centre2] }],
       [relief, { expected_version: 1, office_ids: [office, other], warehouse_ids: [f.w.id] }],
     ] as const) {

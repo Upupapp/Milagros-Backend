@@ -46,7 +46,12 @@ describe('config', () => {
     assert.throws(() => parseConfig({ STORAGE: 's3' }), /S3_BUCKET/);
     assert.throws(() => parseConfig({ STORAGE: 's3', S3_BUCKET: 'milagros-uploads', S3_ACCESS_KEY_ID: 'id-only' }), /S3_ACCESS_KEY_ID/);
     assert.throws(() => parseConfig({ STORAGE: 's3', S3_BUCKET: 'Bad_Bucket' }), ConfigError);
-    const c = parseConfig({ STORAGE: 's3', S3_BUCKET: 'milagros-uploads', S3_ENDPOINT: 'https://storage.googleapis.com', S3_FORCE_PATH_STYLE: 'true' });
+    const c = parseConfig({
+      STORAGE: 's3',
+      S3_BUCKET: 'milagros-uploads',
+      S3_ENDPOINT: 'https://storage.googleapis.com',
+      S3_FORCE_PATH_STYLE: 'true',
+    });
     assert.equal(c.STORAGE, 's3');
     assert.equal(c.S3_REGION, 'us-east-1');
     assert.equal(c.S3_FORCE_PATH_STYLE, true);
@@ -55,7 +60,9 @@ describe('config', () => {
   it('postgres needs a URL and fixed keys, because nothing can be kept in DATA_DIR', () => {
     const k = 'k'.repeat(40);
     // ID_SIGNING_KEY must be a real Ed25519 key in every environment (a malformed one could never sign).
-    const idKey = Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString('base64');
+    const idKey = Buffer.from(generateKeyPairSync('ed25519').privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()).toString(
+      'base64',
+    );
     const keys = { WALLET_ENC_KEY: k, FILES_URL_SECRET: k, ID_SIGNING_KEY: idKey, PAYMENTS_WEBHOOK_SECRET: k, AUTH_MOCK_SECRET: k };
     const url = 'postgres://app@db.internal:5432/milagros';
     assert.throws(() => parseConfig({ DATA_ADAPTER: 'postgres', ...keys }), /DATABASE_URL/);
@@ -71,7 +78,16 @@ describe('config', () => {
     assert.equal(c.DATABASE_POOL_MAX, 10);
     // Firebase auth has no mock secret to keep.
     const { AUTH_MOCK_SECRET: _m, ...rest } = keys;
-    assert.doesNotThrow(() => parseConfig({ DATA_ADAPTER: 'postgres', DATABASE_URL: url, ...rest, AUTH_PROVIDER: 'firebase', FIREBASE_PROJECT_ID: 'milagros-mdrrmo', FIREBASE_WEB_API_KEY: 'public-key' }));
+    assert.doesNotThrow(() =>
+      parseConfig({
+        DATA_ADAPTER: 'postgres',
+        DATABASE_URL: url,
+        ...rest,
+        AUTH_PROVIDER: 'firebase',
+        FIREBASE_PROJECT_ID: 'milagros-mdrrmo',
+        FIREBASE_WEB_API_KEY: 'public-key',
+      }),
+    );
   });
 
   it('rejects a bad port', () => {

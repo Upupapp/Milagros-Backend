@@ -13,12 +13,24 @@ import { checkAspect, PURPOSES } from '../files/purposes.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 
 const TAB = 'app-content';
-interface KindSpec { sub: string; label: string; purpose: FilePurpose; fixed: boolean; keyOf: (data: Record<string, unknown>, existing: number) => string }
+interface KindSpec {
+  sub: string;
+  label: string;
+  purpose: FilePurpose;
+  fixed: boolean;
+  keyOf: (data: Record<string, unknown>, existing: number) => string;
+}
 const KINDS: Record<AppContentKind, KindSpec> = {
   banner: { sub: 'Home banners', label: 'Home banner', purpose: 'banner', fixed: false, keyOf: (_d, n) => String(n + 1) },
   poster: { sub: 'Tab pop-up posters', label: 'Tab poster', purpose: 'poster', fixed: false, keyOf: (d) => String(d['tab']) },
   welcome: { sub: 'Welcome screens', label: 'Welcome screen', purpose: 'welcome_screen', fixed: true, keyOf: (d) => String(d['n']) },
-  text: { sub: 'App text & labels', label: 'App text', purpose: 'banner', fixed: false, keyOf: (d) => `${String(d['where'])}:${String(d['lang'])}` },
+  text: {
+    sub: 'App text & labels',
+    label: 'App text',
+    purpose: 'banner',
+    fixed: false,
+    keyOf: (d) => `${String(d['where'])}:${String(d['lang'])}`,
+  },
 };
 /**
  * Tabs that may carry a pop-up poster: the app's own keys (milagros_promotion.dart labels, lower-cased by
@@ -47,7 +59,9 @@ function publicItem(r: AppContentRow) {
 
 /** Builds the published bundle the app caches. The ETag is a hash of the bundle, so it only changes on Publish. */
 export async function bundle(store: DataStore) {
-  const rows = (await store.repo(C.appContent).all()).filter((r) => r.status === 'Live' && r.live && shown(r)).sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key));
+  const rows = (await store.repo(C.appContent).all())
+    .filter((r) => r.status === 'Live' && r.live && shown(r))
+    .sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key));
   const of = (k: AppContentKind) => rows.filter((r) => r.kind === k).map(publicItem);
   const texts: Record<string, Record<string, string>> = {};
   for (const r of rows.filter((x) => x.kind === 'text')) {
@@ -56,14 +70,22 @@ export async function bundle(store: DataStore) {
   }
   const published_at = rows.reduce<string | null>((m, r) => (r.published_at && (!m || r.published_at > m) ? r.published_at : m), null);
   const brand = ((await store.repo(C.systemSettings).findOne({ key: 'branding' }))?.value ?? null) as Record<string, unknown> | null;
-  const branding = brand ? { app_name: brand['app_name'], brand_line: brand['brand_line'], primary_color: brand['primary_color'], seal_url: brand['seal_approved'] && typeof brand['seal_file_id'] === 'string' ? publicFilePath(brand['seal_file_id']) : null } : null;
+  const branding = brand
+    ? {
+        app_name: brand['app_name'],
+        brand_line: brand['brand_line'],
+        primary_color: brand['primary_color'],
+        seal_url: brand['seal_approved'] && typeof brand['seal_file_id'] === 'string' ? publicFilePath(brand['seal_file_id']) : null,
+      }
+    : null;
   const body = { banners: of('banner'), posters: of('poster'), welcome_screens: of('welcome'), texts, branding, published_at };
   const etag = `"${createHash('sha1').update(JSON.stringify(body)).digest('base64url').slice(0, 27)}"`;
   return { body: { version: etag.slice(1, 13), ...body }, etag };
 }
 
 // ---------------------------------------------------------------- staff
-const photoOf = (data: Record<string, unknown> | null) => (data && typeof data['photo_file_id'] === 'string' ? (data['photo_file_id'] as string) : null);
+const photoOf = (data: Record<string, unknown> | null) =>
+  data && typeof data['photo_file_id'] === 'string' ? (data['photo_file_id'] as string) : null;
 /**
  * v1.1.3 picture links for the portal: the live picture of a live item is its token-free public path (what the app
  * shows); a hidden item's live picture and any draft picture get a short-lived signed URL (FILES_URL_TTL_S), because
@@ -72,15 +94,29 @@ const photoOf = (data: Record<string, unknown> | null) => (data && typeof data['
 function photos(req: FastifyRequest, r: AppContentRow) {
   const live = photoOf(r.live);
   const draft = photoOf(r.draft);
-  const signed = (id: string) => { const u = signedFileUrl(req, id); return { url: u.url, expires_at: u.expires_at }; };
+  const signed = (id: string) => {
+    const u = signedFileUrl(req, id);
+    return { url: u.url, expires_at: u.expires_at };
+  };
   return {
     live: live ? { file_id: live, ...(r.status === 'Live' ? { url: publicFilePath(live), expires_at: null } : signed(live)) } : null,
     draft: draft ? { file_id: draft, ...signed(draft) } : null,
   };
 }
 const rowDto = (r: AppContentRow) => ({
-  id: r.id, kind: r.kind, key: r.key, live: r.live, draft: r.draft, status: r.status, sort: r.sort, has_unpublished: r.draft !== null,
-  edited_by: r.edited_by, edited_at: r.edited_at, published_by: r.published_by, published_at: r.published_at, version: r.version,
+  id: r.id,
+  kind: r.kind,
+  key: r.key,
+  live: r.live,
+  draft: r.draft,
+  status: r.status,
+  sort: r.sort,
+  has_unpublished: r.draft !== null,
+  edited_by: r.edited_by,
+  edited_at: r.edited_at,
+  published_by: r.published_by,
+  published_at: r.published_at,
+  version: r.version,
 });
 const staffDto = (req: FastifyRequest, r: AppContentRow) => ({ ...rowDto(r), photo: r.kind === 'text' ? null : photos(req, r) });
 async function staffFor(req: FastifyRequest, kind: AppContentKind, action: 'View' | 'Edit' | 'Publish') {
@@ -96,10 +132,18 @@ async function rowOf(tx: RepositoryFactory, kind: AppContentKind, id: string) {
   return r;
 }
 
-export async function listContent(req: FastifyRequest, kind: AppContentKind, q: { limit?: number | undefined; cursor?: string | undefined } = {}) {
+export async function listContent(
+  req: FastifyRequest,
+  kind: AppContentKind,
+  q: { limit?: number | undefined; cursor?: string | undefined } = {},
+) {
   await staffFor(req, kind, 'View');
   const rows = (await req.server.deps.store.repo(C.appContent).all({ kind })).filter(shown);
-  const page = optionalPageAfterId(rows.sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key)), q.cursor, q.limit);
+  const page = optionalPageAfterId(
+    rows.sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key)),
+    q.cursor,
+    q.limit,
+  );
   return { items: page.items.map((r) => staffDto(req, r)), next_cursor: page.next_cursor };
 }
 
@@ -122,7 +166,11 @@ async function attachPhoto(req: FastifyRequest, tx: RepositoryFactory, kind: App
   const file = await attachFile(tx, f, { entity: 'app_content', entity_id: rowId }, { purposes, field: 'photo_file_id' });
   const aspect = PURPOSES[target].aspect;
   if (aspect && kind !== 'text' && file.purpose !== target) {
-    checkAspect(aspect, file.width, file.height, req.server.config.IMAGE_ASPECT_TOLERANCE, { purpose: target, field: 'photo_file_id', file_purpose: file.purpose });
+    checkAspect(aspect, file.width, file.height, req.server.config.IMAGE_ASPECT_TOLERANCE, {
+      purpose: target,
+      field: 'photo_file_id',
+      file_purpose: file.purpose,
+    });
   }
 }
 
@@ -133,14 +181,32 @@ export async function createContent(req: FastifyRequest, kind: AppContentKind, d
   const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
     const existing = await tx.repo(C.appContent).all({ kind });
-    const key = KINDS[kind].keyOf(data, existing.reduce((m, r) => Math.max(m, Number(r.key) || 0), 0));
-    if (existing.some((r) => r.key === key)) throw new AppError(409, 'DUPLICATE', `A ${KINDS[kind].label.toLowerCase()} for "${key}" exists; edit it instead`);
+    const key = KINDS[kind].keyOf(
+      data,
+      existing.reduce((m, r) => Math.max(m, Number(r.key) || 0), 0),
+    );
+    if (existing.some((r) => r.key === key))
+      throw new AppError(409, 'DUPLICATE', `A ${KINDS[kind].label.toLowerCase()} for "${key}" exists; edit it instead`);
     const row = await tx.repo(C.appContent).insert({
-      kind, key, live: null, draft: data, status: 'Draft', sort: typeof data['sort'] === 'number' ? (data['sort'] as number) : existing.length, edited_by: ctx.actor.name,
-      edited_at: clock.now().toISOString(), published_by: null, published_at: null,
+      kind,
+      key,
+      live: null,
+      draft: data,
+      status: 'Draft',
+      sort: typeof data['sort'] === 'number' ? (data['sort'] as number) : existing.length,
+      edited_by: ctx.actor.name,
+      edited_at: clock.now().toISOString(),
+      published_by: null,
+      published_at: null,
     });
     await attachPhoto(req, tx, kind, row.id, data);
-    await appendAudit(tx, req, { action: `app_content.${kind}.create`, entity: 'app_content', entity_id: row.id, before: null, after: { key, draft: data } });
+    await appendAudit(tx, req, {
+      action: `app_content.${kind}.create`,
+      entity: 'app_content',
+      entity_id: row.id,
+      before: null,
+      after: { key, draft: data },
+    });
     return staffDto(req, row);
   });
 }
@@ -155,12 +221,26 @@ export async function editContent(req: FastifyRequest, kind: AppContentKind, id:
     assertVersion('app_content', r, expected as number | undefined);
     const base = r.draft ?? r.live ?? {};
     const draft = { ...base, ...definedOnly(patch) };
-    if (KINDS[kind].keyOf(draft, 0) !== r.key && kind !== 'banner') throw new AppError(400, 'VALIDATION_FAILED', 'The key fields (tab, screen number, where/language) cannot change; create a new item', { field: kind === 'poster' ? 'tab' : 'key' });
+    if (KINDS[kind].keyOf(draft, 0) !== r.key && kind !== 'banner')
+      throw new AppError(400, 'VALIDATION_FAILED', 'The key fields (tab, screen number, where/language) cannot change; create a new item', {
+        field: kind === 'poster' ? 'tab' : 'key',
+      });
     // v1.1.2: nothing to change (the draft, or the live copy when there is no draft, already reads like this) → no-op.
-    if (isDeepStrictEqual(draft, base)) { markNoChange(req); return staffDto(req, r); }
+    if (isDeepStrictEqual(draft, base)) {
+      markNoChange(req);
+      return staffDto(req, r);
+    }
     await attachPhoto(req, tx, kind, r.id, patch);
-    const saved = await tx.repo(C.appContent).update(r.id, { draft, edited_by: ctx.actor.name, edited_at: clock.now().toISOString() }, r.version);
-    await appendAudit(tx, req, { action: `app_content.${kind}.edit`, entity: 'app_content', entity_id: r.id, before: { draft: r.draft }, after: { draft } });
+    const saved = await tx
+      .repo(C.appContent)
+      .update(r.id, { draft, edited_by: ctx.actor.name, edited_at: clock.now().toISOString() }, r.version);
+    await appendAudit(tx, req, {
+      action: `app_content.${kind}.edit`,
+      entity: 'app_content',
+      entity_id: r.id,
+      before: { draft: r.draft },
+      after: { draft },
+    });
     return staffDto(req, saved);
   });
 }
@@ -173,7 +253,13 @@ export async function discardDraft(req: FastifyRequest, kind: AppContentKind, id
     if (!r.draft) throw new AppError(409, 'NO_DRAFT', 'There are no unpublished changes');
     if (!r.live) throw new AppError(409, 'NEVER_PUBLISHED', 'This item was never published; delete it instead');
     const saved = await tx.repo(C.appContent).update(r.id, { draft: null }, r.version);
-    await appendAudit(tx, req, { action: `app_content.${kind}.discard`, entity: 'app_content', entity_id: r.id, before: { draft: r.draft }, after: { draft: null } });
+    await appendAudit(tx, req, {
+      action: `app_content.${kind}.discard`,
+      entity: 'app_content',
+      entity_id: r.id,
+      before: { draft: r.draft },
+      after: { draft: null },
+    });
     return staffDto(req, saved);
   });
 }
@@ -192,10 +278,22 @@ export async function publishContent(req: FastifyRequest, kind: AppContentKind, 
     // the others close up (0-based, clamped). The position is kept on the row only, so no stale copy stays in the data.
     const { sort: wanted, ...live } = published;
     const at = clock.now().toISOString();
-    let saved = await tx.repo(C.appContent).update(r.id, { live, draft: null, status: 'Live', published_by: ctx.actor.name, published_at: at }, r.version);
+    let saved = await tx
+      .repo(C.appContent)
+      .update(r.id, { live, draft: null, status: 'Live', published_by: ctx.actor.name, published_at: at }, r.version);
     if (typeof wanted === 'number') saved = await placeAt(tx, saved, wanted);
-    await appendAudit(tx, req, { action: `app_content.${kind}.publish`, entity: 'app_content', entity_id: r.id, before: { live: r.live, status: r.status, sort: r.sort }, after: { live, status: 'Live', sort: saved.sort } });
-    await events.emit(tx, { type: 'app_content.published', entity: 'app_content', entity_id: r.id, payload: { kind, key: r.key } }, { actor_user_id: ctx.user.id, request_id: req.id });
+    await appendAudit(tx, req, {
+      action: `app_content.${kind}.publish`,
+      entity: 'app_content',
+      entity_id: r.id,
+      before: { live: r.live, status: r.status, sort: r.sort },
+      after: { live, status: 'Live', sort: saved.sort },
+    });
+    await events.emit(
+      tx,
+      { type: 'app_content.published', entity: 'app_content', entity_id: r.id, payload: { kind, key: r.key } },
+      { actor_user_id: ctx.user.id, request_id: req.id },
+    );
     return staffDto(req, saved);
   });
 }
@@ -206,7 +304,9 @@ export async function publishContent(req: FastifyRequest, kind: AppContentKind, 
  */
 async function placeAt(tx: RepositoryFactory, row: AppContentRow, position: number): Promise<AppContentRow> {
   const repo = tx.repo(C.appContent);
-  const others = (await repo.all({ kind: row.kind })).filter((x) => x.id !== row.id).sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key));
+  const others = (await repo.all({ kind: row.kind }))
+    .filter((x) => x.id !== row.id)
+    .sort((a, b) => a.sort - b.sort || a.key.localeCompare(b.key));
   const order = [...others];
   order.splice(Math.max(0, Math.min(Math.trunc(position), order.length)), 0, row);
   let out = row;
@@ -227,7 +327,13 @@ export async function hideContent(req: FastifyRequest, kind: AppContentKind, id:
     if (KINDS[kind].fixed) throw new AppError(409, 'FIXED_SET', 'Welcome screens are always shown; edit them instead');
     if (r.status !== 'Live') throw new AppError(409, 'NOT_LIVE', 'Only a live item can be hidden');
     const saved = await tx.repo(C.appContent).update(r.id, { status: 'Hidden' }, r.version);
-    await appendAudit(tx, req, { action: `app_content.${kind}.hide`, entity: 'app_content', entity_id: r.id, before: { status: r.status }, after: { status: 'Hidden' } });
+    await appendAudit(tx, req, {
+      action: `app_content.${kind}.hide`,
+      entity: 'app_content',
+      entity_id: r.id,
+      before: { status: r.status },
+      after: { status: 'Hidden' },
+    });
     return staffDto(req, saved);
   });
 }
@@ -239,7 +345,13 @@ export async function deleteContent(req: FastifyRequest, kind: AppContentKind, i
     assertVersion('app_content', r, expectedVersion);
     if (KINDS[kind].fixed) throw new AppError(409, 'FIXED_SET', 'Welcome screens cannot be deleted');
     await tx.repo(C.appContent).delete(r.id);
-    await appendAudit(tx, req, { action: `app_content.${kind}.delete`, entity: 'app_content', entity_id: r.id, before: rowDto(r), after: null });
+    await appendAudit(tx, req, {
+      action: `app_content.${kind}.delete`,
+      entity: 'app_content',
+      entity_id: r.id,
+      before: rowDto(r),
+      after: null,
+    });
     return { deleted: true as const };
   });
 }
@@ -248,20 +360,89 @@ export { isPubliclyVisible } from '../files/visibility.ts';
 
 // ---------------------------------------------------------------- seed (portal App content pages + app milagros_promotion.dart)
 const seedRow = (kind: AppContentKind, key: string, sort: number, live: Record<string, unknown>): NewRow<AppContentRow> => ({
-  kind, key, live, draft: null, status: 'Live', sort, edited_by: 'Seed', edited_at: null, published_by: 'Seed', published_at: '2026-10-03T00:00:00.000Z',
+  kind,
+  key,
+  live,
+  draft: null,
+  status: 'Live',
+  sort,
+  edited_by: 'Seed',
+  edited_at: null,
+  published_by: 'Seed',
+  published_at: '2026-10-03T00:00:00.000Z',
 });
 /** The app's bottom bar (mobile CLAUDE.md, "The bottom bar"). BE-13: the seed said "Home, Services, Balita, Events, Profile". */
 const BOTTOM_BAR = 'Home, Tulong, Balita, Events, Menu';
 const OLD_BOTTOM_BAR = 'Home, Services, Balita, Events, Profile';
 const APP_CONTENT_SEED: NewRow<AppContentRow>[] = [
-  seedRow('banner', '1', 0, { alt: 'The MILAGROS letters landmark', caption: 'The MILAGROS letters landmark', photo_file_id: null, link: null }),
-  seedRow('banner', '2', 1, { alt: 'Hamos sa Milagros, with the Mayor and the Government Center', caption: 'Hamos sa Milagros! with the Mayor', photo_file_id: null, link: null }),
-  seedRow('banner', '3', 2, { alt: 'Aerial view of Park Naton and the Municipal Government Center', caption: 'Park Naton and the Municipal Government Center', photo_file_id: null, link: null }),
-  seedRow('poster', 'home', 0, { tab: 'home', caption: 'PARK NATON · MUNICIPAL GOVERNMENT CENTER', title: 'Tuloy po kayo, ka-Milagros!', subtitle: '', chips: [], tagline: '', audience: 'everyone', photo_file_id: null }),
-  seedRow('poster', 'balita', 1, { tab: 'balita', caption: 'MUNICIPAL GOVERNMENT CENTER · BACOLOD', title: 'Balita: Kuwento ng bayan', subtitle: 'Mga anunsiyo, paalala at kuwento ng ating komunidad, maagang alam.', chips: ['Anunsiyo', 'Paalala', 'Kaganapan', 'Programa'], tagline: 'Tamang balita, maagang alam.', audience: 'everyone', photo_file_id: null }),
-  seedRow('poster', 'events', 2, { tab: 'events', caption: 'PAGDANGAN FESTIVAL · MILAGROS BOULEVARD', title: 'Events: Kulay. Saya. Sama-sama!', subtitle: 'Mula Pagdangan Festival hanggang sa mga pagtitipon ng komunidad. Hamos sa Milagros!', chips: ['Pista', 'Kultura', 'Komunidad', 'Kalendaryo'], tagline: 'May okasyon? Nandito ang updates.', audience: 'everyone', photo_file_id: null }),
-  seedRow('poster', 'dokyu', 3, { tab: 'dokyu', caption: 'MUNICIPAL GOVERNMENT CENTER', title: 'Dokyu: Dokumento, mas madali', subtitle: 'Mag-request ng dokumento nang hindi na pumipila nang paulit-ulit.', chips: ['Clearance', 'Certificates', 'Permits', 'Iba pa'], tagline: 'Request online. Sundan ang status.', audience: 'verified', photo_file_id: null }),
-  seedRow('poster', 'tulong', 4, { tab: 'tulong', caption: 'BRGY. MAGSALANGI COAST', title: 'Tulong: May kasama ka', subtitle: 'Ayuda, kalusugan at serbisyong panlipunan ng Munisipalidad. Alamin ang kailangan.', chips: ['Ayuda', 'Kalusugan', 'Social', 'Gabay'], tagline: 'Kapag kailangan ng tulong, nandito kami.', audience: 'verified', photo_file_id: null }),
+  seedRow('banner', '1', 0, {
+    alt: 'The MILAGROS letters landmark',
+    caption: 'The MILAGROS letters landmark',
+    photo_file_id: null,
+    link: null,
+  }),
+  seedRow('banner', '2', 1, {
+    alt: 'Hamos sa Milagros, with the Mayor and the Government Center',
+    caption: 'Hamos sa Milagros! with the Mayor',
+    photo_file_id: null,
+    link: null,
+  }),
+  seedRow('banner', '3', 2, {
+    alt: 'Aerial view of Park Naton and the Municipal Government Center',
+    caption: 'Park Naton and the Municipal Government Center',
+    photo_file_id: null,
+    link: null,
+  }),
+  seedRow('poster', 'home', 0, {
+    tab: 'home',
+    caption: 'PARK NATON · MUNICIPAL GOVERNMENT CENTER',
+    title: 'Tuloy po kayo, ka-Milagros!',
+    subtitle: '',
+    chips: [],
+    tagline: '',
+    audience: 'everyone',
+    photo_file_id: null,
+  }),
+  seedRow('poster', 'balita', 1, {
+    tab: 'balita',
+    caption: 'MUNICIPAL GOVERNMENT CENTER · BACOLOD',
+    title: 'Balita: Kuwento ng bayan',
+    subtitle: 'Mga anunsiyo, paalala at kuwento ng ating komunidad, maagang alam.',
+    chips: ['Anunsiyo', 'Paalala', 'Kaganapan', 'Programa'],
+    tagline: 'Tamang balita, maagang alam.',
+    audience: 'everyone',
+    photo_file_id: null,
+  }),
+  seedRow('poster', 'events', 2, {
+    tab: 'events',
+    caption: 'PAGDANGAN FESTIVAL · MILAGROS BOULEVARD',
+    title: 'Events: Kulay. Saya. Sama-sama!',
+    subtitle: 'Mula Pagdangan Festival hanggang sa mga pagtitipon ng komunidad. Hamos sa Milagros!',
+    chips: ['Pista', 'Kultura', 'Komunidad', 'Kalendaryo'],
+    tagline: 'May okasyon? Nandito ang updates.',
+    audience: 'everyone',
+    photo_file_id: null,
+  }),
+  seedRow('poster', 'dokyu', 3, {
+    tab: 'dokyu',
+    caption: 'MUNICIPAL GOVERNMENT CENTER',
+    title: 'Dokyu: Dokumento, mas madali',
+    subtitle: 'Mag-request ng dokumento nang hindi na pumipila nang paulit-ulit.',
+    chips: ['Clearance', 'Certificates', 'Permits', 'Iba pa'],
+    tagline: 'Request online. Sundan ang status.',
+    audience: 'verified',
+    photo_file_id: null,
+  }),
+  seedRow('poster', 'tulong', 4, {
+    tab: 'tulong',
+    caption: 'BRGY. MAGSALANGI COAST',
+    title: 'Tulong: May kasama ka',
+    subtitle: 'Ayuda, kalusugan at serbisyong panlipunan ng Munisipalidad. Alamin ang kailangan.',
+    chips: ['Ayuda', 'Kalusugan', 'Social', 'Gabay'],
+    tagline: 'Kapag kailangan ng tulong, nandito kami.',
+    audience: 'verified',
+    photo_file_id: null,
+  }),
   seedRow('welcome', '1', 0, { n: 1, line_a: 'One Town. One Heart.', line_b: 'One Milagros.', photo_file_id: null }),
   seedRow('welcome', '2', 1, { n: 2, line_a: 'Serbisyo sa isang tap.', line_b: 'Pwede na sa Milagros.', photo_file_id: null }),
   seedRow('welcome', '3', 2, { n: 3, line_a: 'Urupod kita mabangon.', line_b: 'Together, we rise.', photo_file_id: null }),
@@ -269,7 +450,11 @@ const APP_CONTENT_SEED: NewRow<AppContentRow>[] = [
   seedRow('text', 'welcome_2_line_b:Filipino', 1, { where: 'welcome_2_line_b', lang: 'Filipino', text: 'Pwede na sa Milagros.' }),
   seedRow('text', 'home_banner_2:Masbateño', 2, { where: 'home_banner_2', lang: 'Masbateño', text: 'Hamos sa Milagros!' }),
   seedRow('text', 'bottom_bar:English', 3, { where: 'bottom_bar', lang: 'English', text: BOTTOM_BAR }),
-  seedRow('text', 'emergency_strip:English', 4, { where: 'emergency_strip', lang: 'English', text: 'In a life-threatening emergency, call 911 or MDRRMO directly' }),
+  seedRow('text', 'emergency_strip:English', 4, {
+    where: 'emergency_strip',
+    lang: 'English',
+    text: 'In a life-threatening emergency, call 911 or MDRRMO directly',
+  }),
   seedRow('text', 'brand_line:Filipino', 5, { where: 'brand_line', lang: 'Filipino', text: 'Munisipalidad ng Milagros, Masbate' }),
 ];
 /** Seeds only an empty collection, so staff edits survive restarts. */
@@ -278,7 +463,8 @@ export async function seedAppContent(store: DataStore) {
     if ((await tx.repo(C.appContent).count()) > 0) {
       // BE-13: an untouched seeded bottom-bar text (never edited, no draft) gets the app's real tab names.
       const bar = await tx.repo(C.appContent).findOne({ kind: 'text', key: 'bottom_bar:English' });
-      if (bar && bar.edited_by === 'Seed' && !bar.draft && bar.live?.['text'] === OLD_BOTTOM_BAR) await tx.repo(C.appContent).update(bar.id, { live: { ...bar.live, text: BOTTOM_BAR } }, bar.version);
+      if (bar && bar.edited_by === 'Seed' && !bar.draft && bar.live?.['text'] === OLD_BOTTOM_BAR)
+        await tx.repo(C.appContent).update(bar.id, { live: { ...bar.live, text: BOTTOM_BAR } }, bar.version);
       return { inserted: 0 };
     }
     for (const r of APP_CONTENT_SEED) await tx.repo(C.appContent).insert(structuredClone(r));

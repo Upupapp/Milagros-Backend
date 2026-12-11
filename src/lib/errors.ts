@@ -26,7 +26,6 @@ export class AppError extends Error {
   }
 }
 
-
 /** Standard error responses to spread into a route's `response` schema so OpenAPI documents them. */
 export function errorResponses<const C extends readonly number[]>(...codes: C) {
   return Object.fromEntries(codes.map((c) => [c, ErrorEnvelope])) as { [K in C[number]]: typeof ErrorEnvelope };

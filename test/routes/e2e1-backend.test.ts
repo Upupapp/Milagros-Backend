@@ -13,19 +13,41 @@ import { ruleFixture } from '../relief-rules-fixtures.ts';
 
 describe('E2E-1 backend fixes', () => {
   let app: FastifyInstance;
-  beforeEach(async () => { app = await buildDemoApp(); });
+  beforeEach(async () => {
+    app = await buildDemoApp();
+  });
   afterEach(() => app.close());
 
   it('E2E1-06: the evacuee assistance form names the empty field, as the portal labels it', async () => {
     const sa = bearer(await signIn(app, 'sa@milagros-admin.test'));
-    const post = (fields: Record<string, unknown>) => app.inject({ method: 'POST', url: `/api/v1/staff/evacuation-families/${randomUUID()}/assistance`, headers: sa, payload: { client_uuid: randomUUID(), expected_version: 1, fields } });
-    const ok = { kind: 'Synthetic food pack', provider: 'Synthetic MSWDO team', occurred_at: '2026-11-09T01:00:00+08:00', follow_up: 'Synthetic follow-up', citizen_summary: '', private_note: '' };
-    for (const [field, label] of [['kind', 'Assistance kind'], ['provider', 'Recorded provider'], ['follow_up', 'Required follow-up']] as const) {
+    const post = (fields: Record<string, unknown>) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/v1/staff/evacuation-families/${randomUUID()}/assistance`,
+        headers: sa,
+        payload: { client_uuid: randomUUID(), expected_version: 1, fields },
+      });
+    const ok = {
+      kind: 'Synthetic food pack',
+      provider: 'Synthetic MSWDO team',
+      occurred_at: '2026-11-09T01:00:00+08:00',
+      follow_up: 'Synthetic follow-up',
+      citizen_summary: '',
+      private_note: '',
+    };
+    for (const [field, label] of [
+      ['kind', 'Assistance kind'],
+      ['provider', 'Recorded provider'],
+      ['follow_up', 'Required follow-up'],
+    ] as const) {
       const r = await post({ ...ok, [field]: '   ' });
       assert.equal(r.statusCode, 400, r.body);
       const e = r.json().error;
       assert.equal(e.code, 'VALIDATION_FAILED');
-      assert.ok(e.details.some((d: { path: string; message: string }) => d.path === `/fields/${field}` && d.message === `${label} is required`), JSON.stringify(e.details));
+      assert.ok(
+        e.details.some((d: { path: string; message: string }) => d.path === `/fields/${field}` && d.message === `${label} is required`),
+        JSON.stringify(e.details),
+      );
       assert.match(e.message, new RegExp(`${label} is required`));
       assert.ok(!/Too small/.test(r.body));
     }
@@ -56,11 +78,20 @@ describe('E2E-1 backend fixes', () => {
     // Like the MSWDO Head: every Tulong programme, the overall assignment and the MSWDO office (synthetic grant, Q-01).
     const all = (await app.deps.store.repo(C.services).all({ kind: 'tulong' })).filter((s) => s.published_version !== null);
     const items = Object.fromEntries(all.map((s) => [s.item, ['View', 'Approve']]));
-    await f.okay('PUT', '/staff/users/viewer/grants', f.sa, { scope: 'lgu', tabs: { sakuna: { subs: ['relief-and-logistics'], items: { 'Relief & logistics': ['View', 'Approve relief'] } }, tulong: { subs: ['programs', 'applications'], items } } });
+    await f.okay('PUT', '/staff/users/viewer/grants', f.sa, {
+      scope: 'lgu',
+      tabs: {
+        sakuna: { subs: ['relief-and-logistics'], items: { 'Relief & logistics': ['View', 'Approve relief'] } },
+        tulong: { subs: ['programs', 'applications'], items },
+      },
+    });
     const head = bearer(await signIn(app, 'viewer@milagros-admin.test'));
     const r = await f.call('GET', `/staff/relief-program-rule-context?contract=${RULES}&limit=20`, head);
     assert.equal(r.statusCode, 200, r.body);
-    const rows = r.json().items as Array<{ program: { key: string }; can_open: { allowed: boolean; reasons: Array<{ code: string; detail: string }> } }>;
+    const rows = r.json().items as Array<{
+      program: { key: string };
+      can_open: { allowed: boolean; reasons: Array<{ code: string; detail: string }> };
+    }>;
     const medical = rows.find((x) => x.program.key === 'tulong_medical');
     assert.equal(medical?.can_open.allowed, true);
     const pension = rows.find((x) => x.program.key === 'tulong_pension');

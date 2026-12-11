@@ -6,7 +6,14 @@ import { barangayId, uuidV5 } from '../../src/modules/reference/barangay-ref.ts'
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 
 const reg = (over: Record<string, unknown> = {}) => ({
-  first_name: 'Ana', last_name: 'Prueba', birthdate: '1990-01-01', sex: 'Female', mobile: '09171110001', password: 'password-1', terms_accepted: true, ...over,
+  first_name: 'Ana',
+  last_name: 'Prueba',
+  birthdate: '1990-01-01',
+  sex: 'Female',
+  mobile: '09171110001',
+  password: 'Sample-Pass1',
+  terms_accepted: true,
+  ...over,
 });
 
 describe('barangay_id alias', () => {
@@ -31,7 +38,11 @@ describe('barangay_id alias', () => {
   });
 
   it('name and id together must agree; unknown id or neither → 400', async () => {
-    const both = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', payload: reg({ mobile: '09171110002', barangay: 'Tawad', barangay_id: barangayId('tawad') }) });
+    const both = await app.inject({
+      method: 'POST',
+      url: '/api/v1/citizen/register',
+      payload: reg({ mobile: '09171110002', barangay: 'Tawad', barangay_id: barangayId('tawad') }),
+    });
     assert.equal(both.statusCode, 201, both.body);
     for (const over of [{ barangay: 'Bara', barangay_id: barangayId('tawad') }, { barangay_id: 'nope' }, {}]) {
       const res = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', payload: reg({ mobile: '09171110003', ...over }) });
@@ -53,8 +64,10 @@ describe('mock phone OTP (provider-neutral sign-in)', () => {
   });
   after(() => app.close());
 
-  const start = async (phone: string) => (await app.inject({ method: 'POST', url: '/api/v1/dev/auth/otp/start', payload: { phone } })).json();
-  const verify = (challenge_id: string, code: string) => app.inject({ method: 'POST', url: '/api/v1/dev/auth/otp/verify', payload: { challenge_id, code } });
+  const start = async (phone: string) =>
+    (await app.inject({ method: 'POST', url: '/api/v1/dev/auth/otp/start', payload: { phone } })).json();
+  const verify = (challenge_id: string, code: string) =>
+    app.inject({ method: 'POST', url: '/api/v1/dev/auth/otp/verify', payload: { challenge_id, code } });
 
   it('provider advertises both methods', () => {
     assert.deepEqual(app.deps.auth.methods, { password: true, phoneOtp: true });
@@ -77,9 +90,19 @@ describe('mock phone OTP (provider-neutral sign-in)', () => {
     assert.equal(res.json().identity_created, true);
     assert.equal(res.json().user, null);
     const token = res.json().token;
-    const mismatch = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', headers: bearer(token), payload: reg({ mobile: '09172220009', barangay: 'Bara', password: undefined }) });
+    const mismatch = await app.inject({
+      method: 'POST',
+      url: '/api/v1/citizen/register',
+      headers: bearer(token),
+      payload: reg({ mobile: '09172220009', barangay: 'Bara', password: undefined }),
+    });
     assert.equal(mismatch.statusCode, 400, 'mobile must match the verified phone');
-    const ok = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', headers: bearer(token), payload: reg({ mobile: '09172220001', barangay: 'Bara', password: undefined }) });
+    const ok = await app.inject({
+      method: 'POST',
+      url: '/api/v1/citizen/register',
+      headers: bearer(token),
+      payload: reg({ mobile: '09172220001', barangay: 'Bara', password: undefined }),
+    });
     assert.equal(ok.statusCode, 201, ok.body);
     assert.equal(ok.json().me.status, 'Unverified');
   });

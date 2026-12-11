@@ -19,11 +19,21 @@ export interface ProviderEvent {
   occurred_at: string;
 }
 
-export interface SettlementLine { provider_ref: string; amount_centavos: number; paid_at: string }
+export interface SettlementLine {
+  provider_ref: string;
+  amount_centavos: number;
+  paid_at: string;
+}
 
 export interface PaymentProvider {
   readonly name: string;
-  createCheckout(input: { payment_ref: string; amount_centavos: number; method: OnlineMethod; description: string; expires_at: string }): Promise<Checkout>;
+  createCheckout(input: {
+    payment_ref: string;
+    amount_centavos: number;
+    method: OnlineMethod;
+    description: string;
+    expires_at: string;
+  }): Promise<Checkout>;
   /** Verifies the signature over the raw body and parses it; throws WebhookSignatureError when it does not verify. */
   parseWebhook(rawBody: string, headers: Record<string, string | string[] | undefined>, now: Date): ProviderEvent;
   refund(input: { provider_ref: string; amount_centavos: number; reason: string }): Promise<{ refund_ref: string }>;
@@ -33,7 +43,12 @@ export interface PaymentProvider {
    * Dev only: a signed webhook for a checkout's outcome, as the gateway would send it. Only simulators (the mock)
    * implement it; real gateways leave it undefined and /dev/payments/:id/simulate answers 409 NOT_MOCK.
    */
-  signedEvent?(providerRef: string, outcome: 'paid' | 'failed', amountCentavos: number, now: Date): { body: string; headers: Record<string, string> };
+  signedEvent?(
+    providerRef: string,
+    outcome: 'paid' | 'failed',
+    amountCentavos: number,
+    now: Date,
+  ): { body: string; headers: Record<string, string> };
 }
 
 export class WebhookSignatureError extends Error {}

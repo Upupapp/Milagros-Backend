@@ -8,6 +8,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { assertNoFullId } from '../requests/id-check.ts';
 import { assertOffice, officeAccess, officeItems } from './offices.ts';
+import { formatClock } from '../../lib/format-date.ts';
 
 /** At most this many quick replies per office (contract). */
 export const QUICK_REPLY_CAP = 30;
@@ -18,7 +19,8 @@ export const QUICK_REPLY_CAP = 30;
  * no resident is told sample hours as if they were the office's.
  */
 const DEFAULT_DAYS: ChatOfficeHoursDay[] = [1, 2, 3, 4, 5].map((day) => ({ day, open: '08:00', close: '17:00' }));
-const DEFAULT_AUTO_REPLY_MESSAGE = 'Thank you for your message. The office is closed right now. Staff will reply when it opens: {next_open}.';
+const DEFAULT_AUTO_REPLY_MESSAGE =
+  'Thank you for your message. The office is closed right now. Staff will reply when it opens: {next_open}.';
 
 interface ChatSettingsView {
   office: string;
@@ -27,7 +29,14 @@ interface ChatSettingsView {
 }
 
 const defaults = (office: string): ChatSettingsView => ({
-  office, auto_reply: { enabled: false, message: DEFAULT_AUTO_REPLY_MESSAGE, hours: { tz: 'Asia/Manila', days: DEFAULT_DAYS.map((d) => ({ ...d })) }, sample: true }, version: 0,
+  office,
+  auto_reply: {
+    enabled: false,
+    message: DEFAULT_AUTO_REPLY_MESSAGE,
+    hours: { tz: 'Asia/Manila', days: DEFAULT_DAYS.map((d) => ({ ...d })) },
+    sample: true,
+  },
+  version: 0,
 });
 
 export async function settingsFor(tx: RepositoryFactory, office: string): Promise<ChatSettingsView> {
@@ -47,27 +56,26 @@ export function withinHours(days: readonly ChatOfficeHoursDay[], now: Date): boo
   return days.some((d) => d.day === day && toMin(d.open) <= min && min < toMin(d.close));
 }
 
-function clock12(hhmm: string): string {
-  const h = Number(hhmm.slice(0, 2));
-  return `${h % 12 === 0 ? 12 : h % 12}:${hhmm.slice(3, 5)} ${h < 12 ? 'AM' : 'PM'}`;
-}
-
 /** When the office next opens, in words ("today at 1:00 PM", "tomorrow at 8:00 AM", "Monday at 8:00 AM"). */
 export function nextOpening(days: readonly ChatOfficeHoursDay[], now: Date): string {
   const today = manilaWeekday(now);
   const min = manilaMinutes(now);
   for (let ahead = 0; ahead < 8; ahead++) {
     const day = ((today - 1 + ahead) % 7) + 1;
-    const opens = days.filter((d) => d.day === day && (ahead > 0 || toMin(d.open) > min)).map((d) => d.open).sort();
+    const opens = days
+      .filter((d) => d.day === day && (ahead > 0 || toMin(d.open) > min))
+      .map((d) => d.open)
+      .sort();
     if (!opens.length) continue;
     const when = ahead === 0 ? 'today' : ahead === 1 ? 'tomorrow' : DAY_NAMES[day]!;
-    return `${when} at ${clock12(opens[0]!)}`;
+    return `${when} at ${formatClock(opens[0]!)}`;
   }
   return 'during office hours';
 }
 
 /** The automatic reply's text: the office's message with `{next_open}` filled in. */
-export const autoReplyText = (message: string, days: readonly ChatOfficeHoursDay[], now: Date) => message.replaceAll('{next_open}', nextOpening(days, now));
+export const autoReplyText = (message: string, days: readonly ChatOfficeHoursDay[], now: Date) =>
+  message.replaceAll('{next_open}', nextOpening(days, now));
 
 /** 400 VALIDATION_FAILED naming one field the way schema errors do (`details[]` of `{path, message}`), plus `field`. */
 export function fieldError(field: string, message: string): AppError {
@@ -117,19 +125,43 @@ export async function putChatSettings(req: FastifyRequest, body: SettingsInput) 
     const message = body.auto_reply.message.trim();
     if (!message) throw fieldError('auto_reply.message', 'Write the automatic reply');
     assertNoFullId('auto_reply.message', message);
-    const auto_reply: ChatSettingsRow['auto_reply'] = { enabled: body.auto_reply.enabled, message, hours: { tz: 'Asia/Manila', days: checkDays(body.auto_reply.hours.days) } };
+    const auto_reply: ChatSettingsRow['auto_reply'] = {
+      enabled: body.auto_reply.enabled,
+      message,
+      hours: { tz: 'Asia/Manila', days: checkDays(body.auto_reply.hours.days) },
+    };
     const repo = tx.repo(C.chatSettings);
     const row = await repo.findOne({ office: body.office });
     if (!row) {
       assertVersion('chat_settings', { id: body.office, version: 0 }, body.expected_version);
       const saved = await repo.insert({ office: body.office, auto_reply, updated_by_user_id: ctx.user.id });
-      await appendAudit(tx, req, { action: 'chat.settings', entity: 'chat_settings', entity_id: saved.id, before: { sample: true }, after: { office: saved.office, auto_reply } });
+      await appendAudit(tx, req, {
+        action: 'chat.settings',
+        entity: 'chat_settings',
+        entity_id: saved.id,
+        before: { sample: true },
+        after: { office: saved.office, auto_reply },
+      });
       return settingsFor(tx, body.office);
     }
-    await saveChange(tx, req, repo, row, { auto_reply }, {
-      expectedVersion: body.expected_version, meta: { updated_by_user_id: ctx.user.id },
-      audit: (saved) => ({ action: 'chat.settings', entity: 'chat_settings', entity_id: saved.id, before: { auto_reply: row.auto_reply }, after: { office: saved.office, auto_reply: saved.auto_reply } }),
-    });
+    await saveChange(
+      tx,
+      req,
+      repo,
+      row,
+      { auto_reply },
+      {
+        expectedVersion: body.expected_version,
+        meta: { updated_by_user_id: ctx.user.id },
+        audit: (saved) => ({
+          action: 'chat.settings',
+          entity: 'chat_settings',
+          entity_id: saved.id,
+          before: { auto_reply: row.auto_reply },
+          after: { office: saved.office, auto_reply: saved.auto_reply },
+        }),
+      },
+    );
     return settingsFor(tx, body.office);
   });
 }
@@ -166,10 +198,19 @@ export async function createQuickReply(req: FastifyRequest, body: { office: stri
     const clean = cleanQuick(body.title, body.body) as { title: string; body: string };
     const repo = tx.repo(C.chatQuickReplies);
     if ((await repo.count({ office: body.office })) >= QUICK_REPLY_CAP) {
-      throw new AppError(409, 'QUICK_REPLY_LIMIT', `An office can keep at most ${QUICK_REPLY_CAP} quick replies. Delete one first.`, { office: body.office, max: QUICK_REPLY_CAP });
+      throw new AppError(409, 'QUICK_REPLY_LIMIT', `An office can keep at most ${QUICK_REPLY_CAP} quick replies. Delete one first.`, {
+        office: body.office,
+        max: QUICK_REPLY_CAP,
+      });
     }
     const row = await repo.insert({ office: body.office, ...clean, created_by_user_id: ctx.user.id, updated_by_user_id: ctx.user.id });
-    await appendAudit(tx, req, { action: 'chat.quick_reply.create', entity: 'chat_quick_reply', entity_id: row.id, before: null, after: quickDto(row) });
+    await appendAudit(tx, req, {
+      action: 'chat.quick_reply.create',
+      entity: 'chat_quick_reply',
+      entity_id: row.id,
+      before: null,
+      after: quickDto(row),
+    });
     return quickDto(row);
   });
 }
@@ -182,13 +223,24 @@ async function quickFor(tx: RepositoryFactory, req: FastifyRequest, id: string) 
   return { ctx, row };
 }
 
-export async function updateQuickReply(req: FastifyRequest, id: string, body: { title?: string | undefined; body?: string | undefined; expected_version: number }) {
+export async function updateQuickReply(
+  req: FastifyRequest,
+  id: string,
+  body: { title?: string | undefined; body?: string | undefined; expected_version: number },
+) {
   return req.server.deps.store.run(async (tx) => {
     const { ctx, row } = await quickFor(tx, req, id);
     const repo = tx.repo(C.chatQuickReplies);
     const { saved } = await saveChange(tx, req, repo, row, cleanQuick(body.title, body.body), {
-      expectedVersion: body.expected_version, meta: { updated_by_user_id: ctx.user.id },
-      audit: (s) => ({ action: 'chat.quick_reply.update', entity: 'chat_quick_reply', entity_id: s.id, before: quickDto(row), after: quickDto(s) }),
+      expectedVersion: body.expected_version,
+      meta: { updated_by_user_id: ctx.user.id },
+      audit: (s) => ({
+        action: 'chat.quick_reply.update',
+        entity: 'chat_quick_reply',
+        entity_id: s.id,
+        before: quickDto(row),
+        after: quickDto(s),
+      }),
     });
     return quickDto(saved);
   });
@@ -198,6 +250,12 @@ export async function deleteQuickReply(req: FastifyRequest, id: string, expected
   return req.server.deps.store.run(async (tx) => {
     const { row } = await quickFor(tx, req, id);
     await tx.repo(C.chatQuickReplies).delete(row.id, expectedVersion);
-    await appendAudit(tx, req, { action: 'chat.quick_reply.delete', entity: 'chat_quick_reply', entity_id: row.id, before: quickDto(row), after: null });
+    await appendAudit(tx, req, {
+      action: 'chat.quick_reply.delete',
+      entity: 'chat_quick_reply',
+      entity_id: row.id,
+      before: quickDto(row),
+      after: null,
+    });
   });
 }

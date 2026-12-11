@@ -3,7 +3,8 @@ import { snakeKey } from '../../lib/casing.ts';
 import { ageOn } from '../residents/profile.ts';
 
 const asText = (v: unknown) => (v === undefined || v === null ? '' : typeof v === 'string' ? v : String(v));
-const isEmpty = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0);
+const isEmpty = (v: unknown) =>
+  v === undefined || v === null || (typeof v === 'string' && v.trim() === '') || (Array.isArray(v) && v.length === 0);
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
@@ -15,7 +16,11 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
  *  - keys the form does not have are rejected.
  * Returns the cleaned answers, or the problems keyed by question.
  */
-export function validateAnswers(def: ServiceDefinition, raw: Record<string, unknown>, now: Date): { answers: Record<string, unknown>; errors: Record<string, string> } {
+export function validateAnswers(
+  def: ServiceDefinition,
+  raw: Record<string, unknown>,
+  now: Date,
+): { answers: Record<string, unknown>; errors: Record<string, string> } {
   const fields: FormField[] = def.formSpec.steps.flatMap((s) => s.fields);
   const known = new Set(fields.map((f) => f.key));
   // Answer keys may arrive in the app's camelCase (`dateOfBirth`); they are matched to the form's snake_case keys (decision 4).
@@ -41,8 +46,14 @@ export function validateAnswers(def: ServiceDefinition, raw: Record<string, unkn
     }
     if (f.type === 'checkbox') {
       if (v === undefined || v === null) v = false;
-      if (typeof v !== 'boolean') { errors[f.key] = 'Must be true or false'; continue; }
-      if (f.required && !v) { errors[f.key] = 'Must be ticked'; continue; }
+      if (typeof v !== 'boolean') {
+        errors[f.key] = 'Must be true or false';
+        continue;
+      }
+      if (f.required && !v) {
+        errors[f.key] = 'Must be ticked';
+        continue;
+      }
       answers[f.key] = v;
       continue;
     }
@@ -72,7 +83,8 @@ export function validateAnswers(def: ServiceDefinition, raw: Record<string, unkn
         else answers[f.key] = v;
         break;
       case 'multiselect':
-        if (!Array.isArray(v) || !v.every((x) => typeof x === 'string' && (f.options ?? []).includes(x))) errors[f.key] = `Must be a list of: ${(f.options ?? []).join(', ')}`;
+        if (!Array.isArray(v) || !v.every((x) => typeof x === 'string' && (f.options ?? []).includes(x)))
+          errors[f.key] = `Must be a list of: ${(f.options ?? []).join(', ')}`;
         else answers[f.key] = Array.from(new Set(v));
         break;
       default:

@@ -12,7 +12,14 @@ import { caller, staff, uploadAs, verifiedCitizen, type H, withRequiredFiles } f
 
 const MSWDO = 'Municipal Social Welfare and Development Office';
 const DAY = 86_400_000;
-type Msg = { id: string; from: string; author_label: string; body: string | null; photo: { file_id: string; url: string; width?: number } | null; client_uuid: string | null };
+type Msg = {
+  id: string;
+  from: string;
+  author_label: string;
+  body: string | null;
+  photo: { file_id: string; url: string; width?: number } | null;
+  client_uuid: string | null;
+};
 
 describe('request chat (BE-10)', () => {
   // Tuesday 10 Nov 2026, 9:00 in Manila.
@@ -29,7 +36,10 @@ describe('request chat (BE-10)', () => {
   let doc: string; // Certificate of Indigency, Tawad: MSWDO Staff 2 has View only; the Tawad secretary works it
   let far: string; // Medical AICS, Matanglad: outside MSWDO Staff 2's barangays
   const tick = (ms = 1000) => clock.advance(ms);
-  const say = (h: H, id: string, body: Record<string, unknown>, side: 'citizen' | 'staff' = 'citizen') => { tick(); return call('POST', `/${side}/requests/${id}/chat/messages`, h, { client_uuid: randomUUID(), ...body }); };
+  const say = (h: H, id: string, body: Record<string, unknown>, side: 'citizen' | 'staff' = 'citizen') => {
+    tick();
+    return call('POST', `/${side}/requests/${id}/chat/messages`, h, { client_uuid: randomUUID(), ...body });
+  };
   const thread = (h: H, id: string, side: 'citizen' | 'staff' = 'citizen') => call('GET', `/${side}/requests/${id}/chat`, h);
   const file = async (h: H, body: Record<string, unknown>) => {
     tick();
@@ -39,7 +49,7 @@ describe('request chat (BE-10)', () => {
   };
   /** Sessions last an hour: sign everyone in again after the clock jumps. */
   const resign = async () => {
-    ben.h = bearer(await signIn(app, ben.email, 'password-1'));
+    ben.h = bearer(await signIn(app, ben.email, 'Sample-Pass1'));
     perlita = bearer(await signIn(app, PERLITA));
     sa = bearer(await signIn(app, staff('sa')));
     mswdo2 = bearer(await signIn(app, staff('mswdo2')));
@@ -71,13 +81,16 @@ describe('request chat (BE-10)', () => {
     const res = await call('GET', '/citizen/request-chats', ben.h);
     assert.equal(res.statusCode, 200, res.body);
     const body = res.json();
-    assert.deepEqual(body.items.map((i: { request_id: string }) => i.request_id), [doc, aid]);
+    assert.deepEqual(
+      body.items.map((i: { request_id: string }) => i.request_id),
+      [doc, aid],
+    );
     assert.equal(body.unread_total, 0);
     const item = body.items[1];
     assert.equal(item.kind, 'tulong');
     assert.equal(item.office_name, MSWDO);
     assert.equal(item.status, 'Submitted');
-    assert.match(item.reference, /^AR-2026-\d{4}$/);
+    assert.match(item.reference, /^TUL-2026-\d{4}$/);
     assert.equal(item.last_message, null);
     assert.equal(item.unread_count, 0);
     assert.deepEqual(item.state, { open: true, closes_at: null, closed_reason: null });
@@ -93,7 +106,10 @@ describe('request chat (BE-10)', () => {
   it('posts a message once per client_uuid, and the chat moves to the top of both lists', async () => {
     const client_uuid = randomUUID();
     tick();
-    const first = await call('POST', `/citizen/requests/${aid}/chat/messages`, ben.h, { client_uuid, body: '  Good morning po. Kailan po ako pwedeng pumunta?  ' });
+    const first = await call('POST', `/citizen/requests/${aid}/chat/messages`, ben.h, {
+      client_uuid,
+      body: '  Good morning po. Kailan po ako pwedeng pumunta?  ',
+    });
     assert.equal(first.statusCode, 201, first.body);
     const m = first.json() as Msg;
     assert.equal(m.from, 'resident');
@@ -106,7 +122,12 @@ describe('request chat (BE-10)', () => {
     assert.equal((await app.deps.store.repo(C.requestChatMessages).all({ request_id: aid })).length, 1, 'never a duplicate');
     const list = (await call('GET', '/citizen/request-chats', ben.h)).json();
     assert.equal(list.items[0].request_id, aid);
-    assert.deepEqual(list.items[0].last_message, { from: 'resident', body_preview: m.body, has_photo: false, at: list.items[0].last_message.at });
+    assert.deepEqual(list.items[0].last_message, {
+      from: 'resident',
+      body_preview: m.body,
+      has_photo: false,
+      at: list.items[0].last_message.at,
+    });
     assert.equal(list.items[0].unread_count, 0, 'my own message is read');
     const staffList = (await call('GET', '/staff/request-chats', mswdo2)).json();
     const row = staffList.items.find((i: { request_id: string }) => i.request_id === aid);
@@ -115,7 +136,10 @@ describe('request chat (BE-10)', () => {
     assert.equal(row.barangay, 'Tawad');
     assert.equal(row.can_reply, true);
     assert.equal(staffList.unread_total, 1);
-    assert.ok(!staffList.items.some((i: { request_id: string }) => i.request_id === doc), 'a chat without a message is not in the staff list');
+    assert.ok(
+      !staffList.items.some((i: { request_id: string }) => i.request_id === doc),
+      'a chat without a message is not in the staff list',
+    );
   });
 
   it('refuses an empty or too long message with VALIDATION_FAILED naming the body', async () => {
@@ -132,7 +156,7 @@ describe('request chat (BE-10)', () => {
     assert.equal(staffLong.json().error.code, 'VALIDATION_FAILED');
   });
 
-  it('sends photos both ways; each side can open the other side\'s photo', async () => {
+  it("sends photos both ways; each side can open the other side's photo", async () => {
     const mine = await uploadAs(app, ben.h, 'chat_photo');
     const res = await say(ben.h, aid, { file_id: mine });
     assert.equal(res.statusCode, 201, res.body);
@@ -194,7 +218,10 @@ describe('request chat (BE-10)', () => {
     assert.equal(r.staff_read_up_to, b.id);
     // `after`: only the newer messages.
     const later = (await call('GET', `/citizen/requests/${aid}/chat?after=${a.id}`, ben.h)).json();
-    assert.deepEqual(later.messages.map((x: Msg) => x.id), [b.id]);
+    assert.deepEqual(
+      later.messages.map((x: Msg) => x.id),
+      [b.id],
+    );
     assert.equal((await call('GET', `/citizen/requests/${aid}/chat?after=nope`, ben.h)).json().error.details[0].field, 'after');
   });
 
@@ -225,8 +252,19 @@ describe('request chat (BE-10)', () => {
     assert.equal(ok.json().author_label, 'Barangay Secretary');
     const tawadList = (await call('GET', '/staff/request-chats', tawad1)).json().items.map((i: { request_id: string }) => i.request_id);
     assert.deepEqual(tawadList, [doc]);
-    assert.deepEqual((await call('GET', '/staff/request-chats?kind=tulong', sa)).json().items.map((i: { request_id: string }) => i.request_id).sort(), [aid, far].sort());
-    assert.deepEqual((await call('GET', `/staff/request-chats?kind=dokyu&office=${encodeURIComponent(MSWDO)}`, sa)).json().items.map((i: { request_id: string }) => i.request_id), [doc]);
+    assert.deepEqual(
+      (await call('GET', '/staff/request-chats?kind=tulong', sa))
+        .json()
+        .items.map((i: { request_id: string }) => i.request_id)
+        .sort(),
+      [aid, far].sort(),
+    );
+    assert.deepEqual(
+      (await call('GET', `/staff/request-chats?kind=dokyu&office=${encodeURIComponent(MSWDO)}`, sa))
+        .json()
+        .items.map((i: { request_id: string }) => i.request_id),
+      [doc],
+    );
     assert.deepEqual((await call('GET', '/staff/request-chats?office=Barangay%20Hall', sa)).json().items, []);
     assert.equal((await call('GET', '/staff/request-chats', ben.h)).statusCode, 403);
   });
@@ -274,18 +312,35 @@ describe('request chat (BE-10)', () => {
     const first = (await say(mswdo2, aid, { body: 'Your papers are complete.' }, 'staff')).json() as Msg;
     // A chat notice that cannot be traced to its message: read when written before the next office message.
     const untraced = await app.deps.store.repo(C.notifications).insert({
-      user_id: ben.userId, category: 'requests', kind: 'request.chat_message', level: 'info', title: 'Synthetic chat notice', body: '',
-      deep_link: null, data: { request_id: aid }, event_id: null, read_at: null,
+      user_id: ben.userId,
+      category: 'requests',
+      kind: 'request.chat_message',
+      level: 'info',
+      title: 'Synthetic chat notice',
+      body: '',
+      deep_link: null,
+      data: { request_id: aid },
+      event_id: null,
+      read_at: null,
     });
     tick(3 * 60_000);
     const second = (await say(mswdo2, aid, { body: 'You may claim on Friday.' }, 'staff')).json() as Msg;
     const other = (await say(tawad1, doc, { body: 'Your Indigency is being prepared.' }, 'staff')).json() as Msg;
     const plain = await app.deps.store.repo(C.notifications).insert({
-      user_id: ben.userId, category: 'account', kind: 'account.welcome', level: 'info', title: 'Synthetic notice', body: 'Not about a chat.',
-      deep_link: null, data: { request_id: aid }, event_id: null, read_at: null,
+      user_id: ben.userId,
+      category: 'account',
+      kind: 'account.welcome',
+      level: 'info',
+      title: 'Synthetic notice',
+      body: 'Not about a chat.',
+      deep_link: null,
+      data: { request_id: aid },
+      event_id: null,
+      read_at: null,
     });
     const unread = async () => (await app.deps.store.repo(C.notifications).all({ user_id: ben.userId })).filter((n) => !n.read_at);
-    const chatNotice = async (requestId: string) => (await notices(ben.userId)).filter((n) => n.data['request_id'] === requestId && n.id !== untraced.id);
+    const chatNotice = async (requestId: string) =>
+      (await notices(ben.userId)).filter((n) => n.data['request_id'] === requestId && n.id !== untraced.id);
     assert.equal((await chatNotice(aid)).filter((n) => !n.read_at).length, 2);
     assert.equal((await chatNotice(doc)).filter((n) => !n.read_at).length, 1);
     let bell = (await call('GET', '/citizen/notifications', ben.h)).json().unread;
@@ -301,7 +356,11 @@ describe('request chat (BE-10)', () => {
     const n1 = (await chatNotice(aid)).find((n) => n.body === first.body);
     const n2 = (await chatNotice(aid)).find((n) => n.body === second.body);
     assert.equal(left.has(n1!.id), false);
-    assert.equal((await app.deps.store.repo(C.notifications).get(n1!.id))!.read_at, clock.now().toISOString(), 'read like POST /citizen/notifications/{id}/read');
+    assert.equal(
+      (await app.deps.store.repo(C.notifications).get(n1!.id))!.read_at,
+      clock.now().toISOString(),
+      'read like POST /citizen/notifications/{id}/read',
+    );
     assert.equal(left.has(n2!.id), true, 'a notice for a message newer than up_to stays unread');
     assert.equal(left.has(otherNotice.id), true, "another request's chat notice stays unread");
     assert.equal(left.has(plain.id), true, 'a notice of another kind stays unread');
@@ -315,7 +374,10 @@ describe('request chat (BE-10)', () => {
     assert.equal((await unread()).length, 2);
     // The other chat's notice goes when that chat is read.
     assert.equal((await call('POST', `/citizen/requests/${doc}/chat/read`, ben.h, { up_to: other.id })).statusCode, 204);
-    assert.deepEqual((await unread()).map((n) => n.id), [plain.id]);
+    assert.deepEqual(
+      (await unread()).map((n) => n.id),
+      [plain.id],
+    );
   });
 
   it('manages quick replies per office with versions and a cap of 30', async () => {
@@ -323,21 +385,49 @@ describe('request chat (BE-10)', () => {
     assert.deepEqual(empty, { items: [], offices: [{ office: MSWDO, can_edit: true }] });
     // BE-12 (owner, 17 Nov 2026): MSWDO staff also work the Civil Registrar's two documents; they use that office's quick
     // replies, its own staff keep its tools.
-    assert.deepEqual((await call('GET', '/staff/chat-quick-replies', mswdo2)).json().offices, [{ office: MSWDO, can_edit: true }, { office: 'Office of the Municipal Civil Registrar', can_edit: false }]);
+    assert.deepEqual((await call('GET', '/staff/chat-quick-replies', mswdo2)).json().offices, [
+      { office: "Municipal Civil Registrar's Office", can_edit: false },
+      { office: MSWDO, can_edit: true },
+    ]);
     // Certificate of Indigency is an MSWDO document worked at the barangay: the Tawad secretary uses the office's quick
     // replies but does not edit them (the office's own LGU-handled services decide who edits).
-    const tawadOffices = (await call('GET', '/staff/chat-quick-replies', tawad1)).json().offices as Array<{ office: string; can_edit: boolean }>;
-    assert.deepEqual(tawadOffices.find((o) => o.office === MSWDO), { office: MSWDO, can_edit: false });
-    assert.deepEqual(tawadOffices.find((o) => o.office === 'Barangay Hall'), { office: 'Barangay Hall', can_edit: true });
-    const c = await call('POST', '/staff/chat-quick-replies', mswdo2, { office: MSWDO, title: 'Office hours', body: 'Our office is open Monday to Friday.' });
+    const tawadOffices = (await call('GET', '/staff/chat-quick-replies', tawad1)).json().offices as Array<{
+      office: string;
+      can_edit: boolean;
+    }>;
+    assert.deepEqual(
+      tawadOffices.find((o) => o.office === MSWDO),
+      { office: MSWDO, can_edit: false },
+    );
+    assert.deepEqual(
+      tawadOffices.find((o) => o.office === 'Barangay Hall'),
+      { office: 'Barangay Hall', can_edit: true },
+    );
+    const c = await call('POST', '/staff/chat-quick-replies', mswdo2, {
+      office: MSWDO,
+      title: 'Office hours',
+      body: 'Our office is open Monday to Friday.',
+    });
     assert.equal(c.statusCode, 201, c.body);
     const q = c.json();
     assert.deepEqual([q.office, q.title, q.version], [MSWDO, 'Office hours', 1]);
-    assert.equal((await call('POST', '/staff/chat-quick-replies', viewer, { office: MSWDO, title: 'X', body: 'Y' })).json().error.code, 'MISSING_ACTION');
-    assert.equal((await call('POST', '/staff/chat-quick-replies', tawad1, { office: MSWDO, title: 'X', body: 'Y' })).json().error.code, 'MISSING_ACTION');
+    assert.equal(
+      (await call('POST', '/staff/chat-quick-replies', viewer, { office: MSWDO, title: 'X', body: 'Y' })).json().error.code,
+      'MISSING_ACTION',
+    );
+    assert.equal(
+      (await call('POST', '/staff/chat-quick-replies', tawad1, { office: MSWDO, title: 'X', body: 'Y' })).json().error.code,
+      'MISSING_ACTION',
+    );
     assert.equal((await call('GET', '/staff/chat-quick-replies?office=Barangay%20Hall', mswdo2)).json().error.code, 'NO_ACCESS');
-    assert.equal((await call('POST', '/staff/chat-quick-replies', mswdo2, { office: 'Nowhere Office', title: 'X', body: 'Y' })).statusCode, 404);
-    assert.equal((await call('POST', '/staff/chat-quick-replies', mswdo2, { office: MSWDO, title: '  ', body: 'Y' })).json().error.details[0].field, 'title');
+    assert.equal(
+      (await call('POST', '/staff/chat-quick-replies', mswdo2, { office: 'Nowhere Office', title: 'X', body: 'Y' })).statusCode,
+      404,
+    );
+    assert.equal(
+      (await call('POST', '/staff/chat-quick-replies', mswdo2, { office: MSWDO, title: '  ', body: 'Y' })).json().error.details[0].field,
+      'title',
+    );
     const stale = await call('PATCH', `/staff/chat-quick-replies/${q.id}`, mswdo2, { title: 'Hours', expected_version: 7 });
     assert.equal(stale.json().error.code, 'VERSION_CONFLICT');
     const p = await call('PATCH', `/staff/chat-quick-replies/${q.id}`, mswdo2, { title: 'Hours', expected_version: 1 });
@@ -345,14 +435,28 @@ describe('request chat (BE-10)', () => {
     assert.deepEqual([p.json().title, p.json().version], ['Hours', 2]);
     const same = await call('PATCH', `/staff/chat-quick-replies/${q.id}`, mswdo2, { title: 'Hours', expected_version: 2 });
     assert.deepEqual([same.statusCode, same.json().version], [200, 2]);
-    assert.equal((await call('DELETE', `/staff/chat-quick-replies/${q.id}?expected_version=1`, mswdo2)).json().error.code, 'VERSION_CONFLICT');
+    assert.equal(
+      (await call('DELETE', `/staff/chat-quick-replies/${q.id}?expected_version=1`, mswdo2)).json().error.code,
+      'VERSION_CONFLICT',
+    );
     assert.equal((await call('DELETE', `/staff/chat-quick-replies/${q.id}?expected_version=2`, mswdo2)).statusCode, 204);
-    assert.equal((await call('PATCH', `/staff/chat-quick-replies/${q.id}`, mswdo2, { title: 'Gone', expected_version: 2 })).statusCode, 404);
+    assert.equal(
+      (await call('PATCH', `/staff/chat-quick-replies/${q.id}`, mswdo2, { title: 'Gone', expected_version: 2 })).statusCode,
+      404,
+    );
     for (let i = 0; i < 30; i++) {
-      const r = await call('POST', '/staff/chat-quick-replies', mswdo2, { office: MSWDO, title: `Reply ${String(i).padStart(2, '0')}`, body: 'Sample reply text.' });
+      const r = await call('POST', '/staff/chat-quick-replies', mswdo2, {
+        office: MSWDO,
+        title: `Reply ${String(i).padStart(2, '0')}`,
+        body: 'Sample reply text.',
+      });
       assert.equal(r.statusCode, 201, r.body);
     }
-    const full = await call('POST', '/staff/chat-quick-replies', mswdo2, { office: MSWDO, title: 'One too many', body: 'Sample reply text.' });
+    const full = await call('POST', '/staff/chat-quick-replies', mswdo2, {
+      office: MSWDO,
+      title: 'One too many',
+      body: 'Sample reply text.',
+    });
     assert.equal(full.statusCode, 409);
     assert.equal(full.json().error.code, 'QUICK_REPLY_LIMIT');
     assert.equal((await call('GET', `/staff/chat-quick-replies?office=${encodeURIComponent(MSWDO)}`, mswdo2)).json().items.length, 30);
@@ -365,24 +469,48 @@ describe('request chat (BE-10)', () => {
     assert.equal(d.version, 0);
     assert.equal(d.auto_reply.sample, true);
     assert.equal(d.auto_reply.enabled, false);
-    assert.deepEqual(d.auto_reply.hours, { tz: 'Asia/Manila', days: [1, 2, 3, 4, 5].map((day) => ({ day, open: '08:00', close: '17:00' })) });
+    assert.deepEqual(d.auto_reply.hours, {
+      tz: 'Asia/Manila',
+      days: [1, 2, 3, 4, 5].map((day) => ({ day, open: '08:00', close: '17:00' })),
+    });
     assert.equal((await call('GET', url, bearer(await signIn(app, staff('editor1'))))).json().error.code, 'NO_ACCESS');
     assert.equal((await call('GET', url, tawad1)).statusCode, 200, 'read by those who use the office chats');
-    assert.equal((await call('GET', '/staff/chat-settings', sa)).json().error.details[0].field, 'office', 'the Super Admin sees every office: name one');
+    assert.equal(
+      (await call('GET', '/staff/chat-settings', sa)).json().error.details[0].field,
+      'office',
+      'the Super Admin sees every office: name one',
+    );
     const autos = async () => (await app.deps.store.repo(C.requestChatMessages).all({ request_id: aid })).filter((m) => m.from === 'auto');
     // Off by default: nothing after hours.
     clock.set('2026-11-10T14:00:00.000Z'); // Tuesday 22:00
     await resign();
     assert.equal((await say(ben.h, aid, { body: 'Gabi na po, sorry.' })).statusCode, 201);
     assert.equal((await autos()).length, 0);
-    const bad = await call('PUT', '/staff/chat-settings', mswdo2, { ...d, auto_reply: { ...d.auto_reply, hours: { tz: 'Asia/Manila', days: [{ day: 1, open: '17:00', close: '08:00' }] } }, expected_version: 0 });
+    const bad = await call('PUT', '/staff/chat-settings', mswdo2, {
+      ...d,
+      auto_reply: { ...d.auto_reply, hours: { tz: 'Asia/Manila', days: [{ day: 1, open: '17:00', close: '08:00' }] } },
+      expected_version: 0,
+    });
     assert.equal(bad.json().error.code, 'VALIDATION_FAILED');
     assert.equal((await call('PUT', '/staff/chat-settings', viewer, { ...d, expected_version: 0 })).json().error.code, 'MISSING_ACTION');
     assert.equal((await call('PUT', '/staff/chat-settings', tawad1, { ...d, expected_version: 0 })).json().error.code, 'MISSING_ACTION');
-    const saved = await call('PUT', '/staff/chat-settings', mswdo2, { office: MSWDO, auto_reply: { ...d.auto_reply, enabled: true }, expected_version: 0 });
+    const saved = await call('PUT', '/staff/chat-settings', mswdo2, {
+      office: MSWDO,
+      auto_reply: { ...d.auto_reply, enabled: true },
+      expected_version: 0,
+    });
     assert.equal(saved.statusCode, 200, saved.body);
     assert.deepEqual([saved.json().version, saved.json().auto_reply.sample, saved.json().auto_reply.enabled], [1, false, true]);
-    assert.equal((await call('PUT', '/staff/chat-settings', mswdo2, { office: MSWDO, auto_reply: { ...d.auto_reply, enabled: true }, expected_version: 0 })).json().error.code, 'VERSION_CONFLICT');
+    assert.equal(
+      (
+        await call('PUT', '/staff/chat-settings', mswdo2, {
+          office: MSWDO,
+          auto_reply: { ...d.auto_reply, enabled: true },
+          expected_version: 0,
+        })
+      ).json().error.code,
+      'VERSION_CONFLICT',
+    );
     assert.equal((await call('GET', url, viewer)).json().auto_reply.sample, false);
     // Outside hours: one automatic reply, saying when staff will answer.
     tick(60_000);
@@ -412,7 +540,16 @@ describe('request chat (BE-10)', () => {
     assert.equal((await autos()).length, 2);
     // Turned off again: none after hours.
     const v = (await call('GET', url, mswdo2)).json();
-    assert.equal((await call('PUT', '/staff/chat-settings', mswdo2, { office: MSWDO, auto_reply: { ...v.auto_reply, enabled: false }, expected_version: v.version })).statusCode, 200);
+    assert.equal(
+      (
+        await call('PUT', '/staff/chat-settings', mswdo2, {
+          office: MSWDO,
+          auto_reply: { ...v.auto_reply, enabled: false },
+          expected_version: v.version,
+        })
+      ).statusCode,
+      200,
+    );
     clock.set('2026-11-12T13:00:00.000Z'); // Thursday 21:00
     await resign();
     await say(ben.h, aid, { body: 'Salamat po!' });
@@ -436,15 +573,30 @@ describe('request chat closing (BE-10)', () => {
   after(() => app.close());
 
   it('stays open 30 days after the request is released, then both sides can only read', async () => {
-    const id = (await call('POST', '/citizen/requests', ben.h, await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }))).json().id as string;
-    const send = (h: H, side: 'citizen' | 'staff', body = 'A message.') => call('POST', `/${side}/requests/${id}/chat/messages`, h, { client_uuid: randomUUID(), body });
+    const id = (
+      await call(
+        'POST',
+        '/citizen/requests',
+        ben.h,
+        await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }),
+      )
+    ).json().id as string;
+    const send = (h: H, side: 'citizen' | 'staff', body = 'A message.') =>
+      call('POST', `/${side}/requests/${id}/chat/messages`, h, { client_uuid: randomUUID(), body });
     const first = await send(ben.h, 'citizen');
     assert.equal(first.statusCode, 201, first.body);
     const row = (await app.deps.store.repo(C.requests).get(id))!;
     const at = clock.now().toISOString();
-    await app.deps.store.repo(C.requests).update(id, { status: 'Released', closed_at: at, status_history: [...row.status_history, { status: 'Released', at, remarks: null, actor: 'Sample officer', by_user_id: null }] });
+    await app.deps.store.repo(C.requests).update(id, {
+      status: 'Released',
+      closed_at: at,
+      status_history: [...row.status_history, { status: 'Released', at, remarks: null, actor: 'Sample officer', by_user_id: null }],
+    });
     // Sessions expire long before: sign in again after each jump.
-    const fresh = async () => { ben.h = bearer(await signIn(app, ben.email, 'password-1')); sa = bearer(await signIn(app, staff('sa'))); };
+    const fresh = async () => {
+      ben.h = bearer(await signIn(app, ben.email, 'Sample-Pass1'));
+      sa = bearer(await signIn(app, staff('sa')));
+    };
     clock.advance(29 * DAY);
     await fresh();
     assert.equal((await send(sa, 'staff')).statusCode, 201);
@@ -452,7 +604,10 @@ describe('request chat closing (BE-10)', () => {
     assert.deepEqual(open, { open: true, closes_at: new Date(Date.parse(at) + 30 * DAY).toISOString(), closed_reason: null });
     clock.advance(DAY + 1000);
     await fresh();
-    for (const [h, side] of [[ben.h, 'citizen'], [sa, 'staff']] as const) {
+    for (const [h, side] of [
+      [ben.h, 'citizen'],
+      [sa, 'staff'],
+    ] as const) {
       const res = await send(h, side);
       assert.equal(res.statusCode, 409);
       assert.equal(res.json().error.code, 'CHAT_CLOSED');
@@ -466,21 +621,34 @@ describe('request chat closing (BE-10)', () => {
 
   it('counts a rejection as final only once it can no longer be appealed', () => {
     const t0 = '2026-11-10T01:00:00.000Z';
-    const base = { status: 'Rejected', status_history: [{ status: 'Rejected', at: t0, remarks: null, actor: 'x', by_user_id: null }], rejected_at: t0, closed_at: t0, appeal: null, updated_at: t0 } as unknown as RequestRow;
+    const base = {
+      status: 'Rejected',
+      status_history: [{ status: 'Rejected', at: t0, remarks: null, actor: 'x', by_user_id: null }],
+      rejected_at: t0,
+      closed_at: t0,
+      appeal: null,
+      updated_at: t0,
+    } as unknown as RequestRow;
     const at = (days: number) => new Date(Date.parse(t0) + days * DAY);
     // Appeal possible until 10 Dec (Manila); the chat stays open, then 30 more days: it closes at the start of 10 Jan (Manila).
     assert.equal(chatState(base, at(45)).open, true);
     assert.equal(chatState(base, at(1)).closes_at, '2027-01-09T16:00:00.000Z');
     assert.equal(chatState(base, at(61)).open, false);
     // An appeal waiting for a decision: the request reads Under Review, open.
-    assert.deepEqual(chatState({ ...base, status: 'Under Review', appeal: { state: 'open' } } as unknown as RequestRow, at(200)), { open: true, closes_at: null, closed_reason: null });
+    assert.deepEqual(chatState({ ...base, status: 'Under Review', appeal: { state: 'open' } } as unknown as RequestRow, at(200)), {
+      open: true,
+      closes_at: null,
+      closed_reason: null,
+    });
     // Appeal denied: final at the denial.
     const denied = { ...base, appeal: { state: 'denied' }, closed_at: at(10).toISOString() } as unknown as RequestRow;
     assert.equal(chatState(denied, at(39)).open, true);
     assert.deepEqual(chatState(denied, at(41)), { open: false, closes_at: at(40).toISOString(), closed_reason: 'request_closed' });
     // Cancelled and Completed close the same way; anything still being worked is open.
-    for (const status of ['Cancelled', 'Completed']) assert.equal(chatState({ ...base, status, appeal: null } as unknown as RequestRow, at(31)).open, false);
-    for (const status of ['Submitted', 'Under Verification', 'Approved', 'Mark to Release']) assert.equal(chatState({ ...base, status } as unknown as RequestRow, at(400)).open, true);
+    for (const status of ['Cancelled', 'Completed'])
+      assert.equal(chatState({ ...base, status, appeal: null } as unknown as RequestRow, at(31)).open, false);
+    for (const status of ['Submitted', 'Under Verification', 'Approved', 'Mark to Release'])
+      assert.equal(chatState({ ...base, status } as unknown as RequestRow, at(400)).open, true);
   });
 
   it('knows the office hours and the next opening in Manila time', () => {
@@ -505,16 +673,31 @@ describe('request chat demo seed (BE-10)', () => {
     const call = caller(app);
     const perlita = bearer(await signIn(app, PERLITA));
     const list = (await call('GET', '/citizen/request-chats', perlita)).json();
-    assert.equal(list.items.length, 6, 'every seeded request is listed');
-    assert.deepEqual(list.items.slice(0, 2).map((i: { reference: string }) => i.reference), ['SAMPLE-DOK-0014', 'SAMPLE-TUL-0004']);
-    assert.deepEqual(list.items.slice(0, 2).map((i: { unread_count: number }) => i.unread_count), [1, 0]);
-    assert.equal(list.unread_total, 1);
-    assert.ok(list.items.slice(2).every((i: { last_message: unknown }) => i.last_message === null));
-    const tul = (await call('GET', `/citizen/requests/${list.items[1].request_id}/chat`, perlita)).json();
-    assert.deepEqual(tul.messages.map((m: Msg) => [m.from, m.author_label]), [['resident', 'Perlita Quiambao'], ['staff', 'MSWDO staff'], ['resident', 'Perlita Quiambao']]);
+    // Owner, 23 Nov 2026: the sample incident report's chat (seedDemoIncidentChat) is listed too, its reply newest.
+    assert.equal(list.items.length, 7, 'every seeded request and the sample incident report are listed');
+    assert.deepEqual(
+      list.items.slice(0, 3).map((i: { reference: string }) => i.reference),
+      ['IR-2026-0001', 'DOK-2026-0014', 'TUL-2026-0004'],
+    );
+    assert.deepEqual(
+      list.items.slice(0, 3).map((i: { unread_count: number }) => i.unread_count),
+      [1, 1, 0],
+    );
+    assert.equal(list.unread_total, 2);
+    assert.ok(list.items.slice(3).every((i: { last_message: unknown }) => i.last_message === null));
+    const tul = (await call('GET', `/citizen/requests/${list.items[2].request_id}/chat`, perlita)).json();
+    assert.deepEqual(
+      tul.messages.map((m: Msg) => [m.from, m.author_label]),
+      [
+        ['resident', 'Perlita Quiambao'],
+        ['staff', 'MSWDO staff'],
+        ['resident', 'Perlita Quiambao'],
+      ],
+    );
     assert.equal(tul.staff_read_up_to, tul.messages[2].id);
     const sa = bearer(await signIn(app, staff('sa')));
-    assert.equal((await call('GET', '/staff/request-chats', sa)).json().items.length, 2);
+    assert.equal((await call('GET', '/staff/request-chats', sa)).json().items.length, 3, 'two request chats and the incident chat');
+    assert.equal((await call('GET', '/staff/request-chats?kind=tulong', sa)).json().items.length, 1);
     const { seedDemoChats } = await import('../../src/seed/demo-chats.ts');
     assert.equal(await seedDemoChats(app.deps.store, clock), 0, 'idempotent');
     // No inbox notice is written for the sample messages.

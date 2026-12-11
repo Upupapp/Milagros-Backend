@@ -1,16 +1,34 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { type Entry, alternatives, didYouMean, distance, highlight, index, normalize, search, tokens, wordScore } from '../../src/modules/reports/search-text.ts';
+import {
+  type Entry,
+  alternatives,
+  didYouMean,
+  distance,
+  highlight,
+  index,
+  normalize,
+  search,
+  tokens,
+  wordScore,
+} from '../../src/modules/reports/search-text.ts';
 
 // Ported from the Admin Portal's src/app/core/search.spec.ts (Jasmine expect → node:assert).
 
-const e = (type: Entry['type'], title: string, text = '', subtitle = ''): Entry => ({ type, title, subtitle, text, icon: 'doc', link: ['/'] });
+const e = (type: Entry['type'], title: string, text = '', subtitle = ''): Entry => ({
+  type,
+  title,
+  subtitle,
+  text,
+  icon: 'doc',
+  link: ['/'],
+});
 const IDX = index([
   e('page', 'Request queue', 'Every document request from the app', 'Services › Dokyu'),
   e('page', 'Fees', 'What each service costs', 'Services › Dokyu'),
-  e('record', 'Barangay Clearance', 'DOK-1188 Sample Resident 04 Bacolod Under Review', 'Dokyu › Request queue'),
-  e('record', 'Medical AICS', 'TUL-0231 Sample Resident 04 Poblacion East Under Review', 'Tulong › Applications'),
-  e('record', 'Burial AICS', 'TUL-0236 Sample Resident 08 Tawad Pending Review', 'Tulong › Applications'),
+  e('record', 'Barangay Clearance', 'DOK-2026-1188 Sample Resident 04 Bacolod Under Review', 'Dokyu › Request queue'),
+  e('record', 'Medical AICS', 'TUL-2026-0231 Sample Resident 04 Poblacion East Under Review', 'Tulong › Applications'),
+  e('record', 'Burial AICS', 'TUL-2026-0236 Sample Resident 08 Tawad Pending Review', 'Tulong › Applications'),
   e('barangay', 'Brgy. Moises R. Espinosa', '1,049 people'),
   e('person', 'MSWDO Staff 2', 'Office staff Tawad Bacolod'),
   e('service', 'Senior Citizen ID', 'Dokyu IDs'),
@@ -19,12 +37,12 @@ const titles = (q: string) => search(IDX, q).map((h) => h.title);
 
 describe('search text matching', () => {
   it('ignores case, accents and punctuation', () => {
-    assert.equal(normalize('Brgy. Peñafrancia — DOK-1188'), 'brgy penafrancia dok 1188');
+    assert.equal(normalize('Brgy. Peñafrancia — DOK-2026-1188'), 'brgy penafrancia dok 2026 1188');
     assert.deepEqual(tokens('  Tawad,  bacolod '), ['tawad', 'bacolod']);
   });
 
   it('finds a reference however it is typed', () => {
-    for (const q of ['DOK-1188', 'dok 1188', 'dok1188'.replace('dok', 'dok '), '1188']) assert.equal(titles(q)[0], 'Barangay Clearance', q);
+    for (const q of ['DOK-2026-1188', 'dok 2026 1188', 'dok 1188', '1188']) assert.equal(titles(q)[0], 'Barangay Clearance', q);
   });
 
   it('needs every word to match', () => {
@@ -63,7 +81,11 @@ describe('search text matching', () => {
   });
 
   it('marks the matching parts for highlighting', () => {
-    assert.deepEqual(highlight('Barangay Clearance', 'clear'), [{ text: 'Barangay ', hit: false }, { text: 'Clear', hit: true }, { text: 'ance', hit: false }]);
+    assert.deepEqual(highlight('Barangay Clearance', 'clear'), [
+      { text: 'Barangay ', hit: false },
+      { text: 'Clear', hit: true },
+      { text: 'ance', hit: false },
+    ]);
     assert.deepEqual(highlight('No match', ''), [{ text: 'No match', hit: false }]);
   });
 });

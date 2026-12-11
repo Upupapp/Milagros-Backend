@@ -12,5 +12,8 @@ export const SAKUNA_SUB = 'Reports & executive';
 export const IMPORT_RECORDS = 'Import records';
 
 export const canImportSakuna = (p: Person) =>
-  p.superAdmin || (canOpenSub(p, SAKUNA_TAB, subSlug(SAKUNA_SUB)) && can(p, SAKUNA_TAB, SAKUNA_SUB, 'View') && can(p, SAKUNA_TAB, SAKUNA_SUB, IMPORT_RECORDS));
+  p.superAdmin ||
+  (canOpenSub(p, SAKUNA_TAB, subSlug(SAKUNA_SUB)) &&
+    can(p, SAKUNA_TAB, SAKUNA_SUB, 'View') &&
+    can(p, SAKUNA_TAB, SAKUNA_SUB, IMPORT_RECORDS));
 export const municipal = (p: Person) => p.superAdmin || p.scope === 'lgu';

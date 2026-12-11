@@ -33,8 +33,10 @@ function weakSecretReason(value: string): string | null {
   if (/\s/.test(value)) return 'must not contain spaces or line breaks';
   if (/[<>]/.test(value)) return 'still holds the .env.example placeholder; generate a random value';
   if (new Set(value).size < 10) return 'is not random enough (fewer than 10 different characters); generate a random value';
-  if (hasRepeatedStretch(value)) return 'is not random enough (a stretch of 8 or more characters appears twice); generate a random value (docs/production.md)';
-  if (estimatedBits(value) < MIN_SECRET_BITS) return `is not random enough (repeated, sequential or keyboard parts, or too short for about 128 bits); generate a random value (docs/production.md)`;
+  if (hasRepeatedStretch(value))
+    return 'is not random enough (a stretch of 8 or more characters appears twice); generate a random value (docs/production.md)';
+  if (estimatedBits(value) < MIN_SECRET_BITS)
+    return `is not random enough (repeated, sequential or keyboard parts, or too short for about 128 bits); generate a random value (docs/production.md)`;
   return null;
 }
 
@@ -60,7 +62,8 @@ function keyboardWalk(chars: string[], i: number): number {
   if (!first || !second || first.r !== second.r || Math.abs(second.col - first.col) !== 1) return 1;
   const step = second.col - first.col;
   let run = 2;
-  for (let prev = second, next = at(i + run); next && next.r === prev.r && next.col - prev.col === step; prev = next, next = at(i + run)) run++;
+  for (let prev = second, next = at(i + run); next && next.r === prev.r && next.col - prev.col === step; prev = next, next = at(i + run))
+    run++;
   return run;
 }
 
@@ -78,7 +81,7 @@ function estimatedBits(value: string): number {
   const codes = [...value].map((ch) => ch.codePointAt(0)!);
   const chars = [...value];
   let tokens = 0;
-  for (let i = 0; i < codes.length; ) {
+  for (let i = 0; i < codes.length;) {
     const step = (codes[i + 1] ?? NaN) - codes[i]!;
     let run = 1;
     if (Math.abs(step) <= 1) while (i + run < codes.length && codes[i + run]! - codes[i + run - 1]! === step) run++;
@@ -99,9 +102,13 @@ function estimatedBits(value: string): number {
     tokens++;
     i++;
   }
-  const alphabet = /^[0-9a-f]+$/.test(value) || /^[0-9A-F]+$/.test(value)
-    ? 16
-    : (/[a-z]/.test(value) ? 26 : 0) + (/[A-Z]/.test(value) ? 26 : 0) + (/[0-9]/.test(value) ? 10 : 0) + (/[^a-zA-Z0-9]/.test(value) ? 33 : 0);
+  const alphabet =
+    /^[0-9a-f]+$/.test(value) || /^[0-9A-F]+$/.test(value)
+      ? 16
+      : (/[a-z]/.test(value) ? 26 : 0) +
+        (/[A-Z]/.test(value) ? 26 : 0) +
+        (/[0-9]/.test(value) ? 10 : 0) +
+        (/[^a-zA-Z0-9]/.test(value) ? 33 : 0);
   return tokens * Math.log2(Math.max(alphabet, 2));
 }
 
@@ -119,7 +126,7 @@ function originProblem(o: string): string | null {
 }
 
 /** The most proxies a production TRUST_PROXY hop count may trust; a larger count trusts addresses clients choose. */
-export const MAX_TRUST_PROXY_HOPS = 5;
+const MAX_TRUST_PROXY_HOPS = 5;
 
 /**
  * The widest TRUST_PROXY range production accepts, as a prefix length: /8 for IPv4 (like `10.0.0.0/8`), /8 for IPv6
@@ -210,7 +217,9 @@ function proxyListProblems(entries: string[]): string[] {
     const range = proxyRange(entry);
     if (!range) continue; // the schema already refuses it in every environment
     if (range.prefix < MIN_PROXY_PREFIX[range.family]) {
-      problems.push(`${entry} trusts every address or too many of them (production accepts ranges up to /8 for IPv4 and IPv6, /104 for IPv4-mapped IPv6), ${advice}`);
+      problems.push(
+        `${entry} trusts every address or too many of them (production accepts ranges up to /8 for IPv4 and IPv6, /104 for IPv4-mapped IPv6), ${advice}`,
+      );
       continue;
     }
     (range.family === 'ipv6' ? v6 : v4).push(range);
@@ -239,256 +248,445 @@ const refFormat = (def: string) =>
  * Validated configuration. Every adapter is local in the core sprints: there is no real database,
  * auth provider, object storage, push channel or payment provider. Unknown adapter names fail fast.
  */
-export const ConfigSchema = z.object({
-  RECOVERY_ORIGINAL_DATA_DIR: z.string().optional(),
-  RECOVERY_EXISTING_STORE: z.boolean().default(false),
-  SYNTHETIC_CHECKOUT: z.enum(['true','false']).default('false').transform(v=>v==='true'),
-  SYNTHETIC_ARRIVAL: z.enum(['true','false']).default('false').transform(v=>v==='true'),
-  EVAC_PLANNING_SYNTHETIC: z.enum(['true','false']).default('false').transform(v=>v==='true'),
-  CENTRE_REVIEW_SYNTHETIC: z.enum(['true','false']).default('false').transform(v=>v==='true'),
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  HOST: z.string().min(1).default('127.0.0.1'),
-  PORT: z.coerce.number().int().min(0).max(65535).default(3000),
-  /**
-   * v1.1.5: public origin of this API for absolute links (mock checkout_url, signed file URLs), e.g.
-   * `http://192.168.1.20:3000`. Unset: taken from the request (protocol + Host header), which is the LAN address when a
-   * phone calls `npm run dev:lan`. No path, no trailing slash needed.
-   */
-  PUBLIC_BASE_URL: z.url({ protocol: /^https?$/ }).optional().transform((u) => (u ? u.replace(/\/+$/, '') : undefined)),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  /**
-   * Browser origins allowed by CORS (and to embed signed file links), comma-separated. Each must be an exact origin
-   * (scheme, host, optional port; no path, no trailing slash): the browser's Origin header is compared as a string, so
-   * anything else never matches. `*` is refused. With NODE_ENV=production each must be https. Empty = no browser origin.
-   */
-  CORS_ORIGINS: z
-    .string()
-    .default('http://localhost:4200')
-    .transform((s) => s.split(',').map((o) => o.trim()).filter(Boolean))
-    .superRefine((origins, ctx) => {
-      for (const o of origins) {
-        const why = o.includes('*') ? 'a wildcard (*) is not allowed, also not in a host name; list each portal origin' : originProblem(o);
-        if (why) ctx.addIssue({ code: 'custom', message: `${JSON.stringify(o)}: ${why}` });
+export const ConfigSchema = z
+  .object({
+    RECOVERY_ORIGINAL_DATA_DIR: z.string().optional(),
+    RECOVERY_EXISTING_STORE: z.boolean().default(false),
+    SYNTHETIC_CHECKOUT: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    SYNTHETIC_ARRIVAL: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    EVAC_PLANNING_SYNTHETIC: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    CENTRE_REVIEW_SYNTHETIC: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    HOST: z.string().min(1).default('127.0.0.1'),
+    PORT: z.coerce.number().int().min(0).max(65535).default(3000),
+    /**
+     * v1.1.5: public origin of this API for absolute links (mock checkout_url, signed file URLs), e.g.
+     * `http://192.168.1.20:3000`. Unset: taken from the request (protocol + Host header), which is the LAN address when a
+     * phone calls `npm run dev:lan`. No path, no trailing slash needed.
+     */
+    PUBLIC_BASE_URL: z
+      .url({ protocol: /^https?$/ })
+      .optional()
+      .transform((u) => (u ? u.replace(/\/+$/, '') : undefined)),
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+    /**
+     * Browser origins allowed by CORS (and to embed signed file links), comma-separated. Each must be an exact origin
+     * (scheme, host, optional port; no path, no trailing slash): the browser's Origin header is compared as a string, so
+     * anything else never matches. `*` is refused. With NODE_ENV=production each must be https. Empty = no browser origin.
+     */
+    CORS_ORIGINS: z
+      .string()
+      .default('http://localhost:4200')
+      .transform((s) =>
+        s
+          .split(',')
+          .map((o) => o.trim())
+          .filter(Boolean),
+      )
+      .superRefine((origins, ctx) => {
+        for (const o of origins) {
+          const why = o.includes('*')
+            ? 'a wildcard (*) is not allowed, also not in a host name; list each portal origin'
+            : originProblem(o);
+          if (why) ctx.addIssue({ code: 'custom', message: `${JSON.stringify(o)}: ${why}` });
+        }
+      }),
+    DATA_ADAPTER: z.enum(['memory', 'file', 'postgres']).default('file'),
+    DATA_DIR: z.string().min(1).default('./data'),
+    /** Postgres (DATA_ADAPTER=postgres): connection URL, e.g. postgres://user:pass@host:5432/db. Keep it in the host's secrets. */
+    DATABASE_URL: z
+      .string()
+      .regex(/^postgres(ql)?:\/\//)
+      .optional(),
+    /** Schema that holds the collection tables (created if missing). */
+    DATABASE_SCHEMA: z
+      .string()
+      .regex(/^[a-z_][a-z0-9_]{0,62}$/)
+      .default('milagros'),
+    /** Connections per API instance. */
+    DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+    /**
+     * Who owns the Postgres schema. `check`: the numbered migrations (`npm run db:migrate`); the server refuses to start
+     * on an unmigrated or drifted schema and never runs DDL. `apply`: the same, but applies pending migrations at start.
+     * `off`: tables are created on first write (local development and tests). Default: `check` with
+     * NODE_ENV=production (where `off` is refused), `off` otherwise.
+     */
+    DATABASE_MIGRATIONS: z.enum(['check', 'apply', 'off']).optional(),
+    /** `mock` = local demo identities + HS256 tokens. `none` = every token is rejected (no dev routes). Firebase comes later (L2). */
+    AUTH_PROVIDER: z.enum(['mock', 'none', 'firebase']).default('mock'),
+    /**
+     * `shown` (default): overview replies carry `test_data: true` outside production, so the portal shows a "Test data"
+     * badge. `hidden`: a demo staging server sends `test_data: false` and no reasons (owner, 20 Nov 2026: no "test data"
+     * labels on the deployed demo). Refused with NODE_ENV=production. `test_payments_only` is not affected.
+     */
+    TEST_DATA_LABELS: z.enum(['shown', 'hidden']).default('shown'),
+    FIREBASE_CITIZEN_ONBOARDING: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    FIREBASE_ONBOARDING_EMAIL_ALLOWLIST: z.string().default(''),
+    FIREBASE_PROJECT_ID: z
+      .string()
+      .regex(/^[a-z][a-z0-9-]+$/)
+      .optional(),
+    FIREBASE_WEB_API_KEY: z.string().min(1).optional(),
+    FIREBASE_USER_MAPPING_COLLECTION: z
+      .string()
+      .regex(/^[A-Za-z0-9_-]+$/)
+      .default('milagros_user_mappings'),
+    /** HS256 secret for mock tokens (≥32 chars). Unset: generated once into DATA_DIR/.secrets.json (file) or per process (memory). */
+    AUTH_MOCK_SECRET: z.string().min(32).optional(),
+    /** Load the demo citizens and staff on boot (mock auth only). Default: on in development, off otherwise. */
+    SEED_DEMO_ON_BOOT: z
+      .enum(['true', 'false'])
+      .optional()
+      .transform((v) => (v === undefined ? undefined : v === 'true')),
+    /** With the demo users: also seed the mobile app's demo requests for Perlita (decision 8). */
+    /** Output PDFs carry a SAMPLE watermark until the LGU approves its seal and signatory (Paul / LGU decision). */
+    OUTPUT_SEAL_APPROVED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    /** Payments (Sprint 17): true settles GCash/Maya at filing, as the app does today; false = checkout + webhook. Onsite always waits for staff to record it at the counter (v1.1.5 fix; it was settled at filing too). */
+    PAYMENT_CONFIRM_ON_SUBMIT: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    /** Minutes a GCash/Maya checkout stays open. */
+    PAYMENT_CHECKOUT_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
+    /** Signing secret of the mock gateway's webhooks (generated and kept in DATA_DIR when unset). */
+    PAYMENTS_WEBHOOK_SECRET: z.string().min(32).optional(),
+    /** Resident ID (Sprint 19): years a first ID is valid (reissue picks 1, 3 or 5). */
+    RESIDENT_ID_YEARS: z.coerce
+      .number()
+      .int()
+      .refine((n) => [1, 3, 5].includes(n), 'RESIDENT_ID_YEARS must be 1, 3 or 5')
+      .default(3),
+    /** Ed25519 private key for the ID QR (base64 of a PKCS#8 PEM). Unset: generated into DATA_DIR (file) or per process. */
+    ID_SIGNING_KEY: z.string().min(40).optional(),
+    /** The app keeps its "DEMO ONLY" QR notice until the LGU approves the signed QR (LGU / Paul decision). */
+    ID_QR_APPROVED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    /** Sakuna v2 (Q-17): staff with Command & response Respond may read a resident reporter's contact (audited). Off until the DPO decides. */
+    INCIDENT_REPORTER_CONTACT: z.enum(['on', 'off']).default('off'),
+    /** Sakuna v2 (Q-17): the incident-register export also carries reporter names (descriptions are never exported). Off until the DPO decides. */
+    SAKUNA_EXPORT_PERSONAL: z.enum(['on', 'off']).default('off'),
+    /** Wallet ID numbers are sealed with AES-256-GCM under this secret (≥32 chars). Unset: generated into DATA_DIR (file) or per process. */
+    WALLET_ENC_KEY: z.string().min(32).optional(),
+    SEED_DEMO_REQUESTS: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    /** BE-09b: with the demo users, also seed sample centre profiles shared on GET /centre-profiles (modules/centres/demo.ts). */
+    SEED_DEMO_CENTRES: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    AUTH_TOKEN_TTL_S: z.coerce
+      .number()
+      .int()
+      .min(60)
+      .max(30 * 86400)
+      .default(12 * 3600),
+    /** v1.1: lifetime of a mock refresh token (sliding: each refresh issues a new one). */
+    AUTH_REFRESH_TTL_S: z.coerce
+      .number()
+      .int()
+      .min(300)
+      .max(365 * 86400)
+      .default(30 * 86400),
+    /** `local` = files on disk under UPLOADS_DIR. `memory` = in-process (tests). `s3` = a private bucket over the S3 API. */
+    STORAGE: z.enum(['local', 'memory', 's3']).default('local'),
+    UPLOADS_DIR: z.string().min(1).default('./uploads'),
+    /** STORAGE=s3: the private bucket. Works with AWS S3, Google Cloud Storage (HMAC keys), R2, Spaces and other S3-compatible stores. */
+    S3_BUCKET: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)
+      .optional(),
+    S3_REGION: z.string().min(1).default('us-east-1'),
+    /** Non-AWS stores: their S3 endpoint, e.g. https://storage.googleapis.com. Unset for AWS. */
+    S3_ENDPOINT: z.url().optional(),
+    S3_FORCE_PATH_STYLE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    /** Key prefix inside the bucket (e.g. `uploads/`), so one bucket can also hold backups. */
+    S3_PREFIX: z
+      .string()
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9/_-]*$/)
+      .optional(),
+    /** Static keys. Leave both unset to use the host's own identity (AWS_* env, instance or workload identity). */
+    S3_ACCESS_KEY_ID: z.string().min(1).optional(),
+    S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+    /** Server-side encryption to request on every upload, where the store supports it. */
+    S3_SSE: z.enum(['AES256', 'aws:kms']).optional(),
+    /** HMAC key for signed file URLs (≥32 chars). Unset: generated once into DATA_DIR/.files-secret (file) or per process. */
+    FILES_URL_SECRET: z.string().min(32).optional(),
+    /** Lifetime of a signed file URL. */
+    FILES_URL_TTL_S: z.coerce.number().int().min(10).max(86400).default(300),
+    /** v1.1.4: allowed deviation from a purpose's aspect ratio (banner 16:9, poster 3:4, welcome_screen 9:19.5), as a fraction: 0.03 = ±3%. */
+    IMAGE_ASPECT_TOLERANCE: z.coerce.number().min(0).max(0.5).default(0.03),
+    /** Uploads never attached to a record are removed after this many hours (orphan cleanup). */
+    FILES_ORPHAN_HOURS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(24 * 90)
+      .default(24),
+    /** `mock` records each push; `fcm` sends it through Firebase Cloud Messaging (needs FIREBASE_PROJECT_ID and Google credentials). */
+    NOTIFY: z.enum(['mock', 'fcm']).default('mock'),
+    PAYMENTS: z.enum(['mock']).default('mock'),
+    /**
+     * BE-17: SMS for advisories (docs/sms.md). `none` (default): advisory SMS is not sent. `semaphore`: the SMS channel of
+     * an advisory send goes through Semaphore and needs SEMAPHORE_API_KEY. `firebase-twilio`: one Firestore document per
+     * SMS for the Send Messages with Twilio extension; needs FIREBASE_PROJECT_ID and Google credentials. Push is
+     * unaffected (NOTIFY, advisory_push).
+     */
+    SMS_PROVIDER: z.enum(['none', 'semaphore', 'firebase-twilio']).default('none'),
+    /** `firebase-twilio`: the Firestore collection chosen when the extension was installed (its MESSAGE_COLLECTION). */
+    SMS_FIRESTORE_COLLECTION: z
+      .string()
+      .trim()
+      .regex(
+        /^[A-Za-z0-9_-]{1,100}(\/[A-Za-z0-9_-]{1,100}\/[A-Za-z0-9_-]{1,100})*$/,
+        'SMS_FIRESTORE_COLLECTION must be a Firestore collection path, e.g. messages',
+      )
+      .default('messages'),
+    /** Semaphore API key. A secret: set it on the host, never in the repo; it is never logged. */
+    SEMAPHORE_API_KEY: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().trim().min(8, 'SEMAPHORE_API_KEY looks too short').optional(),
+    ),
+    /** The registered Semaphore sender name (up to 11 letters, digits or spaces). Unset: the account's default ("SEMAPHORE"). */
+    SEMAPHORE_SENDER_NAME: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z
+        .string()
+        .trim()
+        .regex(/^[A-Za-z0-9 ]{1,11}$/, 'SEMAPHORE_SENDER_NAME must be 1-11 letters, digits or spaces')
+        .optional(),
+    ),
+    /** Credit protection: SMS parts (one credit each) sent per Manila day across all advisories; past it nothing is sent that day. */
+    SMS_DAILY_CAP: z.coerce.number().int().min(1).max(100000).default(500),
+    /** Reference number formats (Aryhan, 4 Oct 2026: config-driven; PAY-YYYY-#### for now). */
+    REF_FORMAT_DR: refFormat(DEFAULT_REFERENCE_FORMATS.DR),
+    REF_FORMAT_AR: refFormat(DEFAULT_REFERENCE_FORMATS.AR),
+    REF_FORMAT_IR: refFormat(DEFAULT_REFERENCE_FORMATS.IR),
+    REF_FORMAT_PAY: refFormat(DEFAULT_REFERENCE_FORMATS.PAY),
+    REF_FORMAT_RESIDENT: refFormat(DEFAULT_REFERENCE_FORMATS['MM-RES']),
+    /** Mock phone OTP: the code every challenge accepts (also logged). Mock auth only. */
+    AUTH_MOCK_OTP_CODE: z
+      .string()
+      .regex(/^\d{6}$/)
+      .default('123456'),
+    /** Days a release claim code stays valid after Mark to Release (decision 1); staff can reissue it. */
+    CLAIM_CODE_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+    /**
+     * Whether this instance runs the background loop (outbox events and jobs: pushes, reminders, sweeps). Each job is
+     * claimed before it runs, so several instances with `on` never run the same job twice; `off` keeps background work
+     * off an instance anyway (its work waits in the database for an instance that has it `on`).
+     */
+    BACKGROUND_WORKER: z.enum(['on', 'off']).default('on'),
+    /**
+     * On SIGTERM/SIGINT the server stops accepting connections, finishes in-flight requests and the running job, then
+     * closes the database pool. If that takes longer than this, it exits with code 1 anyway. Keep it below the
+     * orchestrator's grace period before SIGKILL (Docker's default stop timeout is 10 s).
+     */
+    SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(8000),
+    /**
+     * BE-07: which build is running, echoed by GET /health/live so anyone can tell what a server runs. Set at build or
+     * deploy time (Dockerfile.staging takes it as a build ARG). Optional: unset or empty means unknown, never an error;
+     * a value that is set must look right (a 7-40 character hex git SHA; an ISO 8601 time with offset).
+     */
+    BUILD_COMMIT: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z
+        .string()
+        .trim()
+        .regex(/^[0-9a-f]{7,40}$/, 'BUILD_COMMIT must be a git SHA (7-40 lowercase hex characters)')
+        .optional(),
+    ),
+    BUILT_AT: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.iso.datetime({ offset: true, error: 'BUILT_AT must be an ISO 8601 time, e.g. 2026-11-12T05:00:00Z' }).optional(),
+    ),
+    /**
+     * Behind a reverse proxy or load balancer, which hops to trust for the client IP (X-Forwarded-For): `false` (default,
+     * direct exposure), a hop count such as `1`, or a comma-separated list of proxy IPs/CIDRs. Without it, every request
+     * looks like it comes from the proxy, and per-IP limits (sign-in) would throttle all residents together. With
+     * NODE_ENV=production a hop count may be at most `MAX_TRUST_PROXY_HOPS` and very broad ranges are refused
+     * (`proxyListProblems`).
+     */
+    TRUST_PROXY: z
+      .string()
+      .default('false')
+      .refine(
+        (v) => /^(true|false|\d{1,2})$/.test(v) || v.split(',').every((p) => proxyRange(p.trim()) !== null),
+        'TRUST_PROXY must be true, false, a hop count, or proxy IPs/CIDRs',
+      )
+      .transform((v): boolean | number | string[] =>
+        v === 'true' ? true : v === 'false' ? false : /^\d+$/.test(v) ? Number(v) : v.split(',').map((p) => p.trim()),
+      ),
+    /** Rate limits (Sprint 28): per client (user, else IP) per minute, by route class. Unset RATE_LIMIT: on, except NODE_ENV=test. */
+    RATE_LIMIT: z.enum(['on', 'off']).optional(),
+    /** Auth routes: per identifier (normalised email/mobile, OTP challenge, refresh token, push token) per minute. */
+    RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().min(1).max(10000).default(10),
+    /** v1.1: auth routes, per IP per minute across all identifiers (shared barangay Wi-Fi), the ceiling against spraying. */
+    RATE_LIMIT_AUTH_IP_PER_MIN: z.coerce.number().int().min(1).max(100000).default(120),
+    RATE_LIMIT_UPLOAD_PER_MIN: z.coerce.number().int().min(1).max(10000).default(30),
+    RATE_LIMIT_WRITE_PER_MIN: z.coerce.number().int().min(1).max(100000).default(120),
+    RATE_LIMIT_READ_PER_MIN: z.coerce.number().int().min(1).max(100000).default(600),
+  })
+  .superRefine((c, ctx) => {
+    // Mock auth is not security: it must never run in production (plan §5 risk). Firebase is staging-only (below), so no
+    // provider signs anyone in under NODE_ENV=production until the owner approves one.
+    if (c.NODE_ENV === 'production' && c.AUTH_PROVIDER === 'mock') {
+      ctx.addIssue({ code: 'custom', path: ['AUTH_PROVIDER'], message: 'mock auth is not allowed with NODE_ENV=production' });
+    }
+    if (c.NODE_ENV === 'production' && c.TEST_DATA_LABELS === 'hidden') {
+      ctx.addIssue({ code: 'custom', path: ['TEST_DATA_LABELS'], message: 'test data labels cannot be hidden with NODE_ENV=production' });
+    }
+    if (c.FIREBASE_CITIZEN_ONBOARDING) {
+      const emails = c.FIREBASE_ONBOARDING_EMAIL_ALLOWLIST.split(',')
+        .map((v) => v.trim().toLowerCase())
+        .filter(Boolean);
+      if (!emails.length || emails.some((v) => !z.email().safeParse(v).success || v.includes('*')))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['FIREBASE_ONBOARDING_EMAIL_ALLOWLIST'],
+          message: 'Finite exact synthetic test email allowlist required for staging onboarding',
+        });
+    }
+    if (c.AUTH_PROVIDER === 'firebase') {
+      if (!c.FIREBASE_PROJECT_ID || !c.FIREBASE_WEB_API_KEY)
+        ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'Firebase project and public app API key are required' });
+      if (c.SEED_DEMO_ON_BOOT || c.NODE_ENV === 'production')
+        ctx.addIssue({
+          code: 'custom',
+          path: ['AUTH_PROVIDER'],
+          message: 'Firebase candidate is staging-only; demo seeding and production are not qualified',
+        });
+    }
+    if (c.DATA_ADAPTER === 'postgres') {
+      if (!c.DATABASE_URL) ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: 'DATA_ADAPTER=postgres needs DATABASE_URL' });
+      // Without the file adapter there is no DATA_DIR to keep generated keys in, so they would change on every restart:
+      // wallet ID numbers could no longer be decrypted, and signed links, sessions and ID QR codes would stop verifying.
+      for (const key of ['WALLET_ENC_KEY', 'FILES_URL_SECRET', 'ID_SIGNING_KEY', 'PAYMENTS_WEBHOOK_SECRET'] as const) {
+        if (!c[key])
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: `DATA_ADAPTER=postgres needs ${key} set (it cannot be generated per restart)`,
+          });
       }
-    }),
-  DATA_ADAPTER: z.enum(['memory', 'file', 'postgres']).default('file'),
-  DATA_DIR: z.string().min(1).default('./data'),
-  /** Postgres (DATA_ADAPTER=postgres): connection URL, e.g. postgres://user:pass@host:5432/db. Keep it in the host's secrets. */
-  DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//).optional(),
-  /** Schema that holds the collection tables (created if missing). */
-  DATABASE_SCHEMA: z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/).default('milagros'),
-  /** Connections per API instance. */
-  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
-  /**
-   * Who owns the Postgres schema. `check`: the numbered migrations (`npm run db:migrate`); the server refuses to start
-   * on an unmigrated or drifted schema and never runs DDL. `apply`: the same, but applies pending migrations at start.
-   * `off`: tables are created on first write (local development and tests). Default: `check` with
-   * NODE_ENV=production (where `off` is refused), `off` otherwise.
-   */
-  DATABASE_MIGRATIONS: z.enum(['check', 'apply', 'off']).optional(),
-  /** `mock` = local demo identities + HS256 tokens. `none` = every token is rejected (no dev routes). Firebase comes later (L2). */
-  AUTH_PROVIDER: z.enum(['mock', 'none', 'firebase']).default('mock'),
-  /**
-   * `shown` (default): overview replies carry `test_data: true` outside production, so the portal shows a "Test data"
-   * badge. `hidden`: a demo staging server sends `test_data: false` and no reasons (owner, 20 Nov 2026: no "test data"
-   * labels on the deployed demo). Refused with NODE_ENV=production. `test_payments_only` is not affected.
-   */
-  TEST_DATA_LABELS: z.enum(['shown', 'hidden']).default('shown'),
-  FIREBASE_CITIZEN_ONBOARDING: z.enum(['true', 'false']).default('false').transform(v => v === 'true'),
-  FIREBASE_ONBOARDING_EMAIL_ALLOWLIST: z.string().default(''),
-  FIREBASE_PROJECT_ID: z.string().regex(/^[a-z][a-z0-9-]+$/).optional(),
-  FIREBASE_WEB_API_KEY: z.string().min(1).optional(),
-  FIREBASE_USER_MAPPING_COLLECTION: z.string().regex(/^[A-Za-z0-9_-]+$/).default('milagros_user_mappings'),
-  /** HS256 secret for mock tokens (≥32 chars). Unset: generated once into DATA_DIR/.secrets.json (file) or per process (memory). */
-  AUTH_MOCK_SECRET: z.string().min(32).optional(),
-  /** Load the demo citizens and staff on boot (mock auth only). Default: on in development, off otherwise. */
-  SEED_DEMO_ON_BOOT: z.enum(['true', 'false']).optional().transform((v) => (v === undefined ? undefined : v === 'true')),
-  /** With the demo users: also seed the mobile app's demo requests for Perlita (decision 8). */
-  /** Output PDFs carry a SAMPLE watermark until the LGU approves its seal and signatory (Paul / LGU decision). */
-  OUTPUT_SEAL_APPROVED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
-  /** Payments (Sprint 17): true settles GCash/Maya at filing, as the app does today; false = checkout + webhook. Onsite always waits for staff to record it at the counter (v1.1.5 fix; it was settled at filing too). */
-  PAYMENT_CONFIRM_ON_SUBMIT: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
-  /** Minutes a GCash/Maya checkout stays open. */
-  PAYMENT_CHECKOUT_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
-  /** Signing secret of the mock gateway's webhooks (generated and kept in DATA_DIR when unset). */
-  PAYMENTS_WEBHOOK_SECRET: z.string().min(32).optional(),
-  /** Resident ID (Sprint 19): years a first ID is valid (reissue picks 1, 3 or 5). */
-  RESIDENT_ID_YEARS: z.coerce.number().int().refine((n) => [1, 3, 5].includes(n), 'RESIDENT_ID_YEARS must be 1, 3 or 5').default(3),
-  /** Ed25519 private key for the ID QR (base64 of a PKCS#8 PEM). Unset: generated into DATA_DIR (file) or per process. */
-  ID_SIGNING_KEY: z.string().min(40).optional(),
-  /** The app keeps its "DEMO ONLY" QR notice until the LGU approves the signed QR (LGU / Paul decision). */
-  ID_QR_APPROVED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
-  /** Sakuna v2 (Q-17): staff with Command & response Respond may read a resident reporter's contact (audited). Off until the DPO decides. */
-  INCIDENT_REPORTER_CONTACT: z.enum(['on', 'off']).default('off'),
-  /** Sakuna v2 (Q-17): the incident-register export also carries reporter names (descriptions are never exported). Off until the DPO decides. */
-  SAKUNA_EXPORT_PERSONAL: z.enum(['on', 'off']).default('off'),
-  /** Wallet ID numbers are sealed with AES-256-GCM under this secret (≥32 chars). Unset: generated into DATA_DIR (file) or per process. */
-  WALLET_ENC_KEY: z.string().min(32).optional(),
-  SEED_DEMO_REQUESTS: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
-  /** BE-09b: with the demo users, also seed sample centre profiles shared on GET /centre-profiles (modules/centres/demo.ts). */
-  SEED_DEMO_CENTRES: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
-  AUTH_TOKEN_TTL_S: z.coerce.number().int().min(60).max(30 * 86400).default(12 * 3600),
-  /** v1.1: lifetime of a mock refresh token (sliding: each refresh issues a new one). */
-  AUTH_REFRESH_TTL_S: z.coerce.number().int().min(300).max(365 * 86400).default(30 * 86400),
-  /** `local` = files on disk under UPLOADS_DIR. `memory` = in-process (tests). `s3` = a private bucket over the S3 API. */
-  STORAGE: z.enum(['local', 'memory', 's3']).default('local'),
-  UPLOADS_DIR: z.string().min(1).default('./uploads'),
-  /** STORAGE=s3: the private bucket. Works with AWS S3, Google Cloud Storage (HMAC keys), R2, Spaces and other S3-compatible stores. */
-  S3_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/).optional(),
-  S3_REGION: z.string().min(1).default('us-east-1'),
-  /** Non-AWS stores: their S3 endpoint, e.g. https://storage.googleapis.com. Unset for AWS. */
-  S3_ENDPOINT: z.url().optional(),
-  S3_FORCE_PATH_STYLE: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
-  /** Key prefix inside the bucket (e.g. `uploads/`), so one bucket can also hold backups. */
-  S3_PREFIX: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9/_-]*$/).optional(),
-  /** Static keys. Leave both unset to use the host's own identity (AWS_* env, instance or workload identity). */
-  S3_ACCESS_KEY_ID: z.string().min(1).optional(),
-  S3_SECRET_ACCESS_KEY: z.string().min(1).optional(),
-  /** Server-side encryption to request on every upload, where the store supports it. */
-  S3_SSE: z.enum(['AES256', 'aws:kms']).optional(),
-  /** HMAC key for signed file URLs (≥32 chars). Unset: generated once into DATA_DIR/.files-secret (file) or per process. */
-  FILES_URL_SECRET: z.string().min(32).optional(),
-  /** Lifetime of a signed file URL. */
-  FILES_URL_TTL_S: z.coerce.number().int().min(10).max(86400).default(300),
-  /** v1.1.4: allowed deviation from a purpose's aspect ratio (banner 16:9, poster 3:4, welcome_screen 9:19.5), as a fraction: 0.03 = ±3%. */
-  IMAGE_ASPECT_TOLERANCE: z.coerce.number().min(0).max(0.5).default(0.03),
-  /** Uploads never attached to a record are removed after this many hours (orphan cleanup). */
-  FILES_ORPHAN_HOURS: z.coerce.number().int().min(1).max(24 * 90).default(24),
-  /** `mock` records each push; `fcm` sends it through Firebase Cloud Messaging (needs FIREBASE_PROJECT_ID and Google credentials). */
-  NOTIFY: z.enum(['mock', 'fcm']).default('mock'),
-  PAYMENTS: z.enum(['mock']).default('mock'),
-  /**
-   * BE-17: SMS for advisories (docs/sms.md). `none` (default): advisory SMS is not sent. `semaphore`: the SMS channel of
-   * an advisory send goes through Semaphore and needs SEMAPHORE_API_KEY. `firebase-twilio`: one Firestore document per
-   * SMS for the Send Messages with Twilio extension; needs FIREBASE_PROJECT_ID and Google credentials. Push is
-   * unaffected (NOTIFY, advisory_push).
-   */
-  SMS_PROVIDER: z.enum(['none', 'semaphore', 'firebase-twilio']).default('none'),
-  /** `firebase-twilio`: the Firestore collection chosen when the extension was installed (its MESSAGE_COLLECTION). */
-  SMS_FIRESTORE_COLLECTION: z.string().trim().regex(/^[A-Za-z0-9_-]{1,100}(\/[A-Za-z0-9_-]{1,100}\/[A-Za-z0-9_-]{1,100})*$/, 'SMS_FIRESTORE_COLLECTION must be a Firestore collection path, e.g. messages').default('messages'),
-  /** Semaphore API key. A secret: set it on the host, never in the repo; it is never logged. */
-  SEMAPHORE_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().min(8, 'SEMAPHORE_API_KEY looks too short').optional()),
-  /** The registered Semaphore sender name (up to 11 letters, digits or spaces). Unset: the account's default ("SEMAPHORE"). */
-  SEMAPHORE_SENDER_NAME: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().regex(/^[A-Za-z0-9 ]{1,11}$/, 'SEMAPHORE_SENDER_NAME must be 1-11 letters, digits or spaces').optional()),
-  /** Credit protection: SMS parts (one credit each) sent per Manila day across all advisories; past it nothing is sent that day. */
-  SMS_DAILY_CAP: z.coerce.number().int().min(1).max(100000).default(500),
-  /** Reference number formats (Aryhan, 4 Oct 2026: config-driven; PAY-YYYY-#### for now). */
-  REF_FORMAT_DR: refFormat(DEFAULT_REFERENCE_FORMATS.DR),
-  REF_FORMAT_AR: refFormat(DEFAULT_REFERENCE_FORMATS.AR),
-  REF_FORMAT_IR: refFormat(DEFAULT_REFERENCE_FORMATS.IR),
-  REF_FORMAT_PAY: refFormat(DEFAULT_REFERENCE_FORMATS.PAY),
-  REF_FORMAT_RESIDENT: refFormat(DEFAULT_REFERENCE_FORMATS['MM-RES']),
-  /** Mock phone OTP: the code every challenge accepts (also logged). Mock auth only. */
-  AUTH_MOCK_OTP_CODE: z.string().regex(/^\d{6}$/).default('123456'),
-  /** Days a release claim code stays valid after Mark to Release (decision 1); staff can reissue it. */
-  CLAIM_CODE_DAYS: z.coerce.number().int().min(1).max(365).default(30),
-  /**
-   * Whether this instance runs the background loop (outbox events and jobs: pushes, reminders, sweeps). Each job is
-   * claimed before it runs, so several instances with `on` never run the same job twice; `off` keeps background work
-   * off an instance anyway (its work waits in the database for an instance that has it `on`).
-   */
-  BACKGROUND_WORKER: z.enum(['on', 'off']).default('on'),
-  /**
-   * On SIGTERM/SIGINT the server stops accepting connections, finishes in-flight requests and the running job, then
-   * closes the database pool. If that takes longer than this, it exits with code 1 anyway. Keep it below the
-   * orchestrator's grace period before SIGKILL (Docker's default stop timeout is 10 s).
-   */
-  SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(8000),
-  /**
-   * BE-07: which build is running, echoed by GET /health/live so anyone can tell what a server runs. Set at build or
-   * deploy time (Dockerfile.staging takes it as a build ARG). Optional: unset or empty means unknown, never an error;
-   * a value that is set must look right (a 7-40 character hex git SHA; an ISO 8601 time with offset).
-   */
-  BUILD_COMMIT: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().regex(/^[0-9a-f]{7,40}$/, 'BUILD_COMMIT must be a git SHA (7-40 lowercase hex characters)').optional()),
-  BUILT_AT: z.preprocess((v) => (v === '' ? undefined : v), z.iso.datetime({ offset: true, error: 'BUILT_AT must be an ISO 8601 time, e.g. 2026-11-12T05:00:00Z' }).optional()),
-  /**
-   * Behind a reverse proxy or load balancer, which hops to trust for the client IP (X-Forwarded-For): `false` (default,
-   * direct exposure), a hop count such as `1`, or a comma-separated list of proxy IPs/CIDRs. Without it, every request
-   * looks like it comes from the proxy, and per-IP limits (sign-in) would throttle all residents together. With
-   * NODE_ENV=production a hop count may be at most `MAX_TRUST_PROXY_HOPS` and very broad ranges are refused
-   * (`proxyListProblems`).
-   */
-  TRUST_PROXY: z
-    .string()
-    .default('false')
-    .refine((v) => /^(true|false|\d{1,2})$/.test(v) || v.split(',').every((p) => proxyRange(p.trim()) !== null), 'TRUST_PROXY must be true, false, a hop count, or proxy IPs/CIDRs')
-    .transform((v): boolean | number | string[] => (v === 'true' ? true : v === 'false' ? false : /^\d+$/.test(v) ? Number(v) : v.split(',').map((p) => p.trim()))),
-  /** Rate limits (Sprint 28): per client (user, else IP) per minute, by route class. Unset RATE_LIMIT: on, except NODE_ENV=test. */
-  RATE_LIMIT: z.enum(['on', 'off']).optional(),
-  /** Auth routes: per identifier (normalised email/mobile, OTP challenge, refresh token, push token) per minute. */
-  RATE_LIMIT_AUTH_PER_MIN: z.coerce.number().int().min(1).max(10000).default(10),
-  /** v1.1: auth routes, per IP per minute across all identifiers (shared barangay Wi-Fi), the ceiling against spraying. */
-  RATE_LIMIT_AUTH_IP_PER_MIN: z.coerce.number().int().min(1).max(100000).default(120),
-  RATE_LIMIT_UPLOAD_PER_MIN: z.coerce.number().int().min(1).max(10000).default(30),
-  RATE_LIMIT_WRITE_PER_MIN: z.coerce.number().int().min(1).max(100000).default(120),
-  RATE_LIMIT_READ_PER_MIN: z.coerce.number().int().min(1).max(100000).default(600),
-}).superRefine((c, ctx) => {
-  // Mock auth is not security: it must never run in production (plan §5 risk). Firebase is staging-only (below), so no
-  // provider signs anyone in under NODE_ENV=production until the owner approves one.
-  if (c.NODE_ENV === 'production' && c.AUTH_PROVIDER === 'mock') {
-    ctx.addIssue({ code: 'custom', path: ['AUTH_PROVIDER'], message: 'mock auth is not allowed with NODE_ENV=production' });
-  }
-  if (c.NODE_ENV === 'production' && c.TEST_DATA_LABELS === 'hidden') {
-    ctx.addIssue({ code: 'custom', path: ['TEST_DATA_LABELS'], message: 'test data labels cannot be hidden with NODE_ENV=production' });
-  }
-  if (c.FIREBASE_CITIZEN_ONBOARDING) {
-    const emails = c.FIREBASE_ONBOARDING_EMAIL_ALLOWLIST.split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
-    if (!emails.length || emails.some(v => !z.email().safeParse(v).success || v.includes('*'))) ctx.addIssue({ code: 'custom', path: ['FIREBASE_ONBOARDING_EMAIL_ALLOWLIST'], message: 'Finite exact synthetic test email allowlist required for staging onboarding' });
-  }
-  if (c.AUTH_PROVIDER === 'firebase') {
-    if (!c.FIREBASE_PROJECT_ID || !c.FIREBASE_WEB_API_KEY) ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'Firebase project and public app API key are required' });
-    if (c.SEED_DEMO_ON_BOOT || c.NODE_ENV === 'production') ctx.addIssue({ code: 'custom', path: ['AUTH_PROVIDER'], message: 'Firebase candidate is staging-only; demo seeding and production are not qualified' });
-  }
-  if (c.DATA_ADAPTER === 'postgres') {
-    if (!c.DATABASE_URL) ctx.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: 'DATA_ADAPTER=postgres needs DATABASE_URL' });
-    // Without the file adapter there is no DATA_DIR to keep generated keys in, so they would change on every restart:
-    // wallet ID numbers could no longer be decrypted, and signed links, sessions and ID QR codes would stop verifying.
-    for (const key of ['WALLET_ENC_KEY', 'FILES_URL_SECRET', 'ID_SIGNING_KEY', 'PAYMENTS_WEBHOOK_SECRET'] as const) {
-      if (!c[key]) ctx.addIssue({ code: 'custom', path: [key], message: `DATA_ADAPTER=postgres needs ${key} set (it cannot be generated per restart)` });
+      if (c.AUTH_PROVIDER === 'mock' && !c.AUTH_MOCK_SECRET)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['AUTH_MOCK_SECRET'],
+          message: 'DATA_ADAPTER=postgres with mock auth needs AUTH_MOCK_SECRET set',
+        });
+      if (c.NODE_ENV === 'production' && c.DATABASE_MIGRATIONS === 'off')
+        ctx.addIssue({
+          code: 'custom',
+          path: ['DATABASE_MIGRATIONS'],
+          message: 'NODE_ENV=production needs migrated schemas: DATABASE_MIGRATIONS=check (default) or apply',
+        });
     }
-    if (c.AUTH_PROVIDER === 'mock' && !c.AUTH_MOCK_SECRET) ctx.addIssue({ code: 'custom', path: ['AUTH_MOCK_SECRET'], message: 'DATA_ADAPTER=postgres with mock auth needs AUTH_MOCK_SECRET set' });
-    if (c.NODE_ENV === 'production' && c.DATABASE_MIGRATIONS === 'off') ctx.addIssue({ code: 'custom', path: ['DATABASE_MIGRATIONS'], message: 'NODE_ENV=production needs migrated schemas: DATABASE_MIGRATIONS=check (default) or apply' });
-  }
-  if (c.STORAGE === 's3') {
-    if (!c.S3_BUCKET) ctx.addIssue({ code: 'custom', path: ['S3_BUCKET'], message: 'STORAGE=s3 needs S3_BUCKET' });
-    if (!c.S3_ACCESS_KEY_ID !== !c.S3_SECRET_ACCESS_KEY) ctx.addIssue({ code: 'custom', path: ['S3_ACCESS_KEY_ID'], message: 'Set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither' });
-  }
-  if (c.SMS_PROVIDER === 'firebase-twilio' && !c.FIREBASE_PROJECT_ID) ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'SMS_PROVIDER=firebase-twilio needs FIREBASE_PROJECT_ID (the project where the Twilio extension is installed)' });
-  if (c.SMS_PROVIDER === 'semaphore' && !c.SEMAPHORE_API_KEY) ctx.addIssue({ code: 'custom', path: ['SEMAPHORE_API_KEY'], message: 'SMS_PROVIDER=semaphore needs SEMAPHORE_API_KEY (set it as a secret on the host)' });
-  if (c.NOTIFY === 'fcm' && !c.FIREBASE_PROJECT_ID) ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'NOTIFY=fcm needs the Firebase project id' });
-  if (c.ID_SIGNING_KEY && !isEd25519PrivateKeyBase64(c.ID_SIGNING_KEY)) {
-    ctx.addIssue({ code: 'custom', path: ['ID_SIGNING_KEY'], message: 'ID_SIGNING_KEY must be base64 of an Ed25519 private key in PKCS#8 PEM (docs/production.md shows how to generate one)' });
-  }
-  if (c.NODE_ENV === 'production') {
-    // Trusting every hop lets any client choose its own IP (X-Forwarded-For), which defeats per-IP limits.
-    if (c.TRUST_PROXY === true) ctx.addIssue({ code: 'custom', path: ['TRUST_PROXY'], message: 'TRUST_PROXY=true trusts every hop, so any client could set its own IP; with NODE_ENV=production set the hop count (e.g. 1) or the proxy IPs/CIDRs' });
-    // A catch-all or very broad range trusts addresses clients use, just like `true`, also inside a list; so does a
-    // hop count larger than any real proxy chain.
-    for (const problem of Array.isArray(c.TRUST_PROXY) ? proxyListProblems(c.TRUST_PROXY) : []) {
-      ctx.addIssue({ code: 'custom', path: ['TRUST_PROXY'], message: `${problem} (NODE_ENV=production)` });
+    if (c.STORAGE === 's3') {
+      if (!c.S3_BUCKET) ctx.addIssue({ code: 'custom', path: ['S3_BUCKET'], message: 'STORAGE=s3 needs S3_BUCKET' });
+      if (!c.S3_ACCESS_KEY_ID !== !c.S3_SECRET_ACCESS_KEY)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['S3_ACCESS_KEY_ID'],
+          message: 'Set both S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY, or neither',
+        });
     }
-    if (typeof c.TRUST_PROXY === 'number' && c.TRUST_PROXY > MAX_TRUST_PROXY_HOPS) {
-      ctx.addIssue({ code: 'custom', path: ['TRUST_PROXY'], message: `TRUST_PROXY=${c.TRUST_PROXY} trusts more hops than a real proxy chain has, so a client could set its own IP; with NODE_ENV=production set the real number of proxies (at most ${MAX_TRUST_PROXY_HOPS})` });
+    if (c.SMS_PROVIDER === 'firebase-twilio' && !c.FIREBASE_PROJECT_ID)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FIREBASE_PROJECT_ID'],
+        message: 'SMS_PROVIDER=firebase-twilio needs FIREBASE_PROJECT_ID (the project where the Twilio extension is installed)',
+      });
+    if (c.SMS_PROVIDER === 'semaphore' && !c.SEMAPHORE_API_KEY)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SEMAPHORE_API_KEY'],
+        message: 'SMS_PROVIDER=semaphore needs SEMAPHORE_API_KEY (set it as a secret on the host)',
+      });
+    if (c.NOTIFY === 'fcm' && !c.FIREBASE_PROJECT_ID)
+      ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'NOTIFY=fcm needs the Firebase project id' });
+    if (c.ID_SIGNING_KEY && !isEd25519PrivateKeyBase64(c.ID_SIGNING_KEY)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['ID_SIGNING_KEY'],
+        message: 'ID_SIGNING_KEY must be base64 of an Ed25519 private key in PKCS#8 PEM (docs/production.md shows how to generate one)',
+      });
     }
-    for (const o of c.CORS_ORIGINS) {
-      if (o.startsWith('http://')) ctx.addIssue({ code: 'custom', path: ['CORS_ORIGINS'], message: `${JSON.stringify(o)}: NODE_ENV=production needs https origins` });
+    if (c.NODE_ENV === 'production') {
+      // Trusting every hop lets any client choose its own IP (X-Forwarded-For), which defeats per-IP limits.
+      if (c.TRUST_PROXY === true)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TRUST_PROXY'],
+          message:
+            'TRUST_PROXY=true trusts every hop, so any client could set its own IP; with NODE_ENV=production set the hop count (e.g. 1) or the proxy IPs/CIDRs',
+        });
+      // A catch-all or very broad range trusts addresses clients use, just like `true`, also inside a list; so does a
+      // hop count larger than any real proxy chain.
+      for (const problem of Array.isArray(c.TRUST_PROXY) ? proxyListProblems(c.TRUST_PROXY) : []) {
+        ctx.addIssue({ code: 'custom', path: ['TRUST_PROXY'], message: `${problem} (NODE_ENV=production)` });
+      }
+      if (typeof c.TRUST_PROXY === 'number' && c.TRUST_PROXY > MAX_TRUST_PROXY_HOPS) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TRUST_PROXY'],
+          message: `TRUST_PROXY=${c.TRUST_PROXY} trusts more hops than a real proxy chain has, so a client could set its own IP; with NODE_ENV=production set the real number of proxies (at most ${MAX_TRUST_PROXY_HOPS})`,
+        });
+      }
+      for (const o of c.CORS_ORIGINS) {
+        if (o.startsWith('http://'))
+          ctx.addIssue({
+            code: 'custom',
+            path: ['CORS_ORIGINS'],
+            message: `${JSON.stringify(o)}: NODE_ENV=production needs https origins`,
+          });
+      }
+      // No silent dev fallback: every signing and encryption key comes from the environment (docs/production.md).
+      for (const key of PRODUCTION_KEYS) {
+        if (!c[key])
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: `NODE_ENV=production needs ${key} set; generated keys are for development only`,
+          });
+      }
+      const seen = new Map<string, string>();
+      for (const key of PRODUCTION_SYMMETRIC_KEYS) {
+        const value = c[key];
+        if (!value) continue;
+        const weak = weakSecretReason(value);
+        if (weak) ctx.addIssue({ code: 'custom', path: [key], message: `${key} ${weak}` });
+        const same = seen.get(value);
+        if (same)
+          ctx.addIssue({ code: 'custom', path: [key], message: `${key} must differ from ${same}; use a separate random value per key` });
+        else seen.set(value, key);
+      }
     }
-    // No silent dev fallback: every signing and encryption key comes from the environment (docs/production.md).
-    for (const key of PRODUCTION_KEYS) {
-      if (!c[key]) ctx.addIssue({ code: 'custom', path: [key], message: `NODE_ENV=production needs ${key} set; generated keys are for development only` });
-    }
-    const seen = new Map<string, string>();
-    for (const key of PRODUCTION_SYMMETRIC_KEYS) {
-      const value = c[key];
-      if (!value) continue;
-      const weak = weakSecretReason(value);
-      if (weak) ctx.addIssue({ code: 'custom', path: [key], message: `${key} ${weak}` });
-      const same = seen.get(value);
-      if (same) ctx.addIssue({ code: 'custom', path: [key], message: `${key} must differ from ${same}; use a separate random value per key` });
-      else seen.set(value, key);
-    }
-  }
-});
+  });
 
 export type Config = z.output<typeof ConfigSchema>;
 export type ConfigInput = Partial<Record<keyof z.input<typeof ConfigSchema>, string | number | undefined>>;

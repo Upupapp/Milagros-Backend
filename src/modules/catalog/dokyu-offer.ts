@@ -18,19 +18,26 @@ import { canonicalServiceKey } from './keys.ts';
  */
 
 /** Whether residents may file a new request for the service now (Paused services refuse later, with SERVICE_CLOSED). */
-export const offered = (s: Pick<ServiceRow, 'status' | 'published_version'>) => s.published_version !== null && (s.status === 'Published' || s.status === 'Paused');
+const offered = (s: Pick<ServiceRow, 'status' | 'published_version'>) =>
+  s.published_version !== null && (s.status === 'Published' || s.status === 'Paused');
 
 /** A published Dokyu service that has been taken out of the app (Archived). */
-export const switchedOff = (s: Pick<ServiceRow, 'kind' | 'status' | 'published_version'>) => s.kind === 'dokyu' && s.status === 'Archived' && s.published_version !== null;
+export const switchedOff = (s: Pick<ServiceRow, 'kind' | 'status' | 'published_version'>) =>
+  s.kind === 'dokyu' && s.status === 'Archived' && s.published_version !== null;
 
 /** 409 for any new Dokyu request (app, walk-in, draft sent, re-application) under a switched-off service. */
 export function assertDokyuOffered(s: Pick<ServiceRow, 'key' | 'kind' | 'status' | 'published_version'>, name: string) {
   if (s.kind === 'dokyu' && !offered(s)) {
-    throw new AppError(409, 'DOKYU_SERVICE_NOT_OFFERED', `${name} is no longer offered, so it cannot be requested. Requests already filed are still being handled.`, { service_key: s.key, status: s.status });
+    throw new AppError(
+      409,
+      'DOKYU_SERVICE_NOT_OFFERED',
+      `${name} is no longer offered, so it cannot be requested. Requests already filed are still being handled.`,
+      { service_key: s.key, status: s.status },
+    );
   }
 }
 
-export type DokyuAdminAction = 'add' | 'copy' | 'publish' | 'restore';
+type DokyuAdminAction = 'add' | 'copy' | 'publish' | 'restore';
 const ACTION_WORDS: Record<DokyuAdminAction, string> = { add: 'add', copy: 'copy', publish: 'publish', restore: 'switch back on' };
 
 /**
@@ -41,7 +48,10 @@ const ACTION_WORDS: Record<DokyuAdminAction, string> = { add: 'add', copy: 'copy
 export const mayDokyuAdmin = (p: Person, kind: string) => kind !== 'dokyu' || p.superAdmin;
 export function assertDokyuAdmin(p: Person, kind: string, action: DokyuAdminAction) {
   if (!mayDokyuAdmin(p, kind)) {
-    throw new AppError(403, 'SUPER_ADMIN_ONLY', `Only the Super Admin can ${ACTION_WORDS[action]} a Dokyu service`, { tab: 'dokyu', action });
+    throw new AppError(403, 'SUPER_ADMIN_ONLY', `Only the Super Admin can ${ACTION_WORDS[action]} a Dokyu service`, {
+      tab: 'dokyu',
+      action,
+    });
   }
 }
 
@@ -74,7 +84,14 @@ export async function markTemplateSamples(store: DataStore, clock: Clock): Promi
         touched = true;
       }
       if (touched) {
-        await systemAudit(tx, 'service.mark_sample', 'service', key, { fee: m.fee, days: m.days }, { fee: `${m.fee}${SAMPLE_SUFFIX}`, days: `${m.days}${SAMPLE_SUFFIX}`, reason: 'template_values_not_confirmed' });
+        await systemAudit(
+          tx,
+          'service.mark_sample',
+          'service',
+          key,
+          { fee: m.fee, days: m.days },
+          { fee: `${m.fee}${SAMPLE_SUFFIX}`, days: `${m.days}${SAMPLE_SUFFIX}`, reason: 'template_values_not_confirmed' },
+        );
         changed.push(key);
       }
     }
@@ -86,8 +103,18 @@ export async function markTemplateSamples(store: DataStore, clock: Clock): Promi
 /** A system audit row: there is no HTTP request at boot, so it is written directly with the system as actor. */
 async function systemAudit(tx: RepositoryFactory, action: string, entity: string, entityId: string, before: unknown, after: unknown) {
   await tx.repo(C.auditLog).insert({
-    actor_user_id: null, actor_person_id: null, actor_name: 'system', viewing_as_person_id: null, viewing_as_name: null,
-    action, entity, entity_id: entityId, before, after, request_id: null, ip: null,
+    actor_user_id: null,
+    actor_person_id: null,
+    actor_name: 'system',
+    viewing_as_person_id: null,
+    viewing_as_name: null,
+    action,
+    entity,
+    entity_id: entityId,
+    before,
+    after,
+    request_id: null,
+    ip: null,
   });
 }
 
@@ -109,10 +136,23 @@ export async function applyDokyuTwoServices(store: DataStore, clock: Clock): Pro
       const row = await tx.repo(C.serviceVersions).findOne({ service_key: svc.key, number: svc.published_version! });
       if (row) {
         const def = row.definition as unknown as ServiceDefinition;
-        await tx.repo(C.serviceVersions).update(row.id, { definition: { ...def, status: 'Archived', history: [...(def.history ?? []), { version: def.version, by: 'system', note: NOTE }] } as unknown as Record<string, unknown> });
+        await tx.repo(C.serviceVersions).update(row.id, {
+          definition: {
+            ...def,
+            status: 'Archived',
+            history: [...(def.history ?? []), { version: def.version, by: 'system', note: NOTE }],
+          } as unknown as Record<string, unknown>,
+        });
       }
       await tx.repo(C.services).update(svc.id, { status: 'Archived' });
-      await systemAudit(tx, 'service.archive', 'service', svc.key, { status: svc.status }, { status: 'Archived', reason: 'dokyu_two_services' });
+      await systemAudit(
+        tx,
+        'service.archive',
+        'service',
+        svc.key,
+        { status: svc.status },
+        { status: 'Archived', reason: 'dokyu_two_services' },
+      );
       switched.push(svc.key);
     }
     const value = { applied_at: at, offered: [...DOKYU_INITIAL_OFFER], switched_off: switched };

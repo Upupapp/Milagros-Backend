@@ -12,8 +12,8 @@ Repo: `Upupapp/Milagros-Backend` (private, like `Milagros-Mobile` and `Milagros-
 
 > **Status note, 8 Nov 2026.** This is the 4 Oct 2026 plan, kept as written for history except where marked. Since then:
 > the core sprints and the v1 freeze are done (now 1.18.0); Firebase Auth exists as a **staging-only** adapter and FCM push
-> as `NOTIFY=fcm` (both on `main`); a Postgres data adapter, S3-compatible storage and multi-server settings exist on
-> `feature/postgres-adapter` (not on `main`). All are opt-in, tested only against local stand-ins, and **none is approved
+> as `NOTIFY=fcm` (both on `main`); a Postgres data adapter, S3-compatible storage and multi-server settings were built on
+> `feature/postgres-adapter` and are on `main` now (corrected 23 Nov 2026), as is Semaphore SMS (BE-17). All are opt-in, tested only against local stand-ins, and **none is approved
 > for production**. Production sign-in is blocked: the config refuses mock and Firebase auth with `NODE_ENV=production`.
 > The hosting provider is **undecided** (the LGU's choice): the Linode/Caddy/pg-boss items below and the Google Cloud
 > services named in `docs/ports-checklist.md` are options, not decisions. Current status per item: the README's

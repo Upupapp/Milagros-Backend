@@ -25,7 +25,9 @@ describe('hardening (Sprint 28)', () => {
       assert.notEqual(ac.headers['cache-control'], 'no-store', 'public content keeps its own cache policy');
       const docs = await app.inject({ method: 'GET', url: '/docs/' });
       assert.equal(docs.headers['content-security-policy'], undefined, 'Swagger UI needs its scripts');
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 
   it('classifies routes for rate limits', () => {
@@ -40,8 +42,18 @@ describe('hardening (Sprint 28)', () => {
 
   it('behind a trusted proxy, sign-in limits are per real client; a forged X-Forwarded-For is ignored when not trusted', async () => {
     const hit = (app: Awaited<ReturnType<typeof buildDemoApp>>, xff: string) =>
-      app.inject({ method: 'POST', url: '/api/v1/dev/auth/sign-in', payload: { identifier: PERLITA, password: 'demo' }, headers: { 'x-forwarded-for': xff } });
-    const behindProxy = await buildDemoApp({ RATE_LIMIT: 'on', RATE_LIMIT_AUTH_PER_MIN: 100, RATE_LIMIT_AUTH_IP_PER_MIN: 2, TRUST_PROXY: '1' });
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/dev/auth/sign-in',
+        payload: { identifier: PERLITA, password: 'demo' },
+        headers: { 'x-forwarded-for': xff },
+      });
+    const behindProxy = await buildDemoApp({
+      RATE_LIMIT: 'on',
+      RATE_LIMIT_AUTH_PER_MIN: 100,
+      RATE_LIMIT_AUTH_IP_PER_MIN: 2,
+      TRUST_PROXY: '1',
+    });
     try {
       for (let i = 0; i < 2; i++) assert.equal((await hit(behindProxy, '203.0.113.10')).statusCode, 200);
       assert.equal((await hit(behindProxy, '203.0.113.10')).statusCode, 429, 'the same resident is limited');
@@ -63,7 +75,8 @@ describe('hardening (Sprint 28)', () => {
     const clock = new ManualClock('2026-10-04T01:00:10.000Z');
     const app = await buildDemoApp({ RATE_LIMIT: 'on', RATE_LIMIT_AUTH_PER_MIN: 3, RATE_LIMIT_READ_PER_MIN: 5 }, { clock });
     try {
-      const signInRaw = () => app.inject({ method: 'POST', url: '/api/v1/dev/auth/sign-in', payload: { identifier: PERLITA, password: 'demo' } });
+      const signInRaw = () =>
+        app.inject({ method: 'POST', url: '/api/v1/dev/auth/sign-in', payload: { identifier: PERLITA, password: 'demo' } });
       for (let i = 0; i < 3; i++) assert.equal((await signInRaw()).statusCode, 200);
       const blocked = await signInRaw();
       assert.equal(blocked.statusCode, 429);
@@ -76,23 +89,42 @@ describe('hardening (Sprint 28)', () => {
       const n = bearer(await signIn(app, NICANOR));
       for (let i = 0; i < 5; i++) assert.equal((await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: p })).statusCode, 200);
       assert.equal((await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: p })).statusCode, 429);
-      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: n })).statusCode, 200, 'another user has their own budget');
-      for (let i = 0; i < 10; i++) assert.notEqual((await app.inject({ method: 'GET', url: '/api/v1/health/live' })).statusCode, 429, 'health is exempt');
+      assert.equal(
+        (await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: n })).statusCode,
+        200,
+        'another user has their own budget',
+      );
+      for (let i = 0; i < 10; i++)
+        assert.notEqual((await app.inject({ method: 'GET', url: '/api/v1/health/live' })).statusCode, 429, 'health is exempt');
       clock.advance(60_000);
       assert.equal((await app.inject({ method: 'GET', url: '/api/v1/auth/me', headers: p })).statusCode, 200, 'new minute');
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 
   it('caps bodies and answers malformed JSON in the error envelope', async () => {
     const app = await buildDemoApp();
     try {
-      const big = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', headers: { 'content-type': 'application/json' }, payload: JSON.stringify({ pad: 'x'.repeat(1_100_000) }) });
+      const big = await app.inject({
+        method: 'POST',
+        url: '/api/v1/citizen/register',
+        headers: { 'content-type': 'application/json' },
+        payload: JSON.stringify({ pad: 'x'.repeat(1_100_000) }),
+      });
       assert.equal(big.statusCode, 413);
       assert.equal(big.json().error.code, 'PAYLOAD_TOO_LARGE');
-      const bad = await app.inject({ method: 'POST', url: '/api/v1/citizen/register', headers: { 'content-type': 'application/json' }, payload: '{"first_name":' });
+      const bad = await app.inject({
+        method: 'POST',
+        url: '/api/v1/citizen/register',
+        headers: { 'content-type': 'application/json' },
+        payload: '{"first_name":',
+      });
       assert.equal(bad.statusCode, 400);
       assert.equal(bad.json().error.code, 'INVALID_JSON');
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 
   it('sweeps finished records past their retention period and expired generated files, and nothing else', async () => {
@@ -102,13 +134,24 @@ describe('hardening (Sprint 28)', () => {
     try {
       const sa = bearer(await signIn(app, staff('sa')));
       const n = bearer(await signIn(app, NICANOR));
-      const closed = (await call('POST', '/citizen/incidents', n, { client_uuid: randomUUID(), type: 'fire', description: 'Grass fire near the school' })).json();
-      const open = (await call('POST', '/citizen/incidents', n, { client_uuid: randomUUID(), type: 'flood', description: 'Water rising on the road' })).json();
-      assert.equal((await call('POST', `/staff/incidents/${closed.ref}/transition`, sa, { to: 'Closed', remarks: 'Put out by the BFP' })).statusCode, 200);
+      const closed = (
+        await call('POST', '/citizen/incidents', n, { client_uuid: randomUUID(), type: 'fire', description: 'Grass fire near the school' })
+      ).json();
+      const open = (
+        await call('POST', '/citizen/incidents', n, { client_uuid: randomUUID(), type: 'flood', description: 'Water rising on the road' })
+      ).json();
+      assert.equal(
+        (await call('POST', `/staff/incidents/${closed.ref}/transition`, sa, { to: 'Closed', remarks: 'Put out by the BFP' })).statusCode,
+        200,
+      );
       const exp = await call('POST', '/staff/exports', sa, { dataset: 'incidents' });
       await app.deps.background.drain();
       const fileId = (await call('GET', `/staff/exports/${exp.json().id}`, sa)).json().file_id as string;
-      assert.equal((await call('PUT', '/staff/settings/retention/incident_reports', sa, { keep_days: 1, action: 'delete', basis: 'Test rule' })).statusCode, 200);
+      assert.equal(
+        (await call('PUT', '/staff/settings/retention/incident_reports', sa, { keep_days: 1, action: 'delete', basis: 'Test rule' }))
+          .statusCode,
+        200,
+      );
       // Unset: nothing happens yet (and audit_log rule unset).
       const first = await retentionSweep(app.deps);
       assert.equal(first.deleted['incident_reports'], 0, 'inside the period');
@@ -122,6 +165,8 @@ describe('hardening (Sprint 28)', () => {
       assert.ok((await app.deps.store.repo(C.files).get(fileId))!.deleted_at, 'export file expired after 7 days');
       const sa2 = bearer(await signIn(app, staff('sa')));
       assert.equal((await call('GET', '/staff/settings/retention', sa2)).json().last_sweep.deleted.incident_reports, 1);
-    } finally { await app.close(); }
+    } finally {
+      await app.close();
+    }
   });
 });

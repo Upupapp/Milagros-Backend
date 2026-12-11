@@ -6,7 +6,7 @@
  * makes re-sending a row safe, and writes the audit rows. The kind says who may import, which columns there are, and
  * what a row means: whether it is a duplicate, what it links to, what it creates, and how undo removes it.
  */
-import type { ImportJobContext, ImportJobRow, ImportRecordRef, ImportRowRow } from '../../data/collections.ts';
+import type { ImportFill, ImportJobContext, ImportJobRow, ImportRecordRef, ImportRowRow } from '../../data/collections.ts';
 import type { Deps } from '../../container.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import type { Person } from '../access/portal/types.ts';
@@ -14,8 +14,15 @@ import type { StaffContext } from '../access/service.ts';
 import type { FieldDef, Normalized } from './fields.ts';
 
 /** Staff's answer for one row: link it to this resident account (or to none), or leave the row out. */
-export interface Choice { link_to?: string | undefined; skip?: boolean | undefined }
-export interface Candidate { id: string; name: string; detail: string }
+export interface Choice {
+  link_to?: string | undefined;
+  skip?: boolean | undefined;
+}
+export interface Candidate {
+  id: string;
+  name: string;
+  detail: string;
+}
 
 /** One file row after its cells became values. `errors`: missing or unreadable cells. */
 export interface PreparedRow {
@@ -30,7 +37,12 @@ export interface PreparedRow {
 }
 
 export type CheckOutcome = 'ok' | 'error' | 'duplicate' | 'linked' | 'possible';
-export interface CheckResult { row_no: number; outcome: CheckOutcome; messages: string[]; candidates?: Candidate[] }
+export interface CheckResult {
+  row_no: number;
+  outcome: CheckOutcome;
+  messages: string[];
+  candidates?: Candidate[];
+}
 
 export interface WriteResult {
   outcome: 'created' | 'linked' | 'duplicate';
@@ -39,6 +51,8 @@ export interface WriteResult {
   message: string;
   /** What the row created, with each record's version right after (undo removes only what is still that version). */
   created: ImportRecordRef[];
+  /** residents with on_match fill: the blanks it filled on an existing record (undo empties them again). */
+  filled?: ImportFill[];
 }
 
 /** A row that cannot be saved; the message is for staff ("Barangay is missing."). Nothing the row wrote is kept. */
@@ -78,6 +92,11 @@ export interface ImportHandler {
   plan(c: ImportContext, imp: ImportJobRow, rows: PreparedRow[]): Promise<PreparedRow[]>;
   /** Saves one row (inside its own unit of work); throws RowProblem when it cannot. A duplicate creates nothing. */
   write(c: ImportContext, imp: ImportJobRow, row: PreparedRow): Promise<WriteResult>;
+  /**
+   * The kind's file is a numbered form whose unused lines keep row numbers and formula results (the Pre-Disaster
+   * Profile): such a line (`isBlankFormLine`) is a blank line, left out and counted, not a row that needs fixing.
+   */
+  numberedForm?: boolean;
   /** The kind's own template file (the LGU form staff already fill in), sent instead of a generated one. */
   templateFile?(): { bytes: Buffer; filename: string };
   /** Checks the import's `context` (dry run and start). A kind without this takes none. */
@@ -87,4 +106,3 @@ export interface ImportHandler {
   /** Removes what the rows created, if unchanged since; returns the rows kept and why. */
   undo(c: ImportContext, imp: ImportJobRow, rows: ImportRowRow[]): Promise<Array<{ row_no: number; reason: string }>>;
 }
-

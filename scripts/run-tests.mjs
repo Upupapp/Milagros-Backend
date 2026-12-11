@@ -1,6 +1,7 @@
 // Finds test/**/*.test.ts and runs them with node's built-in test runner (via tsx). Works on Node 20 and 24.
 import { spawnSync } from 'node:child_process';
 import { readdirSync, statSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { ADMIN_REPO, MOBILE_REPO, adminPresent, mobilePresent } from './parity-clients.mjs';
 
@@ -11,18 +12,26 @@ function find(dir) {
   });
 }
 const filter = process.argv.slice(2);
-const files = find('test').filter((f) => filter.length === 0 || filter.some((x) => f.includes(x))).sort();
+const files = find('test')
+  .filter((f) => filter.length === 0 || filter.some((x) => f.includes(x)))
+  .sort();
 if (files.length === 0) {
   console.error('no test files found');
   process.exit(1);
 }
-// Bound parallel workers on shared developer hosts; callers can intentionally override.
-const concurrency = process.env.TEST_CONCURRENCY ?? '2';
+// One test file per core, at least 2 and at most 4 (a 4-core machine runs 4), so a shared host keeps some room.
+// Files do not share ports (they listen on port 0), directories (mkdtemp) or the wall clock, so more workers only
+// change the speed. TEST_CONCURRENCY overrides it (TEST_CONCURRENCY=1 runs one file at a time).
+const concurrency = process.env.TEST_CONCURRENCY ?? String(Math.min(4, Math.max(2, availableParallelism())));
 if (!/^[1-9]\d*$/.test(concurrency)) throw new Error('TEST_CONCURRENCY must be a positive integer');
-const r = spawnSync(process.execPath, ['--import', 'tsx', '--test', `--test-concurrency=${concurrency}`, '--test-reporter=spec', ...files], {
-  stdio: 'inherit',
-  env: { ...process.env, NODE_ENV: 'test', ENV_FILE: '/nonexistent' },
-});
+const r = spawnSync(
+  process.execPath,
+  ['--import', 'tsx', '--test', `--test-concurrency=${concurrency}`, '--test-reporter=spec', ...files],
+  {
+    stdio: 'inherit',
+    env: { ...process.env, NODE_ENV: 'test', ENV_FILE: '/nonexistent' },
+  },
+);
 
 // Client parity (test/parity.ts): the vendored copies are always checked against the recorded snapshot; the live
 // clients only when they are here. Say which, after the run, where it cannot be missed.

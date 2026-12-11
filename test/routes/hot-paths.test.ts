@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C, type ResidentAccountRow } from '../../src/data/collections.ts';
-import { ManualClock } from '../../src/ports/clock.ts';
+import { ManualClock, manilaYear } from '../../src/ports/clock.ts';
 import { FANOUT_CHUNK, sendBroadcast, sendBroadcastChunk } from '../../src/modules/notifications/service.ts';
 import { matchOf, orderPair, scanAll } from '../../src/modules/duplicates/matcher.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
@@ -19,7 +19,18 @@ async function addResidents(app: FastifyInstance, n: number, make: (i: number) =
   await app.deps.store.run(async (tx) => {
     for (let i = 0; i < n; i++) {
       const { id: _id, version: _v, created_at: _c, updated_at: _u, ...base } = structuredClone(tpl);
-      rows.push(await tx.repo(C.residentAccounts).insert({ ...base, id: `${prefix}-${i}`, user_id: `${prefix}-user-${i}`, resident_no: `MM-RES-2099-${prefix}${String(i).padStart(5, '0')}`, email: null, mobile: null, blocked: false, ...make(i) }));
+      rows.push(
+        await tx.repo(C.residentAccounts).insert({
+          ...base,
+          id: `${prefix}-${i}`,
+          user_id: `${prefix}-user-${i}`,
+          resident_no: `MM-RES-2099-${prefix}${String(i).padStart(5, '0')}`,
+          email: null,
+          mobile: null,
+          blocked: false,
+          ...make(i),
+        }),
+      );
     }
   });
   return rows;
@@ -43,12 +54,19 @@ describe('hot paths (v1 review sweep)', () => {
     const calasuche = (await app.deps.store.repo(C.barangays).findOne({ name: 'Calasuche' }))!;
     await addResidents(app, n, (i) => ({ first_name: `Bulk${i}`, barangay: calasuche.name, barangay_id: calasuche.id }), 'bc');
     const audience = (await app.deps.store.repo(C.residentAccounts).all({ barangay: 'Calasuche' })).filter((a) => !a.blocked).length;
-    const created = await call('POST', '/staff/broadcasts', sa, { title: 'Road works', body: 'Synthetic chunking test.', audience_barangays: ['Calasuche'], scheduled_at: new Date(clock.now().getTime() + 3600_000).toISOString() });
+    const created = await call('POST', '/staff/broadcasts', sa, {
+      title: 'Road works',
+      body: 'Synthetic chunking test.',
+      audience_barangays: ['Calasuche'],
+      scheduled_at: new Date(clock.now().getTime() + 3600_000).toISOString(),
+    });
     assert.equal(created.statusCode, 201, created.body);
     const id = created.json().id as string;
 
     await sendBroadcast(app.deps, id); // the scheduled job body, run directly
-    const chunkJobs = (await app.deps.store.repo(C.jobs).all({ name: 'broadcast.chunk' })).filter((j) => j.payload['broadcast_id'] === id).sort((a, b) => Number(a.key!.split(':').pop()) - Number(b.key!.split(':').pop()));
+    const chunkJobs = (await app.deps.store.repo(C.jobs).all({ name: 'broadcast.chunk' }))
+      .filter((j) => j.payload['broadcast_id'] === id)
+      .sort((a, b) => Number(a.key!.split(':').pop()) - Number(b.key!.split(':').pop()));
     assert.equal(chunkJobs.length, Math.ceil(audience / FANOUT_CHUNK));
     assert.ok(chunkJobs.every((j) => (j.payload['user_ids'] as string[]).length <= FANOUT_CHUNK));
     assert.equal((await app.deps.store.repo(C.broadcasts).get(id))!.status, 'Scheduled', 'still sending');
@@ -62,7 +80,13 @@ describe('hot paths (v1 review sweep)', () => {
       if (depth > 0) return origRun(fn);
       depth++;
       const before = await store.repo(C.notifications).count();
-      try { return await origRun(fn); } finally { depth--; const d = (await store.repo(C.notifications).count()) - before; if (d > 0) perUnit.push(d); }
+      try {
+        return await origRun(fn);
+      } finally {
+        depth--;
+        const d = (await store.repo(C.notifications).count()) - before;
+        if (d > 0) perUnit.push(d);
+      }
     };
     try {
       for (const j of chunkJobs) await sendBroadcastChunk(app.deps, id, j.payload['user_ids'] as string[]);
@@ -73,7 +97,7 @@ describe('hot paths (v1 review sweep)', () => {
     const b = (await app.deps.store.repo(C.broadcasts).get(id))!;
     assert.equal(b.status, 'Sent');
     assert.equal(b.recipients, audience);
-    const notes = (await app.deps.store.repo(C.notifications).all({ dedupe_key: `broadcast:${id}` }));
+    const notes = await app.deps.store.repo(C.notifications).all({ dedupe_key: `broadcast:${id}` });
     assert.equal(notes.length, audience);
     // A retried chunk notifies nobody twice.
     await sendBroadcastChunk(app.deps, id, chunkJobs[0]!.payload['user_ids'] as string[]);
@@ -81,16 +105,26 @@ describe('hot paths (v1 review sweep)', () => {
   });
 
   it('cancelling a broadcast while it is sending stops the remaining chunks', async () => {
-    const created = await call('POST', '/staff/broadcasts', sa, { title: 'Cancelled midway', body: 'Synthetic cancel test.', audience_barangays: ['Calasuche'], scheduled_at: new Date(clock.now().getTime() + 3600_000).toISOString() });
+    const created = await call('POST', '/staff/broadcasts', sa, {
+      title: 'Cancelled midway',
+      body: 'Synthetic cancel test.',
+      audience_barangays: ['Calasuche'],
+      scheduled_at: new Date(clock.now().getTime() + 3600_000).toISOString(),
+    });
     const id = created.json().id as string;
     await sendBroadcast(app.deps, id);
-    const chunkJobs = (await app.deps.store.repo(C.jobs).all({ name: 'broadcast.chunk' })).filter((j) => j.payload['broadcast_id'] === id).sort((a, b) => Number(a.key!.split(':').pop()) - Number(b.key!.split(':').pop()));
+    const chunkJobs = (await app.deps.store.repo(C.jobs).all({ name: 'broadcast.chunk' }))
+      .filter((j) => j.payload['broadcast_id'] === id)
+      .sort((a, b) => Number(a.key!.split(':').pop()) - Number(b.key!.split(':').pop()));
     await sendBroadcastChunk(app.deps, id, chunkJobs[0]!.payload['user_ids'] as string[]);
     assert.equal((await call('POST', `/staff/broadcasts/${id}/cancel`, sa)).statusCode, 200);
     for (const j of chunkJobs.slice(1)) await sendBroadcastChunk(app.deps, id, j.payload['user_ids'] as string[]);
     const b = (await app.deps.store.repo(C.broadcasts).get(id))!;
     assert.equal(b.status, 'Cancelled');
-    assert.equal((await app.deps.store.repo(C.notifications).all({ dedupe_key: `broadcast:${id}` })).length, (chunkJobs[0]!.payload['user_ids'] as string[]).length);
+    assert.equal(
+      (await app.deps.store.repo(C.notifications).all({ dedupe_key: `broadcast:${id}` })).length,
+      (chunkJobs[0]!.payload['user_ids'] as string[]).length,
+    );
     assert.equal(b.recipients, FANOUT_CHUNK);
   });
 
@@ -103,10 +137,16 @@ describe('hot paths (v1 review sweep)', () => {
     assert.equal(logs.length, sent.recipients);
     const total = Object.values(sent.delivery as Record<string, number>).reduce((s, x) => s + x, 0);
     assert.equal(total, logs.length);
-    assert.ok(logs.every((l) => l.barangay === 'Calasuche'), 'barangay is recorded at push time');
+    assert.ok(
+      logs.every((l) => l.barangay === 'Calasuche'),
+      'barangay is recorded at push time',
+    );
     const log = await call('GET', `/staff/delivery-log?broadcast_id=${sent.id}&limit=5`, sa);
     assert.equal(log.statusCode, 200, log.body);
-    assert.equal(Object.values(log.json().summary as Record<string, number>).reduce((s, x) => s + x, 0), logs.length);
+    assert.equal(
+      Object.values(log.json().summary as Record<string, number>).reduce((s, x) => s + x, 0),
+      logs.length,
+    );
     assert.equal(log.json().items.length, 5);
     const ats = log.json().items.map((i: { at: string }) => i.at);
     assert.deepEqual(ats, [...ats].sort().reverse(), 'newest first');
@@ -116,21 +156,54 @@ describe('hot paths (v1 review sweep)', () => {
     const app2 = await buildDemoApp({}, { clock: new ManualClock('2026-10-04T01:00:00.000Z') });
     try {
       const first = ['Ana', 'Ben', 'Cora', 'Dado'];
-      await addResidents(app2, 160, (i) => ({
-        first_name: first[i % 4]!, last_name: `Reyes${Math.floor(i / 8)}`, birthdate: `1990-01-${String(1 + (Math.floor(i / 2) % 28)).padStart(2, '0')}`,
-        // Some shared mobiles written differently (+63 / 09 / spaces), some shared emails in different case.
-        mobile: i % 9 === 0 ? (i % 2 ? `+63 917 000 ${String(i % 4).padStart(4, '0')}` : `0917000${String(i % 4).padStart(4, '0')}`) : `0918${String(i).padStart(7, '0')}`,
-        email: i % 13 === 0 ? (i % 2 ? `Shared${i % 3}@Example.test` : `shared${i % 3}@example.test`) : null,
-      }), 'dup');
+      await addResidents(
+        app2,
+        160,
+        (i) => ({
+          first_name: first[i % 4]!,
+          last_name: `Reyes${Math.floor(i / 8)}`,
+          birthdate: `1990-01-${String(1 + (Math.floor(i / 2) % 28)).padStart(2, '0')}`,
+          // Some shared mobiles written differently (+63 / 09 / spaces), some shared emails in different case.
+          mobile:
+            i % 9 === 0
+              ? i % 2
+                ? `+63 917 000 ${String(i % 4).padStart(4, '0')}`
+                : `0917000${String(i % 4).padStart(4, '0')}`
+              : `0918${String(i).padStart(7, '0')}`,
+          email: i % 13 === 0 ? (i % 2 ? `Shared${i % 3}@Example.test` : `shared${i % 3}@example.test`) : null,
+        }),
+        'dup',
+      );
       const accounts = await app2.deps.store.repo(C.residentAccounts).all();
       const expected = new Set<string>();
-      for (let i = 0; i < accounts.length; i++) for (let j = i + 1; j < accounts.length; j++) {
-        if (matchOf(accounts[i]!, accounts[j]!)) { const [a, b] = orderPair(accounts[i]!, accounts[j]!); expected.add(`${a.id}|${b.id}`); }
-      }
-      await app2.deps.store.run((tx) => scanAll(tx, app2.deps.clock));
-      const flagged = new Set((await app2.deps.store.repo(C.duplicateCandidates).all()).map((d) => `${d.a_account_id}|${d.b_account_id}`));
+      for (let i = 0; i < accounts.length; i++)
+        for (let j = i + 1; j < accounts.length; j++) {
+          if (matchOf(accounts[i]!, accounts[j]!)) {
+            const [a, b] = orderPair(accounts[i]!, accounts[j]!);
+            expected.add(`${a.id}|${b.id}`);
+          }
+        }
+      // Round 2 item 7: one read unit, then short write units of `batch` pairs (never one unit over every account).
+      const store = app2.deps.store;
+      const units = { read: 0, run: 0 };
+      const counted = {
+        read: <R>(fn: Parameters<typeof store.read<R>>[0]) => (units.read++, store.read(fn)),
+        run: <R>(fn: Parameters<typeof store.run<R>>[0]) => (units.run++, store.run(fn)),
+      };
+      const already = await store.repo(C.duplicateCandidates).count();
+      const n = await scanAll(counted, app2.deps.clock, 7);
+      const rows = await store.repo(C.duplicateCandidates).all();
+      const flagged = new Set(rows.map((d) => `${d.a_account_id}|${d.b_account_id}`));
       assert.ok(expected.size > 20, `enough pairs to mean something (${expected.size})`);
       assert.deepEqual([...flagged].sort(), [...expected].sort());
+      assert.equal(n, expected.size - already);
+      assert.deepEqual(units, { read: 1, run: Math.ceil(expected.size / 7) });
+      assert.deepEqual(
+        rows.map((d) => d.ref).sort(),
+        Array.from({ length: expected.size }, (_, i) => `DUP-${manilaYear(app2.deps.clock.now())}-${String(i + 1).padStart(4, '0')}`),
+        'gapless references of the year (standards batch 4)',
+      );
+      assert.equal(await scanAll(store, app2.deps.clock), 0, 'a second scan flags nothing new');
     } finally {
       await app2.close();
     }

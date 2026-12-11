@@ -31,7 +31,7 @@ describe('file adapter specifics', () => {
 
     const b = FileStore.open(dir, clock, new SequentialIdGen());
     assert.deepEqual(await b.repo(Widgets).get(row.id), row);
-    assert.equal(await new ReferenceSequences(b, clock).next('DR'), 'DR-2026-0002');
+    assert.equal(await new ReferenceSequences(b, clock).next('DR'), 'DOK-2026-0002');
     await b.close();
   });
 
@@ -75,6 +75,16 @@ describe('file adapter specifics', () => {
     writeFileSync(join(dir, '.lock'), JSON.stringify({ pid: 2 ** 22 + 12345, at: 'then' }));
     const s = FileStore.open(dir, clock, new SequentialIdGen());
     assert.equal(await s.ready(), true);
+    await s.close();
+  });
+
+  it('a lock naming this pid but left by an earlier process (a stopped container, pid 1) is taken over', async () => {
+    const dir = tmp();
+    writeFileSync(join(dir, '.lock'), JSON.stringify({ pid: process.pid, at: 'an earlier container' }));
+    const s = FileStore.open(dir, clock, new SequentialIdGen());
+    assert.equal(await s.ready(), true);
+    // A second open in this same process is still refused while the first holds the lock.
+    assert.throws(() => FileStore.open(dir, clock, new SequentialIdGen()), DataDirLockedError);
     await s.close();
   });
 

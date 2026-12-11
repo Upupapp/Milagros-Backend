@@ -9,22 +9,63 @@ import { emptyContent, type Bundle } from '../src/modules/damage/schemas.ts';
 import type { ContentType } from '../src/modules/damage/schemas.ts';
 import { storeUpload } from '../src/modules/files/service.ts';
 
-export async function damageFixture(app:FastifyInstance,sa:Record<string,string>,stage:'draft'|'submitted'|'validated'='draft',patch:Partial<ContentType>={}) {
-  const call=async(method:'POST'|'GET',url:string,payload?:unknown)=>{
-    const r=await app.inject({method,url:`/api/v1${url}`,headers:sa,...(payload?{payload}: {})});
-    assert.ok(r.statusCode===200||r.statusCode===201,r.body);return r.json();
+export async function damageFixture(
+  app: FastifyInstance,
+  sa: Record<string, string>,
+  stage: 'draft' | 'submitted' | 'validated' = 'draft',
+  patch: Partial<ContentType> = {},
+) {
+  const call = async (method: 'POST' | 'GET', url: string, payload?: unknown) => {
+    const r = await app.inject({ method, url: `/api/v1${url}`, headers: sa, ...(payload ? { payload } : {}) });
+    assert.ok(r.statusCode === 200 || r.statusCode === 201, r.body);
+    return r.json();
   };
-  const event=await call('POST','/staff/damage-events',{client_uuid:randomUUID(),name:`Synthetic assessment ${randomUUID()}`,started_on:manilaDate(app.deps.clock.now()),source:'Synthetic audit fixture'});
-  const barangay=(await app.deps.store.repo(C.barangays).findOne({name:'Tawad'}))!;
-  const office=(await app.deps.store.repo(C.offices).find({limit:1}))[0]!;
-  const user=(await app.deps.store.repo(C.users).findOne({email:'sa@milagros.local'}))??(await app.deps.store.repo(C.users).findOne({id:(await app.deps.store.repo(C.staffProfiles).findOne({person_id:'sa'}))!.user_id}))!;
-  const pdf=await PDFDocument.create();pdf.addPage([100,100]);
-  const bytes=Buffer.from(await pdf.save());
-  const file=await storeUpload(app.deps,{user,account:null},'damage_evidence',bytes,'synthetic.pdf');
-  const data={...emptyContent(),observed_at:app.deps.clock.now().toISOString(),source:'Synthetic observation',method:'Synthetic field assessment',evidence_ids:[file.id],...patch};
-  let b=await call('POST','/staff/damage-assessments',{client_uuid:randomUUID(),event_id:event.id,barangay_id:barangay.id,office_id:office.id,data}) as z.infer<typeof Bundle>;
-  const path=`/staff/damage-assessments/${b.assessment.id}`;
-  if(stage!=='draft')b=await call('POST',`${path}/submit`,{client_uuid:randomUUID(),expected_version:b.assessment.version,source:'Synthetic submit'}) as typeof b;
-  if(stage==='validated')b=await call('POST',`${path}/validate`,{client_uuid:randomUUID(),expected_version:b.assessment.version,source:'Synthetic review',evidence_attested:true,evidence_digest:b.evidence_digest}) as typeof b;
-  return {b,path,bytes,file,event,barangay,office};
+  const event = await call('POST', '/staff/damage-events', {
+    client_uuid: randomUUID(),
+    name: `Synthetic assessment ${randomUUID()}`,
+    started_on: manilaDate(app.deps.clock.now()),
+    source: 'Synthetic audit fixture',
+  });
+  const barangay = (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!;
+  const office = (await app.deps.store.repo(C.offices).find({ limit: 1 }))[0]!;
+  const user =
+    (await app.deps.store.repo(C.users).findOne({ email: 'sa@milagros.local' })) ??
+    (await app.deps.store
+      .repo(C.users)
+      .findOne({ id: (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'sa' }))!.user_id }))!;
+  const pdf = await PDFDocument.create();
+  pdf.addPage([100, 100]);
+  const bytes = Buffer.from(await pdf.save());
+  const file = await storeUpload(app.deps, { user, account: null }, 'damage_evidence', bytes, 'synthetic.pdf');
+  const data = {
+    ...emptyContent(),
+    observed_at: app.deps.clock.now().toISOString(),
+    source: 'Synthetic observation',
+    method: 'Synthetic field assessment',
+    evidence_ids: [file.id],
+    ...patch,
+  };
+  let b = (await call('POST', '/staff/damage-assessments', {
+    client_uuid: randomUUID(),
+    event_id: event.id,
+    barangay_id: barangay.id,
+    office_id: office.id,
+    data,
+  })) as z.infer<typeof Bundle>;
+  const path = `/staff/damage-assessments/${b.assessment.id}`;
+  if (stage !== 'draft')
+    b = (await call('POST', `${path}/submit`, {
+      client_uuid: randomUUID(),
+      expected_version: b.assessment.version,
+      source: 'Synthetic submit',
+    })) as typeof b;
+  if (stage === 'validated')
+    b = (await call('POST', `${path}/validate`, {
+      client_uuid: randomUUID(),
+      expected_version: b.assessment.version,
+      source: 'Synthetic review',
+      evidence_attested: true,
+      evidence_digest: b.evidence_digest,
+    })) as typeof b;
+  return { b, path, bytes, file, event, barangay, office };
 }

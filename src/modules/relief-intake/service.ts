@@ -1,186 +1,669 @@
-import {ownPhysical} from '../relief-physical/own.ts';
-import {createHash} from 'node:crypto';
-import type {FastifyRequest} from 'fastify';
-import type {z} from 'zod';
-import {C} from '../../data/collections.ts';
-import {AppError} from '../../lib/errors.ts';
-import {pageAfterId} from '../../lib/pagination.ts';
-import {NotFoundError,type RepositoryFactory,type Row} from '../../ports/repository.ts';
-import {requireUser} from '../../plugins/auth.ts';
-import {isSessionRevoked} from '../identity/sessions.ts';
-import {loadPerson,assertSub,assertCan,assertInScope,type StaffContext as AccessContext} from '../access/service.ts';
-import {can,canOpenSub} from '../access/engine.ts';
-import {assertEditable,findTarget} from '../access/admin.ts';
-import {canonicalFamily} from '../evacuees/identity.ts';
-import {advancePublicTracking} from './tracking.ts';
-import {liveDefinition} from '../catalog/service.ts';
-import {appendAudit} from '../audit/audit.ts';
-import {assertVersion,markNoChange} from '../audit/no-change.ts';
+import { ownPhysical } from '../relief-physical/own.ts';
+import { noticeAccessChanged } from '../staff-notices/service.ts';
+import { createHash } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import type { z } from 'zod';
+import { C } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import { pageAfterId } from '../../lib/pagination.ts';
+import { NotFoundError, type RepositoryFactory, type Row } from '../../ports/repository.ts';
+import { requireUser } from '../../plugins/auth.ts';
+import { isSessionRevoked } from '../identity/sessions.ts';
+import { loadPerson, assertSub, assertCan, assertInScope, type StaffContext as AccessContext } from '../access/service.ts';
+import { can, canOpenSub } from '../access/engine.ts';
+import { assertEditable, findTarget } from '../access/admin.ts';
+import { canonicalFamily } from '../evacuees/identity.ts';
+import { advancePublicTracking } from './tracking.ts';
+import { liveDefinition } from '../catalog/service.ts';
+import { appendAudit } from '../audit/audit.ts';
+import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import * as S from './schemas.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
+import { displayName } from '../../lib/format-name.ts';
 
-type Intake=S.IntakeData & Row;
-type Binding=S.AssignmentData & Row;
-const now=(req:FastifyRequest)=>req.server.deps.clock.now().toISOString();
-const limit=(n:number)=>{if(n>500)throw new AppError(503,'INTAKE_LOCAL_LIMIT','Narrow the current scope; complete results unavailable');};
+type Intake = S.IntakeData & Row;
+type Binding = S.AssignmentData & Row;
+const now = (req: FastifyRequest) => req.server.deps.clock.now().toISOString();
+const limit = (n: number) => {
+  assertWithin(n, 500, 'intake records', { message: 'Narrow the current scope; complete results unavailable' });
+};
 /** V6 hashes parsed dispatch JSON before any schema normalization. */
-export function bodyHash(value:unknown):string {
-  const canonical=(v:unknown):unknown=>Array.isArray(v)?v.map(canonical):v!==null&&typeof v==='object'?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:a>b?1:0).map(([k,x])=>[k,canonical(x)])):v;
-  return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
+export function bodyHash(value: unknown): string {
+  const canonical = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(canonical)
+      : v !== null && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.entries(v)
+              .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+              .map(([k, x]) => [k, canonical(x)]),
+          )
+        : v;
+  return createHash('sha256')
+    .update(JSON.stringify(canonical(value)))
+    .digest('hex');
 }
-declare module 'fastify' {interface FastifyRequest {intakeBodyHash?:string}}
-export async function currentUser(req:FastifyRequest,tx:RepositoryFactory){
-  const issued=requireUser(req),user=await tx.repo(C.users).require(issued.id);
-  if(user.disabled_at||user.token_version!==issued.token_version||req.auth?.session&&req.auth.session.expiresAt<=req.server.deps.clock.now()||req.auth?.session?.key&&await isSessionRevoked(tx,req.auth.session.key))throw new AppError(401,'TOKEN_REVOKED','Current session is unavailable');
+declare module 'fastify' {
+  interface FastifyRequest {
+    intakeBodyHash?: string;
+  }
+}
+export async function currentUser(req: FastifyRequest, tx: RepositoryFactory) {
+  const issued = requireUser(req),
+    user = await tx.repo(C.users).require(issued.id);
+  if (
+    user.disabled_at ||
+    user.token_version !== issued.token_version ||
+    (req.auth?.session && req.auth.session.expiresAt <= req.server.deps.clock.now()) ||
+    (req.auth?.session?.key && (await isSessionRevoked(tx, req.auth.session.key)))
+  )
+    throw new AppError(401, 'TOKEN_REVOKED', 'Current session is unavailable');
   return user;
 }
-async function citizen(req:FastifyRequest,tx:RepositoryFactory){
-  const user=await currentUser(req,tx);req.staffCtx=undefined;
-  if(user.kind!=='citizen')throw new AppError(403,'CITIZEN_ONLY','Resident account required');
-  const account=await tx.repo(C.residentAccounts).findOne({user_id:user.id});
-  if(!account||account.blocked)throw new AppError(403,'ACCOUNT_BLOCKED','Current resident account unavailable');
-  return {user,account};
+async function citizen(req: FastifyRequest, tx: RepositoryFactory) {
+  const user = await currentUser(req, tx);
+  req.staffCtx = undefined;
+  if (user.kind !== 'citizen') throw new AppError(403, 'CITIZEN_ONLY', 'Resident account required');
+  const account = await tx.repo(C.residentAccounts).findOne({ user_id: user.id });
+  if (!account || account.blocked) throw new AppError(403, 'ACCOUNT_BLOCKED', 'Current resident account unavailable');
+  return { user, account };
 }
-async function owner(req:FastifyRequest,tx:RepositoryFactory){
-  const who=await citizen(req,tx),family=await tx.repo(C.families).findOne({owner_account_id:who.account.id});
-  if(!family)throw new AppError(409,'INTAKE_FAMILY_UNAVAILABLE','Complete or correct your household before creating a need request');
-  const identity=await canonicalFamily(tx,family.id);
-  if(identity.owner_user_id!==who.user.id||identity.owner_account_id!==who.account.id)throw new AppError(409,'INTAKE_FAMILY_UNAVAILABLE','Your family record needs to be corrected first. Contact your barangay.');
-  return {...who,identity};
+async function owner(req: FastifyRequest, tx: RepositoryFactory) {
+  const who = await citizen(req, tx),
+    family = await tx.repo(C.families).findOne({ owner_account_id: who.account.id });
+  if (!family) throw new AppError(409, 'INTAKE_FAMILY_UNAVAILABLE', 'Complete or correct your household before creating a need request');
+  const identity = await canonicalFamily(tx, family.id);
+  if (identity.owner_user_id !== who.user.id || identity.owner_account_id !== who.account.id)
+    throw new AppError(409, 'INTAKE_FAMILY_UNAVAILABLE', 'Your family record needs to be corrected first. Contact your barangay.');
+  return { ...who, identity };
 }
-async function staff(req:FastifyRequest,tx:RepositoryFactory):Promise<AccessContext>{
-  const user=await currentUser(req,tx);
-  if(user.kind!=='staff')throw new AppError(403,'STAFF_ONLY','Staff account required');
-  const profile=await tx.repo(C.staffProfiles).findOne({user_id:user.id});
-  if(!profile)throw new AppError(403,'NO_ACCESS','Current staff profile required');
-  if(req.headers['x-view-as']&&req.headers['x-view-as']!==profile.person_id)throw new AppError(403,'INTAKE_ACTUAL_ACTOR_REQUIRED','Actual staff session required');
-  const person=await loadPerson(tx,profile),ctx={user,profile,person,actor:person,viewingAs:null};req.staffCtx=ctx;return ctx;
+async function staff(req: FastifyRequest, tx: RepositoryFactory): Promise<AccessContext> {
+  const user = await currentUser(req, tx);
+  if (user.kind !== 'staff') throw new AppError(403, 'STAFF_ONLY', 'Staff account required');
+  const profile = await tx.repo(C.staffProfiles).findOne({ user_id: user.id });
+  if (!profile) throw new AppError(403, 'NO_ACCESS', 'Current staff profile required');
+  if (req.headers['x-view-as'] && req.headers['x-view-as'] !== profile.person_id)
+    throw new AppError(403, 'INTAKE_ACTUAL_ACTOR_REQUIRED', 'Actual staff session required');
+  const person = await loadPerson(tx, profile),
+    ctx = { user, profile, person, actor: person, viewingAs: null };
+  req.staffCtx = ctx;
+  return ctx;
 }
-const actor=(ctx:AccessContext)=>({user_id:ctx.user.id,person_id:ctx.person.id});
-const capability=(allowed:boolean,code='INTAKE_PERMISSION_REQUIRED',detail='Current assignment and action required')=>({allowed,reasons:allowed?[]:[{code,detail}]});
-async function programs(tx:RepositoryFactory){
-  const rows=await tx.repo(C.services).find({where:{kind:'tulong'},limit:501});limit(rows.length);
-  const out=[];
-  for(const row of rows){if(row.published_version===null||row.status==='Archived')continue;const def=await liveDefinition(tx,row);if(!def)throw new AppError(503,'INTAKE_CATALOGUE_INCOMPLETE','Published program definition unavailable');out.push({id:row.id,key:row.key,label:def.name,label_source:'current_lookup' as const,catalogue_version:row.published_version});}
+const actor = (ctx: AccessContext) => ({ user_id: ctx.user.id, person_id: ctx.person.id });
+const capability = (allowed: boolean, code = 'INTAKE_PERMISSION_REQUIRED', detail = 'Current assignment and action required') => ({
+  allowed,
+  reasons: allowed ? [] : [{ code, detail }],
+});
+async function programs(tx: RepositoryFactory) {
+  const rows = await tx.repo(C.services).find({ where: { kind: 'tulong' }, limit: 501 });
+  limit(rows.length);
+  const out = [];
+  for (const row of rows) {
+    if (row.published_version === null || row.status === 'Archived') continue;
+    const def = await liveDefinition(tx, row);
+    if (!def) throw new AppError(503, 'INTAKE_CATALOGUE_INCOMPLETE', 'Published program definition unavailable');
+    out.push({
+      id: row.id,
+      key: row.key,
+      label: def.name,
+      label_source: 'current_lookup' as const,
+      catalogue_version: row.published_version,
+    });
+  }
   return out;
 }
-async function programLabel(tx:RepositoryFactory,key:string|null,label:string|null){
-  if(!key)return null;const svc=await tx.repo(C.services).findOne({key,kind:'tulong'}),def=svc&&svc.published_version!==null&&svc.status!=='Archived'?await liveDefinition(tx,svc):null;
-  return {key,label:def?.name??label??key,label_source:def?'current_lookup' as const:'recorded_snapshot' as const};
+async function programLabel(tx: RepositoryFactory, key: string | null, label: string | null) {
+  if (!key) return null;
+  const svc = await tx.repo(C.services).findOne({ key, kind: 'tulong' }),
+    def = svc && svc.published_version !== null && svc.status !== 'Archived' ? await liveDefinition(tx, svc) : null;
+  return { key, label: def?.name ?? label ?? key, label_source: def ? ('current_lookup' as const) : ('recorded_snapshot' as const) };
 }
-async function bindingDto(tx:RepositoryFactory,row:Binding){return {id:row.id,version:row.version,scope:row.program_key?{kind:'program' as const,program:(await programLabel(tx,row.program_key,row.program_label))!}:{kind:'tulong_overall' as const}};}
-async function bindings(tx:RepositoryFactory,person:string){const rows=await tx.repo(C.reliefIntakeAssignments).find({where:{person_id:person,active:true},limit:501});limit(rows.length);return rows;}
-async function owned(req:FastifyRequest,tx:RepositoryFactory,id:string){const signed=await citizen(req,tx),row=await tx.repo(C.reliefIntakes).get(id);if(!row||row.owner_user_id!==signed.user.id||row.owner_account_id!==signed.account.id)throw new AppError(404,'NOT_FOUND','No visible own intake');const who=await owner(req,tx);if(row.family_id!==who.identity.family_id)throw new AppError(404,'NOT_FOUND','No visible own intake');return {...who,row};}
-async function view(req:FastifyRequest,tx:RepositoryFactory,row:Intake,own=true){
-  const history=await tx.repo(C.reliefIntakeHistory).find({where:{intake_id:row.id},limit:501});limit(history.length);history.sort((a,b)=>a.intake_version-b.intake_version);
-  if(history.length!==row.version||history.some((h,i)=>h.intake_version!==i+1))throw new AppError(503,'INTAKE_HISTORY_INCOMPLETE','Intake history requires verification');
-  const p=await programLabel(tx,row.program_key,row.program_label);
-  const manual=(await tx.repo(C.reliefDecisions).findOne({intake_id:row.id}))?.decision??null,op=manual?await tx.repo(C.reliefOperations).findOne({intake_id:row.id}):null;
-  if(manual&&(!op||op.mapping.version!==manual.mapping_version||op.mapping.publication.id!==manual.publication.id))throw new AppError(503,'INTAKE_DECISION_LINEAGE_UNAVAILABLE','The decision and its mapped items cannot be confirmed right now. Try again shortly.');
-  const item=manual?.line&&op?{label:op.mapping.line.item.label,unit_code:manual.line.unit.unit_code,precision:manual.line.unit.precision}:null;
-  const program=p?{key:p.key,label:p.label}:null;
-  const physical=['reserved','released','delivery_recorded','received'].includes(row.stage);
-  const safePhysical=await ownPhysical(tx,{id:row.id,item});
-  return S.OwnIntake.parse({contract:S.OWN,id:row.id,version:row.version,need:row.need,program,stage:row.stage,capabilities:{edit:own&&row.stage==='draft',submit:own&&row.stage==='draft'},item,requested_quantity:null,approved_quantity:manual?.line?.quantity??null,released_quantity:null,received_quantity:null,variance:null,decision:manual?{kind:manual.kind,recorded_at:manual.recorded_at,citizen_reason:manual.citizen_reason}:null,dependency:{status:physical?'needs_verification':'available',reasons:physical?['Verified physical tracking is pending']:[]},history_complete:true,history:history.map(h=>({id:h.id,version:h.intake_version,kind:h.stage,recorded_at:h.recorded_at})),...(safePhysical?.v1??{}),server_time:now(req)});
+async function bindingDto(tx: RepositoryFactory, row: Binding) {
+  return {
+    id: row.id,
+    version: row.version,
+    scope: row.program_key
+      ? { kind: 'program' as const, program: (await programLabel(tx, row.program_key, row.program_label))! }
+      : { kind: 'tulong_overall' as const },
+  };
 }
-export async function ownContext(req:FastifyRequest,tx:RepositoryFactory):Promise<z.infer<typeof S.OwnContext>>{
-  const who=await citizen(req,tx);
-  try{const o=await owner(req,tx),f=await tx.repo(C.families).require(o.identity.family_id),head=await tx.repo(C.individuals).require(f.head_individual_id);return {contract:S.INTAKE,actor:{user_id:who.user.id},availability:'available',family:{id:f.id,label:`${head.first_name} ${head.last_name} family`},can_create:true,reasons:[],server_time:now(req)};}
-  catch(e){if(e instanceof NotFoundError||e instanceof AppError&&['INTAKE_FAMILY_UNAVAILABLE','EVAC_IDENTITY_INCONSISTENT'].includes(e.code))return {contract:S.INTAKE,actor:{user_id:who.user.id},availability:'family_unavailable',family:null,can_create:false,reasons:[{code:'INTAKE_FAMILY_UNAVAILABLE',detail:'Complete or correct your household'}],server_time:now(req)};throw e;}
+async function bindings(tx: RepositoryFactory, person: string) {
+  const rows = await tx.repo(C.reliefIntakeAssignments).find({ where: { person_id: person, active: true }, limit: 501 });
+  limit(rows.length);
+  return rows;
 }
-export async function ownDetail(req:FastifyRequest,tx:RepositoryFactory,id:string){return view(req,tx,(await owned(req,tx,id)).row);}
-export async function ownList(req:FastifyRequest,tx:RepositoryFactory,q:z.infer<typeof S.OwnQuery>):Promise<z.infer<typeof S.OwnList>>{
-  const who=await owner(req,tx),rows=await tx.repo(C.reliefIntakes).find({where:{owner_user_id:who.user.id,owner_account_id:who.account.id,family_id:who.identity.family_id},limit:501});limit(rows.length);
-  const page=pageAfterId(rows,q.cursor,q.limit,bodyHash({user:who.user.id,family:who.identity.fingerprint})+':');return {contract:S.OWN,...page,items:await Promise.all(page.items.map(r=>view(req,tx,r))),complete_page:true,server_time:now(req)};
+async function owned(req: FastifyRequest, tx: RepositoryFactory, id: string) {
+  const signed = await citizen(req, tx),
+    row = await tx.repo(C.reliefIntakes).get(id);
+  if (!row || row.owner_user_id !== signed.user.id || row.owner_account_id !== signed.account.id)
+    throw new AppError(404, 'NOT_FOUND', 'No visible own intake');
+  const who = await owner(req, tx);
+  if (row.family_id !== who.identity.family_id) throw new AppError(404, 'NOT_FOUND', 'No visible own intake');
+  return { ...who, row };
 }
-export async function catalogue(req:FastifyRequest,tx:RepositoryFactory,q:z.infer<typeof S.IntakeQuery>):Promise<z.infer<typeof S.Catalogue>>{const who=await citizen(req,tx),rows=await programs(tx),page=pageAfterId(rows,q.cursor,q.limit,bodyHash({actor:who.user.id,programs:rows})+':');return {contract:S.INTAKE,...page,items:page.items.map(p=>({key:p.key,label:p.label,catalogue_version:p.catalogue_version,choices:[]})),complete_page:true,server_time:now(req)};}
-async function prior(tx:RepositoryFactory,user:string,uuid:string){return tx.repo(C.reliefIntakeCommands).findOne({actor_user_id:user,client_uuid:uuid});}
-async function replay(req:FastifyRequest,tx:RepositoryFactory,user:string,person:string|null,b:{client_uuid:string},namespace:string,kind:string,resource:string){
-  const digest=bodyHash({body_hash:req.intakeBodyHash,path:req.routeOptions.url,resource,person}),old=await prior(tx,user,b.client_uuid);
-  if(await tx.repo(C.reliefPhysicalCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid})||await tx.repo(C.reliefCoverageCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for coverage or a decision. Start again from the page.');
-  if(await tx.repo(C.reliefCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid})||await tx.repo(C.reliefRuleCommands).findOne({actor_user_id:user,client_uuid:b.client_uuid}))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a relief action. Start again from the page.');
-  if(old&&(old.digest!==digest||old.namespace!==namespace||old.kind!==kind))throw new AppError(409,'IDEMPOTENCY_CONFLICT','This request was already used for a different action. Start again from the page.');
-  if(old)markNoChange(req);return {old,digest};
+async function view(req: FastifyRequest, tx: RepositoryFactory, row: Intake, own = true) {
+  const history = await tx.repo(C.reliefIntakeHistory).find({ where: { intake_id: row.id }, limit: 501 });
+  limit(history.length);
+  history.sort((a, b) => a.intake_version - b.intake_version);
+  if (history.length !== row.version || history.some((h, i) => h.intake_version !== i + 1))
+    throw new AppError(503, 'INTAKE_HISTORY_INCOMPLETE', 'Intake history requires verification');
+  const p = await programLabel(tx, row.program_key, row.program_label);
+  const manual = (await tx.repo(C.reliefDecisions).findOne({ intake_id: row.id }))?.decision ?? null,
+    op = manual ? await tx.repo(C.reliefOperations).findOne({ intake_id: row.id }) : null;
+  if (manual && (!op || op.mapping.version !== manual.mapping_version || op.mapping.publication.id !== manual.publication.id))
+    throw new AppError(
+      503,
+      'INTAKE_DECISION_LINEAGE_UNAVAILABLE',
+      'The decision and its mapped items cannot be confirmed right now. Try again shortly.',
+    );
+  const item =
+    manual?.line && op
+      ? { label: op.mapping.line.item.label, unit_code: manual.line.unit.unit_code, precision: manual.line.unit.precision }
+      : null;
+  const program = p ? { key: p.key, label: p.label } : null;
+  const physical = ['reserved', 'released', 'delivery_recorded', 'received'].includes(row.stage);
+  const safePhysical = await ownPhysical(tx, { id: row.id, item });
+  return S.OwnIntake.parse({
+    contract: S.OWN,
+    id: row.id,
+    version: row.version,
+    need: row.need,
+    program,
+    stage: row.stage,
+    capabilities: { edit: own && row.stage === 'draft', submit: own && row.stage === 'draft' },
+    item,
+    requested_quantity: null,
+    approved_quantity: manual?.line?.quantity ?? null,
+    released_quantity: null,
+    received_quantity: null,
+    variance: null,
+    decision: manual ? { kind: manual.kind, recorded_at: manual.recorded_at, citizen_reason: manual.citizen_reason } : null,
+    dependency: {
+      status: physical ? 'needs_verification' : 'available',
+      reasons: physical ? ['Verified physical tracking is pending'] : [],
+    },
+    history_complete: true,
+    history: history.map((h) => ({ id: h.id, version: h.intake_version, kind: h.stage, recorded_at: h.recorded_at })),
+    ...(safePhysical?.v1 ?? {}),
+    server_time: now(req),
+  });
 }
-async function remember(tx:RepositoryFactory,user:string,person:string|null,uuid:string,namespace:string,kind:string,resource:string,digest:string,result:unknown){await tx.repo(C.reliefIntakeCommands).insert({actor_user_id:user,acting_person_id:person,client_uuid:uuid,namespace,kind,resource_id:resource,digest,result});}
-async function history(req:FastifyRequest,tx:RepositoryFactory,row:Intake,user:string,person:string|null){limit(row.version);await tx.repo(C.reliefIntakeHistory).insert({intake_id:row.id,intake_version:row.version,stage:row.stage,recorded_at:now(req),actor_user_id:user,acting_person_id:person});await advancePublicTracking(tx,row.id,row.version-1);}
-export async function writeOwn(req:FastifyRequest,tx:RepositoryFactory,kind:'create'|'edit'|'submit',id:string|null,b:z.infer<typeof S.Create>|z.infer<typeof S.Edit>|z.infer<typeof S.Submit>){
-  const who=id?await owned(req,tx,id):await owner(req,tx),cmd=await replay(req,tx,who.user.id,null,b,S.INTAKE,kind,id??'create');
-  if(cmd.old)return {original:S.IntakeOriginal.parse(cmd.old.result),current:await ownDetail(req,tx,cmd.old.resource_id)};
-  let row:Intake;
-  if(kind==='create'){
-    const body=S.Create.parse(b);let label:string|null=null;
-    if(body.program_key){const p=(await programs(tx)).find(p=>p.key===body.program_key);if(!p)throw new AppError(422,'INTAKE_PROGRAM_UNAVAILABLE','Select a current published program or state your need without one');label=p.label;}
-    if(body.catalogue_choice)throw new AppError(409,'INTAKE_CATALOGUE_CHOICE_UNAVAILABLE','No published relief item choices; state your need without an item');
-    limit(await tx.repo(C.reliefIntakes).count({owner_user_id:who.user.id})+1);
-    row=await tx.repo(C.reliefIntakes).insert({owner_user_id:who.user.id,owner_account_id:who.account.id,family_id:who.identity.family_id,barangay_id:who.identity.barangay_id,need:body.need,program_key:body.program_key,program_label:label,catalogue_choice:body.catalogue_choice,stage:'draft',assessment:null});
-  }else{
-    const current=(await owned(req,tx,id!)).row,body=kind==='edit'?S.Edit.parse(b):S.Submit.parse(b);assertVersion('relief_intake',current,body.expected_version);
-    if(current.stage!=='draft')throw new AppError(409,'INTAKE_NOT_DRAFT','Only own drafts can be edited or submitted');
-    row=await tx.repo(C.reliefIntakes).update(current.id,kind==='edit'?{need:S.Edit.parse(b).need}:{stage:'requested',barangay_id:who.identity.barangay_id},current.version);
+export async function ownContext(req: FastifyRequest, tx: RepositoryFactory): Promise<z.infer<typeof S.OwnContext>> {
+  const who = await citizen(req, tx);
+  try {
+    const o = await owner(req, tx),
+      f = await tx.repo(C.families).require(o.identity.family_id),
+      head = await tx.repo(C.individuals).require(f.head_individual_id);
+    return {
+      contract: S.INTAKE,
+      actor: { user_id: who.user.id },
+      availability: 'available',
+      family: { id: f.id, label: `${displayName(head)} family` },
+      can_create: true,
+      reasons: [],
+      server_time: now(req),
+    };
+  } catch (e) {
+    if (
+      e instanceof NotFoundError ||
+      (e instanceof AppError && ['INTAKE_FAMILY_UNAVAILABLE', 'EVAC_IDENTITY_INCONSISTENT'].includes(e.code))
+    )
+      return {
+        contract: S.INTAKE,
+        actor: { user_id: who.user.id },
+        availability: 'family_unavailable',
+        family: null,
+        can_create: false,
+        reasons: [{ code: 'INTAKE_FAMILY_UNAVAILABLE', detail: 'Complete or correct your household' }],
+        server_time: now(req),
+      };
+    throw e;
   }
-  await history(req,tx,row,who.user.id,null);
-  const original=S.IntakeOriginal.parse({namespace:S.INTAKE,client_uuid:b.client_uuid,attempt_id:b.attempt_id,actor_user_id:who.user.id,kind,intake_id:row.id,intake_version:row.version,recorded_at:now(req)});
-  await remember(tx,who.user.id,null,b.client_uuid,S.INTAKE,kind,row.id,cmd.digest,original);return {original,current:await view(req,tx,row)};
 }
-export async function recoverOwn(req:FastifyRequest,tx:RepositoryFactory,uuid:string){const who=await citizen(req,tx),cmd=await prior(tx,who.user.id,uuid);if(!cmd||cmd.namespace!==S.INTAKE)throw new AppError(404,'INTAKE_COMMAND_UNRESOLVED','Your earlier request has no result yet. Keep the page open and check again shortly; do not send it again.');return {original:S.IntakeOriginal.parse(cmd.result),current:await ownDetail(req,tx,cmd.resource_id)};}
+export async function ownDetail(req: FastifyRequest, tx: RepositoryFactory, id: string) {
+  return view(req, tx, (await owned(req, tx, id)).row);
+}
+export async function ownList(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  q: z.infer<typeof S.OwnQuery>,
+): Promise<z.infer<typeof S.OwnList>> {
+  const who = await owner(req, tx),
+    rows = await tx
+      .repo(C.reliefIntakes)
+      .find({ where: { owner_user_id: who.user.id, owner_account_id: who.account.id, family_id: who.identity.family_id }, limit: 501 });
+  limit(rows.length);
+  const page = pageAfterId(rows, q.cursor, q.limit, bodyHash({ user: who.user.id, family: who.identity.fingerprint }) + ':');
+  return {
+    contract: S.OWN,
+    ...page,
+    items: await Promise.all(page.items.map((r) => view(req, tx, r))),
+    complete_page: true,
+    server_time: now(req),
+  };
+}
+export async function catalogue(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  q: z.infer<typeof S.IntakeQuery>,
+): Promise<z.infer<typeof S.Catalogue>> {
+  const who = await citizen(req, tx),
+    rows = await programs(tx),
+    page = pageAfterId(rows, q.cursor, q.limit, bodyHash({ actor: who.user.id, programs: rows }) + ':');
+  return {
+    contract: S.INTAKE,
+    ...page,
+    items: page.items.map((p) => ({ key: p.key, label: p.label, catalogue_version: p.catalogue_version, choices: [] })),
+    complete_page: true,
+    server_time: now(req),
+  };
+}
+async function prior(tx: RepositoryFactory, user: string, uuid: string) {
+  return tx.repo(C.reliefIntakeCommands).findOne({ actor_user_id: user, client_uuid: uuid });
+}
+async function replay(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  user: string,
+  person: string | null,
+  b: { client_uuid: string },
+  namespace: string,
+  kind: string,
+  resource: string,
+) {
+  const digest = bodyHash({ body_hash: req.intakeBodyHash, path: req.routeOptions.url, resource, person }),
+    old = await prior(tx, user, b.client_uuid);
+  if (
+    (await tx.repo(C.reliefPhysicalCommands).findOne({ actor_user_id: user, client_uuid: b.client_uuid })) ||
+    (await tx.repo(C.reliefCoverageCommands).findOne({ actor_user_id: user, client_uuid: b.client_uuid }))
+  )
+    throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request was already used for coverage or a decision. Start again from the page.');
+  if (
+    (await tx.repo(C.reliefCommands).findOne({ actor_user_id: user, client_uuid: b.client_uuid })) ||
+    (await tx.repo(C.reliefRuleCommands).findOne({ actor_user_id: user, client_uuid: b.client_uuid }))
+  )
+    throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request was already used for a relief action. Start again from the page.');
+  if (old && (old.digest !== digest || old.namespace !== namespace || old.kind !== kind))
+    throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request was already used for a different action. Start again from the page.');
+  if (old) markNoChange(req);
+  return { old, digest };
+}
+async function remember(
+  tx: RepositoryFactory,
+  user: string,
+  person: string | null,
+  uuid: string,
+  namespace: string,
+  kind: string,
+  resource: string,
+  digest: string,
+  result: unknown,
+) {
+  await tx
+    .repo(C.reliefIntakeCommands)
+    .insert({ actor_user_id: user, acting_person_id: person, client_uuid: uuid, namespace, kind, resource_id: resource, digest, result });
+}
+async function history(req: FastifyRequest, tx: RepositoryFactory, row: Intake, user: string, person: string | null) {
+  limit(row.version);
+  await tx.repo(C.reliefIntakeHistory).insert({
+    intake_id: row.id,
+    intake_version: row.version,
+    stage: row.stage,
+    recorded_at: now(req),
+    actor_user_id: user,
+    acting_person_id: person,
+  });
+  await advancePublicTracking(tx, row.id, row.version - 1);
+}
+export async function writeOwn(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  kind: 'create' | 'edit' | 'submit',
+  id: string | null,
+  b: z.infer<typeof S.Create> | z.infer<typeof S.Edit> | z.infer<typeof S.Submit>,
+) {
+  const who = id ? await owned(req, tx, id) : await owner(req, tx),
+    cmd = await replay(req, tx, who.user.id, null, b, S.INTAKE, kind, id ?? 'create');
+  if (cmd.old) return { original: S.IntakeOriginal.parse(cmd.old.result), current: await ownDetail(req, tx, cmd.old.resource_id) };
+  let row: Intake;
+  if (kind === 'create') {
+    const body = S.Create.parse(b);
+    let label: string | null = null;
+    if (body.program_key) {
+      const p = (await programs(tx)).find((p) => p.key === body.program_key);
+      if (!p) throw new AppError(422, 'INTAKE_PROGRAM_UNAVAILABLE', 'Select a current published program or state your need without one');
+      label = p.label;
+    }
+    if (body.catalogue_choice)
+      throw new AppError(409, 'INTAKE_CATALOGUE_CHOICE_UNAVAILABLE', 'No published relief item choices; state your need without an item');
+    limit((await tx.repo(C.reliefIntakes).count({ owner_user_id: who.user.id })) + 1);
+    row = await tx.repo(C.reliefIntakes).insert({
+      owner_user_id: who.user.id,
+      owner_account_id: who.account.id,
+      family_id: who.identity.family_id,
+      barangay_id: who.identity.barangay_id,
+      need: body.need,
+      program_key: body.program_key,
+      program_label: label,
+      catalogue_choice: body.catalogue_choice,
+      stage: 'draft',
+      assessment: null,
+    });
+  } else {
+    const current = (await owned(req, tx, id!)).row,
+      body = kind === 'edit' ? S.Edit.parse(b) : S.Submit.parse(b);
+    assertVersion('relief_intake', current, body.expected_version);
+    if (current.stage !== 'draft') throw new AppError(409, 'INTAKE_NOT_DRAFT', 'Only own drafts can be edited or submitted');
+    row = await tx
+      .repo(C.reliefIntakes)
+      .update(
+        current.id,
+        kind === 'edit' ? { need: S.Edit.parse(b).need } : { stage: 'requested', barangay_id: who.identity.barangay_id },
+        current.version,
+      );
+  }
+  await history(req, tx, row, who.user.id, null);
+  const original = S.IntakeOriginal.parse({
+    namespace: S.INTAKE,
+    client_uuid: b.client_uuid,
+    attempt_id: b.attempt_id,
+    actor_user_id: who.user.id,
+    kind,
+    intake_id: row.id,
+    intake_version: row.version,
+    recorded_at: now(req),
+  });
+  await remember(tx, who.user.id, null, b.client_uuid, S.INTAKE, kind, row.id, cmd.digest, original);
+  return { original, current: await view(req, tx, row) };
+}
+export async function recoverOwn(req: FastifyRequest, tx: RepositoryFactory, uuid: string) {
+  const who = await citizen(req, tx),
+    cmd = await prior(tx, who.user.id, uuid);
+  if (!cmd || cmd.namespace !== S.INTAKE)
+    throw new AppError(
+      404,
+      'INTAKE_COMMAND_UNRESOLVED',
+      'Your earlier request has no result yet. Keep the page open and check again shortly; do not send it again.',
+    );
+  return { original: S.IntakeOriginal.parse(cmd.result), current: await ownDetail(req, tx, cmd.resource_id) };
+}
 
-const reliefView=(ctx:AccessContext)=>canOpenSub(ctx.person,'sakuna','relief-and-logistics')&&can(ctx.person,'sakuna','Relief & logistics','View');
-export async function staffContext(req:FastifyRequest,tx:RepositoryFactory):Promise<z.infer<typeof S.StaffContext>>{const ctx=await staff(req,tx),rows=await bindings(tx,ctx.person.id),allowed=reliefView(ctx)&&rows.length>0;return {contract:S.ASSESS,actor:actor(ctx),assignments:await Promise.all(rows.map(r=>bindingDto(tx,r))),capabilities:{view_queue:capability(allowed),start_assessment:capability(allowed&&can(ctx.person,'sakuna','Relief & logistics','Approve relief'))},server_time:now(req)};}
-async function scoped(req:FastifyRequest,tx:RepositoryFactory,id:string,approve=false){
-  const ctx=await staff(req,tx);assertSub(ctx.person,'sakuna','Relief & logistics');assertCan(ctx.person,'sakuna','Relief & logistics','View');if(approve)assertCan(ctx.person,'sakuna','Relief & logistics','Approve relief');
-  const row=await tx.repo(C.reliefIntakes).get(id);if(!row||row.stage==='draft')throw new AppError(404,'NOT_FOUND','No visible submitted intake');
-  const binding=(await bindings(tx,ctx.person.id)).find(a=>a.program_key===null||row.program_key!==null&&a.program_key===row.program_key);
-  if(!binding)throw new AppError(403,'INTAKE_ASSIGNMENT_REQUIRED','Current program or overall Tulong assignment required');
-  const identity=await canonicalFamily(tx,row.family_id);
-  if(identity.owner_user_id!==row.owner_user_id||identity.owner_account_id!==row.owner_account_id)throw new AppError(409,'INTAKE_FAMILY_CHANGED',"The intake's owner needs to be checked first. Reload the intake.");
-  assertInScope(ctx.person,'sakuna',(await tx.repo(C.barangays).require(identity.barangay_id)).name);
-  const f=await tx.repo(C.families).require(row.family_id),head=await tx.repo(C.individuals).require(f.head_individual_id),members=await tx.repo(C.familyMembers).find({where:{family_id:f.id},limit:501});limit(members.length);
-  const family={family_id:f.id,family_name:`${head.first_name} ${head.last_name} family`,members:[{member_id:head.id,name:`${head.first_name} ${head.last_name}`,is_head:true},...members.map(m=>({member_id:m.id,name:m.full_name,is_head:false}))]};
-  return {ctx,row,binding,value:S.StaffDetail.parse({contract:S.ASSESS,actor:actor(ctx),intake:await view(req,tx,row,false),family,program:await programLabel(tx,row.program_key,row.program_label),applicable_assignment:await bindingDto(tx,binding),assessment:row.assessment,capabilities:{start_assessment:capability(row.stage==='requested'&&can(ctx.person,'sakuna','Relief & logistics','Approve relief'),'INTAKE_START_UNAVAILABLE','Requested stage and current Approve relief action required')},rules_evaluated:false,stock_effect:'none',server_time:now(req)})};
+const reliefView = (ctx: AccessContext) =>
+  canOpenSub(ctx.person, 'sakuna', 'relief-and-logistics') && can(ctx.person, 'sakuna', 'Relief & logistics', 'View');
+export async function staffContext(req: FastifyRequest, tx: RepositoryFactory): Promise<z.infer<typeof S.StaffContext>> {
+  const ctx = await staff(req, tx),
+    rows = await bindings(tx, ctx.person.id),
+    allowed = reliefView(ctx) && rows.length > 0;
+  return {
+    contract: S.ASSESS,
+    actor: actor(ctx),
+    assignments: await Promise.all(rows.map((r) => bindingDto(tx, r))),
+    capabilities: {
+      view_queue: capability(allowed),
+      start_assessment: capability(allowed && can(ctx.person, 'sakuna', 'Relief & logistics', 'Approve relief')),
+    },
+    server_time: now(req),
+  };
 }
-export async function staffDetail(req:FastifyRequest,tx:RepositoryFactory,id:string){return (await scoped(req,tx,id)).value;}
-export async function queue(req:FastifyRequest,tx:RepositoryFactory,q:z.infer<typeof S.QueueQuery>):Promise<z.infer<typeof S.StaffQueue>>{
-  const ctx=await staff(req,tx);assertSub(ctx.person,'sakuna','Relief & logistics');assertCan(ctx.person,'sakuna','Relief & logistics','View');const assignments=await bindings(tx,ctx.person.id);
-  if(!assignments.length)throw new AppError(403,'INTAKE_ASSIGNMENT_REQUIRED','Current assignment required');
-  const overall=assignments.some(a=>a.program_key===null),keys=assignments.flatMap(a=>a.program_key?[a.program_key]:[]);
-  if(q.unassigned_only&&!overall||q.program_key&&!overall&&!keys.includes(q.program_key))throw new AppError(403,'INTAKE_ASSIGNMENT_REQUIRED','Filter outside current assignments');
-  const rows=await tx.repo(C.reliefIntakes).find({in:{stage:q.stage?[q.stage]:['requested','under_review'],...(!overall?{program_key:keys}:{})},...(q.program_key?{where:{program_key:q.program_key}}:q.unassigned_only?{where:{program_key:null}}:{}),limit:501});limit(rows.length);
-  const result=[];for(const row of rows){let d;try{d=(await scoped(req,tx,row.id)).value;}catch(e){if(e instanceof AppError&&e.statusCode===403)continue;throw e;}if(q.q&&![d.family.family_name,row.id,row.need].some(x=>x.toLowerCase().includes(q.q!.trim().toLowerCase())))continue;result.push({id:row.id,value:d});}
-  const {cursor,...filters}=q;void cursor;const page=pageAfterId(result,q.cursor,q.limit,bodyHash({actor:actor(ctx),person:ctx.person,assignments,filters})+':');
-  return {contract:S.ASSESS,actor:actor(ctx),...page,items:page.items.map(r=>r.value),complete_page:true,server_time:now(req)};
+async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, approve = false) {
+  const ctx = await staff(req, tx);
+  assertSub(ctx.person, 'sakuna', 'Relief & logistics');
+  assertCan(ctx.person, 'sakuna', 'Relief & logistics', 'View');
+  if (approve) assertCan(ctx.person, 'sakuna', 'Relief & logistics', 'Approve relief');
+  const row = await tx.repo(C.reliefIntakes).get(id);
+  if (!row || row.stage === 'draft') throw new AppError(404, 'NOT_FOUND', 'No visible submitted intake');
+  const binding = (await bindings(tx, ctx.person.id)).find(
+    (a) => a.program_key === null || (row.program_key !== null && a.program_key === row.program_key),
+  );
+  if (!binding) throw new AppError(403, 'INTAKE_ASSIGNMENT_REQUIRED', 'Current program or overall Tulong assignment required');
+  const identity = await canonicalFamily(tx, row.family_id);
+  if (identity.owner_user_id !== row.owner_user_id || identity.owner_account_id !== row.owner_account_id)
+    throw new AppError(409, 'INTAKE_FAMILY_CHANGED', "The intake's owner needs to be checked first. Reload the intake.");
+  assertInScope(ctx.person, 'sakuna', (await tx.repo(C.barangays).require(identity.barangay_id)).name);
+  const f = await tx.repo(C.families).require(row.family_id),
+    head = await tx.repo(C.individuals).require(f.head_individual_id),
+    members = await tx.repo(C.familyMembers).find({ where: { family_id: f.id }, limit: 501 });
+  limit(members.length);
+  const family = {
+    family_id: f.id,
+    family_name: `${displayName(head)} family`,
+    members: [
+      { member_id: head.id, name: displayName(head), is_head: true },
+      ...members.map((m) => ({ member_id: m.id, name: m.full_name, is_head: false })),
+    ],
+  };
+  return {
+    ctx,
+    row,
+    binding,
+    value: S.StaffDetail.parse({
+      contract: S.ASSESS,
+      actor: actor(ctx),
+      intake: await view(req, tx, row, false),
+      family,
+      program: await programLabel(tx, row.program_key, row.program_label),
+      applicable_assignment: await bindingDto(tx, binding),
+      assessment: row.assessment,
+      capabilities: {
+        start_assessment: capability(
+          row.stage === 'requested' && can(ctx.person, 'sakuna', 'Relief & logistics', 'Approve relief'),
+          'INTAKE_START_UNAVAILABLE',
+          'Requested stage and current Approve relief action required',
+        ),
+      },
+      rules_evaluated: false,
+      stock_effect: 'none',
+      server_time: now(req),
+    }),
+  };
 }
-export async function start(req:FastifyRequest,tx:RepositoryFactory,id:string,b:z.infer<typeof S.Start>){
-  const d=await scoped(req,tx,id,true),cmd=await replay(req,tx,d.ctx.user.id,d.ctx.person.id,b,S.ASSESS,'start_assessment',id);
-  if(cmd.old)return {original:S.AssessmentOriginal.parse(cmd.old.result),current:d.value};assertVersion('relief_intake',d.row,b.expected_version);
-  if(d.row.stage!=='requested')throw new AppError(409,'INTAKE_NOT_REQUESTED','Assessment can start only once on a submitted request');
-  const assessment={started_at:now(req),actor_user_id:d.ctx.user.id,acting_person_id:d.ctx.person.id,assignment_id:d.binding.id,assignment_version:d.binding.version};
-  const row=await tx.repo(C.reliefIntakes).update(id,{stage:'under_review',assessment},d.row.version);await history(req,tx,row,d.ctx.user.id,d.ctx.person.id);
-  const original=S.AssessmentOriginal.parse({namespace:S.ASSESS,client_uuid:b.client_uuid,attempt_id:b.attempt_id,kind:'start_assessment',actor_user_id:d.ctx.user.id,acting_person_id:d.ctx.person.id,intake_id:id,before_version:d.row.version,intake_version:row.version,program_key:row.program_key,assignment_id:d.binding.id,assignment_version:d.binding.version,stage:'under_review',rule_revision:null,stock_effect:'none',recorded_at:now(req)});
-  await remember(tx,d.ctx.user.id,d.ctx.person.id,b.client_uuid,S.ASSESS,'start_assessment',id,cmd.digest,original);await appendAudit(tx,req,{action:'relief_intake.start_assessment',entity:'relief_intake',entity_id:id,after:original});return {original,current:await staffDetail(req,tx,id)};
+export async function staffDetail(req: FastifyRequest, tx: RepositoryFactory, id: string) {
+  return (await scoped(req, tx, id)).value;
 }
-export async function recoverAssessment(req:FastifyRequest,tx:RepositoryFactory,uuid:string){const ctx=await staff(req,tx),cmd=await prior(tx,ctx.user.id,uuid);if(!cmd||cmd.namespace!==S.ASSESS||cmd.acting_person_id!==ctx.person.id)throw new AppError(404,'ASSESSMENT_COMMAND_UNRESOLVED','Your earlier request has no result yet. Keep the page open and check again shortly; do not send it again.');return {original:S.AssessmentOriginal.parse(cmd.result),current:(await scoped(req,tx,cmd.resource_id,true)).value};}
+export async function queue(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  q: z.infer<typeof S.QueueQuery>,
+): Promise<z.infer<typeof S.StaffQueue>> {
+  const ctx = await staff(req, tx);
+  assertSub(ctx.person, 'sakuna', 'Relief & logistics');
+  assertCan(ctx.person, 'sakuna', 'Relief & logistics', 'View');
+  const assignments = await bindings(tx, ctx.person.id);
+  if (!assignments.length) throw new AppError(403, 'INTAKE_ASSIGNMENT_REQUIRED', 'Current assignment required');
+  const overall = assignments.some((a) => a.program_key === null),
+    keys = assignments.flatMap((a) => (a.program_key ? [a.program_key] : []));
+  if ((q.unassigned_only && !overall) || (q.program_key && !overall && !keys.includes(q.program_key)))
+    throw new AppError(403, 'INTAKE_ASSIGNMENT_REQUIRED', 'Filter outside current assignments');
+  const rows = await tx.repo(C.reliefIntakes).find({
+    in: { stage: q.stage ? [q.stage] : ['requested', 'under_review'], ...(!overall ? { program_key: keys } : {}) },
+    ...(q.program_key ? { where: { program_key: q.program_key } } : q.unassigned_only ? { where: { program_key: null } } : {}),
+    limit: 501,
+  });
+  limit(rows.length);
+  const result = [];
+  for (const row of rows) {
+    let d;
+    try {
+      d = (await scoped(req, tx, row.id)).value;
+    } catch (e) {
+      if (e instanceof AppError && e.statusCode === 403) continue;
+      throw e;
+    }
+    if (q.q && ![d.family.family_name, row.id, row.need].some((x) => x.toLowerCase().includes(q.q!.trim().toLowerCase()))) continue;
+    result.push({ id: row.id, value: d });
+  }
+  const { cursor, ...filters } = q;
+  void cursor;
+  const page = pageAfterId(result, q.cursor, q.limit, bodyHash({ actor: actor(ctx), person: ctx.person, assignments, filters }) + ':');
+  return {
+    contract: S.ASSESS,
+    actor: actor(ctx),
+    ...page,
+    items: page.items.map((r) => r.value),
+    complete_page: true,
+    server_time: now(req),
+  };
+}
+export async function start(req: FastifyRequest, tx: RepositoryFactory, id: string, b: z.infer<typeof S.Start>) {
+  const d = await scoped(req, tx, id, true),
+    cmd = await replay(req, tx, d.ctx.user.id, d.ctx.person.id, b, S.ASSESS, 'start_assessment', id);
+  if (cmd.old) return { original: S.AssessmentOriginal.parse(cmd.old.result), current: d.value };
+  assertVersion('relief_intake', d.row, b.expected_version);
+  if (d.row.stage !== 'requested') throw new AppError(409, 'INTAKE_NOT_REQUESTED', 'Assessment can start only once on a submitted request');
+  const assessment = {
+    started_at: now(req),
+    actor_user_id: d.ctx.user.id,
+    acting_person_id: d.ctx.person.id,
+    assignment_id: d.binding.id,
+    assignment_version: d.binding.version,
+  };
+  const row = await tx.repo(C.reliefIntakes).update(id, { stage: 'under_review', assessment }, d.row.version);
+  await history(req, tx, row, d.ctx.user.id, d.ctx.person.id);
+  const original = S.AssessmentOriginal.parse({
+    namespace: S.ASSESS,
+    client_uuid: b.client_uuid,
+    attempt_id: b.attempt_id,
+    kind: 'start_assessment',
+    actor_user_id: d.ctx.user.id,
+    acting_person_id: d.ctx.person.id,
+    intake_id: id,
+    before_version: d.row.version,
+    intake_version: row.version,
+    program_key: row.program_key,
+    assignment_id: d.binding.id,
+    assignment_version: d.binding.version,
+    stage: 'under_review',
+    rule_revision: null,
+    stock_effect: 'none',
+    recorded_at: now(req),
+  });
+  await remember(tx, d.ctx.user.id, d.ctx.person.id, b.client_uuid, S.ASSESS, 'start_assessment', id, cmd.digest, original);
+  await appendAudit(tx, req, { action: 'relief_intake.start_assessment', entity: 'relief_intake', entity_id: id, after: original });
+  return { original, current: await staffDetail(req, tx, id) };
+}
+export async function recoverAssessment(req: FastifyRequest, tx: RepositoryFactory, uuid: string) {
+  const ctx = await staff(req, tx),
+    cmd = await prior(tx, ctx.user.id, uuid);
+  if (!cmd || cmd.namespace !== S.ASSESS || cmd.acting_person_id !== ctx.person.id)
+    throw new AppError(
+      404,
+      'ASSESSMENT_COMMAND_UNRESOLVED',
+      'Your earlier request has no result yet. Keep the page open and check again shortly; do not send it again.',
+    );
+  return { original: S.AssessmentOriginal.parse(cmd.result), current: (await scoped(req, tx, cmd.resource_id, true)).value };
+}
 
-async function control(req:FastifyRequest,tx:RepositoryFactory,person:string){
-  const ctx=await staff(req,tx);assertSub(ctx.person,'access','Admin users');assertSub(ctx.person,'access','Permissions');const target=await findTarget(tx,person);if(target.profile.person_id!==person)throw new AppError(404,'NOT_FOUND','Choose the person from the list.');
-  let editable=true;try{assertEditable(ctx,target);}catch(e){if(!(e instanceof AppError&&e.statusCode===403))throw e;editable=false;}
-  const rows=await tx.repo(C.reliefIntakeAssignments).find({where:{person_id:person},limit:501});limit(rows.length);
-  return {ctx,target,value:S.AssignmentControl.parse({contract:S.ASSIGN,actor:actor(ctx),target:{user_id:target.user.id,person_id:person,label:target.profile.display_name,active:!target.user.disabled_at},capabilities:{grant:capability(editable&&!target.user.disabled_at&&can(ctx.person,'access','Permissions','Grant')),revoke:capability(editable&&can(ctx.person,'access','Permissions','Revoke'))},assignments:await Promise.all(rows.map(async r=>({...await bindingDto(tx,r),person_id:person,active:r.active,recorded_at:r.recorded_at}))),programs:(await programs(tx)).map(({key,label,label_source})=>({key,label,label_source})),server_time:now(req)})};
+async function control(req: FastifyRequest, tx: RepositoryFactory, person: string) {
+  const ctx = await staff(req, tx);
+  assertSub(ctx.person, 'access', 'Admin users');
+  assertSub(ctx.person, 'access', 'Permissions');
+  const target = await findTarget(tx, person);
+  if (target.profile.person_id !== person) throw new AppError(404, 'NOT_FOUND', 'Choose the person from the list.');
+  let editable = true;
+  try {
+    assertEditable(ctx, target);
+  } catch (e) {
+    if (!(e instanceof AppError && e.statusCode === 403)) throw e;
+    editable = false;
+  }
+  const rows = await tx.repo(C.reliefIntakeAssignments).find({ where: { person_id: person }, limit: 501 });
+  limit(rows.length);
+  return {
+    ctx,
+    target,
+    value: S.AssignmentControl.parse({
+      contract: S.ASSIGN,
+      actor: actor(ctx),
+      target: { user_id: target.user.id, person_id: person, label: target.profile.display_name, active: !target.user.disabled_at },
+      capabilities: {
+        grant: capability(editable && !target.user.disabled_at && can(ctx.person, 'access', 'Permissions', 'Grant')),
+        revoke: capability(editable && can(ctx.person, 'access', 'Permissions', 'Revoke')),
+      },
+      assignments: await Promise.all(
+        rows.map(async (r) => ({ ...(await bindingDto(tx, r)), person_id: person, active: r.active, recorded_at: r.recorded_at })),
+      ),
+      programs: (await programs(tx)).map(({ key, label, label_source }) => ({ key, label, label_source })),
+      server_time: now(req),
+    }),
+  };
 }
-export async function assignmentControl(req:FastifyRequest,tx:RepositoryFactory,person:string){return (await control(req,tx,person)).value;}
-export async function assign(req:FastifyRequest,tx:RepositoryFactory,person:string,b:z.infer<typeof S.AssignBody>){
-  const d=await control(req,tx,person);assertEditable(d.ctx,d.target);assertCan(d.ctx.person,'access','Permissions',b.active?'Grant':'Revoke');
-  const cmd=await replay(req,tx,d.ctx.user.id,d.ctx.person.id,b,S.ASSIGN,b.active?'assign':'revoke',person);
-  if(cmd.old)return {original:S.AssignmentOriginal.parse(cmd.old.result),current:d.value};
-  if(b.active&&d.target.user.disabled_at)throw new AppError(409,'ASSIGNMENT_TARGET_DISABLED','Disabled staff cannot gain activation');
-  const key=b.scope.kind==='program'?b.scope.program_key:null,scope_key=key===null?'overall':'program:'+key;
-  const previous=await tx.repo(C.reliefIntakeAssignments).findOne({person_id:person,scope_key});
-  if(previous)assertVersion('relief_intake_assignment',previous,b.expected_version);else if(b.expected_version!==0||!b.active)throw new AppError(409,'ASSIGNMENT_VERSION_CONFLICT','Only active version zero creates a new assignment');
-  const p=key?(await programs(tx)).find(p=>p.key===key):null;if(key&&b.active&&!p)throw new AppError(422,'ASSIGNMENT_PROGRAM_UNAVAILABLE','Current published program required');
-  const data={person_id:person,scope_key,program_key:key,program_label:p?.label??previous?.program_label??null,active:b.active,recorded_at:now(req)};
-  const row=previous?await tx.repo(C.reliefIntakeAssignments).update(previous.id,data,previous.version):await tx.repo(C.reliefIntakeAssignments).insert(data);
-  const record={...await bindingDto(tx,row),person_id:person,active:row.active,recorded_at:row.recorded_at};
-  const original=S.AssignmentOriginal.parse({namespace:S.ASSIGN,client_uuid:b.client_uuid,attempt_id:b.attempt_id,kind:b.active?'assign':'revoke',actor_user_id:d.ctx.user.id,acting_person_id:d.ctx.person.id,target_person_id:person,before_version:previous?.version??0,assignment:record,recorded_at:now(req)});
-  await tx.repo(C.reliefIntakeAssignmentHistory).insert({assignment_id:row.id,assignment_version:row.version,actor_user_id:d.ctx.user.id,acting_person_id:d.ctx.person.id,snapshot:data});
-  await remember(tx,d.ctx.user.id,d.ctx.person.id,b.client_uuid,S.ASSIGN,original.kind,person,cmd.digest,original);await appendAudit(tx,req,{action:'relief_intake.'+original.kind,entity:'relief_intake_assignment',entity_id:row.id,after:original});return {original,current:await assignmentControl(req,tx,person)};
+export async function assignmentControl(req: FastifyRequest, tx: RepositoryFactory, person: string) {
+  return (await control(req, tx, person)).value;
 }
-export async function recoverAssignment(req:FastifyRequest,tx:RepositoryFactory,uuid:string){const ctx=await staff(req,tx),cmd=await prior(tx,ctx.user.id,uuid);if(!cmd||cmd.namespace!==S.ASSIGN||cmd.acting_person_id!==ctx.person.id)throw new AppError(404,'ASSIGNMENT_COMMAND_UNRESOLVED','Your earlier request has no result yet. Keep the page open and check again shortly; do not send it again.');const original=S.AssignmentOriginal.parse(cmd.result),d=await control(req,tx,cmd.resource_id);assertEditable(ctx,d.target);assertCan(ctx.person,'access','Permissions',original.kind==='assign'?'Grant':'Revoke');return {original,current:d.value};}
+export async function assign(req: FastifyRequest, tx: RepositoryFactory, person: string, b: z.infer<typeof S.AssignBody>) {
+  const d = await control(req, tx, person);
+  assertEditable(d.ctx, d.target);
+  assertCan(d.ctx.person, 'access', 'Permissions', b.active ? 'Grant' : 'Revoke');
+  const cmd = await replay(req, tx, d.ctx.user.id, d.ctx.person.id, b, S.ASSIGN, b.active ? 'assign' : 'revoke', person);
+  if (cmd.old) return { original: S.AssignmentOriginal.parse(cmd.old.result), current: d.value };
+  if (b.active && d.target.user.disabled_at) throw new AppError(409, 'ASSIGNMENT_TARGET_DISABLED', 'Disabled staff cannot gain activation');
+  const key = b.scope.kind === 'program' ? b.scope.program_key : null,
+    scope_key = key === null ? 'overall' : 'program:' + key;
+  const previous = await tx.repo(C.reliefIntakeAssignments).findOne({ person_id: person, scope_key });
+  if (previous) assertVersion('relief_intake_assignment', previous, b.expected_version);
+  else if (b.expected_version !== 0 || !b.active)
+    throw new AppError(409, 'ASSIGNMENT_VERSION_CONFLICT', 'Only active version zero creates a new assignment');
+  const p = key ? (await programs(tx)).find((p) => p.key === key) : null;
+  if (key && b.active && !p) throw new AppError(422, 'ASSIGNMENT_PROGRAM_UNAVAILABLE', 'Current published program required');
+  const data = {
+    person_id: person,
+    scope_key,
+    program_key: key,
+    program_label: p?.label ?? previous?.program_label ?? null,
+    active: b.active,
+    recorded_at: now(req),
+  };
+  const row = previous
+    ? await tx.repo(C.reliefIntakeAssignments).update(previous.id, data, previous.version)
+    : await tx.repo(C.reliefIntakeAssignments).insert(data);
+  const record = { ...(await bindingDto(tx, row)), person_id: person, active: row.active, recorded_at: row.recorded_at };
+  const original = S.AssignmentOriginal.parse({
+    namespace: S.ASSIGN,
+    client_uuid: b.client_uuid,
+    attempt_id: b.attempt_id,
+    kind: b.active ? 'assign' : 'revoke',
+    actor_user_id: d.ctx.user.id,
+    acting_person_id: d.ctx.person.id,
+    target_person_id: person,
+    before_version: previous?.version ?? 0,
+    assignment: record,
+    recorded_at: now(req),
+  });
+  await tx.repo(C.reliefIntakeAssignmentHistory).insert({
+    assignment_id: row.id,
+    assignment_version: row.version,
+    actor_user_id: d.ctx.user.id,
+    acting_person_id: d.ctx.person.id,
+    snapshot: data,
+  });
+  await remember(tx, d.ctx.user.id, d.ctx.person.id, b.client_uuid, S.ASSIGN, original.kind, person, cmd.digest, original);
+  await appendAudit(tx, req, {
+    action: 'relief_intake.' + original.kind,
+    entity: 'relief_intake_assignment',
+    entity_id: row.id,
+    after: original,
+  });
+  // Staff notices (owner, 27 Nov 2026): the person whose intake assignment someone else changed hears about it.
+  await noticeAccessChanged(tx, {
+    user_id: d.target.user.id,
+    by: { user_id: d.ctx.user.id, role: d.ctx.actor.role },
+    what: `Relief intake (${row.program_label ?? 'all programs'}): ${row.active ? 'assigned to you' : 'taken away'}.`,
+    key: `relief-intake:${row.id}:${row.version}`,
+  });
+  return { original, current: await assignmentControl(req, tx, person) };
+}
+export async function recoverAssignment(req: FastifyRequest, tx: RepositoryFactory, uuid: string) {
+  const ctx = await staff(req, tx),
+    cmd = await prior(tx, ctx.user.id, uuid);
+  if (!cmd || cmd.namespace !== S.ASSIGN || cmd.acting_person_id !== ctx.person.id)
+    throw new AppError(
+      404,
+      'ASSIGNMENT_COMMAND_UNRESOLVED',
+      'Your earlier request has no result yet. Keep the page open and check again shortly; do not send it again.',
+    );
+  const original = S.AssignmentOriginal.parse(cmd.result),
+    d = await control(req, tx, cmd.resource_id);
+  assertEditable(ctx, d.target);
+  assertCan(ctx.person, 'access', 'Permissions', original.kind === 'assign' ? 'Grant' : 'Revoke');
+  return { original, current: d.value };
+}

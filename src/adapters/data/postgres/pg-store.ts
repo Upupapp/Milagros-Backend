@@ -6,6 +6,7 @@ import {
   InvalidCursorError,
   InvalidValueError,
   NotFoundError,
+  ReadOnlyUnitError,
   UniqueViolationError,
   VersionConflictError,
   type CollectionSpec,
@@ -22,6 +23,7 @@ import {
 } from '../../../ports/repository.ts';
 import { checkout } from './checkout.ts';
 import { collectionDdl, IDENT, lit, MIGRATIONS_TABLE, schemaLockKey, SYSTEM, WRITE_LOCK } from './ddl.ts';
+import { buildWhere, keyLookupFields } from './where.ts';
 import { migrate, migrationStatus, MigrationError } from './migrations.ts';
 
 /**
@@ -51,6 +53,13 @@ import { migrate, migrationStatus, MigrationError } from './migrations.ts';
  * holder into an error instead of a hang. Reads outside a unit of work never wait for the lock. Each write inside a
  * unit runs in a savepoint, so a rejected write (a duplicate, a version conflict) leaves the unit usable, as in the
  * other adapters.
+ *
+ * Read units (`store.read`, round 2 item 7, 23 Nov 2026) are `READ ONLY` transactions at `REPEATABLE READ`: every
+ * statement in one sees the same snapshot (taken at its first statement), which is a state between two write units
+ * because every write unit holds the schema's lock until it commits. They take no advisory lock, so a page that only
+ * reads never queues behind a long write unit, and a writer never waits for readers (a read takes only ACCESS SHARE
+ * table locks, which conflict with nothing a unit of work does). A write inside one is refused before it reaches the
+ * database (ReadOnlyUnitError), and Postgres would refuse it too (SQLSTATE 25006).
  */
 
 const MAX_LIMIT = 500;
@@ -66,6 +75,8 @@ interface Tx {
   savepoints: number;
   /** Set once COMMIT or ROLLBACK is under way: a straggling statement must not run on a released connection. */
   ended: boolean;
+  /** A read unit (`store.read`): no write lock, a READ ONLY snapshot, and every write refused. */
+  readOnly: boolean;
 }
 
 export type MigrationMode = 'off' | 'check' | 'apply';
@@ -148,9 +159,12 @@ export class PgStore implements DataStore {
     const status = await migrationStatus(this.pool, this.schema);
     const problems = [...status.problems];
     if (!status.tracked) problems.push(`schema ${this.schema} has never been migrated`);
-    else if (status.pending.length) problems.push(`schema ${this.schema} is missing migrations ${status.pending.map((m) => m.file).join(', ')}`);
+    else if (status.pending.length)
+      problems.push(`schema ${this.schema} is missing migrations ${status.pending.map((m) => m.file).join(', ')}`);
     if (problems.length) {
-      throw new MigrationError(`${problems.join('; ')}. Run \`npm run db:migrate\` with DATABASE_URL and DATABASE_SCHEMA=${this.schema} (or set DATABASE_MIGRATIONS=apply).`);
+      throw new MigrationError(
+        `${problems.join('; ')}. Run \`npm run db:migrate\` with DATABASE_URL and DATABASE_SCHEMA=${this.schema} (or set DATABASE_MIGRATIONS=apply).`,
+      );
     }
     const r = await this.pool.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1', [this.schema]);
     for (const { t } of r.rows) this.known.add(t);
@@ -158,17 +172,35 @@ export class PgStore implements DataStore {
 
   async run<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R> {
     this.assertOpen();
-    if (this.als.getStore()) return fn(this); // nested: join the outer unit of work
+    const current = this.als.getStore();
+    if (current?.readOnly) throw new ReadOnlyUnitError('store.run');
+    if (current) return fn(this); // nested: join the outer unit of work
+    return this.unit(fn, false);
+  }
+
+  /** A read-only unit of work: one snapshot, no write lock (see the class comment). Nested calls join the outer unit. */
+  async read<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R> {
+    this.assertOpen();
+    if (this.als.getStore()) return fn(this); // nested: join the outer unit of work (read or write)
+    return this.unit(fn, true);
+  }
+
+  private async unit<R>(fn: (tx: RepositoryFactory) => Promise<R>, readOnly: boolean): Promise<R> {
     await this.init();
     // The checked-out client has its own 'error' listener: a connection the server closes mid-unit fails this unit of
     // work instead of crashing the process.
     const { client, release } = await checkout(this.pool);
-    const tx: Tx = { client, created: new Set(), chain: Promise.resolve(), savepoints: 0, ended: false };
+    const tx: Tx = { client, created: new Set(), chain: Promise.resolve(), savepoints: 0, ended: false, readOnly };
     /** Set when ROLLBACK itself fails: the connection is then broken and must not go back to the pool. */
     let broken: Error | undefined;
     try {
-      await client.query('BEGIN');
-      await client.query('SELECT pg_advisory_xact_lock($1, $2)', [WRITE_LOCK, this.lockKey]);
+      if (readOnly) {
+        // No advisory lock: the snapshot is enough for a consistent read, and writers never wait for it.
+        await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+      } else {
+        await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock($1, $2)', [WRITE_LOCK, this.lockKey]);
+      }
       const result = await this.als.run(tx, () => fn(this));
       await tx.chain; // never rejects (see onConnection): only waits for statements still queued
       tx.ended = true;
@@ -216,8 +248,10 @@ export class PgStore implements DataStore {
   }
 
   /** A write: inside the caller's unit when there is one, else its own; always in a savepoint. */
-  async write<R>(fn: (db: Queryable, tx: Tx) => Promise<R>): Promise<R> {
-    if (!this.als.getStore()) return this.run(() => this.write(fn));
+  async write<R>(fn: (db: Queryable, tx: Tx) => Promise<R>, what = 'a write'): Promise<R> {
+    const current = this.als.getStore();
+    if (current?.readOnly) throw new ReadOnlyUnitError(what);
+    if (!current) return this.run(() => this.write(fn, what));
     return this.onConnection(async (db, tx) => {
       const sp = `sp${++tx!.savepoints}`;
       // A table created inside this write disappears with the savepoint, so forget it too.
@@ -256,7 +290,9 @@ export class PgStore implements DataStore {
   async ensure(db: Queryable, tx: Tx, spec: CollectionSpec<Row>): Promise<void> {
     if (await this.exists(db, tx, spec.name)) return;
     if (this.migrations !== 'off') {
-      throw new MigrationError(`table ${this.schema}.${spec.name} does not exist: add a migration for it (npm run db:migration:new) and run npm run db:migrate`);
+      throw new MigrationError(
+        `table ${this.schema}.${spec.name} does not exist: add a migration for it (npm run db:migration:new) and run npm run db:migrate`,
+      );
     }
     await db.query(`CREATE SCHEMA IF NOT EXISTS "${this.schema}"`);
     for (const st of collectionDdl(spec, this.schema)) await db.query(st.sql);
@@ -292,7 +328,10 @@ export class PgStore implements DataStore {
     }
     await this.run(() =>
       this.onConnection(async (db) => {
-        const r = await db.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1 AND tablename <> $2', [this.schema, MIGRATIONS_TABLE]);
+        const r = await db.query<{ t: string }>('SELECT tablename AS t FROM pg_tables WHERE schemaname = $1 AND tablename <> $2', [
+          this.schema,
+          MIGRATIONS_TABLE,
+        ]);
         if (r.rows.length) await db.query(`TRUNCATE ${r.rows.map(({ t }) => this.table(t)).join(', ')}`);
       }),
     );
@@ -310,13 +349,22 @@ export class PgStore implements DataStore {
 }
 
 class PgRepository<T extends Row> implements Repository<T> {
+  /** Fields whose equality is written over their unique key's index expression (where.ts). */
+  private readonly keyed: ReadonlySet<string>;
   constructor(
     private readonly store: PgStore,
     private readonly spec: CollectionSpec<T>,
-  ) {}
+  ) {
+    this.keyed = keyLookupFields(spec);
+  }
 
   private get t(): string {
     return this.store.table(this.spec.name);
+  }
+
+  /** A write, in a savepoint of the caller's unit (refused inside a read unit). */
+  private write<R>(fn: (db: Queryable, tx: Tx) => Promise<R>): Promise<R> {
+    return this.store.write(fn, `a write to ${this.spec.name}`);
   }
 
   /** A read: empty when the table has never been written. */
@@ -354,7 +402,7 @@ class PgRepository<T extends Row> implements Repository<T> {
 
   async count(where: Partial<T> = {}): Promise<number> {
     return this.read(0, async (db) => {
-      const q = buildWhere({ where });
+      const q = buildWhere({ where }, this.keyed);
       const r = await db.query<{ n: string }>(`SELECT count(*) AS n FROM ${this.t}${q.sql}`, q.params);
       return Number(r.rows[0]!.n);
     });
@@ -362,7 +410,7 @@ class PgRepository<T extends Row> implements Repository<T> {
 
   async find(query: FindQuery<T>): Promise<T[]> {
     return this.read([], async (db) => {
-      const q = buildWhere(query);
+      const q = buildWhere(query, this.keyed);
       const dir = query.order === 'desc' ? 'DESC' : 'ASC';
       const limit = query.limit === undefined ? '' : ` LIMIT ${Math.max(0, Math.trunc(query.limit))}`;
       const r = await db.query(
@@ -373,18 +421,41 @@ class PgRepository<T extends Row> implements Repository<T> {
     });
   }
 
+  /**
+   * Only `fields` leave the database (round 2 item 8): the jsonb body is cut to those keys in SQL, so a read model or a
+   * count over thousands of rows moves a few bytes per row instead of every row's whole body. A field the row does not
+   * have reads back undefined (not null), as in the other adapters.
+   */
   async project<K extends keyof T & string>(query: FindQuery<T>, fields: readonly K[]): Promise<Array<Pick<T, K>>> {
-    const rows = await this.find(query);
-    return rows.map((row) => {
-      const out = {} as Pick<T, K>;
-      for (const f of fields) out[f] = row[f];
-      return out;
+    return this.read([], async (db) => {
+      const q = buildWhere(query, this.keyed);
+      const dir = query.order === 'desc' ? 'DESC' : 'ASC';
+      const limit = query.limit === undefined ? '' : ` LIMIT ${Math.max(0, Math.trunc(query.limit))}`;
+      const keys = fields.filter((f) => !SYSTEM.has(f));
+      const params = [...q.params, keys];
+      const r = await db.query<{
+        id: string;
+        version: number;
+        created_at: string;
+        updated_at: string;
+        data: Record<string, unknown> | null;
+      }>(
+        `SELECT id, version, created_at, updated_at, (SELECT jsonb_object_agg(e.k, e.v) FROM jsonb_each(data) AS e(k, v) WHERE e.k = ANY($${params.length}::text[])) AS data ` +
+          `FROM ${this.t}${q.sql} ORDER BY created_at ${dir}, id ${dir}${limit}`,
+        params,
+      );
+      return r.rows.map((row) => {
+        const full = toRow<T>({ ...row, data: row.data ?? {} });
+        const out = {} as Pick<T, K>;
+        for (const f of fields) out[f] = full[f];
+        return out;
+      });
     });
   }
 
   async countBy(field: keyof T & string, query: FindQuery<T> = {}): Promise<Record<string, number>> {
     return this.read({}, async (db) => {
-      const q = buildWhere(query);
+      const q = buildWhere(query, this.keyed);
       const expr = SYSTEM.has(field) ? `to_jsonb(${field})` : `data->${lit(field)}`;
       const r = await db.query<{ v: unknown; n: string }>(`SELECT ${expr} AS v, count(*) AS n FROM ${this.t}${q.sql} GROUP BY 1`, q.params);
       const out: Record<string, number> = {};
@@ -400,7 +471,7 @@ class PgRepository<T extends Row> implements Repository<T> {
     const limit = Math.min(Math.max(Math.trunc(query.limit ?? 50), 1), MAX_LIMIT);
     const after = query.cursor ? decodeCursor(query.cursor) : null;
     return this.read({ items: [], next_cursor: null }, async (db) => {
-      const q = buildWhere({ where: query.where, in: query.in });
+      const q = buildWhere({ where: query.where, in: query.in }, this.keyed);
       const params = [...q.params];
       let sql = q.sql;
       if (after) {
@@ -419,7 +490,7 @@ class PgRepository<T extends Row> implements Repository<T> {
   }
 
   async insert(data: NewRow<T>, opts?: InsertOptions): Promise<T> {
-    return this.store.write(async (db, tx) => {
+    return this.write(async (db, tx) => {
       await this.store.ensure(db, tx, this.spec as unknown as CollectionSpec<Row>);
       const now = this.store.clock.now().toISOString();
       const { id: given, ...rest } = data as NewRow<T> & { id?: string };
@@ -439,7 +510,7 @@ class PgRepository<T extends Row> implements Repository<T> {
   }
 
   async update(id: string, patch: Patch<T>, expectedVersion?: number): Promise<T> {
-    return this.store.write(async (db) => {
+    return this.write(async (db) => {
       const current = await this.locked(db, id);
       if (expectedVersion !== undefined && current.version !== expectedVersion) {
         throw new VersionConflictError(this.spec.name, id, expectedVersion, current.version);
@@ -459,7 +530,7 @@ class PgRepository<T extends Row> implements Repository<T> {
   }
 
   async delete(id: string, expectedVersion?: number): Promise<void> {
-    await this.store.write(async (db) => {
+    await this.write(async (db) => {
       const current = await this.locked(db, id);
       if (expectedVersion !== undefined && current.version !== expectedVersion) {
         throw new VersionConflictError(this.spec.name, id, expectedVersion, current.version);
@@ -484,7 +555,8 @@ class PgRepository<T extends Row> implements Repository<T> {
    */
   private mapError(err: unknown): unknown {
     const e = err as { code?: string; constraint?: string };
-    if (e?.code === '22P05' || e?.code === '22021') return new InvalidValueError(`${this.spec.name}: text must not contain the NUL character (U+0000)`);
+    if (e?.code === '22P05' || e?.code === '22021')
+      return new InvalidValueError(`${this.spec.name}: text must not contain the NUL character (U+0000)`);
     if (e?.code !== '23505') return err;
     if (e.constraint?.endsWith('_pkey')) return new UniqueViolationError(this.spec.name, ['id']);
     const m = /__u(\d+)$/.exec(e.constraint ?? '');
@@ -517,74 +589,14 @@ function dataOf(row: Row): Record<string, unknown> {
   return stripSystem(row as unknown as Record<string, unknown>);
 }
 
-function toRow<T extends Row>(r: { id: string; version: number; created_at: string; updated_at: string; data: Record<string, unknown> }): T {
+function toRow<T extends Row>(r: {
+  id: string;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  data: Record<string, unknown>;
+}): T {
   return { ...r.data, id: r.id, version: r.version, created_at: r.created_at, updated_at: r.updated_at } as unknown as T;
-}
-
-/**
- * WHERE for the portable query shape. Equality compares jsonb (strings, numbers, booleans, arrays and objects; a
- * missing field never equals null, as in the other adapters). IN with an empty list matches nothing. Range is a
- * half-open byte-order comparison on a string field.
- *
- * Postgres text and jsonb cannot hold U+0000, so no stored value contains it: an equality or IN value containing it
- * matches nothing (rather than failing), and a range bound is cut at its first U+0000, which is exact for the
- * strings that can be stored (an `lt` of `at` plus U+0000 means "<= at"; a `gte` of `at` plus U+0000 means "> at").
- */
-function buildWhere<T extends Row>(q: Pick<FindQuery<T>, 'where' | 'in' | 'range'>): { sql: string; params: unknown[] } {
-  const parts: string[] = [];
-  const params: unknown[] = [];
-  const p = (v: unknown) => {
-    params.push(v);
-    return `$${params.length}`;
-  };
-  for (const [k, v] of Object.entries(q.where ?? {})) {
-    if (v === undefined) continue;
-    if (hasNul(v)) parts.push('FALSE');
-    else if (SYSTEM.has(k)) parts.push(v === null ? 'FALSE' : `${k} = ${p(v)}`);
-    else parts.push(`data->${lit(k)} = ${p(JSON.stringify(v))}::jsonb`);
-  }
-  for (const [k, vs] of Object.entries((q.in ?? {}) as Record<string, ReadonlyArray<unknown> | undefined>)) {
-    if (!vs) continue;
-    if (vs.length === 0) {
-      parts.push('FALSE');
-      continue;
-    }
-    if (SYSTEM.has(k)) {
-      parts.push(`${k} = ANY(${p(vs.filter((v) => v !== undefined && !hasNul(v)))})`);
-      continue;
-    }
-    // As in the other adapters, `undefined` in the list matches a row without the field (not an explicit null),
-    // e.g. `{command_managed: [false, undefined]}` for rows written before the field existed.
-    const values = vs.filter((v) => v !== undefined && !hasNul(v));
-    const terms = values.length ? [`data->${lit(k)} = ANY(${p(values.map((v) => JSON.stringify(v)))}::jsonb[])`] : [];
-    if (vs.includes(undefined)) terms.push(`NOT (data ? ${lit(k)})`);
-    parts.push(terms.length === 0 ? 'FALSE' : terms.length === 1 ? terms[0]! : `(${terms.join(' OR ')})`);
-  }
-  if (q.range) {
-    const f = q.range.field;
-    const col = SYSTEM.has(f) ? f : `(data->>${lit(f)}) COLLATE "C"`;
-    if (!SYSTEM.has(f)) parts.push(`jsonb_typeof(data->${lit(f)}) = 'string'`);
-    const bound = (v: string, open: string, closed: string) => {
-      const cut = v.indexOf(NUL);
-      parts.push(cut < 0 ? `${col} ${open} ${p(v)}` : `${col} ${closed} ${p(v.slice(0, cut))}`);
-    };
-    if (q.range.gte !== undefined) bound(q.range.gte, '>=', '>');
-    if (q.range.lt !== undefined) bound(q.range.lt, '<', '<=');
-  }
-  return { sql: parts.length ? ` WHERE ${parts.join(' AND ')}` : '', params };
-}
-
-const NUL = String.fromCharCode(0);
-/**
- * Whether a filter value holds U+0000 anywhere (in a string, or in a key or string inside an array or object). Such a
- * value can never equal a stored one, so it matches nothing, as on the other adapters. (JSON.stringify escapes U+0000 as
- * `\u0000`, so the serialised text cannot be searched for the character itself.)
- */
-function hasNul(v: unknown): boolean {
-  if (typeof v === 'string') return v.includes(NUL);
-  if (Array.isArray(v)) return v.some(hasNul);
-  if (v !== null && typeof v === 'object') return Object.entries(v).some(([k, x]) => k.includes(NUL) || hasNul(x));
-  return false;
 }
 
 function encodeCursor(r: Row): string {

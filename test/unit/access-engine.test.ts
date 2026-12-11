@@ -4,16 +4,31 @@ import { describe, it } from 'node:test';
 import { PEOPLE } from '../../src/modules/access/portal/people.ts';
 import { ROLES, roleByKey } from '../../src/modules/access/portal/roles.ts';
 import { TABS, tabByKey } from '../../src/modules/access/portal/nav.ts';
-import { can, canAny, canOpenSub, canOpenTab, inScope, itemsOf, normaliseActions, sidebar, toggleAction, visibleBarangays, visibleItems } from '../../src/modules/access/engine.ts';
+import {
+  can,
+  canAny,
+  canOpenSub,
+  canOpenTab,
+  inScope,
+  itemsOf,
+  normaliseActions,
+  sidebar,
+  toggleAction,
+  visibleBarangays,
+  visibleItems,
+} from '../../src/modules/access/engine.ts';
 
 const by = (id: string) => PEOPLE.find((p) => p.id === id)!;
 
 describe('access model (ported access.spec.ts)', () => {
   // P1-PRE-02 (portal 1ac6e0f): Residents + Household vulnerability, Sakuna 4 -> 10 sub functions (54 -> 61).
-  it('has 14 tabs in 5 clusters and 62 sub functions (Sakuna step 7: Residents › Barangay updates)', () => {
+  it('has 14 tabs in 5 clusters and 61 sub functions (Sakuna step 7: Residents › Barangay updates)', () => {
     assert.equal(TABS.length, 14);
     assert.equal(new Set(TABS.map((t) => t.cluster)).size, 5);
-    assert.equal(TABS.reduce((n, t) => n + t.subs.length, 0), 62);
+    assert.equal(
+      TABS.reduce((n, t) => n + t.subs.length, 0),
+      61,
+    );
   });
 
   it('lets the Super Admin open and do everything', () => {
@@ -28,7 +43,12 @@ describe('access model (ported access.spec.ts)', () => {
 
   it('grants per tab, then per sub function, then per item and action', () => {
     const p = by('mswdo2');
-    assert.deepEqual(TABS.filter((t) => canOpenTab(p, t.key)).map((t) => t.key).sort(), ['dashboard', 'dokyu', 'residents', 'tulong']);
+    assert.deepEqual(
+      TABS.filter((t) => canOpenTab(p, t.key))
+        .map((t) => t.key)
+        .sort(),
+      ['dashboard', 'dokyu', 'residents', 'tulong'],
+    );
     assert.equal(canOpenSub(p, 'tulong', 'applications'), true);
     assert.equal(canOpenSub(p, 'tulong', 'payouts'), false);
     assert.equal(can(p, 'tulong', 'Medical AICS', 'Approve'), true);
@@ -95,8 +115,14 @@ describe('server-side access helpers', () => {
 
   it('sidebar lists only granted tabs and sub functions', () => {
     const s = sidebar(by('mswdo2'));
-    assert.deepEqual(s.map((t) => t.key), ['dashboard', 'residents', 'dokyu', 'tulong']);
-    assert.deepEqual(s.find((t) => t.key === 'tulong')!.subs.map((x) => x.label), ['Applications', 'Windows & eligibility']);
+    assert.deepEqual(
+      s.map((t) => t.key),
+      ['dashboard', 'residents', 'dokyu', 'tulong'],
+    );
+    assert.deepEqual(
+      s.find((t) => t.key === 'tulong')!.subs.map((x) => x.label),
+      ['Applications', 'Windows & eligibility'],
+    );
     assert.equal(sidebar(by('sa')).length, 14);
   });
 

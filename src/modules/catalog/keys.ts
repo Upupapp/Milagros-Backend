@@ -6,9 +6,11 @@ import type { ServiceDefinition } from './portal/service-def.ts';
  * (`dateOfBirth`) and the service key `mcro_live_birth`; both are accepted on input and normalized here.
  * The list is kept in docs/mobile-contract-gaps.md.
  */
-const SERVICE_KEY_ALIASES: Record<string, string> = { mcro_live_birth: 'dokyu_mcro_live_birth', mcro_death_certificate: 'dokyu_mcro_death_certificate' };
+const SERVICE_KEY_ALIASES: Record<string, string> = {
+  mcro_live_birth: 'dokyu_mcro_live_birth',
+  mcro_death_certificate: 'dokyu_mcro_death_certificate',
+};
 const CANON_TO_ALIAS = Object.fromEntries(Object.entries(SERVICE_KEY_ALIASES).map(([a, c]) => [c, a]));
-
 
 export const canonicalServiceKey = (k: string) => SERVICE_KEY_ALIASES[k] ?? k;
 /** The key the mobile app knows a service by, when it differs from the canonical one. */
@@ -33,4 +35,3 @@ export function normalizeDefinitionKeys<T extends Pick<ServiceDefinition, 'key' 
     },
   };
 }
-

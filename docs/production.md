@@ -1,6 +1,6 @@
 # Production readiness: keys, storage, jobs, proxy, container, settings
 
-Status: **implemented and tested locally, not production-approved** (Phase 2b, branch `feature/production-readiness`).
+Status: **implemented and tested locally, not production-approved** (Phase 2b, built on `feature/production-readiness`; on `main` since).
 Everything here ran on one Windows development machine against local stand-ins: PostgreSQL 16, an S3-compatible test
 server (s3rver) and the server process started directly with Node 24. Nothing has run on a hosted service. The
 container image in `Dockerfile.production` was **not built or run**, because Docker is not installed on that machine.
@@ -363,8 +363,8 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `PAYMENTS` | | `mock` | | Only value |
 | `PAYMENT_CONFIRM_ON_SUBMIT` | | `true` | | |
 | `PAYMENT_CHECKOUT_MINUTES` | | `30` | | |
-| `REF_FORMAT_DR` | | `DR-{YYYY}-{####}` | | |
-| `REF_FORMAT_AR` | | `AR-{YYYY}-{####}` | | |
+| `REF_FORMAT_DR` | | `DOK-{YYYY}-{####}` | | Dokyu (owner, 24 Nov 2026; DR- before) |
+| `REF_FORMAT_AR` | | `TUL-{YYYY}-{####}` | | Tulong (owner, 24 Nov 2026; AR- before) |
 | `REF_FORMAT_IR` | | `IR-{YYYY}-{####}` | | |
 | `REF_FORMAT_PAY` | | `PAY-{YYYY}-{####}` | | |
 | `REF_FORMAT_RESIDENT` | | `MM-RES-{YYYY}-{####}` | | |

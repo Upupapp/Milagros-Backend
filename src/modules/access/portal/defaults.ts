@@ -27,7 +27,14 @@ export const WITHHELD_FROM_DEFAULTS: Readonly<Record<string, readonly string[]>>
   // Sakuna step 7 (Kim, 20 Nov 2026): Barangay updates (births, deaths, moves; death certificates among the proof) go to
   // the roles the decision names (the barangay hall, the Civil Registrar, the MPDC) by explicit role lines, not to the broad defaults.
   residents: ['Household vulnerability', 'Barangay updates'],
-  sakuna: ['Barangay preparedness', 'Command & response', 'Evacuee monitoring', 'Relief & logistics', 'Damage & needs', 'Reports & executive'],
+  sakuna: [
+    'Barangay preparedness',
+    'Command & response',
+    'Evacuee monitoring',
+    'Relief & logistics',
+    'Damage & needs',
+    'Reports & executive',
+  ],
 };
 
 /** The portal's tabs, in its order, without the withheld sub functions (a copy: the live nav.ts tabs are untouched). */

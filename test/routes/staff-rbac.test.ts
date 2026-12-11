@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { C } from '../../src/data/collections.ts';
 import { PEOPLE } from '../../src/modules/access/portal/people.ts';
+import { withCurrentSubs } from '../../src/modules/access/retired-subs.ts';
 import { assertCan, assertInScope, loadPerson, requireStaff, scopeList, staffGuard } from '../../src/modules/access/service.ts';
 import { NICANOR, PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 
@@ -23,7 +24,15 @@ describe('staff RBAC (Sprint 4)', () => {
       // Test-only routes exercising the guard and scope helpers the real Sprint 8+ routes use.
       a.get('/test/tulong', { preHandler: staffGuard({ tab: 'tulong', sub: 'Applications' }) }, async (req) => {
         const ctx = await requireStaff(req);
-        return { ids: scopeList(ctx.person, 'tulong', ROWS, (r) => r.barangay, (r) => r.item).map((r) => r.id) };
+        return {
+          ids: scopeList(
+            ctx.person,
+            'tulong',
+            ROWS,
+            (r) => r.barangay,
+            (r) => r.item,
+          ).map((r) => r.id),
+        };
       });
       a.get('/test/tulong/:id', { schema: { params: z.object({ id: z.string() }) } }, async (req) => {
         const ctx = await requireStaff(req);
@@ -44,7 +53,8 @@ describe('staff RBAC (Sprint 4)', () => {
   it('seeded staff load back exactly as the portal PEOPLE', async () => {
     for (const p of PEOPLE) {
       const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: p.id }))!;
-      assert.deepEqual(await loadPerson(app.deps.store, profile), p, p.id);
+      // Owner, 7 Dec 2026: a retired sub function (Requirements & forms) reads as the page it merged into (retired-subs.ts).
+      assert.deepEqual(await loadPerson(app.deps.store, profile), { ...p, tabs: withCurrentSubs(p.tabs) }, p.id);
     }
   });
 
@@ -57,8 +67,14 @@ describe('staff RBAC (Sprint 4)', () => {
     const res = await app.inject({ method: 'GET', url: '/api/v1/staff/me', headers: bearer(await signIn(app, staff('mswdo2'))) });
     assert.equal(res.statusCode, 200, res.body);
     const me = res.json();
-    assert.deepEqual(me.person, PEOPLE.find((p) => p.id === 'mswdo2'));
-    assert.deepEqual(me.sidebar.map((t: { key: string }) => t.key), ['dashboard', 'residents', 'dokyu', 'tulong']);
+    assert.deepEqual(
+      me.person,
+      PEOPLE.find((p) => p.id === 'mswdo2'),
+    );
+    assert.deepEqual(
+      me.sidebar.map((t: { key: string }) => t.key),
+      ['dashboard', 'residents', 'dokyu', 'tulong'],
+    );
     assert.deepEqual(me.sidebar.find((t: { key: string }) => t.key === 'tulong').visible_barangays, ['Tawad', 'Bacolod']);
     assert.equal(me.viewing_as, null);
   });
@@ -112,7 +128,11 @@ describe('staff RBAC (Sprint 4)', () => {
     assert.deepEqual(as.json().actor, { person_id: 'sa', name: 'Super Admin' });
     const scoped = await app.inject({ method: 'GET', url: '/test/tulong/r3', headers: { ...sa, 'x-view-as': 'mswdo2' } });
     assert.equal(scoped.json().error.code, 'OUT_OF_SCOPE', 'viewing as applies their scope');
-    const notSa = await app.inject({ method: 'GET', url: '/api/v1/staff/me', headers: { ...bearer(await signIn(app, staff('mswdo2'))), 'x-view-as': 'sa' } });
+    const notSa = await app.inject({
+      method: 'GET',
+      url: '/api/v1/staff/me',
+      headers: { ...bearer(await signIn(app, staff('mswdo2'))), 'x-view-as': 'sa' },
+    });
     assert.equal(notSa.json().error.code, 'VIEW_AS_FORBIDDEN');
     const ghost = await app.inject({ method: 'GET', url: '/api/v1/staff/me', headers: { ...sa, 'x-view-as': 'ghost' } });
     assert.equal(ghost.statusCode, 404);

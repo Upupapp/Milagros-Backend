@@ -34,7 +34,8 @@ describe('demo seed', () => {
     await seedReference(store);
     await seedDemoUsers(store, auth);
     const profileOf = async (id: string) => (await store.repo(C.staffProfiles).findOne({ person_id: id }))!;
-    const rowOf = async (id: string, tab: string) => (await store.repo(C.staffGrants).findOne({ staff_id: (await profileOf(id)).id, tab }))!;
+    const rowOf = async (id: string, tab: string) =>
+      (await store.repo(C.staffGrants).findOne({ staff_id: (await profileOf(id)).id, tab }))!;
     /** Rewrites a seeded grant row as a fresh row, the way an older seed would have stored it (still version 1). */
     const reseedRow = async (id: string, tab: string, items: Record<string, string[]>, subs?: string[]) => {
       const row = await rowOf(id, tab);

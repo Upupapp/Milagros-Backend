@@ -23,4 +23,4 @@ export function createStorage(config: Config, now: () => Date = () => new Date()
       return new LocalDiskStorage(config.UPLOADS_DIR);
   }
 }
-export { LocalDiskStorage, MemoryStorage, S3Storage };
+export { LocalDiskStorage, MemoryStorage };

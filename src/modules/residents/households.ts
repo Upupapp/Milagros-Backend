@@ -1,5 +1,12 @@
 import { isDeepStrictEqual } from 'node:util';
-import { C, type FamilyMemberRow, type FamilyRow, type HouseholdRow, type IndividualRow, type ResidentAccountRow } from '../../data/collections.ts';
+import {
+  C,
+  type FamilyMemberRow,
+  type FamilyRow,
+  type HouseholdRow,
+  type IndividualRow,
+  type ResidentAccountRow,
+} from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { ensureIndividual, toMobileHousehold } from './profile.ts';
@@ -17,14 +24,24 @@ export async function ensureHousehold(tx: RepositoryFactory, account: ResidentAc
   let household = await tx.repo(C.households).findOne({ owner_account_id: account.id });
   if (!household) {
     household = await tx.repo(C.households).insert({
-      owner_account_id: account.id, barangay: ind.barangay, barangay_id: ind.barangay_id, info: { ...ind.household }, other_families: [], source: ind.source,
+      owner_account_id: account.id,
+      barangay: ind.barangay,
+      barangay_id: ind.barangay_id,
+      info: { ...ind.household },
+      other_families: [],
+      source: ind.source,
     });
   }
   let family = await tx.repo(C.families).findOne({ owner_account_id: account.id });
   if (!family) {
     family = await tx.repo(C.families).insert({
-      owner_account_id: account.id, household_id: household.id, barangay: ind.barangay, barangay_id: ind.barangay_id,
-      family_name: ind.family_name ?? ind.last_name, head_individual_id: ind.id, source: ind.source,
+      owner_account_id: account.id,
+      household_id: household.id,
+      barangay: ind.barangay,
+      barangay_id: ind.barangay_id,
+      family_name: ind.family_name ?? ind.last_name,
+      head_individual_id: ind.id,
+      source: ind.source,
     });
   }
   return syncHousehold(tx, ind, household, family);
@@ -35,7 +52,9 @@ export async function syncHousehold(tx: RepositoryFactory, ind: IndividualRow, h
   let household = h ?? (await tx.repo(C.households).findOne({ owner_account_id: ind.account_id }));
   let family = f ?? (await tx.repo(C.families).findOne({ owner_account_id: ind.account_id }));
   if (household && (household.barangay !== ind.barangay || !isDeepStrictEqual(household.info, ind.household))) {
-    household = await tx.repo(C.households).update(household.id, { barangay: ind.barangay, barangay_id: ind.barangay_id, info: { ...ind.household } });
+    household = await tx
+      .repo(C.households)
+      .update(household.id, { barangay: ind.barangay, barangay_id: ind.barangay_id, info: { ...ind.household } });
   }
   const name = ind.family_name ?? ind.last_name;
   if (family && (family.barangay !== ind.barangay || family.family_name !== name)) {
@@ -71,13 +90,40 @@ const s = (v: string | null | undefined) => v ?? '';
 /** A member in the mobile Individual JSON (family members keep the full name in firstName, as the app's single "Full Name" field). */
 export function toMobileMember(m: FamilyMemberRow, h: HouseholdRow) {
   return {
-    individualId: m.id, firstName: m.full_name, middleName: '', lastName: '', suffix: '', sex: s(m.sex), birthdate: m.birthdate,
-    civilStatus: s(m.civil_status), mobile: '', email: '', barangay: h.barangay, sitioPurok: s(h.info.sitio_purok), completeAddress: s(h.info.complete_address),
-    occupation: s(m.occupation), educationalAttainment: s(m.educational_attainment),
-    isSeniorCitizen: m.is_senior_citizen, isPWD: m.is_pwd, isSoloParent: m.is_solo_parent, isVoter: m.is_voter, isFourPsBeneficiary: m.is_four_ps_beneficiary, isFarmer: m.is_farmer ?? false, isFisherfolk: m.is_fisherfolk ?? false, rsbsaNo: m.rsbsa_no ?? null, fishrNo: m.fishr_no ?? null,
-    relationshipToHead: m.relationship_to_head, hasMilagrosMasbateAccount: m.linked_account_id !== null, linkedCitizenAccountId: m.linked_account_id,
-    familyId: m.family_id, householdId: m.household_id, source: m.source, version: m.version,
-    deceasedOn: m.deceased_on ?? null, movedOutOn: m.moved_out_on ?? null, movedTo: m.moved_to ?? null,
+    individualId: m.id,
+    firstName: m.full_name,
+    middleName: '',
+    lastName: '',
+    suffix: '',
+    sex: s(m.sex),
+    birthdate: m.birthdate,
+    civilStatus: s(m.civil_status),
+    mobile: '',
+    email: '',
+    barangay: h.barangay,
+    sitioPurok: s(h.info.sitio_purok),
+    completeAddress: s(h.info.complete_address),
+    occupation: s(m.occupation),
+    educationalAttainment: s(m.educational_attainment),
+    isSeniorCitizen: m.is_senior_citizen,
+    isPWD: m.is_pwd,
+    isSoloParent: m.is_solo_parent,
+    isVoter: m.is_voter,
+    isFourPsBeneficiary: m.is_four_ps_beneficiary,
+    isFarmer: m.is_farmer ?? false,
+    isFisherfolk: m.is_fisherfolk ?? false,
+    rsbsaNo: m.rsbsa_no ?? null,
+    fishrNo: m.fishr_no ?? null,
+    relationshipToHead: m.relationship_to_head,
+    hasMilagrosMasbateAccount: m.linked_account_id !== null,
+    linkedCitizenAccountId: m.linked_account_id,
+    familyId: m.family_id,
+    householdId: m.household_id,
+    source: m.source,
+    version: m.version,
+    deceasedOn: m.deceased_on ?? null,
+    movedOutOn: m.moved_out_on ?? null,
+    movedTo: m.moved_to ?? null,
   };
 }
 
@@ -85,13 +131,31 @@ export function toMobileMember(m: FamilyMemberRow, h: HouseholdRow) {
 export function householdBundle(h: HouseholdRow, f: FamilyRow, ind: IndividualRow, members: FamilyMemberRow[]) {
   return {
     household: {
-      householdId: h.id, ...toMobileHousehold(ind), familyIds: [f.id],
-      otherFamilies: h.other_families.map((o) => ({ familyId: o.family_id, familyName: o.family_name, headName: o.head_name, members: o.members })),
+      householdId: h.id,
+      ...toMobileHousehold(ind),
+      familyIds: [f.id],
+      otherFamilies: h.other_families.map((o) => ({
+        familyId: o.family_id,
+        familyName: o.family_name,
+        headName: o.head_name,
+        members: o.members,
+      })),
       source: h.source,
     },
-    family: { familyId: f.id, familyName: f.family_name, headIndividualId: f.head_individual_id, memberIndividualIds: members.map((m) => m.id), householdId: h.id, barangay: f.barangay, source: f.source },
+    family: {
+      familyId: f.id,
+      familyName: f.family_name,
+      headIndividualId: f.head_individual_id,
+      memberIndividualIds: members.map((m) => m.id),
+      householdId: h.id,
+      barangay: f.barangay,
+      source: f.source,
+    },
     members: members.map((m) => toMobileMember(m, h)),
-    counts: { families: 1 + h.other_families.length, residents: 1 + members.length + h.other_families.reduce((n, o) => n + o.members.length + (o.head_name ? 1 : 0), 0) },
+    counts: {
+      families: 1 + h.other_families.length,
+      residents: 1 + members.length + h.other_families.reduce((n, o) => n + o.members.length + (o.head_name ? 1 : 0), 0),
+    },
     version: h.version,
   };
 }

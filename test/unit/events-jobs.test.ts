@@ -29,11 +29,20 @@ describe('job queue (in-process)', () => {
     const ran: string[] = [];
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    a.register('send', async () => { ran.push('a'); await gate; });
-    b.register('send', async () => { ran.push('b'); await gate; });
+    a.register('send', async () => {
+      ran.push('a');
+      await gate;
+    });
+    b.register('send', async () => {
+      ran.push('b');
+      await gate;
+    });
     await a.enqueue('send', {});
-    const both = Promise.all([a.runDue(), b.runDue()]);
-    await new Promise((r) => setTimeout(r, 20));
+    // Hold the job until one queue runs it and the other has come back without it (waited for, not timed).
+    let settled = 0;
+    const track = (p: Promise<number>) => p.finally(() => settled++);
+    const both = Promise.all([track(a.runDue()), track(b.runDue())]);
+    while (ran.length + settled < 2) await new Promise((r) => setImmediate(r));
     release();
     const [na, nb] = await both;
     assert.equal(ran.length, 1, `ran by ${ran.join(',')}`);
@@ -99,11 +108,17 @@ describe('job queue (in-process)', () => {
     const fast = new InProcessJobQueue(store, clock);
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
-    slow.register('send', async () => { await gate; throw new Error('late failure'); });
+    let started!: () => void;
+    const running = new Promise<void>((r) => (started = r));
+    slow.register('send', async () => {
+      started();
+      await gate;
+      throw new Error('late failure');
+    });
     fast.register('send', async () => {});
     const job = (await slow.enqueue('send', {}))!;
     const first = slow.runDue();
-    await new Promise((r) => setTimeout(r, 20));
+    await running;
     clock.advance(JOB_LEASE_MS + 1000);
     assert.equal(await fast.runDue(), 1, 'reclaimed after the lease');
     release();
@@ -175,13 +190,17 @@ describe('transactional outbox', () => {
     let handled = 0;
     events.on('thing.happened', 'h', async (e) => {
       handled++;
-      await store.run((tx) => notifier.notify(tx, { user_id: 'u1', category: 'account', kind: 'k', level: 'info', title: 't', body: 'b', event_id: e.id }));
+      await store.run((tx) =>
+        notifier.notify(tx, { user_id: 'u1', category: 'account', kind: 'k', level: 'info', title: 't', body: 'b', event_id: e.id }),
+      );
     });
     await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'tok-1', platform: 'android', app_version: null, last_seen_at: 'x' });
-    await assert.rejects(store.run(async (tx) => {
-      await events.emit(tx, { type: 'thing.happened', entity: 'x', entity_id: '1' });
-      throw new Error('rollback');
-    }));
+    await assert.rejects(
+      store.run(async (tx) => {
+        await events.emit(tx, { type: 'thing.happened', entity: 'x', entity_id: '1' });
+        throw new Error('rollback');
+      }),
+    );
     await bg.drain();
     assert.equal(handled, 0);
     assert.equal(channel.sent.length, 0);
@@ -199,7 +218,9 @@ describe('transactional outbox', () => {
     let failOnce = true;
     let other = 0;
     events.on('e', 'flaky', async (e) => {
-      await store.run((tx) => notifier.notify(tx, { user_id: 'u1', category: 'requests', kind: 'k', level: 'success', title: 't', body: 'b', event_id: e.id }));
+      await store.run((tx) =>
+        notifier.notify(tx, { user_id: 'u1', category: 'requests', kind: 'k', level: 'success', title: 't', body: 'b', event_id: e.id }),
+      );
       if (failOnce) {
         failOnce = false;
         throw new Error('after notify');
@@ -233,8 +254,21 @@ describe('transactional outbox', () => {
 
   it('the mock channel records the FCM v1 message a real push would carry', async () => {
     const { store, notifier, bg, channel } = setup();
-    await store.repo(C.devices).insert({ user_id: 'u1', push_token: 'fcm-token-1', platform: 'android', app_version: null, last_seen_at: 'x' });
-    const n = await store.run((tx) => notifier.notify(tx, { user_id: 'u1', category: 'requests', kind: 'request.approved', level: 'success', title: 'Approved', body: 'Your Cedula is approved', deep_link: 'milagros://requests/1', data: { request_id: 'r1' } }));
+    await store
+      .repo(C.devices)
+      .insert({ user_id: 'u1', push_token: 'fcm-token-1', platform: 'android', app_version: null, last_seen_at: 'x' });
+    const n = await store.run((tx) =>
+      notifier.notify(tx, {
+        user_id: 'u1',
+        category: 'requests',
+        kind: 'request.approved',
+        level: 'success',
+        title: 'Approved',
+        body: 'Your Cedula is approved',
+        deep_link: 'milagros://requests/1',
+        data: { request_id: 'r1' },
+      }),
+    );
     await bg.drain();
     assert.deepEqual(channel.sent[0], {
       transport: 'push',
@@ -242,17 +276,27 @@ describe('transactional outbox', () => {
       message: {
         token: 'fcm-token-1',
         notification: { title: 'Approved', body: 'Your Cedula is approved' },
-        data: { notification_id: n!.id, kind: 'request.approved', level: 'success', category: 'requests', deep_link: 'milagros://requests/1', request_id: 'r1' },
+        data: {
+          notification_id: n!.id,
+          kind: 'request.approved',
+          level: 'success',
+          category: 'requests',
+          deep_link: 'milagros://requests/1',
+          request_id: 'r1',
+        },
         android: { priority: 'high', notification: { channel_id: 'requests' } },
         apns: { payload: { aps: { sound: 'default', 'thread-id': 'requests' } } },
       },
     });
-    for (const v of Object.values((channel.sent[0] as { message: { data: Record<string, unknown> } }).message.data)) assert.equal(typeof v, 'string', 'FCM data values are strings');
+    for (const v of Object.values((channel.sent[0] as { message: { data: Record<string, unknown> } }).message.data))
+      assert.equal(typeof v, 'string', 'FCM data values are strings');
   });
 
   it('no device → logged as no_device, nothing sent', async () => {
     const { store, notifier, bg, channel } = setup();
-    await store.run((tx) => notifier.notify(tx, { user_id: 'nobody', category: 'account', kind: 'k', level: 'info', title: 't', body: 'b' }));
+    await store.run((tx) =>
+      notifier.notify(tx, { user_id: 'nobody', category: 'account', kind: 'k', level: 'info', title: 't', body: 'b' }),
+    );
     await bg.drain();
     assert.equal(channel.sent.length, 0);
     assert.equal((await store.repo(C.deliveryLog).all())[0]!.status, 'no_device');
@@ -350,7 +394,7 @@ describe('shutdown with a backlog (QA D5)', () => {
     const jobs = new InProcessJobQueue(store, clock, { error: (_o, m) => void errors.push(m) });
     let finish!: () => void;
     let started!: () => void;
-    const running = new Promise<void>((r) => (started = r));
+    let running = new Promise<void>((r) => (started = r));
     jobs.register('slow', async () => {
       started();
       await new Promise<void>((r) => (finish = r));
@@ -372,11 +416,14 @@ describe('shutdown with a backlog (QA D5)', () => {
     // Released and then claimed by another worker: that claim owns the job, and the late outcome is dropped.
     errors.length = 0;
     const second = (await jobs.enqueue('slow', { n: 2 }))!;
+    running = new Promise<void>((r) => (started = r));
     const late = jobs.runDue();
-    await new Promise((r) => setTimeout(r, 10));
+    await running;
     assert.equal(await jobs.release(), true);
     const other = new InProcessJobQueue(store, clock);
-    other.register('slow', async () => { throw new Error('synthetic failure on the other worker'); });
+    other.register('slow', async () => {
+      throw new Error('synthetic failure on the other worker');
+    });
     assert.equal(await other.runDue(), 1);
     finish();
     await late;

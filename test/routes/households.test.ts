@@ -31,9 +31,18 @@ describe('households and families (Sprint 10)', () => {
     const res = await call('GET', '/citizen/household', perlita);
     assert.equal(res.statusCode, 200, res.body);
     const b = res.json();
-    assert.deepEqual(b.members.map((m: { firstName: string; relationshipToHead: string }) => [m.firstName, m.relationshipToHead]), [['Anselmo Quiambao', 'Father'], ['Lourdes Quiambao', 'Mother']]);
+    assert.deepEqual(
+      b.members.map((m: { firstName: string; relationshipToHead: string }) => [m.firstName, m.relationshipToHead]),
+      [
+        ['Anselmo Quiambao', 'Father'],
+        ['Lourdes Quiambao', 'Mother'],
+      ],
+    );
     assert.equal(b.family.familyName, 'Quiambao');
-    assert.deepEqual(b.family.memberIndividualIds, b.members.map((m: { individualId: string }) => m.individualId));
+    assert.deepEqual(
+      b.family.memberIndividualIds,
+      b.members.map((m: { individualId: string }) => m.individualId),
+    );
     assert.equal(b.household.barangay, 'Matanglad');
     assert.ok(b.options.relationshipToHead.includes('Grandchild'));
     assert.deepEqual(b.counts, { families: 1, residents: 3 });
@@ -45,7 +54,18 @@ describe('households and families (Sprint 10)', () => {
     assert.equal(first.family.familyName, 'Bautista');
     const put = await call('PUT', '/citizen/household', ana.h, {
       familyName: 'Bautista-Reyes',
-      household: { housingOwnership: 'Owned', housing_type: 'Concrete', numberOfRooms: 3, water_source: 'Deep Well', toilet_facility: 'Water-Sealed (Own Use)', electricity_source: 'Solar', has_internet_access: true, monthly_income: '₱12,000', complete_address: 'Purok 2, Tawad', sitio_purok: 'Purok 2' },
+      household: {
+        housingOwnership: 'Owned',
+        housing_type: 'Concrete',
+        numberOfRooms: 3,
+        water_source: 'Deep Well',
+        toilet_facility: 'Water-Sealed (Own Use)',
+        electricity_source: 'Solar',
+        has_internet_access: true,
+        monthly_income: '₱12,000',
+        complete_address: 'Purok 2, Tawad',
+        sitio_purok: 'Purok 2',
+      },
       other_families: [{ familyName: 'Reyes', headName: 'Jun Reyes', members: [{ name: 'Mila Reyes', relationship: 'Spouse' }] }],
       expected_version: first.version,
     });
@@ -59,6 +79,42 @@ describe('households and families (Sprint 10)', () => {
     const stale = await call('PUT', '/citizen/household', ana.h, { family_name: 'Nope', expected_version: first.version });
     assert.equal(stale.statusCode, 409);
     assert.equal(stale.json().error.code, 'VERSION_CONFLICT');
+    // E2E 10 Dec 2026: the same save sent again after a lost reply (the version read before it) answers as saved, with
+    // nothing written twice; a stale save that changes anything is still refused, and nothing of it is kept.
+    const before = (await app.deps.store.repo(C.profileChanges).all({ account_id: ana.accountId })).length;
+    const retry = await call('PUT', '/citizen/household', ana.h, {
+      familyName: 'Bautista-Reyes',
+      household: {
+        housingOwnership: 'Owned',
+        housing_type: 'Concrete',
+        numberOfRooms: 3,
+        water_source: 'Deep Well',
+        toilet_facility: 'Water-Sealed (Own Use)',
+        electricity_source: 'Solar',
+        has_internet_access: true,
+        monthly_income: '₱12,000',
+        complete_address: 'Purok 2, Tawad',
+        sitio_purok: 'Purok 2',
+      },
+      other_families: [{ familyName: 'Reyes', headName: 'Jun Reyes', members: [{ name: 'Mila Reyes', relationship: 'Spouse' }] }],
+      expected_version: first.version,
+    });
+    assert.equal(retry.statusCode, 200, retry.body);
+    assert.equal(retry.json().version, b.version);
+    assert.equal((await app.deps.store.repo(C.profileChanges).all({ account_id: ana.accountId })).length, before);
+    const half = await call('PUT', '/citizen/household', ana.h, {
+      household: { water_source: 'Deep Well', toilet_facility: 'None' },
+      expected_version: first.version,
+    });
+    assert.equal(half.json().error.code, 'VERSION_CONFLICT');
+    const families = await call('PUT', '/citizen/household', ana.h, {
+      other_families: [{ familyName: 'Reyes', headName: 'Jun Reyes Sr.', members: [] }],
+      expected_version: first.version,
+    });
+    assert.equal(families.json().error.code, 'VERSION_CONFLICT');
+    const kept = (await call('GET', '/citizen/household', ana.h)).json();
+    assert.equal(kept.household.toiletFacility, 'Water-Sealed (Own Use)');
+    assert.equal(kept.household.otherFamilies[0].headName, 'Jun Reyes');
     const bad = await call('PUT', '/citizen/household', ana.h, { household: { housing_type: 'Castle' } });
     assert.equal(bad.statusCode, 400);
     // The profile mirror (completeness) follows.
@@ -77,29 +133,70 @@ describe('households and families (Sprint 10)', () => {
   });
 
   it('family members: add, edit, remove; options, birthdate and duplicates are checked; only the owner can touch them', async () => {
-    const add = await call('POST', '/citizen/family-members', ana.h, { full_name: 'Ben Bautista', relationship_to_head: 'Son', sex: 'Male', birthdate: '2015-06-01', is_pwd: true });
+    const add = await call('POST', '/citizen/family-members', ana.h, {
+      full_name: 'Ben Bautista',
+      relationship_to_head: 'Son',
+      sex: 'Male',
+      birthdate: '2015-06-01',
+      is_pwd: true,
+    });
     assert.equal(add.statusCode, 201, add.body);
     const ben = add.json();
     assert.equal(ben.firstName, 'Ben Bautista');
     assert.equal(ben.isPWD, true);
     assert.equal(ben.hasMilagrosMasbateAccount, false);
-    assert.equal((await call('POST', '/citizen/family-members', ana.h, { full_name: '  ben   bautista ', relationship_to_head: 'Son', birthdate: '2015-06-01' })).json().error.code, 'MEMBER_EXISTS');
-    assert.equal((await call('POST', '/citizen/family-members', ana.h, { full_name: 'X', relationship_to_head: 'Cousin' })).statusCode, 400);
-    assert.equal((await call('POST', '/citizen/family-members', ana.h, { full_name: 'Future Kid', relationship_to_head: 'Son', birthdate: '2027-01-01' })).json().error.code, 'INVALID_BIRTHDATE');
-    const camel = await call('POST', '/citizen/family-members', ana.h, { fullName: 'Carla Bautista', relationshipToHead: 'Daughter', civilStatus: 'Single' });
+    assert.equal(
+      (
+        await call('POST', '/citizen/family-members', ana.h, {
+          full_name: '  ben   bautista ',
+          relationship_to_head: 'Son',
+          birthdate: '2015-06-01',
+        })
+      ).json().error.code,
+      'MEMBER_EXISTS',
+    );
+    assert.equal(
+      (await call('POST', '/citizen/family-members', ana.h, { full_name: 'X', relationship_to_head: 'Cousin' })).statusCode,
+      400,
+    );
+    assert.equal(
+      (
+        await call('POST', '/citizen/family-members', ana.h, {
+          full_name: 'Future Kid',
+          relationship_to_head: 'Son',
+          birthdate: '2027-01-01',
+        })
+      ).json().error.code,
+      'INVALID_BIRTHDATE',
+    );
+    const camel = await call('POST', '/citizen/family-members', ana.h, {
+      fullName: 'Carla Bautista',
+      relationshipToHead: 'Daughter',
+      civilStatus: 'Single',
+    });
     assert.equal(camel.statusCode, 201, camel.body);
 
-    const edit = await call('PATCH', `/citizen/family-members/${ben.individualId}`, ana.h, { occupation: 'Student', expected_version: ben.version });
+    const edit = await call('PATCH', `/citizen/family-members/${ben.individualId}`, ana.h, {
+      occupation: 'Student',
+      expected_version: ben.version,
+    });
     assert.equal(edit.statusCode, 200, edit.body);
     assert.equal(edit.json().occupation, 'Student');
-    assert.equal((await call('PATCH', `/citizen/family-members/${ben.individualId}`, ana.h, { occupation: 'Pupil', expected_version: ben.version })).statusCode, 409);
+    assert.equal(
+      (await call('PATCH', `/citizen/family-members/${ben.individualId}`, ana.h, { occupation: 'Pupil', expected_version: ben.version }))
+        .statusCode,
+      409,
+    );
     assert.equal((await call('PATCH', `/citizen/family-members/${ben.individualId}`, perlita, { occupation: 'Hacker' })).statusCode, 404);
     assert.equal((await call('DELETE', `/citizen/family-members/${ben.individualId}`, perlita)).statusCode, 404);
 
     const del = await call('DELETE', `/citizen/family-members/${camel.json().individualId}`, ana.h);
     assert.equal(del.statusCode, 200);
     const b = (await call('GET', '/citizen/household', ana.h)).json();
-    assert.deepEqual(b.members.map((m: { firstName: string }) => m.firstName), ['Ben Bautista']);
+    assert.deepEqual(
+      b.members.map((m: { firstName: string }) => m.firstName),
+      ['Ben Bautista'],
+    );
     const fields = (await app.deps.store.repo(C.profileChanges).all({ account_id: ana.accountId })).map((c) => c.field);
     for (const f of ['family_member.added', 'family_member.updated', 'family_member.removed']) assert.ok(fields.includes(f), f);
   });
@@ -127,7 +224,10 @@ describe('households and families (Sprint 10)', () => {
     assert.ok(list.items.some((i: { id: string }) => i.id === hid));
     assert.ok(!list.items.some((i: { id: string }) => i.id === perlitaHid));
     const m = (await call('GET', '/staff/households', mswdo2)).json();
-    assert.ok(m.items.some((i: { id: string }) => i.id === hid) && !m.items.some((i: { id: string }) => i.id === perlitaHid), 'MSWDO staff 2 covers Tawad and Bacolod');
+    assert.ok(
+      m.items.some((i: { id: string }) => i.id === hid) && !m.items.some((i: { id: string }) => i.id === perlitaHid),
+      'MSWDO staff 2 covers Tawad and Bacolod',
+    );
     assert.equal((await call('GET', `/staff/households/${hid}`, perlita)).statusCode, 403);
     assert.equal((await call('GET', '/staff/households/nope', sa)).statusCode, 404);
     assert.equal((await call('GET', '/citizen/household')).statusCode, 401);

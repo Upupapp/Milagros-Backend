@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
+import { cellDateTime } from '../../src/lib/format-date.ts';
 import { csvCell, toCsv } from '../../src/modules/reports/service.ts';
 import { NICANOR, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, uploadAs, type H } from '../request-helpers.ts';
@@ -42,9 +43,14 @@ describe('dashboard, work queue, search and exports (Sprint 27)', () => {
     assert.equal((await call('GET', '/staff/dashboard', tawad1)).statusCode, 403, 'tawad1 has My work queue only');
     const all = (await call('GET', '/staff/dashboard', sa)).json();
     assert.equal(all.figures, 'live');
-    const v = (c: { cards: Array<{ tab: string; key: string; value: number }> }, tab: string, key: string) => c.cards.find((x) => x.tab === tab && x.key === key)?.value;
+    const v = (c: { cards: Array<{ tab: string; key: string; value: number }> }, tab: string, key: string) =>
+      c.cards.find((x) => x.tab === tab && x.key === key)?.value;
     assert.equal(v(all, 'residents', 'registered'), (await app.deps.store.repo(C.residentAccounts).all()).length);
-    for (const t of ['residents', 'dokyu', 'tulong', 'sakuna', 'payments', 'support']) assert.ok(all.cards.some((c: { tab: string }) => c.tab === t), t);
+    for (const t of ['residents', 'dokyu', 'tulong', 'sakuna', 'payments', 'support'])
+      assert.ok(
+        all.cards.some((c: { tab: string }) => c.tab === t),
+        t,
+      );
     tawad1 = await grant('tawad1', 'dashboard', ['overview', 'my-work-queue'], { Overview: ['View'], 'My work queue': ['View'] });
     const t = (await call('GET', '/staff/dashboard', tawad1)).json();
     assert.deepEqual(t.scope, ['Tawad']);
@@ -55,18 +61,50 @@ describe('dashboard, work queue, search and exports (Sprint 27)', () => {
   it('lists only work this person can act on, oldest first', async () => {
     // A Tawad resident waiting for verification.
     const email = `queue.${randomUUID().slice(0, 8)}@example.com`;
-    const reg = await call('POST', '/citizen/register', {}, { first_name: 'Queue', last_name: 'Tawadnon', birthdate: '1990-01-01', sex: 'Female', mobile: '09175552701', email, barangay: 'Tawad', password: 'password-1', terms_accepted: true });
+    const reg = await call(
+      'POST',
+      '/citizen/register',
+      {},
+      {
+        first_name: 'Queue',
+        last_name: 'Tawadnon',
+        birthdate: '1990-01-01',
+        sex: 'Female',
+        mobile: '09175552701',
+        email,
+        barangay: 'Tawad',
+        password: 'Sample-Pass1',
+        terms_accepted: true,
+      },
+    );
     assert.equal(reg.statusCode, 201, reg.body);
-    const h = bearer(await signIn(app, email, 'password-1'));
-    assert.equal((await call('POST', '/citizen/verification', h, { id_type: 'PhilSys', id_scan_file_id: await uploadAs(app, h, 'id_scan'), selfie_file_id: await uploadAs(app, h, 'selfie'), terms_accepted: true })).statusCode, 201);
+    const h = bearer(await signIn(app, email, 'Sample-Pass1'));
+    assert.equal(
+      (
+        await call('POST', '/citizen/verification', h, {
+          id_type: 'PhilSys',
+          id_scan_file_id: await uploadAs(app, h, 'id_scan'),
+          selfie_file_id: await uploadAs(app, h, 'selfie'),
+          terms_accepted: true,
+        })
+      ).statusCode,
+      201,
+    );
     const q = (await call('GET', '/staff/work-queue', tawad1)).json();
     assert.ok(q.items.some((i: { kind: string; who: string }) => i.kind === 'verification' && i.who.includes('Tawadnon')));
     assert.ok(q.items.every((i: { barangay: string | null }) => i.barangay === 'Tawad'));
     const sorted = [...q.items].sort((a: { since: string }, b: { since: string }) => a.since.localeCompare(b.since));
-    assert.deepEqual(q.items.map((i: { id: string }) => i.id), sorted.map((i: { id: string }) => i.id));
+    assert.deepEqual(
+      q.items.map((i: { id: string }) => i.id),
+      sorted.map((i: { id: string }) => i.id),
+    );
     const m = (await call('GET', '/staff/work-queue', mswdo2)).json();
     assert.ok(!m.items.some((i: { kind: string }) => i.kind === 'verification'));
-    assert.ok(m.items.every((i: { kind: string; barangay: string }) => i.kind === 'tulong' || i.kind === 'dokyu' ? ['Tawad', 'Bacolod'].includes(i.barangay) : true));
+    assert.ok(
+      m.items.every((i: { kind: string; barangay: string }) =>
+        i.kind === 'tulong' || i.kind === 'dokyu' ? ['Tawad', 'Bacolod'].includes(i.barangay) : true,
+      ),
+    );
     assert.equal((await call('GET', '/staff/work-queue', viewer)).json().items.length, 0, 'View-only has nothing to act on');
   });
 
@@ -78,7 +116,10 @@ describe('dashboard, work queue, search and exports (Sprint 27)', () => {
     const r = (await app.deps.store.repo(C.residentAccounts).all({ barangay: 'Tawad' }))[0]!;
     const byRef = (await call('GET', `/staff/search?q=${encodeURIComponent(r.resident_no)}`, tawad1)).json();
     assert.equal(byRef.items[0].open, r.resident_no, 'a reference however it is typed');
-    assert.ok((await call('GET', '/staff/search?q=clearnace', sa)).json().items.some((i: { title: string }) => /Clearance/.test(i.title)), 'a slip is forgiven');
+    assert.ok(
+      (await call('GET', '/staff/search?q=clearnace', sa)).json().items.some((i: { title: string }) => /Clearance/.test(i.title)),
+      'a slip is forgiven',
+    );
     const pages = (await call('GET', '/staff/search?q=broadcasts', tawad1)).json();
     assert.equal(pages.total, 0, 'pages of tabs tawad1 cannot open are hidden');
     assert.equal((await call('GET', '/staff/search?q=boreal', sa)).json().did_you_mean, 'burial');
@@ -88,7 +129,11 @@ describe('dashboard, work queue, search and exports (Sprint 27)', () => {
   it('exports CSV through a job, scoped, audited and readable only by the requester', async () => {
     assert.equal((await call('POST', '/staff/exports', viewer, { dataset: 'residents' })).statusCode, 403, 'View is not Export');
     const nic = bearer(await signIn(app, NICANOR));
-    await call('POST', '/citizen/problem-reports', nic, { client_uuid: randomUUID(), category: 'Other', text: '=HYPERLINK("http://evil.example","click me")' });
+    await call('POST', '/citizen/problem-reports', nic, {
+      client_uuid: randomUUID(),
+      category: 'Other',
+      text: '=HYPERLINK("http://evil.example","click me")',
+    });
     const e = await call('POST', '/staff/exports', sa, { dataset: 'residents', barangay: 'Tawad' });
     assert.equal(e.statusCode, 202, e.body);
     assert.equal(e.json().status, 'Queued');
@@ -98,6 +143,15 @@ describe('dashboard, work queue, search and exports (Sprint 27)', () => {
     assert.equal(done.rows, (await app.deps.store.repo(C.residentAccounts).all({ barangay: 'Tawad' })).length);
     const csv = await download(sa, done.file_id);
     assert.ok(csv.replace(/^\uFEFF/, '').startsWith('resident_no,name,barangay,status,sex,registered_at'));
+    // Standards batch 1: a time cell is "YYYY-MM-DD HH:mm" in Manila time, the form the SitRep CSV uses.
+    const firstAccount = (await app.deps.store.repo(C.residentAccounts).all({ barangay: 'Tawad' })).find((a) => a.resident_no)!;
+    const registered = csv
+      .split('\r\n')
+      .find((l) => l.startsWith(`${firstAccount.resident_no},`))!
+      .split(',')
+      .at(-1);
+    assert.equal(registered, cellDateTime(firstAccount.created_at));
+    assert.match(registered!, /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
     assert.equal((await call('GET', `/files/${done.file_id}`, viewer)).statusCode, 403);
     assert.equal((await call('GET', `/staff/exports/${e.json().id}`, viewer)).statusCode, 404);
     const audit = await app.deps.store.repo(C.auditLog).all({ action: 'export.create' });
@@ -108,13 +162,22 @@ describe('dashboard, work queue, search and exports (Sprint 27)', () => {
     const pcsv = await download(sa, (await call('GET', `/staff/exports/${p.json().id}`, sa)).json().file_id);
     assert.ok(pcsv.includes(`"'=HYPERLINK(""http://evil.example"",""click me"")"`), 'formula neutralised');
 
-    mswdo2 = await grant('mswdo2', 'dashboard', ['my-work-queue', 'reports-and-exports'], { 'My work queue': ['View'], 'Reports & exports': ['View', 'Export'] });
+    mswdo2 = await grant('mswdo2', 'dashboard', ['my-work-queue', 'reports-and-exports'], {
+      'My work queue': ['View'],
+      'Reports & exports': ['View', 'Export'],
+    });
     assert.equal((await call('POST', '/staff/exports', mswdo2, { dataset: 'payments' })).json().error.code, 'NO_ACCESS');
-    assert.equal((await call('POST', '/staff/exports', mswdo2, { dataset: 'requests', barangay: 'Matanglad' })).json().error.code, 'OUT_OF_SCOPE');
+    assert.equal(
+      (await call('POST', '/staff/exports', mswdo2, { dataset: 'requests', barangay: 'Matanglad' })).json().error.code,
+      'OUT_OF_SCOPE',
+    );
     const mr = await call('POST', '/staff/exports', mswdo2, { dataset: 'requests' });
     assert.equal(mr.statusCode, 202, mr.body);
     await drain();
-    const rows = (await download(mswdo2, (await call('GET', `/staff/exports/${mr.json().id}`, mswdo2)).json().file_id)).trim().split('\r\n').slice(1);
+    const rows = (await download(mswdo2, (await call('GET', `/staff/exports/${mr.json().id}`, mswdo2)).json().file_id))
+      .trim()
+      .split('\r\n')
+      .slice(1);
     for (const line of rows) assert.ok(/,(Tawad|Bacolod),/.test(line), line);
     assert.equal((await call('GET', '/staff/exports', mswdo2)).json().items.length, 1);
   });

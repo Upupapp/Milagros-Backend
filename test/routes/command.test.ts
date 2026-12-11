@@ -15,172 +15,848 @@ import { caller, staff, uploadAs } from '../request-helpers.ts';
 import { commandData, commandFixture, commandReviewer, resourceData } from '../command-fixtures.ts';
 import { retentionSweep } from '../../src/modules/retention/sweep.ts';
 import { unzip } from '../../src/lib/zip.ts';
+import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
+import { addSampleResponder, SAMPLE_RESPONDER } from '../../scripts/add-sample-responder.ts';
 
-describe('BE-S03 command and citizen lifecycle',()=>{
-  let app:FastifyInstance;let sa:Record<string,string>;let other:Record<string,string>;let viewer:Record<string,string>;let call:ReturnType<typeof caller>;let clock:ManualClock;
-  beforeEach(async()=>{clock=new ManualClock('2026-10-15T00:00:00.000Z');app=await buildDemoApp({}, {clock});call=caller(app);sa=bearer(await signIn(app,staff('sa')));other=bearer(await signIn(app,NICANOR));viewer=bearer(await signIn(app,staff('viewer')));});
-  afterEach(()=>app.close());
-  async function grant(actions:string[],scope:'lgu'|string[]='lgu'){
-    const r=await call('PUT','/staff/users/viewer/grants',sa,{scope,tabs:{sakuna:{subs:['command-and-response'],items:{'Command & response':actions}}}});assert.equal(r.statusCode,200,r.body);
+describe('BE-S03 command and citizen lifecycle', () => {
+  let app: FastifyInstance;
+  let sa: Record<string, string>;
+  let other: Record<string, string>;
+  let viewer: Record<string, string>;
+  let call: ReturnType<typeof caller>;
+  let clock: ManualClock;
+  beforeEach(async () => {
+    clock = new ManualClock('2026-10-15T00:00:00.000Z');
+    app = await buildDemoApp({}, { clock });
+    call = caller(app);
+    sa = bearer(await signIn(app, staff('sa')));
+    other = bearer(await signIn(app, NICANOR));
+    viewer = bearer(await signIn(app, staff('viewer')));
+  });
+  afterEach(() => app.close());
+  async function grant(actions: string[], scope: 'lgu' | string[] = 'lgu') {
+    const r = await call('PUT', '/staff/users/viewer/grants', sa, {
+      scope,
+      tabs: { sakuna: { subs: ['command-and-response'], items: { 'Command & response': actions } } },
+    });
+    assert.equal(r.statusCode, 200, r.body);
   }
-  async function assign(person:string,office_ids:string[],event_ids?:string[]|null){
-    const old=await app.deps.store.repo(C.commandAccess).findOne({person_id:person});
-    const r=await call('PUT',`/staff/command-office-access/${person}`,sa,{expected_version:old?.version??0,office_ids,...(event_ids===undefined?{}:{event_ids})});assert.equal(r.statusCode,200,r.body);return r.json();
+  async function assign(person: string, office_ids: string[], event_ids?: string[] | null) {
+    const old = await app.deps.store.repo(C.commandAccess).findOne({ person_id: person });
+    const r = await call('PUT', `/staff/command-office-access/${person}`, sa, {
+      expected_version: old?.version ?? 0,
+      office_ids,
+      ...(event_ids === undefined ? {} : { event_ids }),
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    return r.json();
   }
-  it('shares one canonical incident ID, stable intake UUID and citizen-safe ownership/tracking',async()=>{
-    const f=await commandFixture(app,sa);
-    assert.equal((await app.deps.store.repo(C.incidents).require(f.own.id)).command_managed,true);
-    assert.equal((await call('GET',`/citizen/command-reports/${f.own.id}`,other)).statusCode,403);
-    assert.equal((await call('GET',f.path)).statusCode,401);assert.equal((await call('GET',f.path,f.citizen)).statusCode,403);assert.equal((await call('GET',f.path,viewer)).statusCode,403);
-    let r=await call('POST','/citizen/command-reports',f.citizen,f.body);assert.equal(r.statusCode,201,r.body);assert.equal(r.json().id,f.own.id);
-    r=await call('POST','/citizen/command-reports',f.citizen,{...f.body,data:{...f.body.data,title:'Different payload'}});assert.equal(r.statusCode,409,r.body);
-    const own=await call('GET',`/citizen/command-reports/${f.own.id}`,f.citizen);assert.ok(!own.body.includes('triage'));assert.ok(!own.body.includes('reporter'));assert.equal(own.json().delivery,'server_received');
-    assert.equal((await call('POST',`${f.path}/verify`,f.citizen,{client_uuid:randomUUID(),expected_version:1,triage:f.triage})).statusCode,403);
-    assert.equal((await call('GET',`/staff/incidents/${f.own.id}`,sa)).statusCode,409);
-    assert.equal((await call('POST',`/staff/incidents/${f.own.id}/transition`,sa,{to:'Closed',remarks:'Bypass attempt'})).statusCode,409);
-    assert.equal((await call('GET','/staff/incidents',sa)).json().items.length,0);
+  it('shares one canonical incident ID, stable intake UUID and citizen-safe ownership/tracking', async () => {
+    const f = await commandFixture(app, sa);
+    assert.equal((await app.deps.store.repo(C.incidents).require(f.own.id)).command_managed, true);
+    assert.equal((await call('GET', `/citizen/command-reports/${f.own.id}`, other)).statusCode, 403);
+    assert.equal((await call('GET', f.path)).statusCode, 401);
+    assert.equal((await call('GET', f.path, f.citizen)).statusCode, 403);
+    assert.equal((await call('GET', f.path, viewer)).statusCode, 403);
+    let r = await call('POST', '/citizen/command-reports', f.citizen, f.body);
+    assert.equal(r.statusCode, 201, r.body);
+    assert.equal(r.json().id, f.own.id);
+    r = await call('POST', '/citizen/command-reports', f.citizen, { ...f.body, data: { ...f.body.data, title: 'Different payload' } });
+    assert.equal(r.statusCode, 409, r.body);
+    const own = await call('GET', `/citizen/command-reports/${f.own.id}`, f.citizen);
+    assert.ok(!own.body.includes('triage'));
+    assert.ok(!own.body.includes('reporter'));
+    assert.equal(own.json().delivery, 'server_received');
+    assert.equal(
+      (await call('POST', `${f.path}/verify`, f.citizen, { client_uuid: randomUUID(), expected_version: 1, triage: f.triage })).statusCode,
+      403,
+    );
+    assert.equal((await call('GET', `/staff/incidents/${f.own.id}`, sa)).statusCode, 409);
+    assert.equal(
+      (await call('POST', `/staff/incidents/${f.own.id}/transition`, sa, { to: 'Closed', remarks: 'Bypass attempt' })).statusCode,
+      409,
+    );
+    assert.equal((await call('GET', '/staff/incidents', sa)).json().items.length, 0);
   });
-  it('keeps reported counts/location uncertainty separate and invalidates changed/reverted reviewed content',async()=>{
-    const f=await commandFixture(app,sa,'validated');
-    assert.equal(f.bundle.incident.assessment.people,null);assert.equal(f.bundle.incident.assessment.households,0);assert.equal(f.own.reported.location.mode,'manual');
-    let r=await call('PATCH',f.path,sa,{client_uuid:randomUUID(),expected_version:f.bundle.incident.version,data:{...f.bundle.incident.assessment,people:0},reason:'Correct reported count'});assert.equal(r.statusCode,200,r.body);assert.equal(r.json().incident.phase,'received');assert.equal(r.json().incident.verified_revision,null);
-    r=await call('PATCH',f.path,sa,{client_uuid:randomUUID(),expected_version:r.json().incident.version,data:f.bundle.incident.assessment,reason:'Restore original text after review'});assert.equal(r.statusCode,200,r.body);assert.equal(r.json().incident.verified_revision,null);
-    const bad=commandData();bad.location.mode='device_approximate';
-    assert.equal((await call('POST','/citizen/command-reports',f.citizen,{client_uuid:randomUUID(),event_id:null,data:bad})).statusCode,400);
+  it('keeps reported counts/location uncertainty separate and invalidates changed/reverted reviewed content', async () => {
+    const f = await commandFixture(app, sa, 'validated');
+    assert.equal(f.bundle.incident.assessment.people, null);
+    assert.equal(f.bundle.incident.assessment.households, 0);
+    assert.equal(f.own.reported.location.mode, 'manual');
+    let r = await call('PATCH', f.path, sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.incident.version,
+      data: { ...f.bundle.incident.assessment, people: 0 },
+      reason: 'Correct reported count',
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().incident.phase, 'received');
+    assert.equal(r.json().incident.verified_revision, null);
+    r = await call('PATCH', f.path, sa, {
+      client_uuid: randomUUID(),
+      expected_version: r.json().incident.version,
+      data: f.bundle.incident.assessment,
+      reason: 'Restore original text after review',
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().incident.verified_revision, null);
+    const bad = commandData();
+    bad.location.mode = 'device_approximate';
+    assert.equal(
+      (await call('POST', '/citizen/command-reports', f.citizen, { client_uuid: randomUUID(), event_id: null, data: bad })).statusCode,
+      400,
+    );
   });
-  it('runs verified dispatch/response/independent closure and releases resources with unknown readiness',async()=>{
-    const f=await commandFixture(app,sa,'closure_review');
-    const body={client_uuid:randomUUID(),expected_version:f.bundle.incident.version,decision:'approve',reason:'Review',evidence_attested:true,evidence_digest:f.bundle.evidence_digest};
-    assert.equal((await call('POST',`${f.path}/review`,sa,body)).statusCode,403);
-    await f.request('PUT','/staff/users/viewer/grants',{scope:'lgu',tabs:{sakuna:{subs:['command-and-response'],items:{'Command & response':['View','Close']}}}});
-    await f.request('PUT','/staff/command-office-access/viewer',{expected_version:0,office_ids:[f.office.id]});
-    const r=await call('POST',`${f.path}/review`,viewer,body);assert.equal(r.statusCode,200,r.body);assert.equal(r.json().incident.phase,'closed');
-    const resource=await app.deps.store.repo(C.commandResources).require(f.resource.id);assert.equal(resource.reserved_quantity,0);assert.equal(resource.readiness,null);assert.equal((await app.deps.store.repo(C.commandPersonReservations).find({where:{incident_id:f.own.id}})).length,0);
-    const own=await call('GET',`/citizen/command-reports/${f.own.id}`,f.citizen);assert.equal(own.json().phase,'closed');assert.equal(own.json().staff_validation,'closed_reviewed');assert.ok(!own.body.includes('Private synthetic'));
-    const legacy=(await call('GET','/citizen/incidents',f.citizen)).json().items.find((i:{id:string})=>i.id===f.own.id);assert.equal(legacy.status,'Closed');assert.ok(legacy.history.every((h:{remarks:null})=>h.remarks===null));
+  it('runs verified dispatch/response/independent closure and releases resources with unknown readiness', async () => {
+    const f = await commandFixture(app, sa, 'closure_review');
+    const body = {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.incident.version,
+      decision: 'approve',
+      reason: 'Review',
+      evidence_attested: true,
+      evidence_digest: f.bundle.evidence_digest,
+    };
+    assert.equal((await call('POST', `${f.path}/review`, sa, body)).statusCode, 403);
+    await f.request('PUT', '/staff/users/viewer/grants', {
+      scope: 'lgu',
+      tabs: { sakuna: { subs: ['command-and-response'], items: { 'Command & response': ['View', 'Close'] } } },
+    });
+    await f.request('PUT', '/staff/command-office-access/viewer', { expected_version: 0, office_ids: [f.office.id] });
+    const r = await call('POST', `${f.path}/review`, viewer, body);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().incident.phase, 'closed');
+    const resource = await app.deps.store.repo(C.commandResources).require(f.resource.id);
+    assert.equal(resource.reserved_quantity, 0);
+    assert.equal(resource.readiness, null);
+    assert.equal((await app.deps.store.repo(C.commandPersonReservations).find({ where: { incident_id: f.own.id } })).length, 0);
+    // E2E 10 Dec 2026: the resource history names the incident it was sent to and released from, by id and IR- reference.
+    const history = await call('GET', `/staff/command-resources/${f.resource.id}/history?limit=50`, sa);
+    assert.equal(history.statusCode, 200, history.body);
+    const rows = history.json().items as Array<{ action: string; incident_id?: string | null; incident_ref?: string | null }>;
+    const moves = rows.filter((h) => /^(allocated|released):/.test(h.action));
+    assert.deepEqual(moves.map((h) => [h.action.split(':')[0], h.incident_id, h.incident_ref]).sort(), [
+      ['allocated', f.own.id, f.own.ref],
+      ['released', f.own.id, f.own.ref],
+    ]);
+    assert.match(f.own.ref, /^IR-\d{4}-\d{4,}$/);
+    assert.ok(
+      rows.filter((h) => !moves.includes(h)).every((h) => !('incident_id' in h) && !('incident_ref' in h)),
+      'other rows are unchanged',
+    );
+    const own = await call('GET', `/citizen/command-reports/${f.own.id}`, f.citizen);
+    assert.equal(own.json().phase, 'closed');
+    assert.equal(own.json().staff_validation, 'closed_reviewed');
+    assert.ok(!own.body.includes('Private synthetic'));
+    const legacy = (await call('GET', '/citizen/incidents', f.citizen)).json().items.find((i: { id: string }) => i.id === f.own.id);
+    assert.equal(legacy.status, 'Closed');
+    assert.ok(legacy.history.every((h: { remarks: null }) => h.remarks === null));
   });
-  it('retains private original bytes and immediately enforces dedicated office/owner scope',async()=>{
-    const f=await commandFixture(app,sa);const file=await app.deps.store.repo(C.files).require(await uploadAs(app,f.citizen,'command_citizen_evidence'));
-    const create={client_uuid:randomUUID(),event_id:null,data:{...commandData(),evidence_ids:[file.id]}};
-    const own=await call('POST','/citizen/command-reports',f.citizen,create);assert.equal(own.statusCode,201,own.body);
-    const path=`/citizen/command-reports/${own.json().id}/evidence/${file.id}/raw`;
-    assert.equal((await call('GET',path,f.citizen)).statusCode,200);assert.equal((await call('GET',path,other)).statusCode,403);
-    assert.equal((await call('GET',`/files/${file.id}/url`,f.citizen)).statusCode,403);
-    assert.equal((await call('DELETE',`/files/${file.id}`,f.citizen)).statusCode,409);
-    const metadata=(await call('GET',`/citizen/command-reports/${own.json().id}/evidence`,f.citizen)).json();assert.equal(metadata.evidence[0].sha256,file.sha256);assert.equal(metadata.evidence[0].representation,'original');
+  it('BE-01: looks up only my own saved command by client_uuid; a refused, unknown or other person’s command is not found', async () => {
+    const f = await commandFixture(app, sa, 'closure_review');
+    const lookup = (uuid: string, headers?: Record<string, string>) => call('GET', `/staff/command-commands/${uuid}`, headers);
+    const review = {
+      expected_version: f.bundle.incident.version,
+      decision: 'approve',
+      reason: 'Review',
+      evidence_attested: true,
+      evidence_digest: f.bundle.evidence_digest,
+    };
+    // The proposer's own review is refused (a different reviewer is required): nothing was saved.
+    const refused = randomUUID();
+    assert.equal((await call('POST', `${f.path}/review`, sa, { ...review, client_uuid: refused })).statusCode, 403);
+    let r = await lookup(refused, sa);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual(r.json(), { found: false });
+    assert.equal(r.headers['cache-control'], 'no-store');
+    // Another reviewer's review is saved and is found by that reviewer only.
+    await grant(['View', 'Close']);
+    await assign('viewer', [f.office.id]);
+    const saved = randomUUID();
+    const done = await call('POST', `${f.path}/review`, viewer, { ...review, client_uuid: saved });
+    assert.equal(done.statusCode, 200, done.body);
+    r = await lookup(saved, viewer);
+    assert.equal(r.statusCode, 200, r.body);
+    const stored = await app.deps.store.repo(C.commandCommands).findOne({ client_uuid: saved });
+    assert.deepEqual(r.json(), {
+      found: true,
+      result_kind: 'case',
+      result_id: f.own.id,
+      incident_id: f.own.id,
+      created_at: stored!.created_at,
+    });
+    assert.deepEqual((await lookup(saved, sa)).json(), { found: false });
+    // The resident's own report client_uuid is the resident's command, not a staff person's.
+    assert.deepEqual((await lookup(f.body.client_uuid, sa)).json(), { found: false });
+    assert.deepEqual((await lookup(randomUUID(), sa)).json(), { found: false });
+    // A resource command has no incident.
+    const resourceUuid = randomUUID();
+    const resource = await call('POST', '/staff/command-resources', sa, {
+      client_uuid: resourceUuid,
+      ...resourceData(f.office.id, f.bundle.incident.barangay_id),
+    });
+    assert.equal(resource.statusCode, 201, resource.body);
+    r = await lookup(resourceUuid, sa);
+    assert.equal(r.json().found, true, r.body);
+    assert.equal(r.json().result_kind, 'resource');
+    assert.equal(r.json().result_id, resource.json().id);
+    assert.equal(r.json().incident_id, null);
+    // No sign-in, a resident's sign-in and a malformed uuid.
+    r = await lookup(saved);
+    assert.equal(r.statusCode, 401);
+    assert.equal(r.json().error.code, 'UNAUTHORIZED');
+    r = await lookup(f.body.client_uuid, f.citizen);
+    assert.equal(r.statusCode, 403);
+    assert.equal(r.json().error.code, 'STAFF_ONLY');
+    r = await lookup('not-a-uuid', sa);
+    assert.equal(r.statusCode, 400);
+    assert.equal(r.json().error.code, 'VALIDATION_FAILED');
   });
-  it('prevents atomic resource/person double allocation and preserves the losing incident',async()=>{
-    const a=await commandFixture(app,sa,'dispatched');const b=await commandFixture(app,sa,'validated');
-    const selected=await app.deps.store.repo(C.commandResources).require(a.resource.id);
-    const r=await call('POST',`${b.path}/dispatch`,sa,{client_uuid:randomUUID(),expected_version:b.bundle.incident.version,resources:[{resource_id:selected.id,expected_version:selected.version,quantity:1}],lead_person_id:'sa',instructions:'Conflict attempt',suitability_attested:true,proposed_destination:''});assert.equal(r.statusCode,409,r.body);
-    assert.equal((await app.deps.store.repo(C.commandCases).require(b.own.id)).phase,'validated');assert.equal((await app.deps.store.repo(C.commandResources).require(selected.id)).reserved_quantity,1);
+  it('retains private original bytes and immediately enforces dedicated office/owner scope', async () => {
+    const f = await commandFixture(app, sa);
+    const file = await app.deps.store.repo(C.files).require(await uploadAs(app, f.citizen, 'command_citizen_evidence'));
+    const create = { client_uuid: randomUUID(), event_id: null, data: { ...commandData(), evidence_ids: [file.id] } };
+    const own = await call('POST', '/citizen/command-reports', f.citizen, create);
+    assert.equal(own.statusCode, 201, own.body);
+    const path = `/citizen/command-reports/${own.json().id}/evidence/${file.id}/raw`;
+    assert.equal((await call('GET', path, f.citizen)).statusCode, 200);
+    assert.equal((await call('GET', path, other)).statusCode, 403);
+    assert.equal((await call('GET', `/files/${file.id}/url`, f.citizen)).statusCode, 403);
+    assert.equal((await call('DELETE', `/files/${file.id}`, f.citizen)).statusCode, 409);
+    const metadata = (await call('GET', `/citizen/command-reports/${own.json().id}/evidence`, f.citizen)).json();
+    assert.equal(metadata.evidence[0].sha256, file.sha256);
+    assert.equal(metadata.evidence[0].representation, 'original');
   });
-  it('does not claim centre admission or close transported evacuees through a no-handoff checkbox',async()=>{
-    const f=await commandFixture(app,sa,'dispatched');
-    let r=await call('POST',`${f.path}/response`,sa,{client_uuid:randomUUID(),expected_version:f.bundle.incident.version,action:'evacuees_transported',occurred_at:clock.now().toISOString(),notes:'Synthetic transport',people:1,evidence_ids:[]});assert.equal(r.statusCode,200,r.body);
-    r=await call('POST',`${f.path}/closure`,sa,{client_uuid:randomUUID(),expected_version:r.json().incident.version,closure:{outcome:'resolved',summary:'Cannot fake admission',people:1,evidence_ids:[],exception:'Synthetic exception',handoff_required:false,no_handoff_reason:'Checkbox cannot waive dependency',followup_owner_person_id:null,followup:''}});assert.equal(r.statusCode,409,r.body);assert.equal(r.json().error.code,'CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE');
+  it('prevents atomic resource/person double allocation and preserves the losing incident', async () => {
+    const a = await commandFixture(app, sa, 'dispatched');
+    const b = await commandFixture(app, sa, 'validated');
+    const selected = await app.deps.store.repo(C.commandResources).require(a.resource.id);
+    const r = await call('POST', `${b.path}/dispatch`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: b.bundle.incident.version,
+      resources: [{ resource_id: selected.id, expected_version: selected.version, quantity: 1 }],
+      lead_person_id: 'sa',
+      instructions: 'Conflict attempt',
+      suitability_attested: true,
+      proposed_destination: '',
+    });
+    assert.equal(r.statusCode, 409, r.body);
+    assert.equal((await app.deps.store.repo(C.commandCases).require(b.own.id)).phase, 'validated');
+    assert.equal((await app.deps.store.repo(C.commandResources).require(selected.id)).reserved_quantity, 1);
   });
-  it('separates actions and denies office/barangay/history/overview leakage with current grants',async()=>{
-    const f=await commandFixture(app,sa);
-    await grant(['View']);await assign('viewer',[f.office.id]);
-    assert.equal((await call('GET',f.path,viewer)).statusCode,200);
-    assert.equal((await call('PATCH',f.path,viewer,{client_uuid:randomUUID(),expected_version:1,data:commandData(),reason:'Denied'})).statusCode,403);
-    assert.equal((await call('POST',`${f.path}/verify`,viewer,{client_uuid:randomUUID(),expected_version:1,triage:f.triage})).statusCode,403);
-    assert.equal((await call('POST',`${f.path}/review`,viewer,{client_uuid:randomUUID(),expected_version:1,decision:'reopen',reason:'Denied',evidence_attested:false})).statusCode,403);
-    await grant(['View','Edit'],['Tawad']);assert.equal((await call('GET',f.path,viewer)).statusCode,403);assert.equal((await call('GET','/staff/command-incidents',viewer)).json().items.length,0);assert.deepEqual((await call('GET','/staff/command-overview',viewer)).json().phases,{});
-    await grant(['View','Edit']);await assign('viewer',[]);assert.equal((await call('GET',`${f.path}/history`,viewer)).statusCode,403);
-    assert.equal((await call('GET',f.path,{...sa,'x-view-as':'viewer'})).statusCode,403);
+  it('E2E 10 Dec 2026 (flow 05): says which incident holds a busy unit or responder, instead of "readiness missing or expired"', async () => {
+    const a = await commandFixture(app, sa, 'dispatched');
+    const b = await commandFixture(app, sa, 'validated');
+    const ref = (await app.deps.store.repo(C.commandCases).require(a.own.id)).ref;
+    const lead = a.resource.lead_person_id;
+    // The deployed unit itself.
+    let r = await call('GET', `/staff/command-resources/${a.resource.id}`, sa);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().reason, 'allocated_to_incident');
+    assert.equal(r.json().available_quantity, 0);
+    assert.deepEqual(r.json().allocated_to, [{ incident_id: a.own.id, reference: ref, unit_reserved: true, responder_person_ids: [lead] }]);
+    // Another team, freshly inspected, whose lead is the responder deployed on the first incident.
+    const team = await b.request('POST', '/staff/command-resources', {
+      client_uuid: randomUUID(),
+      ...resourceData(b.office.id, b.bundle.incident.barangay_id, lead),
+    });
+    const ready = await b.request('POST', `/staff/command-resources/${team.id}/readiness`, {
+      client_uuid: randomUUID(),
+      expected_version: team.version,
+      readiness: {
+        state: 'available',
+        source: 'Synthetic inspection',
+        checked_at: clock.now().toISOString(),
+        expires_at: new Date(clock.now().getTime() + 3600000).toISOString(),
+        roster_checked: true,
+        equipment_checked: true,
+        comms_checked: true,
+      },
+    });
+    r = await call('GET', `/staff/command-resources/${team.id}`, sa);
+    assert.equal(r.json().readiness_current, true);
+    assert.equal(r.json().reason, 'allocated_to_incident');
+    assert.equal(r.json().available_quantity, 0);
+    assert.deepEqual(r.json().allocated_to, [
+      { incident_id: a.own.id, reference: ref, unit_reserved: false, responder_person_ids: [lead] },
+    ]);
+    const listed = (await call('GET', `/staff/command-resources?barangay_id=${b.bundle.incident.barangay_id}`, sa))
+      .json()
+      .items.find((i: { resource: { id: string } }) => i.resource.id === team.id);
+    assert.equal(listed.reason, 'allocated_to_incident');
+    // Dispatching it anyway names the incident that holds the responder.
+    r = await call('POST', `${b.path}/dispatch`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: b.bundle.incident.version,
+      resources: [{ resource_id: team.id, expected_version: ready.version, quantity: 1 }],
+      lead_person_id: lead,
+      instructions: 'Conflict attempt',
+      suitability_attested: true,
+      proposed_destination: '',
+    });
+    assert.equal(r.statusCode, 409, r.body);
+    assert.equal(r.json().error.code, 'RESPONDER_ALREADY_ALLOCATED');
+    assert.ok(r.json().error.message.includes(ref), r.json().error.message);
+    const held = [{ incident_id: a.own.id, reference: ref, unit_reserved: false, responder_person_ids: [lead] }];
+    assert.deepEqual(r.json().error.details, { person_id: lead, incident_id: a.own.id, reference: ref, allocated_to: held });
+    // Once its readiness has expired too, the allocation is still what both the options and the refusal report first.
+    clock.advance(2 * 3600000);
+    r = await call('GET', `/staff/command-resources/${team.id}`, sa);
+    assert.equal(r.json().readiness_current, false);
+    assert.equal(r.json().reason, 'allocated_to_incident');
+    assert.deepEqual(r.json().allocated_to, held);
+    r = await call('POST', `${b.path}/dispatch`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: b.bundle.incident.version,
+      resources: [{ resource_id: team.id, expected_version: ready.version, quantity: 1 }],
+      lead_person_id: lead,
+      instructions: 'Conflict attempt after expiry',
+      suitability_attested: true,
+      proposed_destination: '',
+    });
+    assert.equal(r.json().error.code, 'RESPONDER_ALREADY_ALLOCATED', r.body);
+    assert.ok(r.json().error.message.includes(ref), r.json().error.message);
+    // A free unit lists nothing and keeps its readiness reason.
+    const idle = await b.request('POST', '/staff/command-resources', {
+      client_uuid: randomUUID(),
+      ...resourceData(b.office.id, b.bundle.incident.barangay_id),
+    });
+    r = await call('GET', `/staff/command-resources/${idle.id}`, sa);
+    assert.deepEqual(r.json().allocated_to, []);
+    assert.equal(r.json().reason, 'readiness_missing_or_expired');
   });
-  it('binds canonical event scope and preserves selected events when office-only updates omit event_ids',async()=>{
-    const f=await commandFixture(app,sa);
-    const event=async()=>{const r=await call('POST','/staff/damage-events',sa,{client_uuid:randomUUID(),name:'Synthetic disaster '+randomUUID(),started_on:'2026-10-15',source:'Synthetic'});assert.equal(r.statusCode,201,r.body);return r.json().id as string;};
-    const e1=await event(),e2=await event();
-    const create=async(event_id:string)=>{const r=await call('POST','/staff/command-incidents',sa,{client_uuid:randomUUID(),event_id,office_id:f.office.id,barangay_id:f.bundle.incident.barangay_id,source:'hotline',reporter:'Synthetic event caller',data:commandData()});assert.equal(r.statusCode,201,r.body);return r.json().incident.id as string;};
-    const a=await create(e1),b=await create(e2);
-    await grant(['View','Edit']);await assign('viewer',[f.office.id],[e1]);
-    assert.equal((await call('GET',`/staff/command-incidents/${a}`,viewer)).statusCode,200);assert.equal((await call('GET',`/staff/command-incidents/${b}`,viewer)).statusCode,403);
-    const ids=(await call('GET','/staff/command-incidents',viewer)).json().items.map((r:{id:string})=>r.id);assert.ok(ids.includes(a)&&ids.includes(f.own.id)&&!ids.includes(b));
-    assert.deepEqual((await assign('viewer',[f.office.id])).event_ids,[e1]);
-    assert.equal((await call('PATCH',f.path,viewer,{client_uuid:randomUUID(),expected_version:1,data:commandData(),event_id:e2,reason:'Denied event reassociation'})).statusCode,403);
+  it('E2E 10 Dec 2026 (flow 05): the sample responder script adds a second responder, so a team can be sent while the first is out', async () => {
+    const a = await commandFixture(app, sa, 'dispatched');
+    const b = await commandFixture(app, sa, 'validated');
+    const store = app.deps.store;
+    const audits = async () => (await store.repo(C.auditLog).find({})).length;
+    const before = await audits();
+    // A dry run says what it would write and writes nothing.
+    const dry = await store.read((tx) => addSampleResponder(tx, true));
+    assert.equal(dry.written.length, 2);
+    assert.equal(await store.repo(C.staffProfiles).findOne({ person_id: SAMPLE_RESPONDER.person_id }), null);
+    // The real run writes the person and the MDRRMO office access, with one system audit row each; a second run is a no-op.
+    const wrote = await store.run((tx) => addSampleResponder(tx, false));
+    assert.equal(wrote.written.length, 2);
+    assert.equal(wrote.office_id, b.office.id);
+    assert.equal(await audits(), before + 2);
+    assert.deepEqual((await store.run((tx) => addSampleResponder(tx, false))).written, []);
+    assert.equal(await audits(), before + 2);
+    const profile = (await store.repo(C.staffProfiles).findOne({ person_id: SAMPLE_RESPONDER.person_id }))!;
+    assert.equal(profile.display_name, 'Sample Responder Two (test)');
+    assert.equal(profile.super_admin, false);
+    assert.equal((await store.repo(C.staffGrants).find({ where: { staff_id: profile.id } })).length, 0);
+    // The team created for them through the API can be sent while the first responder is still deployed elsewhere.
+    const team = await b.request('POST', '/staff/command-resources', {
+      client_uuid: randomUUID(),
+      ...resourceData(b.office.id, b.bundle.incident.barangay_id, SAMPLE_RESPONDER.person_id),
+      name: 'Sample Rescue Team Two (test)',
+    });
+    const ready = await b.request('POST', `/staff/command-resources/${team.id}/readiness`, {
+      client_uuid: randomUUID(),
+      expected_version: team.version,
+      readiness: {
+        state: 'available',
+        source: 'Synthetic inspection',
+        checked_at: clock.now().toISOString(),
+        expires_at: new Date(clock.now().getTime() + 3600000).toISOString(),
+        roster_checked: true,
+        equipment_checked: true,
+        comms_checked: true,
+      },
+    });
+    const listed = await call('GET', `/staff/command-resources/${team.id}`, sa);
+    assert.equal(listed.json().available_quantity, 1, listed.body);
+    assert.deepEqual(listed.json().allocated_to, []);
+    const sent = await call('POST', `${b.path}/dispatch`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: b.bundle.incident.version,
+      resources: [{ resource_id: team.id, expected_version: ready.version, quantity: 1 }],
+      lead_person_id: SAMPLE_RESPONDER.person_id,
+      instructions: 'Second responder exercise',
+      suitability_attested: true,
+      proposed_destination: '',
+    });
+    assert.equal(sent.statusCode, 200, sent.body);
+    assert.equal((await store.repo(C.commandCases).require(a.own.id)).phase, 'dispatched');
   });
-  it('atomically chooses one winner from two independent competing dispatch requests',async()=>{
-    const a=await commandFixture(app,sa,'validated'),b=await commandFixture(app,sa,'validated');
-    const r=await a.request('POST','/staff/command-resources',{client_uuid:randomUUID(),...resourceData(a.office.id,a.bundle.incident.barangay_id)});
-    const ready=await a.request('POST',`/staff/command-resources/${r.id}/readiness`,{client_uuid:randomUUID(),expected_version:r.version,readiness:{state:'available',source:'Synthetic shared inspection',checked_at:clock.now().toISOString(),expires_at:'2026-10-15T01:00:00Z',roster_checked:true,equipment_checked:true,comms_checked:true}});
-    const dispatch=(f:typeof a)=>call('POST',`${f.path}/dispatch`,sa,{client_uuid:randomUUID(),expected_version:f.bundle.incident.version,resources:[{resource_id:ready.id,expected_version:ready.version,quantity:1}],lead_person_id:'sa',instructions:'Competing synthetic dispatch',suitability_attested:true,proposed_destination:''});
-    const outcomes=await Promise.all([dispatch(a),dispatch(b)]);assert.deepEqual(outcomes.map(r=>r.statusCode).sort(),[200,409]);
-    assert.equal((await app.deps.store.repo(C.commandAssignments).find({where:{state:'active'}})).length,1);assert.equal((await app.deps.store.repo(C.commandResources).require(ready.id)).reserved_quantity,1);
-    assert.equal((await app.deps.store.repo(C.commandPersonReservations).find({where:{person_id:'sa'}})).length,1);
+  it('does not claim centre admission or close transported evacuees through a no-handoff checkbox', async () => {
+    const f = await commandFixture(app, sa, 'dispatched');
+    let r = await call('POST', `${f.path}/response`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.incident.version,
+      action: 'evacuees_transported',
+      occurred_at: clock.now().toISOString(),
+      notes: 'Synthetic transport',
+      people: 1,
+      evidence_ids: [],
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    r = await call('POST', `${f.path}/closure`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: r.json().incident.version,
+      closure: {
+        outcome: 'resolved',
+        summary: 'Cannot fake admission',
+        people: 1,
+        evidence_ids: [],
+        exception: 'Synthetic exception',
+        handoff_required: false,
+        no_handoff_reason: 'Checkbox cannot waive dependency',
+        followup_owner_person_id: null,
+        followup: '',
+      },
+    });
+    assert.equal(r.statusCode, 409, r.body);
+    assert.equal(r.json().error.code, 'CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE');
   });
-  it('requires a real current receiver acknowledgement and rejects view-as or stale response confirmation',async()=>{
-    const f=await commandFixture(app,sa,'responding');const receiver=await commandReviewer(app,sa,f.office.id);
-    let r=await call('POST',`${f.path}/handoff`,sa,{client_uuid:randomUUID(),expected_version:f.bundle.incident.version,destination_office_id:f.office.id,receiver_person_id:'viewer',summary:'Synthetic internal receiving task',reference:'EX-ACK-ONLY'});assert.equal(r.statusCode,200,r.body);
-    const sent=r.json(),h=await app.deps.store.repo(C.commandHandoffs).require(sent.incident.current_handoff_id);
-    const ack={client_uuid:randomUUID(),expected_version:sent.incident.version,handoff_expected_version:h.version,acknowledgement:'Actual synthetic receiver confirms receipt'};
-    assert.equal((await call('POST',`/staff/command-receiving/${h.id}/acknowledge`,{...sa,'x-view-as':'viewer'},ack)).statusCode,403);
-    r=await call('POST',`/staff/command-receiving/${h.id}/acknowledge`,receiver,ack);assert.equal(r.statusCode,200,r.body);assert.equal(r.json().handoff.state,'acknowledged');
-    const replay=await call('POST',`/staff/command-receiving/${h.id}/acknowledge`,receiver,ack);assert.equal(replay.statusCode,200,replay.body);
-    const revised=await f.request('POST',`${f.path}/response`,{client_uuid:randomUUID(),expected_version:r.json().incident_version,action:'update',occurred_at:clock.now().toISOString(),notes:'Material response revision',people:null,evidence_ids:[]});
-    const closure={outcome:'resolved',summary:'Internal handoff pending fresh confirmation',people:0,evidence_ids:[],exception:'Synthetic exception',handoff_required:true,no_handoff_reason:'',followup_owner_person_id:null,followup:''};
-    r=await call('POST',`${f.path}/closure`,sa,{client_uuid:randomUUID(),expected_version:revised.incident.version,closure});assert.equal(r.statusCode,409,r.body);assert.equal(r.json().error.code,'RECEIVING_ACKNOWLEDGEMENT_REQUIRED');
+  it('E2E 10 Dec 2026: the resident sees what a review found, and which kind of responder update each one was', async () => {
+    type Tracking = { phase: string; message: string; kind?: string };
+    const own = async (id: string, h: Record<string, string>) => {
+      const r = await call('GET', `/citizen/command-reports/${id}`, h);
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json() as { phase: string; review_outcome: string | null; staff_validation: string; tracking: Tracking[] };
+    };
+    const verify = async (path: string, version: number, triage: object) => {
+      const r = await call('POST', `${path}/verify`, sa, { client_uuid: randomUUID(), expected_version: version, triage });
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json();
+    };
+    // Not actionable: it stays Submitted, says what the review found, and the tracking line says so too.
+    const f = await commandFixture(app, sa);
+    const b = await verify(f.path, f.bundle.incident.version, { ...f.triage, decision: 'not_actionable' });
+    let mine = await own(f.own.id, f.citizen);
+    assert.equal(mine.phase, 'received');
+    assert.equal(mine.review_outcome, 'not_actionable');
+    assert.equal(mine.tracking.at(-1)!.message, 'Staff reviewed the report: not actionable');
+    assert.ok(!mine.tracking.some((t) => t.message === 'Staff review pending'));
+    // Validated afterwards: that finding no longer stands.
+    await verify(f.path, b.incident.version, f.triage);
+    mine = await own(f.own.id, f.citizen);
+    assert.deepEqual([mine.phase, mine.review_outcome, mine.staff_validation], ['validated', null, 'reviewed']);
+    // A duplicate of another report.
+    const g = await commandFixture(app, sa);
+    await verify(g.path, g.bundle.incident.version, { ...g.triage, decision: 'duplicate', duplicate_of: f.own.id });
+    mine = await own(g.own.id, g.citizen);
+    assert.equal(mine.review_outcome, 'duplicate');
+    assert.equal(mine.tracking.at(-1)!.message, 'Staff reviewed the report: a duplicate of another report');
+    // Responder updates carry their kind; the resident's other updates do not.
+    const h = await commandFixture(app, sa, 'responding');
+    const r = await call('POST', `${h.path}/response`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: h.bundle.incident.version,
+      action: 'arrived',
+      occurred_at: clock.now().toISOString(),
+      notes: 'Private synthetic arrival note',
+      people: 0,
+      evidence_ids: [],
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().incident.public_updates.at(-1).kind, 'arrived', 'the staff record keeps it too');
+    mine = await own(h.own.id, h.citizen);
+    assert.equal(mine.review_outcome, null);
+    assert.deepEqual(
+      mine.tracking.filter((t) => t.phase === 'responding').map((t) => [t.kind, t.message]),
+      [
+        ['assistance_started', 'Synthetic response update recorded'],
+        ['arrived', 'Response update recorded'],
+      ],
+    );
+    assert.ok(mine.tracking.filter((t) => t.phase !== 'responding').every((t) => !('kind' in t)));
+    // The response schema documents both (OpenAPI).
+    const doc = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
+    assert.ok(JSON.stringify(doc).includes('review_outcome'));
   });
-  it('invalidates readiness on expiry, ACL edit/revert and material resource edit/revert',async()=>{
-    const f=await commandFixture(app,sa,'dispatched');let r=await app.deps.store.repo(C.commandResources).require(f.resource.id);
-    await f.request('POST',`${f.path}/cancel`,{client_uuid:randomUUID(),expected_version:f.bundle.incident.version,reason:'Reinspect returned unit',resource_versions:{[r.id]:r.version}});
-    r=await app.deps.store.repo(C.commandResources).require(r.id);
-    const check=async()=>f.request('POST',`/staff/command-resources/${r.id}/readiness`,{client_uuid:randomUUID(),expected_version:(await app.deps.store.repo(C.commandResources).require(r.id)).version,readiness:{state:'available',source:'Fresh synthetic inspection',checked_at:clock.now().toISOString(),expires_at:new Date(clock.now().getTime()+3600000).toISOString(),roster_checked:true,equipment_checked:true,comms_checked:true}});
-    await check();assert.equal((await call('GET',`/staff/command-resources/${r.id}`,sa)).json().readiness_current,true);
-    await assign(r.lead_person_id,[]);await assign(r.lead_person_id,[f.office.id]);assert.equal((await call('GET',`/staff/command-resources/${r.id}`,sa)).json().readiness_current,false);
-    r=await check();const {id:_id,version:_v,created_at:_c,updated_at:_u,reserved_quantity:_q,readiness:_r,readiness_fingerprint:_fp,...data}=r;
-    let updated=await f.request('PATCH',`/staff/command-resources/${r.id}`,{client_uuid:randomUUID(),expected_version:r.version,data:{...data,notes:'Changed roster readiness evidence'}});
-    updated=await f.request('PATCH',`/staff/command-resources/${r.id}`,{client_uuid:randomUUID(),expected_version:updated.version,data});assert.equal(updated.readiness,null);
-    await check();clock.set('2026-10-15T02:00:00Z');assert.equal((await call('GET',`/staff/command-resources/${r.id}`,sa)).json().readiness_current,false);
+
+  it('separates actions and denies office/barangay/history/overview leakage with current grants', async () => {
+    const f = await commandFixture(app, sa);
+    await grant(['View']);
+    await assign('viewer', [f.office.id]);
+    assert.equal((await call('GET', f.path, viewer)).statusCode, 200);
+    assert.equal(
+      (await call('PATCH', f.path, viewer, { client_uuid: randomUUID(), expected_version: 1, data: commandData(), reason: 'Denied' }))
+        .statusCode,
+      403,
+    );
+    assert.equal(
+      (await call('POST', `${f.path}/verify`, viewer, { client_uuid: randomUUID(), expected_version: 1, triage: f.triage })).statusCode,
+      403,
+    );
+    assert.equal(
+      (
+        await call('POST', `${f.path}/review`, viewer, {
+          client_uuid: randomUUID(),
+          expected_version: 1,
+          decision: 'reopen',
+          reason: 'Denied',
+          evidence_attested: false,
+        })
+      ).statusCode,
+      403,
+    );
+    await grant(['View', 'Edit'], ['Tawad']);
+    assert.equal((await call('GET', f.path, viewer)).statusCode, 403);
+    assert.equal((await call('GET', '/staff/command-incidents', viewer)).json().items.length, 0);
+    assert.deepEqual((await call('GET', '/staff/command-overview', viewer)).json().phases, {});
+    await grant(['View', 'Edit']);
+    await assign('viewer', []);
+    assert.equal((await call('GET', `${f.path}/history`, viewer)).statusCode, 403);
+    assert.equal((await call('GET', f.path, { ...sa, 'x-view-as': 'viewer' })).statusCode, 403);
   });
-  it('adopts legacy identity without inventing command closure or original-photo provenance',async()=>{
-    const f=await commandFixture(app,sa);const fileId=await uploadAs(app,f.citizen,'incident_photo');
-    let r=await call('POST','/citizen/incidents',f.citizen,{client_uuid:randomUUID(),type:'flood',description:'Synthetic legacy emergency record',photo_file_id:fileId});assert.equal(r.statusCode,201,r.body);const old=r.json();
-    const url=(await call('GET',`/files/${fileId}/url`,f.citizen)).json().path;assert.equal((await app.inject({method:'GET',url})).statusCode,200);
-    r=await call('POST',`/staff/incidents/${old.id}/transition`,sa,{to:'Closed',remarks:'Legacy closure is not command review'});assert.equal(r.statusCode,200,r.body);
-    r=await call('POST',`/staff/command-legacy-incidents/${old.id}/adopt`,sa,{client_uuid:randomUUID(),expected_version:r.json().version,office_id:f.office.id,event_id:null,reason:'Explicit synthetic legacy intake'});assert.equal(r.statusCode,200,r.body);assert.equal(r.json().incident.id,old.id);assert.equal(r.json().incident.phase,'legacy_closed');assert.equal(r.json().evidence[0].representation,'legacy_normalized_copy');
-    assert.equal((await app.inject({method:'GET',url})).statusCode,403);
-    const own=await call('GET',`/citizen/command-reports/${old.id}`,f.citizen);assert.equal(own.json().staff_validation,'legacy_unreviewed');
-    assert.equal((await call('GET',`/citizen/command-reports/${old.id}/evidence/${fileId}/raw`,f.citizen)).statusCode,200);
+  it('binds canonical event scope and preserves selected events when office-only updates omit event_ids', async () => {
+    const f = await commandFixture(app, sa);
+    const event = async () => {
+      const r = await call('POST', '/staff/damage-events', sa, {
+        client_uuid: randomUUID(),
+        name: 'Synthetic disaster ' + randomUUID(),
+        started_on: '2026-10-15',
+        source: 'Synthetic',
+      });
+      assert.equal(r.statusCode, 201, r.body);
+      return r.json().id as string;
+    };
+    const e1 = await event(),
+      e2 = await event();
+    const create = async (event_id: string) => {
+      const r = await call('POST', '/staff/command-incidents', sa, {
+        client_uuid: randomUUID(),
+        event_id,
+        office_id: f.office.id,
+        barangay_id: f.bundle.incident.barangay_id,
+        source: 'hotline',
+        reporter: 'Synthetic event caller',
+        data: commandData(),
+      });
+      assert.equal(r.statusCode, 201, r.body);
+      return r.json().incident.id as string;
+    };
+    const a = await create(e1),
+      b = await create(e2);
+    await grant(['View', 'Edit']);
+    await assign('viewer', [f.office.id], [e1]);
+    assert.equal((await call('GET', `/staff/command-incidents/${a}`, viewer)).statusCode, 200);
+    assert.equal((await call('GET', `/staff/command-incidents/${b}`, viewer)).statusCode, 403);
+    const ids = (await call('GET', '/staff/command-incidents', viewer)).json().items.map((r: { id: string }) => r.id);
+    assert.ok(ids.includes(a) && ids.includes(f.own.id) && !ids.includes(b));
+    assert.deepEqual((await assign('viewer', [f.office.id])).event_ids, [e1]);
+    assert.equal(
+      (
+        await call('PATCH', f.path, viewer, {
+          client_uuid: randomUUID(),
+          expected_version: 1,
+          data: commandData(),
+          event_id: e2,
+          reason: 'Denied event reassociation',
+        })
+      ).statusCode,
+      403,
+    );
   });
-  it('paginates scoped citizen/staff/history/resource lists without gaps or cursor fallback',async()=>{
-    const f=await commandFixture(app,sa);for(let n=0;n<5;n++)await commandFixture(app,sa);
-    const traverse=async(path:string,h=sa)=>{const ids:string[]=[];let cursor:string|null=null;do{const r=await call('GET',path+(path.includes('?')?'&':'?')+'limit=2'+(cursor?'&cursor='+encodeURIComponent(cursor):''),h);assert.equal(r.statusCode,200,r.body);ids.push(...r.json().items.map((x:{id?:string;resource?:{id:string}})=>x.id??x.resource!.id));cursor=r.json().next_cursor;}while(cursor);assert.equal(new Set(ids).size,ids.length);return ids;};
-    assert.equal((await traverse('/staff/command-incidents')).length,6);assert.equal((await traverse('/citizen/command-reports',f.citizen)).length,6);
-    let current=f.bundle;for(let n=0;n<4;n++)current=await f.request('PATCH',f.path,{client_uuid:randomUUID(),expected_version:current.incident.version,data:{...commandData(),title:'Synthetic revision '+n},reason:'History paging exercise'});
-    assert.equal((await traverse(f.path+'/history')).length,5);
-    for(let n=0;n<3;n++)await f.request('POST','/staff/command-resources',{client_uuid:randomUUID(),...resourceData(f.office.id,f.bundle.incident.barangay_id)});
-    assert.equal((await traverse('/staff/command-resources?barangay_id='+f.bundle.incident.barangay_id)).length,3);
-    assert.equal((await call('GET','/staff/command-incidents?cursor=garbage',sa)).statusCode,400);
+  it('atomically chooses one winner from two independent competing dispatch requests', async () => {
+    const a = await commandFixture(app, sa, 'validated'),
+      b = await commandFixture(app, sa, 'validated');
+    const r = await a.request('POST', '/staff/command-resources', {
+      client_uuid: randomUUID(),
+      ...resourceData(a.office.id, a.bundle.incident.barangay_id),
+    });
+    const ready = await a.request('POST', `/staff/command-resources/${r.id}/readiness`, {
+      client_uuid: randomUUID(),
+      expected_version: r.version,
+      readiness: {
+        state: 'available',
+        source: 'Synthetic shared inspection',
+        checked_at: clock.now().toISOString(),
+        expires_at: '2026-10-15T01:00:00Z',
+        roster_checked: true,
+        equipment_checked: true,
+        comms_checked: true,
+      },
+    });
+    const dispatch = (f: typeof a) =>
+      call('POST', `${f.path}/dispatch`, sa, {
+        client_uuid: randomUUID(),
+        expected_version: f.bundle.incident.version,
+        resources: [{ resource_id: ready.id, expected_version: ready.version, quantity: 1 }],
+        lead_person_id: 'sa',
+        instructions: 'Competing synthetic dispatch',
+        suitability_attested: true,
+        proposed_destination: '',
+      });
+    const outcomes = await Promise.all([dispatch(a), dispatch(b)]);
+    assert.deepEqual(outcomes.map((r) => r.statusCode).sort(), [200, 409]);
+    assert.equal((await app.deps.store.repo(C.commandAssignments).find({ where: { state: 'active' } })).length, 1);
+    assert.equal((await app.deps.store.repo(C.commandResources).require(ready.id)).reserved_quantity, 1);
+    assert.equal((await app.deps.store.repo(C.commandPersonReservations).find({ where: { person_id: 'sa' } })).length, 1);
   });
-  it('keeps command records out of legacy dashboard/queue/export and automatic legacy retention',async()=>{
-    const f=await commandFixture(app,sa,'closed');
-    const dash=(await call('GET','/staff/dashboard',sa)).json();assert.equal(dash.cards.find((c:{key:string})=>c.key==='new_incidents').value,0);
-    const queued=await call('POST','/staff/exports',sa,{dataset:'incidents'});assert.equal(queued.statusCode,202,queued.body);await app.deps.background.drain();
-    const exported=await app.deps.store.repo(C.staffExports).require(queued.json().id);const file=await app.deps.store.repo(C.files).require(exported.file_id!);assert.ok(!(await app.deps.storage.get(file.key))!.toString().includes(f.own.ref));
-    const set=await call('PUT','/staff/settings/retention/incident_reports',sa,{keep_days:1,action:'delete',basis:'Synthetic scratch retention check'});assert.equal(set.statusCode,200,set.body);
-    clock.set('2026-11-15T00:00:00Z');await retentionSweep(app.deps);assert.ok(await app.deps.store.repo(C.incidents).get(f.own.id));assert.ok(await app.deps.store.repo(C.commandCases).get(f.own.id));
+  it('requires a real current receiver acknowledgement and rejects view-as or stale response confirmation', async () => {
+    const f = await commandFixture(app, sa, 'responding');
+    const receiver = await commandReviewer(app, sa, f.office.id);
+    let r = await call('POST', `${f.path}/handoff`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.incident.version,
+      destination_office_id: f.office.id,
+      receiver_person_id: 'viewer',
+      summary: 'Synthetic internal receiving task',
+      reference: 'EX-ACK-ONLY',
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    const sent = r.json(),
+      h = await app.deps.store.repo(C.commandHandoffs).require(sent.incident.current_handoff_id);
+    const ack = {
+      client_uuid: randomUUID(),
+      expected_version: sent.incident.version,
+      handoff_expected_version: h.version,
+      acknowledgement: 'Actual synthetic receiver confirms receipt',
+    };
+    assert.equal(
+      (await call('POST', `/staff/command-receiving/${h.id}/acknowledge`, { ...sa, 'x-view-as': 'viewer' }, ack)).statusCode,
+      403,
+    );
+    r = await call('POST', `/staff/command-receiving/${h.id}/acknowledge`, receiver, ack);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().handoff.state, 'acknowledged');
+    const replay = await call('POST', `/staff/command-receiving/${h.id}/acknowledge`, receiver, ack);
+    assert.equal(replay.statusCode, 200, replay.body);
+    const revised = await f.request('POST', `${f.path}/response`, {
+      client_uuid: randomUUID(),
+      expected_version: r.json().incident_version,
+      action: 'update',
+      occurred_at: clock.now().toISOString(),
+      notes: 'Material response revision',
+      people: null,
+      evidence_ids: [],
+    });
+    const closure = {
+      outcome: 'resolved',
+      summary: 'Internal handoff pending fresh confirmation',
+      people: 0,
+      evidence_ids: [],
+      exception: 'Synthetic exception',
+      handoff_required: true,
+      no_handoff_reason: '',
+      followup_owner_person_id: null,
+      followup: '',
+    };
+    r = await call('POST', `${f.path}/closure`, sa, { client_uuid: randomUUID(), expected_version: revised.incident.version, closure });
+    assert.equal(r.statusCode, 409, r.body);
+    assert.equal(r.json().error.code, 'RECEIVING_ACKNOWLEDGEMENT_REQUIRED');
   });
-  it('accepts actual MP4 originals, rejects citizen PDF, and keeps staff response PDF private',async()=>{
-    const f=await commandFixture(app,sa,'dispatched');
-    const clip=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','color=c=blue:s=32x24:d=0.2','-c:v','libx264','-pix_fmt','yuv420p','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1'],{windowsHide:true,timeout:15000,maxBuffer:1024*1024});
-    const upload=async(purpose:string,data:Buffer,h:Record<string,string>)=>{const mp=multipart({purpose},{data,filename:'synthetic-evidence',contentType:'application/octet-stream'});return app.inject({method:'POST',url:'/api/v1/files',headers:{...h,...mp.headers},payload:mp.payload});};
-    const video=await upload('command_citizen_evidence',clip,f.citizen);assert.equal(video.statusCode,201,video.body);assert.equal(video.json().sha256,createHash('sha256').update(clip).digest('hex'));
-    const pdf=await PDFDocument.create();pdf.addPage();const pdfBytes=Buffer.from(await pdf.save());assert.equal((await upload('command_citizen_evidence',pdfBytes,f.citizen)).statusCode,422);
-    const staffPdf=await upload('command_staff_evidence',pdfBytes,sa);assert.equal(staffPdf.statusCode,201,staffPdf.body);
-    const response=await call('POST',`${f.path}/response`,sa,{client_uuid:randomUUID(),expected_version:f.bundle.incident.version,action:'assistance_started',occurred_at:clock.now().toISOString(),notes:'Private original PDF response',people:0,evidence_ids:[staffPdf.json().id]});assert.equal(response.statusCode,200,response.body);
-    assert.equal((await call('GET',`${f.path}/evidence/${staffPdf.json().id}/raw`,sa)).statusCode,200);
-    assert.equal((await call('GET',`/citizen/command-reports/${f.own.id}/evidence/${staffPdf.json().id}/raw`,f.citizen)).statusCode,403);
+  it('invalidates readiness on expiry, ACL edit/revert and material resource edit/revert', async () => {
+    const f = await commandFixture(app, sa, 'dispatched');
+    let r = await app.deps.store.repo(C.commandResources).require(f.resource.id);
+    await f.request('POST', `${f.path}/cancel`, {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.incident.version,
+      reason: 'Reinspect returned unit',
+      resource_versions: { [r.id]: r.version },
+    });
+    r = await app.deps.store.repo(C.commandResources).require(r.id);
+    const check = async () =>
+      f.request('POST', `/staff/command-resources/${r.id}/readiness`, {
+        client_uuid: randomUUID(),
+        expected_version: (await app.deps.store.repo(C.commandResources).require(r.id)).version,
+        readiness: {
+          state: 'available',
+          source: 'Fresh synthetic inspection',
+          checked_at: clock.now().toISOString(),
+          expires_at: new Date(clock.now().getTime() + 3600000).toISOString(),
+          roster_checked: true,
+          equipment_checked: true,
+          comms_checked: true,
+        },
+      });
+    await check();
+    assert.equal((await call('GET', `/staff/command-resources/${r.id}`, sa)).json().readiness_current, true);
+    await assign(r.lead_person_id, []);
+    await assign(r.lead_person_id, [f.office.id]);
+    assert.equal((await call('GET', `/staff/command-resources/${r.id}`, sa)).json().readiness_current, false);
+    r = await check();
+    const {
+      id: _id,
+      version: _v,
+      created_at: _c,
+      updated_at: _u,
+      reserved_quantity: _q,
+      readiness: _r,
+      readiness_fingerprint: _fp,
+      ...data
+    } = r;
+    let updated = await f.request('PATCH', `/staff/command-resources/${r.id}`, {
+      client_uuid: randomUUID(),
+      expected_version: r.version,
+      data: { ...data, notes: 'Changed roster readiness evidence' },
+    });
+    updated = await f.request('PATCH', `/staff/command-resources/${r.id}`, {
+      client_uuid: randomUUID(),
+      expected_version: updated.version,
+      data,
+    });
+    assert.equal(updated.readiness, null);
+    await check();
+    clock.set('2026-10-15T02:00:00Z');
+    assert.equal((await call('GET', `/staff/command-resources/${r.id}`, sa)).json().readiness_current, false);
   });
-  it('persists citizen receipt/UUID replay, command history, allocations and original bytes through a fresh process',async()=>{
-    const dir=await mkdtemp(join(tmpdir(),'milagros-s03-'));await app.close();
-    try{
-      app=await buildDemoApp({DATA_ADAPTER:'file',DATA_DIR:join(dir,'data'),STORAGE:'local',UPLOADS_DIR:join(dir,'uploads')},{clock});sa=bearer(await signIn(app,staff('sa')));const citizen=bearer(await signIn(app,PERLITA));const file=await app.deps.store.repo(C.files).require(await uploadAs(app,citizen,'command_citizen_evidence'));
-      const f=await commandFixture(app,sa,'closed',{evidence_ids:[file.id]});const history=await app.deps.store.repo(C.commandHistory).count({incident_id:f.own.id});await app.close();
-      const result=spawnSync(process.execPath,['--import','tsx','--input-type=module','-e',`
+  it('adopts legacy identity without inventing command closure or original-photo provenance', async () => {
+    const f = await commandFixture(app, sa);
+    const fileId = await uploadAs(app, f.citizen, 'incident_photo');
+    let r = await call('POST', '/citizen/incidents', f.citizen, {
+      client_uuid: randomUUID(),
+      type: 'flood',
+      description: 'Synthetic legacy emergency record',
+      photo_file_id: fileId,
+    });
+    assert.equal(r.statusCode, 201, r.body);
+    const old = r.json();
+    const url = (await call('GET', `/files/${fileId}/url`, f.citizen)).json().path;
+    assert.equal((await app.inject({ method: 'GET', url })).statusCode, 200);
+    r = await call('POST', `/staff/incidents/${old.id}/transition`, sa, { to: 'Closed', remarks: 'Legacy closure is not command review' });
+    assert.equal(r.statusCode, 200, r.body);
+    r = await call('POST', `/staff/command-legacy-incidents/${old.id}/adopt`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: r.json().version,
+      office_id: f.office.id,
+      event_id: null,
+      reason: 'Explicit synthetic legacy intake',
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().incident.id, old.id);
+    assert.equal(r.json().incident.phase, 'legacy_closed');
+    assert.equal(r.json().evidence[0].representation, 'legacy_normalized_copy');
+    assert.equal((await app.inject({ method: 'GET', url })).statusCode, 403);
+    const own = await call('GET', `/citizen/command-reports/${old.id}`, f.citizen);
+    assert.equal(own.json().staff_validation, 'legacy_unreviewed');
+    assert.equal((await call('GET', `/citizen/command-reports/${old.id}/evidence/${fileId}/raw`, f.citizen)).statusCode, 200);
+  });
+  it('paginates scoped citizen/staff/history/resource lists without gaps or cursor fallback', async () => {
+    const f = await commandFixture(app, sa);
+    for (let n = 0; n < 5; n++) await commandFixture(app, sa);
+    const traverse = async (path: string, h = sa) => {
+      const ids: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const r = await call(
+          'GET',
+          path + (path.includes('?') ? '&' : '?') + 'limit=2' + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+          h,
+        );
+        assert.equal(r.statusCode, 200, r.body);
+        ids.push(...r.json().items.map((x: { id?: string; resource?: { id: string } }) => x.id ?? x.resource!.id));
+        cursor = r.json().next_cursor;
+      } while (cursor);
+      assert.equal(new Set(ids).size, ids.length);
+      return ids;
+    };
+    assert.equal((await traverse('/staff/command-incidents')).length, 6);
+    assert.equal((await traverse('/citizen/command-reports', f.citizen)).length, 6);
+    let current = f.bundle;
+    for (let n = 0; n < 4; n++)
+      current = await f.request('PATCH', f.path, {
+        client_uuid: randomUUID(),
+        expected_version: current.incident.version,
+        data: { ...commandData(), title: 'Synthetic revision ' + n },
+        reason: 'History paging exercise',
+      });
+    assert.equal((await traverse(f.path + '/history')).length, 5);
+    for (let n = 0; n < 3; n++)
+      await f.request('POST', '/staff/command-resources', {
+        client_uuid: randomUUID(),
+        ...resourceData(f.office.id, f.bundle.incident.barangay_id),
+      });
+    assert.equal((await traverse('/staff/command-resources?barangay_id=' + f.bundle.incident.barangay_id)).length, 3);
+    assert.equal((await call('GET', '/staff/command-incidents?cursor=garbage', sa)).statusCode, 400);
+  });
+  it('keeps command records out of legacy dashboard/queue/export and automatic legacy retention', async () => {
+    const f = await commandFixture(app, sa, 'closed');
+    const dash = (await call('GET', '/staff/dashboard', sa)).json();
+    assert.equal(dash.cards.find((c: { key: string }) => c.key === 'new_incidents').value, 0);
+    const queued = await call('POST', '/staff/exports', sa, { dataset: 'incidents' });
+    assert.equal(queued.statusCode, 202, queued.body);
+    await app.deps.background.drain();
+    const exported = await app.deps.store.repo(C.staffExports).require(queued.json().id);
+    const file = await app.deps.store.repo(C.files).require(exported.file_id!);
+    assert.ok(!(await app.deps.storage.get(file.key))!.toString().includes(f.own.ref));
+    const set = await call('PUT', '/staff/settings/retention/incident_reports', sa, {
+      keep_days: 1,
+      action: 'delete',
+      basis: 'Synthetic scratch retention check',
+    });
+    assert.equal(set.statusCode, 200, set.body);
+    clock.set('2026-11-15T00:00:00Z');
+    await retentionSweep(app.deps);
+    assert.ok(await app.deps.store.repo(C.incidents).get(f.own.id));
+    assert.ok(await app.deps.store.repo(C.commandCases).get(f.own.id));
+  });
+  it('accepts actual MP4 originals, rejects citizen PDF, and keeps staff response PDF private', async () => {
+    const f = await commandFixture(app, sa, 'dispatched');
+    const clip = execFileSync(
+      'ffmpeg',
+      [
+        '-v',
+        'error',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=blue:s=32x24:d=0.2',
+        '-c:v',
+        'libx264',
+        '-pix_fmt',
+        'yuv420p',
+        '-movflags',
+        'frag_keyframe+empty_moov',
+        '-f',
+        'mp4',
+        'pipe:1',
+      ],
+      { windowsHide: true, timeout: CHILD_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
+    );
+    const upload = async (purpose: string, data: Buffer, h: Record<string, string>) => {
+      const mp = multipart({ purpose }, { data, filename: 'synthetic-evidence', contentType: 'application/octet-stream' });
+      return app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, ...mp.headers }, payload: mp.payload });
+    };
+    const video = await upload('command_citizen_evidence', clip, f.citizen);
+    assert.equal(video.statusCode, 201, video.body);
+    assert.equal(video.json().sha256, createHash('sha256').update(clip).digest('hex'));
+    const pdf = await PDFDocument.create();
+    pdf.addPage();
+    const pdfBytes = Buffer.from(await pdf.save());
+    assert.equal((await upload('command_citizen_evidence', pdfBytes, f.citizen)).statusCode, 422);
+    const staffPdf = await upload('command_staff_evidence', pdfBytes, sa);
+    assert.equal(staffPdf.statusCode, 201, staffPdf.body);
+    const response = await call('POST', `${f.path}/response`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.incident.version,
+      action: 'assistance_started',
+      occurred_at: clock.now().toISOString(),
+      notes: 'Private original PDF response',
+      people: 0,
+      evidence_ids: [staffPdf.json().id],
+    });
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal((await call('GET', `${f.path}/evidence/${staffPdf.json().id}/raw`, sa)).statusCode, 200);
+    assert.equal((await call('GET', `/citizen/command-reports/${f.own.id}/evidence/${staffPdf.json().id}/raw`, f.citizen)).statusCode, 403);
+  });
+  it('persists citizen receipt/UUID replay, command history, allocations and original bytes through a fresh process', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'milagros-s03-'));
+    await app.close();
+    try {
+      app = await buildDemoApp(
+        { DATA_ADAPTER: 'file', DATA_DIR: join(dir, 'data'), STORAGE: 'local', UPLOADS_DIR: join(dir, 'uploads') },
+        { clock },
+      );
+      sa = bearer(await signIn(app, staff('sa')));
+      const citizen = bearer(await signIn(app, PERLITA));
+      const file = await app.deps.store.repo(C.files).require(await uploadAs(app, citizen, 'command_citizen_evidence'));
+      const f = await commandFixture(app, sa, 'closed', { evidence_ids: [file.id] });
+      const history = await app.deps.store.repo(C.commandHistory).count({ incident_id: f.own.id });
+      await app.close();
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--import',
+          'tsx',
+          '--input-type=module',
+          '-e',
+          `
         import {buildDemoApp,bearer,signIn,PERLITA} from './test/helpers.ts';import {ManualClock} from './src/ports/clock.ts';import {createHash} from 'node:crypto';
         const app=await buildDemoApp({DATA_ADAPTER:'file',DATA_DIR:process.env.S03_DATA,STORAGE:'local',UPLOADS_DIR:process.env.S03_UPLOADS},{clock:new ManualClock('2026-10-15T00:00:00Z')});
         try{const staff=bearer(await signIn(app,'sa@milagros-admin.test')),citizen=bearer(await signIn(app,PERLITA));
@@ -188,35 +864,235 @@ describe('BE-S03 command and citizen lifecycle',()=>{
         const report=(await get('/staff/command-incidents/'+process.env.S03_ID)).json();const history=(await get('/staff/command-incidents/'+process.env.S03_ID+'/history')).json();const bytes=(await get('/citizen/command-reports/'+process.env.S03_ID+'/evidence/'+process.env.S03_FILE+'/raw',citizen)).rawPayload;
         const replay=await app.inject({method:'POST',url:'/api/v1/citizen/command-reports',headers:citizen,payload:JSON.parse(process.env.S03_BODY)});if(replay.statusCode!==201)throw new Error(replay.body);
         console.log(JSON.stringify({report,history:history.items.length,sha:createHash('sha256').update(bytes).digest('hex'),replayed:replay.json()}));}finally{await app.close();}
-      `],{encoding:'utf8',env:{...process.env,S03_DATA:join(dir,'data'),S03_UPLOADS:join(dir,'uploads'),S03_ID:f.own.id,S03_FILE:file.id,S03_BODY:JSON.stringify(f.body)},timeout:30000});
-      assert.equal(result.status,0,result.stderr);const actual=JSON.parse(result.stdout);assert.deepEqual(actual.report,f.bundle);assert.equal(actual.history,history);assert.equal(actual.sha,file.sha256);assert.deepEqual(actual.replayed,f.own);
-    }finally{await app.close();await rm(dir,{recursive:true,force:true});}
+      `,
+        ],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            S03_DATA: join(dir, 'data'),
+            S03_UPLOADS: join(dir, 'uploads'),
+            S03_ID: f.own.id,
+            S03_FILE: file.id,
+            S03_BODY: JSON.stringify(f.body),
+          },
+          timeout: CHILD_TIMEOUT_MS,
+        },
+      );
+      assert.equal(result.status, 0, result.stderr);
+      const actual = JSON.parse(result.stdout);
+      assert.deepEqual(actual.report, f.bundle);
+      assert.equal(actual.history, history);
+      assert.equal(actual.sha, file.sha256);
+      assert.deepEqual(actual.replayed, f.own);
+    } finally {
+      await app.close();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
-  it('checks multi-unit capability arithmetic and rolls back an incomplete cancellation atomically',async()=>{
-    const f=await commandFixture(app,sa,'validated');
-    const team=await f.request('POST','/staff/command-resources',{client_uuid:randomUUID(),...resourceData(f.office.id,f.bundle.incident.barangay_id)});
-    const equipment=await f.request('POST','/staff/command-resources',{client_uuid:randomUUID(),...resourceData(f.office.id,f.bundle.incident.barangay_id),kind:'equipment',quantity:4,capabilities:[{capability:'medical',quantity:2,unit:'persons'}]});
-    const inspect=async(id:string,version:number)=>f.request('POST',`/staff/command-resources/${id}/readiness`,{client_uuid:randomUUID(),expected_version:version,readiness:{state:'available',source:'Synthetic counted capability',checked_at:clock.now().toISOString(),expires_at:'2026-10-15T01:00:00Z',roster_checked:true,equipment_checked:true,comms_checked:true}});
-    const t=await inspect(team.id,team.version),e=await inspect(equipment.id,equipment.version);
-    const validated=await f.request('POST',`${f.path}/verify`,{client_uuid:randomUUID(),expected_version:f.bundle.incident.version,triage:{...f.triage,requirements:[{capability:'general',quantity:1,unit:'units'},{capability:'medical',quantity:5,unit:'persons'}]}});
-    const dispatch=(quantity:number)=>call('POST',`${f.path}/dispatch`,sa,{client_uuid:randomUUID(),expected_version:validated.incident.version,resources:[{resource_id:t.id,expected_version:t.version,quantity:1},{resource_id:e.id,expected_version:e.version,quantity}],lead_person_id:'sa',instructions:'Multi-unit synthetic allocation',suitability_attested:true,proposed_destination:''});
-    const short=await dispatch(2);assert.equal(short.statusCode,409,short.body);assert.equal((await app.deps.store.repo(C.commandResources).require(t.id)).reserved_quantity,0);
-    const success=await dispatch(3);assert.equal(success.statusCode,200,success.body);
-    const overview=(await call('GET','/staff/command-overview',sa)).json();assert.equal(overview.resources.equipment.allocated_units,3);assert.equal(overview.resources.equipment.available_units,1);
-    const currentTeam=await app.deps.store.repo(C.commandResources).require(t.id),currentEquipment=await app.deps.store.repo(C.commandResources).require(e.id);
-    const cancel={client_uuid:randomUUID(),expected_version:success.json().incident.version,reason:'Synthetic release',resource_versions:{[t.id]:currentTeam.version,[e.id]:currentEquipment.version-1}};
-    const stale=await call('POST',`${f.path}/cancel`,sa,cancel);assert.equal(stale.statusCode,409,stale.body);assert.equal((await app.deps.store.repo(C.commandResources).require(t.id)).reserved_quantity,1);
-    const released=await call('POST',`${f.path}/cancel`,sa,{...cancel,client_uuid:randomUUID(),resource_versions:{[t.id]:currentTeam.version,[e.id]:currentEquipment.version}});assert.equal(released.statusCode,200,released.body);
-    const after=(await call('GET','/staff/command-overview',sa)).json();assert.equal(after.resources.equipment.unknown_units,4);assert.equal(after.resources.equipment.available_units,0);
+  it('checks multi-unit capability arithmetic and rolls back an incomplete cancellation atomically', async () => {
+    const f = await commandFixture(app, sa, 'validated');
+    const team = await f.request('POST', '/staff/command-resources', {
+      client_uuid: randomUUID(),
+      ...resourceData(f.office.id, f.bundle.incident.barangay_id),
+    });
+    const equipment = await f.request('POST', '/staff/command-resources', {
+      client_uuid: randomUUID(),
+      ...resourceData(f.office.id, f.bundle.incident.barangay_id),
+      kind: 'equipment',
+      quantity: 4,
+      capabilities: [{ capability: 'medical', quantity: 2, unit: 'persons' }],
+    });
+    const inspect = async (id: string, version: number) =>
+      f.request('POST', `/staff/command-resources/${id}/readiness`, {
+        client_uuid: randomUUID(),
+        expected_version: version,
+        readiness: {
+          state: 'available',
+          source: 'Synthetic counted capability',
+          checked_at: clock.now().toISOString(),
+          expires_at: '2026-10-15T01:00:00Z',
+          roster_checked: true,
+          equipment_checked: true,
+          comms_checked: true,
+        },
+      });
+    const t = await inspect(team.id, team.version),
+      e = await inspect(equipment.id, equipment.version);
+    const validated = await f.request('POST', `${f.path}/verify`, {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.incident.version,
+      triage: {
+        ...f.triage,
+        requirements: [
+          { capability: 'general', quantity: 1, unit: 'units' },
+          { capability: 'medical', quantity: 5, unit: 'persons' },
+        ],
+      },
+    });
+    const dispatch = (quantity: number) =>
+      call('POST', `${f.path}/dispatch`, sa, {
+        client_uuid: randomUUID(),
+        expected_version: validated.incident.version,
+        resources: [
+          { resource_id: t.id, expected_version: t.version, quantity: 1 },
+          { resource_id: e.id, expected_version: e.version, quantity },
+        ],
+        lead_person_id: 'sa',
+        instructions: 'Multi-unit synthetic allocation',
+        suitability_attested: true,
+        proposed_destination: '',
+      });
+    const short = await dispatch(2);
+    assert.equal(short.statusCode, 409, short.body);
+    // E2E 10 Dec 2026 (flow 05): the refusal says what is missing, how much, and in which unit.
+    assert.equal(short.json().error.code, 'CAPABILITY_SHORTFALL');
+    assert.equal(
+      short.json().error.message,
+      'The units you chose do not cover what this incident needs. Still missing: medical, 1 persons (needs 5, selected 4).',
+    );
+    assert.deepEqual(short.json().error.details, {
+      capability: 'medical',
+      unit: 'persons',
+      shortfalls: [{ capability: 'medical', unit: 'persons', needed: 5, selected: 4, missing: 1 }],
+    });
+    assert.equal((await app.deps.store.repo(C.commandResources).require(t.id)).reserved_quantity, 0);
+    const success = await dispatch(3);
+    assert.equal(success.statusCode, 200, success.body);
+    const overview = (await call('GET', '/staff/command-overview', sa)).json();
+    assert.equal(overview.resources.equipment.allocated_units, 3);
+    assert.equal(overview.resources.equipment.available_units, 1);
+    const currentTeam = await app.deps.store.repo(C.commandResources).require(t.id),
+      currentEquipment = await app.deps.store.repo(C.commandResources).require(e.id);
+    const cancel = {
+      client_uuid: randomUUID(),
+      expected_version: success.json().incident.version,
+      reason: 'Synthetic release',
+      resource_versions: { [t.id]: currentTeam.version, [e.id]: currentEquipment.version - 1 },
+    };
+    const stale = await call('POST', `${f.path}/cancel`, sa, cancel);
+    assert.equal(stale.statusCode, 409, stale.body);
+    assert.equal((await app.deps.store.repo(C.commandResources).require(t.id)).reserved_quantity, 1);
+    const released = await call('POST', `${f.path}/cancel`, sa, {
+      ...cancel,
+      client_uuid: randomUUID(),
+      resource_versions: { [t.id]: currentTeam.version, [e.id]: currentEquipment.version },
+    });
+    assert.equal(released.statusCode, 200, released.body);
+    const after = (await call('GET', '/staff/command-overview', sa)).json();
+    assert.equal(after.resources.equipment.unknown_units, 4);
+    assert.equal(after.resources.equipment.available_units, 0);
   });
-  it('exports only own safe command data in personal copies, excluding private command/other-owner records',async()=>{
-    const f=await commandFixture(app,sa,'responding');
-    const outsider=await call('POST','/citizen/command-reports',other,{client_uuid:randomUUID(),event_id:null,data:{...commandData(),title:'Other owner private synthetic'}});assert.equal(outsider.statusCode,201,outsider.body);
-    const privacy=await call('POST','/citizen/privacy-requests',f.citizen,{type:'access'});assert.equal(privacy.statusCode,201,privacy.body);
-    await f.request('POST',`/staff/privacy-requests/${privacy.json().id}/verify`,{note:'Synthetic identity check'});
-    await f.request('POST',`/staff/privacy-requests/${privacy.json().id}/complete`,{note:'Synthetic personal copy prepared'});await app.deps.background.drain();
-    const row=await app.deps.store.repo(C.privacyRequests).require(privacy.json().id);const file=await app.deps.store.repo(C.files).require(row.export_file_id!);
-    const entries=unzip((await app.deps.storage.get(file.key))!);const data=entries.get('command-reports.json')!.toString();const own=JSON.parse(data);
-    assert.equal(own.length,1);assert.equal(own[0].id,f.own.id);assert.ok(!data.includes('Private synthetic response note'));assert.ok(!data.includes('Other owner private synthetic'));assert.ok(!data.includes('active_assignment_id'));
+  it('exports only own safe command data in personal copies, excluding private command/other-owner records', async () => {
+    const f = await commandFixture(app, sa, 'responding');
+    const outsider = await call('POST', '/citizen/command-reports', other, {
+      client_uuid: randomUUID(),
+      event_id: null,
+      data: { ...commandData(), title: 'Other owner private synthetic' },
+    });
+    assert.equal(outsider.statusCode, 201, outsider.body);
+    const privacy = await call('POST', '/citizen/privacy-requests', f.citizen, { type: 'access' });
+    assert.equal(privacy.statusCode, 201, privacy.body);
+    await f.request('POST', `/staff/privacy-requests/${privacy.json().id}/verify`, { note: 'Synthetic identity check' });
+    await f.request('POST', `/staff/privacy-requests/${privacy.json().id}/complete`, { note: 'Synthetic personal copy prepared' });
+    await app.deps.background.drain();
+    const row = await app.deps.store.repo(C.privacyRequests).require(privacy.json().id);
+    const file = await app.deps.store.repo(C.files).require(row.export_file_id!);
+    const entries = unzip((await app.deps.storage.get(file.key))!);
+    const data = entries.get('command-reports.json')!.toString();
+    const own = JSON.parse(data);
+    assert.equal(own.length, 1);
+    assert.equal(own[0].id, f.own.id);
+    assert.ok(!data.includes('Private synthetic response note'));
+    assert.ok(!data.includes('Other owner private synthetic'));
+    assert.ok(!data.includes('active_assignment_id'));
+  });
+
+  it('resolves a responder for one office by keyed reads only: the same reads however many staff there are', async () => {
+    const store = app.deps.store;
+    const office = (await store.repo(C.offices).findOne({ key: 'mdrrmo' }))!;
+    const otherOffice = (await store.repo(C.offices).all()).find((o) => o.id !== office.id)!;
+    await grant(['View']);
+    await assign('viewer', [office.id]);
+    const name = (await store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!.display_name;
+    const lookup = (person: string, officeId: string, h = viewer) =>
+      call('GET', `/staff/command-people/${encodeURIComponent(person)}?office_id=${officeId}`, h);
+    const warm = await lookup('viewer', office.id);
+    assert.equal(warm.statusCode, 200, warm.body);
+    assert.deepEqual(warm.json(), { person_id: 'viewer', name });
+
+    // Every read of the people and office collections on this request, with its argument.
+    const watched = new Set([C.users.name, C.staffProfiles.name, C.staffGrants.name, C.commandAccess.name, C.offices.name]);
+    const reads: string[] = [];
+    const orig = store.repo.bind(store);
+    (store as { repo: typeof store.repo }).repo = ((spec: Parameters<typeof store.repo>[0]) => {
+      const r = orig(spec);
+      if (!watched.has(spec.name)) return r;
+      return new Proxy(r, {
+        get: (t, k) => {
+          const v = (t as never)[k];
+          if (typeof v !== 'function') return v;
+          return (...args: unknown[]) => {
+            reads.push(`${spec.name}.${String(k)}(${JSON.stringify(args[0] ?? null)})`);
+            return (v as (...a: unknown[]) => unknown).apply(t, args);
+          };
+        },
+      });
+    }) as typeof store.repo;
+    try {
+      assert.equal((await lookup('viewer', office.id)).statusCode, 200);
+      const first = [...reads];
+      // By id or by a declared key, never a whole collection.
+      const unkeyed = first.filter((r) => /\.(all|find|findOne|project|count|countBy|list)\((null|\{\})\)$/.test(r));
+      assert.deepEqual(unkeyed, [], first.join('\n'));
+      assert.ok(
+        first.some((r) => r === `${C.staffProfiles.name}.findOne({"person_id":"viewer"})`),
+        first.join('\n'),
+      );
+
+      // Forty more staff with command access: the same lookup makes exactly the same reads.
+      await store.run(async (tx) => {
+        for (let i = 0; i < 40; i++) {
+          const person_id = `synthetic-staff-${i}`;
+          const user = await tx.repo(C.users).insert({
+            auth_uid: person_id,
+            kind: 'staff',
+            email: null,
+            mobile: null,
+            display_name: `Synthetic staff ${i}`,
+            person_id,
+            disabled_at: null,
+            token_version: 0,
+            demo: true,
+          });
+          await tx.repo(C.staffProfiles).insert({
+            user_id: user.id,
+            person_id,
+            display_name: `Synthetic staff ${i}`,
+            role_title: 'Synthetic response crew',
+            role_key: null,
+            super_admin: false,
+            scope: 'lgu',
+          });
+          await tx.repo(C.commandAccess).insert({ person_id, office_ids: [office.id] });
+        }
+      });
+      reads.length = 0;
+      assert.equal((await lookup('viewer', office.id)).statusCode, 200);
+      assert.deepEqual(reads, first);
+    } finally {
+      (store as { repo: typeof store.repo }).repo = orig;
+    }
+
+    // A synthetic responder of the office resolves; one not assigned to the office is 404; an unknown person is 400.
+    const crew = await lookup('synthetic-staff-7', office.id);
+    assert.deepEqual(crew.json(), { person_id: 'synthetic-staff-7', name: 'Synthetic staff 7' });
+    assert.equal((await lookup('viewer', otherOffice.id, sa)).json().error.code, 'NOT_FOUND');
+    assert.equal((await lookup('sa', otherOffice.id, sa)).statusCode, 200, 'the Super Admin needs no office assignment');
+    assert.equal((await lookup('nobody-here', office.id)).json().error.code, 'INVALID_RESPONDER');
+    // Guards: an office outside my assignment, a malformed office id, no token.
+    assert.equal((await lookup('viewer', otherOffice.id)).json().error.code, 'COMMAND_OFFICE_OUT_OF_SCOPE');
+    assert.equal((await lookup('viewer', 'mdrrmo')).json().error.code, 'VALIDATION_FAILED');
+    assert.equal((await call('GET', `/staff/command-people/viewer?office_id=${office.id}`)).statusCode, 401);
   });
 });

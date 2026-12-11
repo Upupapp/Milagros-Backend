@@ -4,6 +4,7 @@ import type { IdGen } from '../../../ports/idgen.ts';
 import {
   InvalidCursorError,
   NotFoundError,
+  ReadOnlyUnitError,
   UniqueViolationError,
   VersionConflictError,
   type CollectionSpec,
@@ -31,10 +32,14 @@ function vk(v: unknown): string {
   if (v === undefined) return '\u0001u';
   if (v === null) return '\u0001n';
   switch (typeof v) {
-    case 'string': return `s${v}`;
-    case 'number': return `n${v}`;
-    case 'boolean': return v ? 'b1' : 'b0';
-    default: return `j${JSON.stringify(v)}`;
+    case 'string':
+      return `s${v}`;
+    case 'number':
+      return `n${v}`;
+    case 'boolean':
+      return v ? 'b1' : 'b0';
+    default:
+      return `j${JSON.stringify(v)}`;
   }
 }
 const keyOf = (row: Row, fields: readonly string[]) => fields.map((f) => vk((row as unknown as Record<string, unknown>)[f])).join('\u0000');
@@ -176,7 +181,11 @@ class Delta {
 class Tx {
   readonly deltas = new Map<string, Delta>();
   readonly factory: RepositoryFactory;
-  constructor(engine: MemoryEngine) {
+  /** `store.read`: a write throws ReadOnlyUnitError. */
+  constructor(
+    engine: MemoryEngine,
+    readonly readOnly = false,
+  ) {
     this.factory = { repo: (spec) => engine.repo(spec) };
   }
   delta(name: string): Delta {
@@ -253,6 +262,7 @@ export class MemoryEngine implements DataStore {
   async run<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R> {
     this.assertOpen();
     const current = this.als.getStore();
+    if (current?.readOnly) throw new ReadOnlyUnitError('store.run');
     if (current) return fn(current.factory); // nested: join the outer unit of work
     return this.mutex.lock(async () => {
       const tx = new Tx(this);
@@ -261,7 +271,11 @@ export class MemoryEngine implements DataStore {
       if (changed.length > 0) {
         if (this.beforeProjectionCommit && !this.projecting.getStore()) {
           const changes: CommitChanges = new Map();
-          for (const [name, delta] of changed) changes.set(name, new Map([...delta.changes].map(([id, after]) => [id, { before: this.coll(name).rows.get(id) ?? null, after }])));
+          for (const [name, delta] of changed)
+            changes.set(
+              name,
+              new Map([...delta.changes].map(([id, after]) => [id, { before: this.coll(name).rows.get(id) ?? null, after }])),
+            );
           await this.beforeProjectionCommit(changes);
         }
         if (this.persistsRows) {
@@ -283,20 +297,38 @@ export class MemoryEngine implements DataStore {
     });
   }
 
+  /**
+   * A read-only unit of work. Here it takes the same mutex as `run` (one unit at a time, so its reads see one committed
+   * state, as on Postgres), but nothing it does can write: there is nothing to commit and nothing to persist. Postgres
+   * is where it matters: there a read unit never waits for the write lock (pg-store.ts).
+   */
+  async read<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R> {
+    this.assertOpen();
+    const current = this.als.getStore();
+    if (current) return fn(current.factory); // nested: join the outer unit of work (read or write)
+    return this.mutex.lock(async () => {
+      const tx = new Tx(this, true);
+      return this.als.run(tx, () => fn(tx.factory));
+    });
+  }
+
   /** Hook for durable adapters; called with the full new rows of each changed collection, before the commit. */
   protected async persist(_changed: Map<string, Row[]>): Promise<void> {}
 
   /** Import only externally verified authoritative rows, preserving versions and IDs. */
   async projectAuthority(rows: Map<string, Row[]>, validate?: () => void, insertOnly: ReadonlySet<string> = new Set()): Promise<void> {
-    await this.projecting.run(true, () => this.run(async () => {
-      validate?.();
-      const tx = this.currentTx()!;
-      for (const [name, values] of rows) for (const row of values) {
-        // Registration event hydration must not rewind an existing local dispatch state.
-        if (insertOnly.has(name) && this.coll(name).rows.has(row.id)) continue;
-        tx.delta(name).changes.set(row.id, clone(row));
-      }
-    }));
+    await this.projecting.run(true, () =>
+      this.run(async () => {
+        validate?.();
+        const tx = this.currentTx()!;
+        for (const [name, values] of rows)
+          for (const row of values) {
+            // Registration event hydration must not rewind an existing local dispatch state.
+            if (insertOnly.has(name) && this.coll(name).rows.has(row.id)) continue;
+            tx.delta(name).changes.set(row.id, clone(row));
+          }
+      }),
+    );
   }
 
   async ready(): Promise<boolean> {
@@ -354,6 +386,7 @@ class EngineRepository<T extends Row> implements Repository<T> {
     return this.base.rows.get(id);
   }
   private write<R>(fn: (d: Delta) => R): Promise<R> {
+    if (this.engine.currentTx()?.readOnly) return Promise.reject(new ReadOnlyUnitError(`a write to ${this.spec.name}`));
     return this.engine.run(async () => fn(this.engine.currentTx()!.delta(this.spec.name)));
   }
 
@@ -369,6 +402,10 @@ class EngineRepository<T extends Row> implements Repository<T> {
     const base = this.base;
     // Candidate sources from the declared indexes; the smallest one wins (a scan is the fallback).
     const options: Array<{ size: number; ids: () => Iterable<string> }> = [];
+    // The primary key: `where: {id}` and `in: {id: [...]}` look rows up by id instead of scanning.
+    if (typeof where['id'] === 'string') options.push({ size: 1, ids: () => [where['id'] as string] });
+    const inIds = ins['id'];
+    if (inIds) options.push({ size: inIds.length, ids: () => new Set(inIds.filter((v): v is string => typeof v === 'string')) });
     for (const fields of this.hashIndexes) {
       if (!fields.every((f) => where[f] !== undefined)) continue;
       const set = base.lookup(fields, fields.map((f) => vk(where[f])).join('\u0000'));
@@ -378,7 +415,14 @@ class EngineRepository<T extends Row> implements Repository<T> {
       const vs = ins[f];
       if (!vs || !this.hashIndexes.some((fs) => fs.length === 1 && fs[0] === f)) continue;
       const sets = vs.map((v) => base.lookup([f], vk(v)));
-      options.push({ size: sets.reduce((n, x) => n + x.size, 0), ids: () => { const u = new Set<string>(); for (const x of sets) for (const id of x) u.add(id); return u; } });
+      options.push({
+        size: sets.reduce((n, x) => n + x.size, 0),
+        ids: () => {
+          const u = new Set<string>();
+          for (const x of sets) for (const id of x) u.add(id);
+          return u;
+        },
+      });
     }
     if (q.range && (this.spec.sorted ?? []).includes(q.range.field)) {
       const r = q.range;
@@ -402,11 +446,21 @@ class EngineRepository<T extends Row> implements Repository<T> {
     // 4. scan in (created_at, id) order; this unit's new rows are merged afterwards
     for (const k of base.order) take(this.rowOf(k.i, d));
     let ordered = true;
-    if (d) for (const [id, row] of d.changes) if (row && !base.rows.has(id)) { take(row); ordered = false; }
+    if (d)
+      for (const [id, row] of d.changes)
+        if (row && !base.rows.has(id)) {
+          take(row);
+          ordered = false;
+        }
     return { rows: out, ordered };
   }
 
-  private matchesQuery(row: Row, where: Record<string, unknown>, ins: Record<string, ReadonlyArray<unknown> | undefined>, range: FindQuery<T>['range']): boolean {
+  private matchesQuery(
+    row: Row,
+    where: Record<string, unknown>,
+    ins: Record<string, ReadonlyArray<unknown> | undefined>,
+    range: FindQuery<T>['range'],
+  ): boolean {
     const r = row as unknown as Record<string, unknown>;
     for (const k in where) {
       const v = where[k];

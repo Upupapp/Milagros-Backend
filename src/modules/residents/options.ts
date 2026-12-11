@@ -3,7 +3,15 @@ import { SEX_VALUES } from '../../data/collections.ts';
 export const OPTIONS = {
   sex: SEX_VALUES,
   civilStatus: ['Single', 'Married', 'Widowed', 'Separated', 'Divorced'],
-  educationalAttainment: ['No Formal Education', 'Elementary', 'High School', 'Senior High School', 'Vocational', 'College', 'Post Graduate'],
+  educationalAttainment: [
+    'No Formal Education',
+    'Elementary',
+    'High School',
+    'Senior High School',
+    'Vocational',
+    'College',
+    'Post Graduate',
+  ],
   housingOwnership: ['Owned', 'Renting', 'Rent-Free with Consent', 'Informal Settler'],
   housingType: ['Concrete', 'Semi-Concrete', 'Wood', 'Mixed / Light Materials'],
   waterSource: ['Piped / Communal System', 'Deep Well', 'Shallow Well', 'Bottled / Refilled', 'Other'],

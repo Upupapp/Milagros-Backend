@@ -5,6 +5,7 @@ import { assertInScope, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { scoped } from '../command/access.ts';
 import { bytes } from '../command/media.ts';
+import { fullName } from '../../lib/format-name.ts';
 
 /**
  * The legacy report's photo, under the record's own gate (Incident reports + barangay scope), as authenticated bytes.
@@ -33,15 +34,24 @@ export async function legacyPhoto(req: FastifyRequest, idOrRef: string) {
  */
 export async function commandReporter(req: FastifyRequest, id: string) {
   await requireStaff(req);
-  if (req.server.config.INCIDENT_REPORTER_CONTACT !== 'on') throw new AppError(403, 'POLICY_PENDING', 'Reporter contact is withheld until the data privacy decision (Q-17)');
+  if (req.server.config.INCIDENT_REPORTER_CONTACT !== 'on')
+    throw new AppError(403, 'POLICY_PENDING', 'Reporter contact is withheld until the data privacy decision (Q-17)');
   const { store } = req.server.deps;
   return store.run(async (tx) => {
     const { incident } = await scoped(req, tx, id, 'Respond');
     if (!incident.owner_user_id) throw new AppError(404, 'NO_RESIDENT_REPORTER', 'Staff intake: the reporter is recorded on the case');
     const account = await tx.repo(C.residentAccounts).findOne({ user_id: incident.owner_user_id });
     if (!account) throw new AppError(404, 'NO_RESIDENT_REPORTER', 'The reporting account is no longer available');
-    const out = { name: [account.first_name, account.middle_name, account.last_name, account.suffix].filter(Boolean).join(' '), mobile: account.mobile };
-    await appendAudit(tx, req, { action: 'command.reporter_read', entity: 'command_incident', entity_id: incident.id, after: { fields: ['name', 'mobile'] } });
+    const out = {
+      name: fullName(account),
+      mobile: account.mobile,
+    };
+    await appendAudit(tx, req, {
+      action: 'command.reporter_read',
+      entity: 'command_incident',
+      entity_id: incident.id,
+      after: { fields: ['name', 'mobile'] },
+    });
     return out;
   });
 }

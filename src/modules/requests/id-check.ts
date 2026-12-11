@@ -6,14 +6,30 @@ import { AppError } from '../../lib/errors.ts';
  * anything that looks like one is refused with 400 FULL_ID_NOT_ALLOWED.
  */
 export const RELEASE_ID_TYPES = {
-  philsys: 'PhilSys National ID', drivers_license: "Driver's License", passport: 'Passport', umid: 'UMID', sss: 'SSS ID', gsis: 'GSIS ID',
-  prc: 'PRC ID', postal: 'Postal ID', voters: "Voter's ID", philhealth: 'PhilHealth ID', tin: 'TIN ID', pagibig: 'Pag-IBIG ID',
-  senior: 'Senior Citizen ID', pwd: 'PWD ID', nbi: 'NBI Clearance', resident_id: 'Milagros Resident ID',
+  philsys: 'PhilSys National ID',
+  drivers_license: "Driver's License",
+  passport: 'Passport',
+  umid: 'UMID',
+  sss: 'SSS ID',
+  gsis: 'GSIS ID',
+  prc: 'PRC ID',
+  postal: 'Postal ID',
+  voters: "Voter's ID",
+  philhealth: 'PhilHealth ID',
+  tin: 'TIN ID',
+  pagibig: 'Pag-IBIG ID',
+  senior: 'Senior Citizen ID',
+  pwd: 'PWD ID',
+  nbi: 'NBI Clearance',
+  resident_id: 'Resident ID',
 } as const;
 export type ReleaseIdType = keyof typeof RELEASE_ID_TYPES;
 export const RELEASE_ID_TYPE_KEYS = Object.keys(RELEASE_ID_TYPES) as [ReleaseIdType, ...ReleaseIdType[]];
 
-export interface IdCheck { id_type: ReleaseIdType; last4: string }
+export interface IdCheck {
+  id_type: ReleaseIdType;
+  last4: string;
+}
 
 /**
  * True when free text carries something that looks like a full ID number: five or more digits once digit groups
@@ -26,7 +42,9 @@ export function looksLikeFullId(text: string): boolean {
 }
 
 const fullIdError = (field: string) =>
-  new AppError(400, 'FULL_ID_NOT_ALLOWED', 'Do not enter the full ID number. Choose the ID type and type only its last 4 digits.', { field });
+  new AppError(400, 'FULL_ID_NOT_ALLOWED', 'Do not enter the full ID number. Choose the ID type and type only its last 4 digits.', {
+    field,
+  });
 
 /** Refuses free text (remarks, released_to) that carries a full ID number. */
 export function assertNoFullId(field: string, text: string | undefined | null): void {
@@ -35,7 +53,10 @@ export function assertNoFullId(field: string, text: string | undefined | null): 
 
 /** Validates the structured check: both fields, exactly 4 digits (a longer number is a full ID → FULL_ID_NOT_ALLOWED). */
 export function parseIdCheck(idType: ReleaseIdType | undefined, last4: string | undefined): IdCheck {
-  if (!idType) throw new AppError(400, 'VALIDATION_FAILED', `Choose the ID type the claimant showed (${RELEASE_ID_TYPE_KEYS.join(', ')})`, { field: 'id_type' });
+  if (!idType)
+    throw new AppError(400, 'VALIDATION_FAILED', `Choose the ID type the claimant showed (${RELEASE_ID_TYPE_KEYS.join(', ')})`, {
+      field: 'id_type',
+    });
   const raw = (last4 ?? '').trim();
   if (!raw) throw new AppError(400, 'VALIDATION_FAILED', 'Type the last 4 digits of the ID', { field: 'last4' });
   const digits = raw.replace(/[\s-]/g, '');

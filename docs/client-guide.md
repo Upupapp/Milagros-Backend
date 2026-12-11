@@ -29,6 +29,7 @@ npm run reset                  # wipe ./data and reseed
 - **Versions:** edits send the `version` you loaded as `expected_version`. On `409 VERSION_CONFLICT`, reload and let the person retry. The resident profile also sends it as `ETag: "v<version>"` (v1.1.1).
 - **Casing:** send snake_case. camelCase body keys are still accepted (nested objects too); if both forms of one field are sent, snake_case wins.
 - **Rate limits:** on `429`, wait `Retry-After` seconds. Do not retry in a tight loop. Auth calls are budgeted per email or mobile (10/min) with a per-IP ceiling (120/min), so many residents on one Wi-Fi can register at once.
+- **Too many records:** a list or figure that would have to read more records than it can at once answers `409 TOO_MANY_RECORDS` with `details: {max, what}` and a message saying what to narrow; it never answers from part of the records (round 2, 23 Nov 2026). Show the message. A few older codes for the same thing stay where clients read them (`ANALYTICS_LOCAL_LIMIT`, `REGISTER_LOCAL_LIMIT`, `READINESS_LOCAL_LIMIT`, `OVERVIEW_STOCK_LOCAL_LIMIT`, `RELIEF_LOCAL_LIMIT`). Long lists that used to come back whole still do; `limit`/`cursor` page them where documented.
 - **Files:** upload with `POST /files` (multipart, `purpose` first), then attach the returned id in the record body. A file over the purpose limit is `413 FILE_TOO_LARGE` with `details.max_bytes` (v1.1.1); a wrong type is `422 FILE_TYPE_NOT_ALLOWED`. To show a private file, call `GET /files/:id/url`, which returns a short-lived signed URL. Public pictures (banners, Balita media, directory portraits) are plain `/api/v1/public-files/:id` paths. If file storage is down, any call that reads or writes file bytes answers `503 STORAGE_UNAVAILABLE`: keep the user's input and offer a retry (an upload that got it stored nothing).
 - **Caching:** `GET /app-content` and `GET /directory` send ETags, so send `If-None-Match` and handle `304`.
 - **Time:** timestamps are ISO UTC (`…Z`). Dates such as `starts_on` are Manila calendar days (`YYYY-MM-DD`). Show times in Asia/Manila.
@@ -37,7 +38,9 @@ npm run reset                  # wipe ./data and reseed
 - `docs/mobile-contract-gaps.md` maps each local mock to its endpoint (rows 1–61), including any key or type differences from the Dart models.
 - **Order that unblocks the most:**
   1. `/auth/me` (access level and capabilities).
-  2. Registration and verification.
+  2. Registration and verification. A `password` sent to `POST /citizen/register` must have at least 8 characters, 1
+     uppercase and 1 lowercase letter, 1 number and 1 special character (a space does not count); otherwise `400
+     VALIDATION_FAILED` at `/password` (owner, 26 Nov 2026; row 7). Sign-in does not check it.
   3. Catalog, requests and payments.
   4. Server inbox (`/citizen/notifications`) and preferences.
   5. Balita/Events, Sakuna, `/app-content` and `/directory`.
@@ -97,6 +100,35 @@ npm run reset                  # wipe ./data and reseed
   - **Role detail:** `GET /staff/roles/:key`.
   - **Delivery log:** page with `limit` and `cursor` (= the previous `next_cursor`) until `next_cursor` is null.
   - **Broadcasts:** the create reply already has `progress`; start polling `GET /staff/broadcasts/:id` from it.
+- **Staff notices (owner, 27 Nov 2026; the bell's "System" view and My notifications › System notices):**
+  - `GET /staff/notices?category=&unread=true&q=&since=&limit=&cursor=` returns the signed-in person's own notices,
+    newest first: `{ items, next_cursor, unread, counts }`. `counts` are unread per category (`imports`, `exports`,
+    `advisories`, `access`, `sakuna`, `system`) whatever `category`/`q` say; `unread` is their sum. Page with `cursor` =
+    the previous `next_cursor` until it is null (default 30 a page, at most 100). A cursor the server did not issue is
+    `400 INVALID_CURSOR`. While viewing as someone, it is still the signed-in person's own list.
+  - A row: `id, category, level (info|success|warning), title, detail ("" allowed), link, link_label, created_at,
+    read_at`. `link` is an in-portal path starting with `/` (never a URL) or null; show it only if the person can open
+    that page (the server does not check that).
+  - `POST /staff/notices/:id/read` → `{ notice }` (idempotent; someone else's is `404 NOT_FOUND`).
+    `POST /staff/notices/read-all` with `{}` or `{ category }` (or no body) → `{ updated }`. Neither is audited.
+  - `POST /staff/notices/announce { title, detail?, link?, link_label?, client_uuid? }` (Super Admin only, not while
+    viewing as someone: else `403 FORBIDDEN`) → `{ sent }`: one `system` notice to every active staff person. Send a
+    `client_uuid` so a retry writes nothing twice.
+  - Who gets what (each once per event; notices go after 90 days):
+    - **imports:** the person who ran an import, when it finishes (`Import IMP-… finished`, the counts, warning when rows
+      need fixing) and when it is undone (by whom, by role, if someone else). Link: `/<residents|tulong|sakuna>/imports/<id>`.
+    - **exports:** the requester, when a `POST /staff/exports` file is ready (link `/dashboard/reports-and-exports`).
+      Downloads made on the spot write none.
+    - **advisories:** the sender of a broadcast that was scheduled for later, when it is sent, and of any broadcast that
+      could not reach everyone (link: broadcasts or the delivery log); the sender of an advisory send (or retry) whose
+      push or SMS attempts could not all be delivered, once they all have an outcome (link
+      `/sakuna/advisories-and-alerts/review/<id>`).
+    - **access:** the person whose permissions, barangays, role, role title or office assignments (command, damage,
+      advisory, report, evacuation, relief, contact directory, relief intake) someone else changed: "Your access
+      changed", what changed, "Changed by <role>". Nothing for one's own changes. No link. Reload `GET /staff/me`.
+    - **sakuna:** everyone who can open Sakuna › Disasters (Reports & executive, Damage & needs, Command & response or
+      Incident reports) when a disaster record is started, except who started it (link `/sakuna/disasters/<id>`).
+    - **system:** Super Admin announcements.
 - **Dashboards (p3/dashboards, additive; shapes in `sprint-plan/API-DASHBOARDS.md`):**
   - Overview reads: `GET /staff/sakuna-analytics/{incidents,evacuation-centres,advisories,summary}`, `/staff/service-analytics?kind=`, `/staff/resident-analytics`, `/staff/payment-analytics`. Each block is a `Source<>`: show `denied` / `unavailable` / `partial` as such, never as 0. Show "Test data" when `test_data` is true and "Test payments only" when `test_data_reasons` has `MOCK_PAYMENTS`.
   - **Add household member:** send `registration_channel` (`walk_in` or `outreach`) on `POST /staff/households/:id/members`; make the choice required in the form (Q-53). The server still accepts it missing (older clients) and records "not recorded".

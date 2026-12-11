@@ -12,6 +12,8 @@ export default tseslint.config(
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       '@typescript-eslint/consistent-type-imports': 'error',
       'no-console': ['error', { allow: ['warn', 'error'] }],
+      // Prettier owns line breaks and breaks a long chain before `[format]()`; the rule would flag that (as eslint-config-prettier turns it off).
+      'no-unexpected-multiline': 'off',
     },
   },
   { files: ['scripts/**'], rules: { 'no-console': 'off' } },

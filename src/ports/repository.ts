@@ -14,7 +14,9 @@ export interface Row {
 export type RowData<T extends Row> = Omit<T, keyof Row>;
 export type NewRow<T extends Row> = RowData<T> & { id?: string };
 export type Patch<T extends Row> = Partial<RowData<T>>;
-export interface InsertOptions { created_at?: string | undefined }
+export interface InsertOptions {
+  created_at?: string | undefined;
+}
 
 type Fields<T> = ReadonlyArray<ReadonlyArray<keyof T & string>>;
 
@@ -32,7 +34,11 @@ export interface CollectionSpec<T extends Row> {
   readonly __row?: T;
 }
 
-export function defineCollection<T extends Row>(name: string, unique: Fields<T> = [], extra: { indexes?: Fields<T>; sorted?: ReadonlyArray<keyof T & string> } = {}): CollectionSpec<T> {
+export function defineCollection<T extends Row>(
+  name: string,
+  unique: Fields<T> = [],
+  extra: { indexes?: Fields<T>; sorted?: ReadonlyArray<keyof T & string> } = {},
+): CollectionSpec<T> {
   return { name, unique, indexes: extra.indexes ?? [], sorted: extra.sorted ?? [] };
 }
 
@@ -102,6 +108,14 @@ export interface RepositoryFactory {
 /** All-or-nothing: if `fn` throws, nothing it wrote is kept (in memory or on disk). Nested calls join the outer one. */
 export interface UnitOfWork {
   run<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R>;
+  /**
+   * A read-only unit of work (round 2, item 7, 23 Nov 2026): every read inside `fn` sees one consistent state of the
+   * store, as inside `run`, but it never takes the write lock, so on Postgres it neither waits for writers nor makes
+   * them wait (a READ ONLY, REPEATABLE READ transaction). Any write inside it (an insert, update or delete, or a `run`
+   * started inside it) throws `ReadOnlyUnitError` and nothing is written. Called inside `run`, it joins that unit (and
+   * sees its uncommitted writes); called inside another `read`, it joins that one.
+   */
+  read<R>(fn: (tx: RepositoryFactory) => Promise<R>): Promise<R>;
 }
 
 export interface DataStore extends RepositoryFactory, UnitOfWork {
@@ -117,25 +131,43 @@ export interface DataStore extends RepositoryFactory, UnitOfWork {
   close(): Promise<void>;
 }
 
-export class DataError extends Error {}
+class DataError extends Error {}
+/** A write attempted inside a read-only unit of work (`store.read`): a programming error, so a 500. Nothing is written. */
+export class ReadOnlyUnitError extends DataError {
+  constructor(what: string) {
+    super(`${what} inside a read-only unit of work (store.read): use store.run for anything that writes`);
+    this.name = 'ReadOnlyUnitError';
+  }
+}
 /** A `cursor` that the adapter did not issue (mapped to 400 INVALID_CURSOR). */
 export class InvalidCursorError extends DataError {}
 /** A value the store cannot hold (Postgres rejects U+0000 in text); mapped to 400 VALIDATION_FAILED. */
 export class InvalidValueError extends DataError {}
 export class NotFoundError extends DataError {
-  constructor(public readonly collection: string, public readonly id: string) {
+  constructor(
+    public readonly collection: string,
+    public readonly id: string,
+  ) {
     super(`${collection} ${id} not found`);
     this.name = 'NotFoundError';
   }
 }
 export class VersionConflictError extends DataError {
-  constructor(public readonly collection: string, public readonly id: string, public readonly expected: number, public readonly actual: number) {
+  constructor(
+    public readonly collection: string,
+    public readonly id: string,
+    public readonly expected: number,
+    public readonly actual: number,
+  ) {
     super(`${collection} ${id} is at version ${actual}, expected ${expected}`);
     this.name = 'VersionConflictError';
   }
 }
 export class UniqueViolationError extends DataError {
-  constructor(public readonly collection: string, public readonly fields: readonly string[]) {
+  constructor(
+    public readonly collection: string,
+    public readonly fields: readonly string[],
+  ) {
     super(`${collection}: duplicate value for (${fields.join(', ')})`);
     this.name = 'UniqueViolationError';
   }

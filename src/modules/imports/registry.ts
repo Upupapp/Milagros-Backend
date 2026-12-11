@@ -9,6 +9,6 @@ import type { ImportHandler } from './kinds.ts';
 import { residentsImport } from './residents.ts';
 import { tulongHistoryImport } from './tulong-history.ts';
 
-export const KINDS: readonly ImportHandler[] = [residentsImport, tulongHistoryImport, disastersImport, incidentsImport, evacueesImport];
+const KINDS: readonly ImportHandler[] = [residentsImport, tulongHistoryImport, disastersImport, incidentsImport, evacueesImport];
 export const KIND_KEYS = KINDS.map((k) => k.kind) as [string, ...string[]];
 export const handlerOf = (kind: string): ImportHandler | undefined => KINDS.find((k) => k.kind === kind);

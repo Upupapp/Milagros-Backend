@@ -69,7 +69,12 @@ export interface ServiceDefinition {
   history: { version: number; by: string; note: string }[];
 }
 
-export const STATUS_IN_CATALOGUE: Record<ServiceDefinition['status'], string> = { Draft: 'Draft', Published: 'Open', Paused: 'Closed', Archived: 'Archived' };
+export const STATUS_IN_CATALOGUE: Record<ServiceDefinition['status'], string> = {
+  Draft: 'Draft',
+  Published: 'Open',
+  Paused: 'Closed',
+  Archived: 'Archived',
+};
 
 /** The app's fallback rejection reason, and a common one, as starting points. */
 export const DEFAULT_REJECTION_REASONS = [
@@ -79,15 +84,32 @@ export const DEFAULT_REJECTION_REASONS = [
 
 export function blankService(kind: 'dokyu' | 'tulong', by: string, group: string): ServiceDefinition {
   return {
-    key: '', kind, name: '', group, office: kind === 'tulong' ? 'MSWDO' : 'Barangay hall', description: '', fee: 'Free',
-    payment: { required: false, amount: null, methods: ['GCash', 'Maya', 'Onsite'] }, days: '', requirements: [], process: ['Submit Request', 'Verification', 'Approval', 'Release'],
-    handledBy: kind === 'tulong' ? 'lgu' : 'barangay', formSpec: { steps: [] }, source: null, status: 'Draft', createdBy: by, version: 1,
-    output: { what: '', validity: '', pickup: kind === 'dokyu' ? 'Barangay hall' : 'Municipal office' }, assistance: { form: 'Cash', amount: '' },
-    window: { mode: 'always', from: '', to: '', slots: null }, eligibility: { minAge: null, maxAge: null, barangays: [], oncePer: 'none' },
-    rejectionReasons: [...DEFAULT_REJECTION_REASONS], staff: [], history: [],
+    key: '',
+    kind,
+    name: '',
+    group,
+    office: kind === 'tulong' ? 'MSWDO' : 'Barangay hall',
+    description: '',
+    fee: 'Free',
+    payment: { required: false, amount: null, methods: ['GCash', 'Maya', 'Onsite'] },
+    days: '',
+    requirements: [],
+    process: ['Submit Request', 'Verification', 'Approval', 'Release'],
+    handledBy: kind === 'tulong' ? 'lgu' : 'barangay',
+    formSpec: { steps: [] },
+    source: null,
+    status: 'Draft',
+    createdBy: by,
+    version: 1,
+    output: { what: '', validity: '', pickup: kind === 'dokyu' ? 'Barangay hall' : 'Municipal office' },
+    assistance: { form: 'Cash', amount: '' },
+    window: { mode: 'always', from: '', to: '', slots: null },
+    eligibility: { minAge: null, maxAge: null, barangays: [], oncePer: 'none' },
+    rejectionReasons: [...DEFAULT_REJECTION_REASONS],
+    staff: [],
+    history: [],
   };
 }
-
 
 /** What is wrong with a form's "show only when" and "age from a date" links, in plain words. Empty when all are sound. */
 export function linkProblems(steps: FormStep[]): string[] {
@@ -98,11 +120,15 @@ export function linkProblems(steps: FormStep[]): string[] {
       const j = order.findIndex((x) => x.key === f.visibleWhenKey);
       const on = order[j]!;
       if (j < 0) out.push('"' + f.label + '" is shown only for an answer to a question that is no longer in the form.');
-      else if (j >= i) out.push('"' + f.label + '" depends on "' + on.label + '", which comes after it. Move it later, or change "Show only when".');
-      else if (on.type !== 'select') out.push('"' + f.label + '" depends on "' + on.label + '", which is no longer a "choose one" question.');
-      else if (!(f.visibleWhenValueIn ?? []).every((v) => on.options?.includes(v))) out.push('"' + f.label + '" is shown for a choice that "' + on.label + '" no longer has.');
+      else if (j >= i)
+        out.push('"' + f.label + '" depends on "' + on.label + '", which comes after it. Move it later, or change "Show only when".');
+      else if (on.type !== 'select')
+        out.push('"' + f.label + '" depends on "' + on.label + '", which is no longer a "choose one" question.');
+      else if (!(f.visibleWhenValueIn ?? []).every((v) => on.options?.includes(v)))
+        out.push('"' + f.label + '" is shown for a choice that "' + on.label + '" no longer has.');
     }
-    if (f.type === 'derivedAge' && f.derivedFromKey && !order.some((x) => x.key === f.derivedFromKey && x.type === 'date')) out.push('"' + f.label + '" is worked out from a date question that is no longer in the form.');
+    if (f.type === 'derivedAge' && f.derivedFromKey && !order.some((x) => x.key === f.derivedFromKey && x.type === 'date'))
+      out.push('"' + f.label + '" is worked out from a date question that is no longer in the form.');
   });
   return out;
 }
@@ -112,7 +138,16 @@ export function isVisible(f: FormField, answers: Record<string, string>, all: Fo
   if (!f.visibleWhenKey) return true;
   // The question it depends on must itself be showing: an answer left behind in a hidden question does not count.
   const on = all.find((x) => x.key === f.visibleWhenKey);
-  if (on && on !== f && !isVisible(on, answers, all.filter((x) => x !== f))) return false;
+  if (
+    on &&
+    on !== f &&
+    !isVisible(
+      on,
+      answers,
+      all.filter((x) => x !== f),
+    )
+  )
+    return false;
   return (f.visibleWhenValueIn ?? []).includes(answers[f.visibleWhenKey] ?? '');
 }
 
@@ -130,19 +165,28 @@ export function closedReason(d: ServiceDefinition, today: string, openRequests: 
 }
 
 /** Why a resident may not apply, or '' if they may. Being a verified resident is always required. */
-export function ineligibleReason(d: ServiceDefinition, r: { barangay: string; age: number | null; verified: boolean; already: boolean }): string {
+export function ineligibleReason(
+  d: ServiceDefinition,
+  r: { barangay: string; age: number | null; verified: boolean; already: boolean },
+): string {
   if (!r.verified) return 'Only verified residents can apply.';
   const e = d.eligibility;
   if (e.barangays.length && !e.barangays.includes(r.barangay)) return 'This is only for residents of ' + e.barangays.join(', ') + '.';
   if (e.minAge !== null && r.age !== null && r.age < e.minAge) return 'Applicants must be at least ' + e.minAge + ' years old.';
   if (e.maxAge !== null && r.age !== null && r.age > e.maxAge) return 'Applicants must be ' + e.maxAge + ' years old or younger.';
-  if (e.oncePer !== 'none' && r.already) return e.oncePer === 'year' ? 'This resident already applied this year.' : 'This resident already applied before.';
+  if (e.oncePer !== 'none' && r.already)
+    return e.oncePer === 'year' ? 'This resident already applied this year.' : 'This resident already applied before.';
   return '';
 }
 
 export const toKey = (label: string) =>
-  label.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40) || 'field';
-
+  label
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 40) || 'field';
 
 export function publishIssues(d: ServiceDefinition, nameTaken: boolean): string[] {
   const out: string[] = [];
@@ -150,8 +194,10 @@ export function publishIssues(d: ServiceDefinition, nameTaken: boolean): string[
   if (d.name.trim().length < 3) out.push('Give it a name.');
   if (nameTaken) out.push('That name is already in use.');
   if (!fields.length && !d.requirements.length) out.push('Add at least one question or one document to attach.');
-  if (fields.some((f) => (f.type === 'select' || f.type === 'multiselect') && (f.options?.length ?? 0) < 2)) out.push('Every "choose" question needs at least two choices.');
-  if (fields.some((f) => f.type === 'derivedAge' && !f.derivedFromKey)) out.push('Every age question needs the date it is worked out from.');
+  if (fields.some((f) => (f.type === 'select' || f.type === 'multiselect') && (f.options?.length ?? 0) < 2))
+    out.push('Every "choose" question needs at least two choices.');
+  if (fields.some((f) => f.type === 'derivedAge' && !f.derivedFromKey))
+    out.push('Every age question needs the date it is worked out from.');
   if (!d.days.trim()) out.push('Say how long processing takes.');
   if (!d.group.trim()) out.push('Choose its section or group.');
   if (d.kind === 'dokyu' && d.payment.required) {
@@ -165,7 +211,9 @@ export function publishIssues(d: ServiceDefinition, nameTaken: boolean): string[
   if (new Set(labels).size !== labels.length) out.push('Two questions have the same wording. Give each its own.');
   if (new Set(d.requirements.map((r) => r.toLowerCase())).size !== d.requirements.length) out.push('A document is listed twice.');
   out.push(...linkProblems(d.formSpec.steps));
-  if (d.eligibility.minAge !== null && d.eligibility.maxAge !== null && d.eligibility.minAge > d.eligibility.maxAge) out.push('The youngest age is above the oldest age.');
-  if (d.window.mode === 'dates' && !(d.window.from && d.window.to && d.window.from <= d.window.to)) out.push('Set the opening and closing dates.');
+  if (d.eligibility.minAge !== null && d.eligibility.maxAge !== null && d.eligibility.minAge > d.eligibility.maxAge)
+    out.push('The youngest age is above the oldest age.');
+  if (d.window.mode === 'dates' && !(d.window.from && d.window.to && d.window.from <= d.window.to))
+    out.push('Set the opening and closing dates.');
   return out;
 }

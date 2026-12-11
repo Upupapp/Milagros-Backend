@@ -21,7 +21,9 @@ describe('app content CMS (Sprint 23)', () => {
     const sa = bearer(await signIn(app, staff('sa')));
     const cur = (await call('GET', '/staff/users/mswdo2', sa)).json().person;
     const subs = ['home-banners', 'tab-pop-up-posters', 'welcome-screens', 'app-text-and-labels'];
-    const items = Object.fromEntries(['Home banners', 'Tab pop-up posters', 'Welcome screens', 'App text & labels'].map((i) => [i, ['View', 'Edit']]));
+    const items = Object.fromEntries(
+      ['Home banners', 'Tab pop-up posters', 'Welcome screens', 'App text & labels'].map((i) => [i, ['View', 'Edit']]),
+    );
     const g = await call('PUT', '/staff/users/mswdo2/grants', sa, { tabs: { ...cur.tabs, 'app-content': { subs, items } } });
     assert.equal(g.statusCode, 200, g.body);
     drafter = bearer(await signIn(app, staff('mswdo2')));
@@ -35,7 +37,10 @@ describe('app content CMS (Sprint 23)', () => {
     assert.equal(b.banners.length, 3);
     assert.equal(b.posters.length, 5);
     assert.ok(!b.posters.some((p: { tab: string }) => p.tab === 'sakuna'));
-    assert.deepEqual(b.welcome_screens.map((w: { line_a: string }) => w.line_a), ['One Town. One Heart.', 'Serbisyo sa isang tap.', 'Urupod kita mabangon.']);
+    assert.deepEqual(
+      b.welcome_screens.map((w: { line_a: string }) => w.line_a),
+      ['One Town. One Heart.', 'Serbisyo sa isang tap.', 'Urupod kita mabangon.'],
+    );
     assert.equal(b.texts.app_name.English, 'Milagros');
     const etag = r.headers.etag as string;
     assert.ok(etag);
@@ -98,11 +103,20 @@ describe('app content CMS (Sprint 23)', () => {
     assert.equal((await call('POST', '/staff/posters', editor, { tab: 'balita', title: 'Again' })).json().error.code, 'DUPLICATE');
     // BE-13 (QA-03 M2): the app has no Profile or Services tab.
     for (const tab of ['profile', 'services']) {
-      const pr = await call('POST', '/staff/posters', editor, { tab, title: 'Ikaw ang Milagros', chips: ['Profile'], audience: 'everyone' });
+      const pr = await call('POST', '/staff/posters', editor, {
+        tab,
+        title: 'Ikaw ang Milagros',
+        chips: ['Profile'],
+        audience: 'everyone',
+      });
       assert.equal(pr.statusCode, 400, pr.body);
       assert.equal(pr.json().error.code, 'VALIDATION_FAILED');
     }
-    const t = await call('POST', '/staff/app-texts', drafter, { where: 'emergency_strip', lang: 'Filipino', text: 'Sa emerhensiya, tumawag sa 911.' });
+    const t = await call('POST', '/staff/app-texts', drafter, {
+      where: 'emergency_strip',
+      lang: 'Filipino',
+      text: 'Sa emerhensiya, tumawag sa 911.',
+    });
     assert.equal(t.statusCode, 201, t.body);
     await call('POST', `/staff/app-texts/${t.json().id}/publish`, editor);
     assert.equal((await call('GET', '/app-content')).json().texts.emergency_strip.Filipino, 'Sa emerhensiya, tumawag sa 911.');

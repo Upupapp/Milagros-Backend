@@ -11,11 +11,16 @@ export const windowRowFor = (tx: RepositoryFactory, key: string) => tx.repo(C.pr
 
 /** Historical imports: past records staff imported are history, not this window's beneficiaries, so they take no slot. */
 export async function slotsTaken(tx: RepositoryFactory, key: string): Promise<number> {
-  const all=await tx.repo(C.requests).countBy('status',{where:{service_key:key}}),imported=await tx.repo(C.requests).countBy('status',{where:{service_key:key,source:'Imported'}});
-  const statuses=Object.fromEntries(Object.entries(all).map(([s,n])=>[s,n-(imported[s]??0)]));
-  const claims=await tx.repo(C.reliefCoverageClaims).find({where:{program_key:key},limit:501});
-  if(claims.length>500)throw new AppError(503,'PROGRAMME_CLAIM_LIMIT','Complete current programme beneficiary count requires a narrower supported source');
-  return Object.entries(statuses).reduce((n,[status,count])=>n+(SLOT_FREE.has(status)?0:count),0)+claims.filter(r=>r.claim.state!=='cancelled').length;
+  const all = await tx.repo(C.requests).countBy('status', { where: { service_key: key } }),
+    imported = await tx.repo(C.requests).countBy('status', { where: { service_key: key, source: 'Imported' } });
+  const statuses = Object.fromEntries(Object.entries(all).map(([s, n]) => [s, n - (imported[s] ?? 0)]));
+  const claims = await tx.repo(C.reliefCoverageClaims).find({ where: { program_key: key }, limit: 501 });
+  if (claims.length > 500)
+    throw new AppError(503, 'PROGRAMME_CLAIM_LIMIT', 'Complete current program beneficiary count requires a narrower supported source');
+  return (
+    Object.entries(statuses).reduce((n, [status, count]) => n + (SLOT_FREE.has(status) ? 0 : count), 0) +
+    claims.filter((r) => r.claim.state !== 'cancelled').length
+  );
 }
 
 /** The published definition with the staff window/eligibility override applied (forms stay pinned to the version). */
@@ -36,7 +41,8 @@ export function windowReason(def: ServiceDefinition, row: ProgramWindowRow | nul
 
 type WindowStatus = 'Open' | 'Closed' | 'Opening soon' | 'Full';
 export function windowStatus(def: ServiceDefinition, row: ProgramWindowRow | null, today: string, taken: number): WindowStatus {
-  if (def.window.mode === 'dates' && def.window.from && today < def.window.from && def.status === 'Published' && !row?.closed) return 'Opening soon';
+  if (def.window.mode === 'dates' && def.window.from && today < def.window.from && def.status === 'Published' && !row?.closed)
+    return 'Opening soon';
   if (def.window.slots !== null && taken >= def.window.slots && def.status === 'Published') return 'Full';
   return windowReason(def, row, today, taken) ? 'Closed' : 'Open';
 }
@@ -48,9 +54,18 @@ export function windowStatus(def: ServiceDefinition, row: ProgramWindowRow | nul
 export async function claimSlot(tx: RepositoryFactory, def: ServiceDefinition, at: string): Promise<void> {
   if (def.window.slots === null) return;
   const repo = tx.repo(C.programWindows);
-  const row = (await repo.findOne({ service_key: def.key })) ?? (await repo.insert({
-    service_key: def.key, window_override: null, eligibility_override: null, closed: false, closed_reason: null, auto_closed_at: null, claims: 0, updated_by: null,
-  }));
+  const row =
+    (await repo.findOne({ service_key: def.key })) ??
+    (await repo.insert({
+      service_key: def.key,
+      window_override: null,
+      eligibility_override: null,
+      closed: false,
+      closed_reason: null,
+      auto_closed_at: null,
+      claims: 0,
+      updated_by: null,
+    }));
   const taken = await slotsTaken(tx, def.key);
   if (taken >= def.window.slots) throw new AppError(409, 'SERVICE_CLOSED', `All ${def.window.slots} slots are taken.`);
   try {

@@ -2,6 +2,7 @@ import type { FileRow, RequestAttachment, RequestHistoryEntry, RequestRow } from
 import { MIME } from '../files/purposes.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { STATUS_LABELS } from '../reference/data.ts';
+import { formatPeso } from '../../lib/format-money.ts';
 
 /** Days a resident has to appeal a rejection, counted from the day it was rejected (owner ruling, 3 October 2026). */
 export const APPEAL_DAYS = 30;
@@ -28,7 +29,9 @@ export function historyWithKinds<T extends RequestHistoryEntry>(entries: readonl
   return entries.map((h, i) => ({ ...h, kind: h.kind ?? (i > 0 && entries[i - 1]!.status === h.status ? 'note' : 'step') }));
 }
 /** Every canonical request status that is still open (an indexed `status IN (…)` for queues and counts). */
-export const OPEN_REQUEST_STATUSES: readonly string[] = STATUS_LABELS.filter((s) => s.kind === 'request' && !DONE_STATUSES.has(s.label)).map((s) => s.label);
+export const OPEN_REQUEST_STATUSES: readonly string[] = STATUS_LABELS.filter(
+  (s) => s.kind === 'request' && !DONE_STATUSES.has(s.label),
+).map((s) => s.label);
 
 export function attachmentCategory(mime: string): RequestAttachment['category'] {
   if (mime.startsWith('image/')) return 'image';
@@ -38,10 +41,22 @@ export function attachmentCategory(mime: string): RequestAttachment['category'] 
   return 'other';
 }
 
-export function attachmentFrom(file: FileRow, label: string, at: string, reused: boolean, replaces: string | null = null): RequestAttachment {
+export function attachmentFrom(
+  file: FileRow,
+  label: string,
+  at: string,
+  reused: boolean,
+  replaces: string | null = null,
+): RequestAttachment {
   return {
-    file_id: file.id, requirement_label: label, file_name: file.original_name ?? `${label}.${file.key.split('.').pop() ?? 'bin'}`,
-    category: attachmentCategory(file.mime), size_bytes: file.size, added_at: at, reused, replaces_file_id: replaces,
+    file_id: file.id,
+    requirement_label: label,
+    file_name: file.original_name ?? `${label}.${file.key.split('.').pop() ?? 'bin'}`,
+    category: attachmentCategory(file.mime),
+    size_bytes: file.size,
+    added_at: at,
+    reused,
+    replaces_file_id: replaces,
   };
 }
 
@@ -50,30 +65,38 @@ export function attachmentFrom(file: FileRow, label: string, at: string, reused:
  * while a fee "Assessed by the office" is not set yet, and for free requests). `amount_due_centavos` is what is still
  * to pay: null while the fee is not set, 0 when nothing is due (free, or already receipted).
  */
-export function feeView(r: RequestRow) {
+function feeView(r: RequestRow) {
   const amount = r.requires_payment ? parseFee(r.fee).amount : null;
   const feeCentavos = amount === null ? null : Math.round(amount * 100);
   // BE-11: a closed request is not paid any more (its pending payment is void), so nothing is due on it.
   const closed = !isOpenRequest(r) && !r.receipt;
   const due = !r.requires_payment || r.receipt || closed ? 0 : feeCentavos;
-  const peso = (c: number) => `₱${(c / 100).toLocaleString('en-PH', { minimumFractionDigits: c % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
   return {
     fee_assessed: r.fee_assessed,
     fee_centavos: feeCentavos,
     amount_due_centavos: due,
-    amount_due: due === null ? null : peso(due),
-    payment_instructions: r.requires_payment && !r.receipt && !closed && r.payment_method === 'Onsite'
-      ? feeCentavos === null
-        ? `The ${r.office} will set the fee. You will be notified; then pay it at the office counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
-        : `Pay ${peso(feeCentavos)} at the ${r.office} counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
-      : null,
-    fee_status: !r.requires_payment ? 'free' as const : r.receipt ? 'paid' as const : closed ? 'closed' as const : feeCentavos === null ? 'awaiting_assessment' as const : 'due' as const,
+    amount_due: due === null ? null : formatPeso(due),
+    payment_instructions:
+      r.requires_payment && !r.receipt && !closed && r.payment_method === 'Onsite'
+        ? feeCentavos === null
+          ? `The ${r.office} will set the fee. You will be notified; then pay it at the office counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
+          : `Pay ${formatPeso(feeCentavos)} at the ${r.office} counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
+        : null,
+    fee_status: !r.requires_payment
+      ? ('free' as const)
+      : r.receipt
+        ? ('paid' as const)
+        : closed
+          ? ('closed' as const)
+          : feeCentavos === null
+            ? ('awaiting_assessment' as const)
+            : ('due' as const),
   };
 }
 
 /** The claim code while the request waits at Mark to Release (not yet released), else null (E2E2-06). */
 export function liveClaimCode(r: Pick<RequestRow, 'status' | 'release'>): string | null {
-  return r.status === 'Mark to Release' && r.release && !r.release.released_at ? r.release.claim_code ?? null : null;
+  return r.status === 'Mark to Release' && r.release && !r.release.released_at ? (r.release.claim_code ?? null) : null;
 }
 
 /** The mobile ServiceRequest JSON (ServiceRequest.fromJson keys), plus server fields (snake_case) the app may ignore. */
@@ -90,24 +113,58 @@ export function toMobileRequest(r: RequestRow) {
     purpose: r.purpose,
     submittedAt: r.submitted_at,
     status: r.status,
-    statusHistory: historyWithKinds(r.status_history).map((h) => ({ status: h.status, at: h.at, remarks: h.remarks, actor: h.actor, kind: h.kind })),
+    statusHistory: historyWithKinds(r.status_history).map((h) => ({
+      status: h.status,
+      at: h.at,
+      remarks: h.remarks,
+      actor: h.actor,
+      kind: h.kind,
+    })),
     attachments: r.attachments.map((a) => ({
-      id: a.file_id, fileName: a.file_name, category: a.category, sizeBytes: a.size_bytes, localPath: null, remoteUrl: null,
-      addedAt: a.added_at, documentTypeLabel: a.requirement_label,
+      id: a.file_id,
+      fileName: a.file_name,
+      category: a.category,
+      sizeBytes: a.size_bytes,
+      localPath: null,
+      remoteUrl: null,
+      addedAt: a.added_at,
+      documentTypeLabel: a.requirement_label,
     })),
     citizenRemarks: r.citizen_remarks,
     adminRemarks: r.admin_remarks,
     rejectionGuidance: r.rejection_guidance,
-    flaggedRequirements: r.flagged_requirements.map((f) => ({ id: f.id, requirementLabel: f.requirement_label, reason: f.reason, flaggedAt: f.flagged_at, resolvedAt: f.resolved_at })),
+    flaggedRequirements: r.flagged_requirements.map((f) => ({
+      id: f.id,
+      requirementLabel: f.requirement_label,
+      reason: f.reason,
+      flaggedAt: f.flagged_at,
+      resolvedAt: f.resolved_at,
+    })),
     expectedDays: r.expected_days,
     formFields: r.form_fields,
     requiresPayment: r.requires_payment,
     fee: r.fee,
     paymentMethod: r.payment_method,
     receipt: r.receipt
-      ? { type: r.receipt.type, amount: r.receipt.amount, referenceNumber: r.receipt.reference_number, dateTime: r.receipt.date_time, residentName: r.receipt.resident_name, serviceName: r.receipt.service_name, requestReferenceNumber: r.receipt.request_reference_number }
+      ? {
+          type: r.receipt.type,
+          amount: r.receipt.amount,
+          referenceNumber: r.receipt.reference_number,
+          dateTime: r.receipt.date_time,
+          residentName: r.receipt.resident_name,
+          serviceName: r.receipt.service_name,
+          requestReferenceNumber: r.receipt.request_reference_number,
+        }
       : null,
-    appeal: r.appeal ? { grounds: r.appeal.grounds, filedAt: r.appeal.filed_at, state: r.appeal.state, decision: r.appeal.decision, decidedAt: r.appeal.decided_at } : null,
+    appeal: r.appeal
+      ? {
+          grounds: r.appeal.grounds,
+          filedAt: r.appeal.filed_at,
+          state: r.appeal.state,
+          decision: r.appeal.decision,
+          decidedAt: r.appeal.decided_at,
+        }
+      : null,
     // server extras
     service_key: r.service_key,
     service_version: r.service_version,

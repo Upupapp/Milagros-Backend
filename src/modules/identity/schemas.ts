@@ -1,4 +1,5 @@
 import { SEX_VALUES } from '../../data/collections.ts';
+import { NewPassword, PASSWORD_RULE } from '../../lib/password-policy.ts';
 import { z } from 'zod';
 
 const Capabilities = z
@@ -24,7 +25,9 @@ export const ResidentAccount = z
     sex: z.enum(SEX_VALUES).nullable(),
     email: z.string().nullable(),
     mobile: z.string().nullable().meta({ example: '09190009002' }),
-    mobile_verified: z.boolean().meta({ description: 'BE-23: the resident proved `mobile` with a one-time code (POST /citizen/profile/mobile/verified)' }),
+    mobile_verified: z
+      .boolean()
+      .meta({ description: 'BE-23: the resident proved `mobile` with a one-time code (POST /citizen/profile/mobile/verified)' }),
     barangay: z.string().meta({ example: 'Matanglad' }),
     barangay_id: z.string(),
     purok: z.string().nullable(),
@@ -42,11 +45,20 @@ export const Me = z
     registered: z.boolean().meta({ description: 'False when the identity is signed in but has no account yet' }),
     kind: z.enum(['citizen', 'staff']).nullable(),
     user: z.object({ id: z.string(), email: z.string().nullable(), mobile: z.string().nullable(), display_name: z.string() }).nullable(),
-    status: z.string().nullable().meta({ description: 'The stored account status (e.g. "Approved", "Pending Review"); null for staff', example: 'Approved' }),
-    access_level: z.enum(['Unverified', 'Verified']).nullable().meta({ description: 'Derived tier; null for staff. Guest is client-only.', example: 'Verified' }),
+    status: z
+      .string()
+      .nullable()
+      .meta({ description: 'The stored account status (e.g. "Approved", "Pending Review"); null for staff', example: 'Approved' }),
+    access_level: z
+      .enum(['Unverified', 'Verified'])
+      .nullable()
+      .meta({ description: 'Derived tier; null for staff. Guest is client-only.', example: 'Verified' }),
     capabilities: Capabilities,
     account: ResidentAccount.nullable(),
-    staff: z.object({ person_id: z.string(), display_name: z.string() }).nullable().meta({ description: 'Full grants arrive with GET /staff/me (Sprint 4)' }),
+    staff: z
+      .object({ person_id: z.string(), display_name: z.string() })
+      .nullable()
+      .meta({ description: 'Full grants arrive with GET /staff/me (Sprint 4)' }),
   })
   .meta({ id: 'AuthMe', description: 'GET /api/v1/auth/me — the inherited contract (status, access_level, capabilities)' });
 
@@ -54,35 +66,54 @@ const isoDate = z.iso.date().meta({ example: '2001-02-04' });
 
 export const RegisterBody = z
   .object({
-    client_uuid: z.uuidv4().optional().meta({ description: 'Required for enabled Firebase onboarding: stable operation UUIDv4; retain with frozen registration details during recovery.' }),
+    client_uuid: z.uuidv4().optional().meta({
+      description:
+        'Required for enabled Firebase onboarding: stable operation UUIDv4; retain with frozen registration details during recovery.',
+    }),
     first_name: z.string().trim().min(1).max(80),
     middle_name: z.string().trim().max(80).optional(),
     last_name: z.string().trim().min(1).max(80),
     suffix: z.string().trim().max(10).optional(),
     birthdate: isoDate,
     sex: z.enum(SEX_VALUES),
-    mobile: z.string().trim().min(10).max(20).meta({ description: 'PH mobile, 11 digits starting 09 (spaces and +63 accepted)', example: '0917 123 4567' }),
+    mobile: z
+      .string()
+      .trim()
+      .min(10)
+      .max(20)
+      .meta({ description: 'PH mobile, 11 digits starting 09 (spaces and +63 accepted)', example: '0917 123 4567' }),
     email: z.email().max(254).optional(),
-    barangay: z.string().trim().min(1).optional().meta({ description: 'Barangay name, code or alternate name (one of the 27). Send this or barangay_id.', example: 'Tawad' }),
+    barangay: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .meta({ description: 'Barangay name, code or alternate name (one of the 27). Send this or barangay_id.', example: 'Tawad' }),
     barangay_id: z.string().min(1).optional().meta({ description: 'Stable id from GET /barangays (alias of barangay)' }),
     purok: z.string().trim().max(80).optional(),
     address: z.string().trim().max(240).optional(),
-    password: z
-      .string()
-      .min(8)
-      .max(128)
-      .optional()
-      .meta({ description: 'Required for mock password registration and enabled Firebase Email/Password onboarding. Never stored or logged.' }),
+    password: NewPassword.optional().meta({
+      description:
+        'Required for mock password registration and enabled Firebase Email/Password onboarding. Never stored or logged. ' +
+        `Rule from 26 Nov 2026 (owner). ${PASSWORD_RULE} Sign-in does not check it, so older accounts still sign in.`,
+    }),
     terms_accepted: z.literal(true),
   })
   .meta({ id: 'RegisterRequest' });
 
 export const RegisterResponse = z
   .object({
-    token: z.string().nullable().meta({ description: 'Mock auth: a session token for the new identity; null when you registered with a Bearer token' }),
+    token: z
+      .string()
+      .nullable()
+      .meta({ description: 'Mock auth: a session token for the new identity; null when you registered with a Bearer token' }),
     token_type: z.literal('Bearer'),
     expires_at: z.string().nullable(),
-    refresh_token: z.string().nullable().optional().meta({ description: 'v1.1: single-use refresh token for POST /auth/refresh (null when you registered with a Bearer token)' }),
+    refresh_token: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: 'v1.1: single-use refresh token for POST /auth/refresh (null when you registered with a Bearer token)' }),
     refresh_expires_at: z.string().nullable().optional(),
     session_id: z.string().nullable().optional(),
     me: Me,
@@ -98,12 +129,17 @@ export const DeviceBody = z
   .meta({ id: 'DeviceRequest' });
 
 export const Device = z
-  .object({ id: z.string(), push_token: z.string(), platform: z.enum(['android', 'ios', 'web']), app_version: z.string().nullable(), last_seen_at: z.string() })
+  .object({
+    id: z.string(),
+    push_token: z.string(),
+    platform: z.enum(['android', 'ios', 'web']),
+    app_version: z.string().nullable(),
+    last_seen_at: z.string(),
+  })
   .meta({ id: 'Device' });
 
-
 // ---------------------------------------------------------------- v1.1 sessions
-export const SessionUser = z
+const SessionUser = z
   .object({ id: z.string(), kind: z.enum(['citizen', 'staff']), display_name: z.string(), person_id: z.string().nullable() })
   .nullable()
   .meta({ description: 'null when the identity has not registered an account yet (call POST /citizen/register with the token)' });
@@ -113,8 +149,14 @@ export const sessionFields = {
   token: z.string().meta({ description: 'Access token: send as `Authorization: Bearer <token>`' }),
   token_type: z.literal('Bearer'),
   expires_at: z.string().meta({ description: 'Access token expiry (ISO UTC); refresh shortly before it' }),
-  refresh_token: z.string().nullable().meta({ description: 'Single-use: POST /auth/refresh returns a new one each time. Store it securely (Keychain / Keystore). null if the provider refreshes on the client' }),
-  refresh_expires_at: z.string().nullable().meta({ description: 'Refresh token expiry; the session ends if it is not refreshed before this' }),
+  refresh_token: z.string().nullable().meta({
+    description:
+      'Single-use: POST /auth/refresh returns a new one each time. Store it securely (Keychain / Keystore). null if the provider refreshes on the client',
+  }),
+  refresh_expires_at: z
+    .string()
+    .nullable()
+    .meta({ description: 'Refresh token expiry; the session ends if it is not refreshed before this' }),
   session_id: z.string().nullable().meta({ description: 'This sign-in session (stays the same across refreshes)' }),
 };
 
@@ -139,11 +181,13 @@ export const SignInResponse = AuthSession.extend({
   identity_created: z.boolean().meta({ description: 'True when this OTP sign-in created the identity (register next)' }),
 }).meta({ id: 'SignInResponse' });
 
-export const OtpStartBody = z.object({ phone: z.string().trim().min(10).max(20).meta({ example: '0919 000 9002' }) }).meta({ id: 'OtpStartRequest' });
+export const OtpStartBody = z
+  .object({ phone: z.string().trim().min(10).max(20).meta({ example: '0919 000 9002' }) })
+  .meta({ id: 'OtpStartRequest' });
 export const OtpStartResponse = z
   .object({
     challenge_id: z.string(),
-    phone: z.string().meta({ description: 'Normalised (09XXXXXXXXX)' }),
+    phone: z.string().meta({ description: 'Normalized (09XXXXXXXXX)' }),
     expires_at: z.string(),
     dev_code: z.string().nullable().meta({ description: 'Mock auth only (never in production): the code that was "sent"' }),
   })
@@ -153,14 +197,21 @@ export const RefreshBody = z.object({ refresh_token: z.string().min(16).max(512)
 
 export const SignOutBody = z
   .object({
-    refresh_token: z.string().min(16).max(512).optional().meta({ description: 'Identifies the session when the access token is expired or missing' }),
+    refresh_token: z
+      .string()
+      .min(16)
+      .max(512)
+      .optional()
+      .meta({ description: 'Identifies the session when the access token is expired or missing' }),
     all: z.boolean().optional().meta({ description: 'Sign out every session of this account (needs a valid access token)' }),
   })
   .meta({ id: 'SignOutRequest' });
 
 export const SignOutResponse = z
   .object({
-    signed_out: z.enum(['session', 'all', 'none']).meta({ description: '`none`: nothing valid identified a session (already signed out); safe to treat as success' }),
+    signed_out: z
+      .enum(['session', 'all', 'none'])
+      .meta({ description: '`none`: nothing valid identified a session (already signed out); safe to treat as success' }),
     devices_removed: z.number().int().min(0),
   })
   .meta({ id: 'SignOutResponse' });

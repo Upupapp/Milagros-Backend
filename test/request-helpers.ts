@@ -11,14 +11,23 @@ export type H = Record<string, string>;
 export const staff = (id: string) => `${id}@milagros-admin.test`;
 const ALL_CHECKS = { details: true, id_photo: true, id_matches: true, face: true, residency: true, no_duplicate: true };
 
-export const caller = (app: FastifyInstance) => (method: string, url: string, headers: H = {}, payload?: unknown) =>
-  app.inject({ method: method as 'GET', url: `/api/v1${url}`, headers, ...(payload === undefined ? {} : { payload: payload as object }) });
+export const caller =
+  (app: FastifyInstance) =>
+  (method: string, url: string, headers: H = {}, payload?: unknown) =>
+    app.inject({
+      method: method as 'GET',
+      url: `/api/v1${url}`,
+      headers,
+      ...(payload === undefined ? {} : { payload: payload as object }),
+    });
 
 /** v1.1.4: app content purposes need their aspect ratio (banner 16:9, poster 3:4, welcome_screen / welcome 9:19.5). */
 const SIZES: Record<string, [number, number]> = { banner: [32, 18], poster: [30, 40], welcome_screen: [18, 39], welcome: [18, 39] };
 export async function uploadAs(app: FastifyInstance, h: H, purpose = 'requirement', size?: [number, number]) {
   const [width, height] = size ?? SIZES[purpose] ?? [32, 32];
-  const png = await sharp({ create: { width, height, channels: 3, background: '#4a7' } }).png().toBuffer();
+  const png = await sharp({ create: { width, height, channels: 3, background: '#4a7' } })
+    .png()
+    .toBuffer();
   const mp = multipart({ purpose }, { data: png, contentType: 'image/png', filename: `${purpose}.png` });
   const res = await app.inject({ method: 'POST', url: '/api/v1/files', headers: { ...h, ...mp.headers }, payload: mp.payload });
   assert.equal(res.statusCode, 201, res.body);
@@ -29,12 +38,30 @@ export async function uploadAs(app: FastifyInstance, h: H, purpose = 'requiremen
 export async function verifiedCitizen(app: FastifyInstance, o: { first: string; last: string; mobile: string; barangay: string }) {
   const call = caller(app);
   const email = `${o.first}.${o.last}@example.com`.toLowerCase();
-  const reg = await call('POST', '/citizen/register', {}, {
-    first_name: o.first, last_name: o.last, birthdate: '1988-03-15', sex: 'Female', mobile: o.mobile, email, barangay: o.barangay, password: 'password-1', terms_accepted: true,
-  });
+  const reg = await call(
+    'POST',
+    '/citizen/register',
+    {},
+    {
+      first_name: o.first,
+      last_name: o.last,
+      birthdate: '1988-03-15',
+      sex: 'Female',
+      mobile: o.mobile,
+      email,
+      barangay: o.barangay,
+      password: 'Sample-Pass1',
+      terms_accepted: true,
+    },
+  );
   assert.equal(reg.statusCode, 201, reg.body);
-  const h = bearer(await signIn(app, email, 'password-1'));
-  const sub = await call('POST', '/citizen/verification', h, { id_type: 'PhilSys', id_scan_file_id: await uploadAs(app, h, 'id_scan'), selfie_file_id: await uploadAs(app, h, 'selfie'), terms_accepted: true });
+  const h = bearer(await signIn(app, email, 'Sample-Pass1'));
+  const sub = await call('POST', '/citizen/verification', h, {
+    id_type: 'PhilSys',
+    id_scan_file_id: await uploadAs(app, h, 'id_scan'),
+    selfie_file_id: await uploadAs(app, h, 'selfie'),
+    terms_accepted: true,
+  });
   assert.equal(sub.statusCode, 201, sub.body);
   const userId = (await call('GET', '/auth/me', h)).json().user.id as string;
   const account = (await app.deps.store.repo(C.residentAccounts).findOne({ user_id: userId }))!;
@@ -67,6 +94,7 @@ export async function withRequiredFiles<T extends Record<string, unknown>>(app: 
   }
   const given = (body['attachments'] as { requirement: string }[] | undefined) ?? [];
   const add = [];
-  for (const requirement of required.filter((q) => !given.some((a) => a.requirement === q))) add.push({ requirement, file_id: await uploadAs(app, h) });
+  for (const requirement of required.filter((q) => !given.some((a) => a.requirement === q)))
+    add.push({ requirement, file_id: await uploadAs(app, h) });
   return add.length ? { ...body, attachments: [...given, ...add] } : body;
 }

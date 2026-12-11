@@ -46,7 +46,7 @@ const Statuses = z
   })
   .meta({
     id: 'Statuses',
-    description: 'The 17 canonical status labels (mobile app_status.dart) and the tier each citizen capability needs (Alignment §4a)',
+    description: 'The 17 canonical status labels (mobile app_status.dart) and the tier each resident capability needs (Alignment §4a)',
   });
 
 export const referenceRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -68,7 +68,14 @@ export const referenceRoutes: FastifyPluginAsyncZod = async (app) => {
       rows.sort((a, b) => a.name.localeCompare(b.name));
       return {
         municipality: { ...MUNICIPALITY },
-        items: rows.map(({ id, code, name, alt_name, population_2020, hall_address }) => ({ id, code, name, alt_name, population_2020, hall_address })),
+        items: rows.map(({ id, code, name, alt_name, population_2020, hall_address }) => ({
+          id,
+          code,
+          name,
+          alt_name,
+          population_2020,
+          hall_address,
+        })),
       };
     },
   );
@@ -79,7 +86,7 @@ export const referenceRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags: ['reference'],
         operationId: 'listStatuses',
-        summary: 'Status labels and citizen capability requirements',
+        summary: 'Status labels and resident capability requirements',
         description: 'Clients use `citizen_capability_requirements` to explain a restriction and `/auth/me` capabilities to enforce it.',
         response: { 200: Statuses },
       },
@@ -88,7 +95,13 @@ export const referenceRoutes: FastifyPluginAsyncZod = async (app) => {
       const rows = await store.repo(C.statusLabels).all();
       rows.sort((a, b) => a.sort - b.sort);
       return {
-        statuses: rows.map(({ key, label, kind, is_done, allows_citizen_cancel }) => ({ key, label, kind, is_done, allows_citizen_cancel })),
+        statuses: rows.map(({ key, label, kind, is_done, allows_citizen_cancel }) => ({
+          key,
+          label,
+          kind,
+          is_done,
+          allows_citizen_cancel,
+        })),
         citizen_capability_requirements: { ...CITIZEN_CAPABILITY_REQUIREMENTS },
       };
     },

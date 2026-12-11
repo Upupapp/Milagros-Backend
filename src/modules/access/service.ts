@@ -5,7 +5,8 @@ import type { FindQuery, RepositoryFactory, Row } from '../../ports/repository.t
 import { requireUser } from '../../plugins/auth.ts';
 import { can, canOpenSub, canOpenTab, inScope, tabByKey, visibleBarangays, visibleItems, type Person } from './engine.ts';
 import { subSlug } from './portal/nav.ts';
-import { SUB_DISPLAY, actionLabel } from './section-permissions.ts';
+import { currentSubSlug, withCurrentSubs } from './retired-subs.ts';
+import { SUB_DISPLAY, actionLabel, itemLabel, tabLabel } from './section-permissions.ts';
 
 export interface StaffContext {
   /** The signed-in user (the real actor, also while viewing as someone). */
@@ -45,7 +46,8 @@ function personFrom(profile: StaffProfileRow, grants: readonly StaffGrantRow[]):
     ...(profile.role_key ? { roleKey: profile.role_key } : {}),
     superAdmin: profile.super_admin,
     scope: profile.scope,
-    tabs: profile.super_admin ? {} : Object.fromEntries(grants.map((g) => [g.tab, { subs: g.subs, items: g.items }])),
+    // A retired sub function still stored reads as the page it merged into (retired-subs.ts).
+    tabs: profile.super_admin ? {} : withCurrentSubs(Object.fromEntries(grants.map((g) => [g.tab, { subs: g.subs, items: g.items }]))),
   };
 }
 
@@ -73,16 +75,16 @@ export async function requireStaff(req: FastifyRequest): Promise<StaffContext> {
 }
 
 export function denyMissingAction(tab: string, item: string, action: string): AppError {
-  return new AppError(403, 'MISSING_ACTION', `Needs the ${actionLabel(action)} action on ${item}`, { tab, item, action });
+  return new AppError(403, 'MISSING_ACTION', `Needs the ${actionLabel(action)} action on ${itemLabel(item)}`, { tab, item, action });
 }
 
 function assertTab(p: Person, tab: string): void {
-  if (!canOpenTab(p, tab)) throw new AppError(403, 'NO_ACCESS', `No access to the ${tabByKey(tab)?.label ?? tab} tab`, { tab });
+  if (!canOpenTab(p, tab)) throw new AppError(403, 'NO_ACCESS', `No access to the ${tabLabel(tab)} tab`, { tab });
 }
 
 export function assertSub(p: Person, tab: string, subLabel: string): void {
   assertTab(p, tab);
-  const slug = subSlug(subLabel);
+  const slug = currentSubSlug(tab, subSlug(subLabel));
   // The page's display name (e.g. "Sample arrival"), which can differ from the name its key was made from.
   const shown = SUB_DISPLAY[slug] ?? tabByKey(tab)?.subs.find((s) => s.slug === slug)?.label ?? subLabel;
   if (!canOpenSub(p, tab, slug)) throw new AppError(403, 'NO_ACCESS', `No access to ${shown}`, { tab, sub: subLabel });
@@ -110,7 +112,13 @@ export function assertAudienceInScope(p: Person, tab: string, barangays: readonl
 }
 
 /** Narrows a list to the person's barangays (and, on Dokyu/Tulong/Digital ID, to items they can View). */
-export function scopeList<T>(p: Person, tab: string, rows: T[], barangayOf: (r: T) => string | null, itemOf?: (r: T) => string | null): T[] {
+export function scopeList<T>(
+  p: Person,
+  tab: string,
+  rows: T[],
+  barangayOf: (r: T) => string | null,
+  itemOf?: (r: T) => string | null,
+): T[] {
   const brgys = visibleBarangays(p, tabByKey(tab));
   const items = itemOf ? visibleItems(p, tab) : null;
   return rows.filter((r) => {
@@ -130,7 +138,11 @@ export function scopeList<T>(p: Person, tab: string, rows: T[], barangayOf: (r: 
  * The same scope as `scopeList`, pushed down to the repository as an `IN` filter (so an indexed adapter reads only
  * the person's barangays and items). Returns `undefined` when the person sees everything.
  */
-export function scopeIn<T extends Row>(p: Person, tab: string, fields: { barangay?: keyof T & string; item?: keyof T & string } = { barangay: 'barangay' as keyof T & string }): FindQuery<T>['in'] {
+export function scopeIn<T extends Row>(
+  p: Person,
+  tab: string,
+  fields: { barangay?: keyof T & string; item?: keyof T & string } = { barangay: 'barangay' as keyof T & string },
+): FindQuery<T>['in'] {
   const out: Record<string, string[]> = {};
   const brgys = fields.barangay ? visibleBarangays(p, tabByKey(tab)) : null;
   if (brgys !== null && fields.barangay) out[fields.barangay] = brgys;

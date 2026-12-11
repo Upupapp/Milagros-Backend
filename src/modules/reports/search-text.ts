@@ -24,7 +24,12 @@ interface Hit extends Entry {
 
 /** Lower case, no accents (ñ → n), and anything that is not a letter or digit becomes a space. */
 export function normalize(s: string): string {
-  return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  return s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
 }
 
 export function tokens(q: string): string[] {
@@ -112,10 +117,18 @@ export function wordScore(token: string, words: string[]): number {
   return best;
 }
 
-interface Indexed { entry: Entry; title: string[]; rest: string[] }
+interface Indexed {
+  entry: Entry;
+  title: string[];
+  rest: string[];
+}
 
 export function index(entries: Entry[]): Indexed[] {
-  return entries.map((entry) => ({ entry, title: normalize(entry.title).split(' '), rest: normalize(entry.subtitle + ' ' + entry.text).split(' ') }));
+  return entries.map((entry) => ({
+    entry,
+    title: normalize(entry.title).split(' '),
+    rest: normalize(entry.subtitle + ' ' + entry.text).split(' '),
+  }));
 }
 
 const TYPE_BOOST: Record<ResultType, number> = { page: 1.5, action: 1.2, service: 1.1, person: 1.1, barangay: 1, record: 1 };
@@ -130,7 +143,10 @@ export function search(indexed: Indexed[], query: string): Hit[] {
     let all = true;
     for (const t of qs) {
       const s = Math.max(wordScore(t, it.title) * 3, wordScore(t, it.rest));
-      if (!s) { all = false; break; }
+      if (!s) {
+        all = false;
+        break;
+      }
       total += s;
     }
     if (!all) continue;
@@ -153,7 +169,10 @@ export function didYouMean(indexed: Indexed[], query: string): string {
     let bestD = 3;
     for (const w of vocab) {
       const d = distance(t, w, 2);
-      if (d < bestD) { bestD = d; best = w; }
+      if (d < bestD) {
+        bestD = d;
+        best = w;
+      }
     }
     return best;
   });
@@ -163,8 +182,14 @@ export function didYouMean(indexed: Indexed[], query: string): string {
 
 /** Splits text into pieces, marking the parts that match a query word, for highlighting. */
 export function highlight(text: string, query: string): { text: string; hit: boolean }[] {
-  const words = tokens(query).flatMap(alternatives).filter((w) => w.length >= 2).sort((a, b) => b.length - a.length);
+  const words = tokens(query)
+    .flatMap(alternatives)
+    .filter((w) => w.length >= 2)
+    .sort((a, b) => b.length - a.length);
   if (!words.length) return [{ text, hit: false }];
   const re = new RegExp('(' + words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'ig');
-  return text.split(re).filter((p) => p !== '').map((p) => ({ text: p, hit: words.includes(p.toLowerCase()) }));
+  return text
+    .split(re)
+    .filter((p) => p !== '')
+    .map((p) => ({ text: p, hit: words.includes(p.toLowerCase()) }));
 }

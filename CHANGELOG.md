@@ -3,6 +3,704 @@
 API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); app-facing gaps in
 [`docs/mobile-contract-gaps.md`](docs/mobile-contract-gaps.md). This file records repository-level changes.
 
+## Unreleased: after the end-to-end test (11 Dec 2026)
+
+- **Duplicate pairs say when the accounts no longer match as flagged.** A pair's `match` is saved once by `flagPair()`
+  and the page shows it next to the accounts' current names, so a pair flagged before a resident renamed read "Match 100 ·
+  Same name, date of birth and barangay" beside two different names. The stored match is still never re-scored and the
+  pair is not settled (renaming must not dodge the duplicate check). `staffDto()` adds `match_now` (`matchOf()` on the
+  accounts as they are now, null when no rule matches) and `details_changed` (it is not the stored match: null, or another
+  rule, other fields or another score); `citizenDto()` adds `matched_now` (the fields only, like `matched`) and
+  `details_changed`. `src/modules/duplicates/service.ts`; tested in `test/routes/duplicates.test.ts`.
+- **Command responder lookup by plain index.** `GET /staff/command-people/{personId}` ("Find lead" / "Find team member")
+  reads the person by `staff_profiles.person_id` and their office assignment by `command_office_access.person_id`. Both
+  are unique keys, but on Postgres a unique key's index is on `NULLIF(data->'field', 'null')`, which the store's
+  equality read (`data->'field' = …`) cannot use, so both reads were sequential scans. Both fields are now also plain
+  indexes (`src/data/collections.ts`, Postgres migration 0017). The file and memory stores already looked them up by hash
+  index. A test pins that the lookup reads only by id or declared key, and makes the same reads with 40 more staff.
+- **Decided 11 Dec 2026 by the team on the owner's behalf** (the owner delegated the follow-ups of the end-to-end test of
+  10-11 Dec 2026). The five entries below.
+- **Evacuee check-in picker: name search.** The portal paged through up to 2,000 families to find one name.
+  `GET /staff/evacuation-family-identities` takes `q` (2 to 100 characters; case and accents ignored), matched against
+  the family name, the head's name (also as "Last, First") and every member's name. `searchFamilies()`
+  (`src/modules/evacuees/identity.ts`) walks the same office-scoped pages the plain picker reads (families by the indexed
+  `barangay_id`, in created order, 50 at a time), names each page with two batched indexed reads (heads by id, members
+  by `family_id`), and stops at `limit` matches or after 200 families read (`NAME_SEARCH_BUDGET`). `next_cursor` resumes
+  right after the last family read; a page with more matches than room is read again up to the last match returned, so
+  nothing is skipped. No whole-collection scan and no new index. Only the matches are resolved as identities. Tested in
+  `test/routes/evacuees-independent.test.ts`.
+- **A revoked verification keeps its approval.** Revoking wrote over the approved submission's `decided_at` /
+  `decided_by_*`, so the approval's date and approver were lost and the resident's history lost "approved".
+  `revokeVerification()` (`src/modules/verification/service.ts`) now records `revoked_at`, `revoked_by_user_id` and
+  `revoked_by_name` beside them. `decided_*` always mean the review decision (for a Revoked submission, its approval);
+  `submissionDto()` reads a submission revoked before this change (no `revoked_at`) as revoked by its `decided_*`, with
+  no approval on record. A Revoked row inserted for a resident verified without a submission (seed or import) has no
+  `decided_*`. Side effect: the resident analytics' approval turnaround uses the approval time for submissions revoked
+  from now on (it used the revocation time). Tested in `test/routes/verification.test.ts`.
+- **Incident report notices** (`src/modules/notifications/case-notices.ts`, `src/modules/command/cases.ts`):
+  - Under Verification (closure proposed) adds, on its own line, the "Update the resident sees" text staff typed, as a
+    Processing notice already did. It was left out.
+  - A report closed after a not-actionable or duplicate review gets "Your report is closed. Staff found nothing a
+    response team could act on, so no team was sent. Thank you for reporting." or "Your report is closed. Staff found
+    it is about an incident already reported, and it is followed up with that report. Thank you for reporting." instead
+    of the stock line. The `command.phase_changed` payload carries `outcome` while such a review stands.
+  - New notice `command.responders_arrived` ("Responders have arrived at the reported location.", Processing, with the
+    staff's message if any) from the new event `command.responders_arrived`: when staff record the response action
+    `arrived`, once per dispatch, for the resident who sent the SOS or report. When the arrival is also the first
+    response it is sent in place of the Processing notice. No notice for the other response updates (en route, helping,
+    update, ...). Turned on by the fourth case-notice ruling, `command_arrival_notice` (`case-notice-rulings.ts`), for
+    environments where the command ruling already ran. Tested in `test/unit/case-notices.test.ts` and
+    `test/routes/case-notices.test.ts`; `docs/resident-case-notices.md` updated.
+- **Postgres: a lookup by a unique key can use its index.** A unique key's index is on `NULLIF(data->'f', 'null'::jsonb)`,
+  and `buildWhere` wrote equality as `data->'f' = $1`, which that index cannot serve, so every read by a unique key (a
+  resident account by sign-in, a family by owner, a session by token hash, ...) was a sequential scan. `buildWhere` moved
+  to `src/adapters/data/postgres/where.ts`; for a field of a unique key (`keyLookupFields`: unless a plain index already
+  leads with it) an equality or IN with non-null values is written over the index's own expression (`uniqueKeyExpr`,
+  `ddl.ts`, which the DDL now uses too; the index text is unchanged, so no migration). Same results: NULLIF only turns a
+  JSON null into SQL NULL, and a null value keeps the old form. The plain `person_id` indexes of migration 0017 stay.
+  Unit test of the generated SQL: `test/unit/pg-where.test.ts`. Staging runs the file store; this is for production.
+- **Auth: independent checks are read at once, never skipped or cached.** Staff saves on staging took 5-7 s. On every
+  request the Firebase path read the Firebase user and then the app's mapping (two round trips to Google, one after
+  the other), and the auth plugin read the session revocation and then the user. Each pair is now read at once and
+  checked in the same order with the same errors (`currentPrincipal()` in `src/adapters/auth/firebase/gateway.ts`,
+  `src/plugins/auth.ts`). Tested in `test/unit/firebase-auth.test.ts` (both reads in flight before either answers; the
+  order of the checks and errors kept).
+
+## Unreleased: families without the app can be registered as evacuees (owner decision, 10 Dec 2026)
+
+- **Walk-in and imported families.** On staging, 21 of the first 25 families could not be checked in because their
+  accounts have no app sign-in. The owner decided they can be, as long as they are in the household records.
+  `evacuationFamily()` (`src/modules/evacuees/identity.ts`) accepts them for the staff evacuation paths (registry,
+  arrival, departure, transfer, checkout, coverage, readiness basis, admission recorder, planning) with
+  `owner_user_id` null and `app_sign_in` false; `canonicalFamily()` still requires a sign-in, so relief, Resident ID QR
+  and the resident's own reads are unchanged. Blocked accounts, turned-off sign-ins and inconsistent households are
+  still refused.
+
+## Unreleased: more fixes from the end-to-end test (10 Dec 2026, evening)
+
+- **Follow-up owner list.** `GET /staff/alert-followup-owners?community_id=` lists, by name, everyone a follow-up accepts
+  as owner for that community (the same rule as `followupOwner()`, now shared with the per-person lookup), so the portal's
+  follow-up form chooses the owner instead of asking for a person ID. Guarded like the lookup (Manage advisory followup,
+  the community's office and barangay). Super Admins are found by a new index on `staff_profiles.super_admin`
+  (Postgres migration 0016); the advisory office assignments are read within 2,000 rows (their offices are a list).
+- **Follow-ups only where needed.** Each audience community's `unresolved_registered` is now its own figure (the residents
+  with the app in its barangay whom no targeted community reaches; it was null), and publishing asks for a follow-up only
+  in the communities where it, `missing_phone` or `missing_device` is above 0. Before, the advisory's total stood for every
+  community, so one community with residents not reached needed a follow-up in all of them.
+- **"Message text".** An advisory's empty `body` is now refused as "Message text is required", the portal's label.
+- **Preparedness history.** Each row keeps the staff person's name and role at the time (`actor_name`, `actor_role`), a
+  validation change reads `validate:<state>` instead of `edit::reopened:`, and the history lists newest first (keyset
+  cursor).
+- **Not-actionable and duplicate reports (flow 05).** A review that finds a resident's report not actionable or a
+  duplicate now tells them: event `command.review_recorded`, notice `command.review_outcome` (Under Review, with what
+  staff found; once per finding), turned on by a third case-notice ruling (`command_review_outcome_notice`, under the
+  owner's ruling of 18 Nov 2026) for environments where the command ruling already ran. The tracking line says what the
+  review found instead of "Staff review pending", the citizen report has `review_outcome`, and the Under Verification
+  notice for a report closed straight from Submitted no longer says "The response is finished".
+- **Responder updates say which kind** (`kind` on each tracking update: en route, arrived, helping, …), so the resident
+  no longer reads a bare "Response update recorded".
+- **Resource history names the incident.** `allocated:` and `released:` rows of a command resource's history carry
+  `incident_id` and `incident_ref` (IR-YYYY-####), read by id for the page.
+
+## Unreleased: fixes from the end-to-end test (10 Dec 2026)
+
+- **Evacuee family picker.** `GET /staff/evacuation-family-identities` answered 403 ("Current resident identity is
+  unavailable") for everyone, the Super Admin included, as soon as one family in scope could not be registered: an
+  imported registry record with no sign-in, a blocked or turned-off account, or a household record needing correction.
+  Such a family is now left out of the page and counted in `unavailable`; the single-family lookup still gives the reason.
+- **Barangay preparedness validation is an independent review.** The person who recorded the assessment's current
+  evidence (any field change, now stored as `recorded_by_user_id`; for older assessments read from the history) cannot
+  validate it, and validating while viewing as someone else is refused: 403 `INDEPENDENT_VALIDATION_REQUIRED`, as the
+  incident closure review does. Planning checks are not evidence. Publishing still needs a validated assessment.
+- **Revoked verifications on resident rows.** `latest_verification_status` on the resident list, the resident detail and
+  the registry rows: the status of the latest verification submission, so `Revoked` tells a revoked resident from a
+  rejected one. The account status stays the canonical Rejected (the app's label), the submission reads Revoked, as before.
+- **A withdrawn advisory keeps its title for residents** (`GET /citizen/alert-advisories/{id}`, the feed and the
+  notification read), so the app can show "Withdrawn · <title>"; its body, source, authority and actions stay suppressed.
+  Superseded advisories are unchanged (no title).
+- **A repeated save or decision is not a conflict.** `PUT /citizen/household` with a stale `expected_version` is refused
+  only when it would change something: the same save sent again after a lost reply answers 200 with the saved household
+  (and writes nothing). `POST /staff/verification/{id}/decision` sent again with the same decision by the same person
+  answers with the recorded decision (no new audit row, notice or status change); anything else is still 409 NOT_OPEN.
+- **Resident list.** `GET /staff/residents` reads the page's individuals in one query instead of one write unit per row.
+- **Registry list.** `GET /staff/registry/people` (and the registry exports and reports, `loadRegistry`) reads individuals,
+  households, families, family members and settled duplicate pairs for the accounts in view only, instead of whole
+  tables, and looks households and living-member counts up by id (no search inside the per-person loop). Same answer.
+- **Dispatch options say where a busy team is** (`GET /staff/command-resources`, `GET /staff/command-resources/{id}`).
+  New `allocated_to`: each incident the unit is deployed on (`unit_reserved`) or that holds one of the responders a
+  dispatch would reserve (`responder_person_ids`: a team's roster, a vehicle's driver), with its `reference`
+  (IR-YYYY-####). Such a unit reads `reason: allocated_to_incident` and `available_quantity: 0`, instead of "readiness
+  missing or expired" (readiness cannot be checked again while it is allocated) or a free unit that dispatch then refuses.
+- **Dispatch refusals name what is missing.** `CAPABILITY_SHORTFALL` lists every short capability in the message and in
+  `details.shortfalls` (`capability`, `unit`, `needed`, `selected`, `missing`); `details.capability`/`unit` stay for the
+  first. `RESPONDER_ALREADY_ALLOCATED` names the incident holding the responder, in the message and in `details`
+  (`person_id`, `incident_id`, `reference`, `allocated_to`). Allocation is checked before readiness, so a unit whose crew
+  is out reads as allocated even after its readiness has expired; a unit itself deployed is `RESOURCE_NOT_AVAILABLE`
+  naming the incident (`details.reason: allocated_to_incident`, `allocated_to`).
+- **Departure counts say why they are unknown.** When a center's count cannot be read for a checkout
+  (`GET /staff/normal-checkout/families/{id}` and its source options), the reason now says why: no opening count has
+  been approved for the center, its saved count no longer matches the recorded stays, or the refusal's own words (an
+  incomplete placement index, a sample source). It used to be "Contact the coordinator…" in every case. Each count
+  read also carries `centre_label`, the center's name, so the page can name the center without the source options
+  (which need Manage evacuation).
+- **`scripts/add-sample-responder.ts`** (staging data, run by hand with the server stopped): adds the synthetic staff
+  member "Sample Responder Two (test)" (`sample-responder-2`, no permissions, cannot sign in) with MDRRMO command office
+  access, so a second team can be created for them through the API. `--dry-run` writes nothing; a second run is a no-op.
+
+## Unreleased: contact audit names who acted (owner, 8 Dec 2026)
+
+- **Audit rows keep the actor's role.** `appendAudit` stores `actor_role` (the signed-in staff person's `role_title` at
+  that moment) on every new row; residents' and system rows have none. Rows written before have no role and read null.
+- **The coordination contact audit** (`GET /staff/coordination-contacts/{id}/audit`) returns `actor_name` and
+  `actor_role`, so the portal's contact history reads "by MDRRMO Staff 1 · MDRRMO staff". Same access as the audit itself
+  (View coordination audit, the contact in scope); the ids stay behind View coordination private.
+
+## Unreleased: batch 4 decisions (owner, 8 Dec 2026)
+
+- **Status tones follow the app** (`src/lib/status-labels.ts`): Submitted sky (was blue), Processing blue (was the
+  processing blue), Completed brand green (was green), Cancelled slate (was the muted wash). Families are unchanged;
+  `status-labels.test.ts` pins the new colours and, with the clone, reads them from `app_status.dart`.
+- **Privacy requests read canonical labels** (`PRIVACY_STATUS_RESIDENT`): Submitted, Under Verification, Completed, and
+  Cancelled for a declined one (not Rejected, which would imply the request appeal; privacy requests have none).
+- **Mobile catalogue re-vendored** (`src/seed/mobile-catalog.json`): the form steps are in sentence case, as in the app.
+
+## Unreleased: statuses, reference numbers and export file names (standards batch 4, owner, 6 Dec 2026)
+
+- **One status module.** `src/lib/status-labels.ts` holds every status word the backend writes into notices, messages,
+  exports and summaries: the 17 app labels (`app_status.dart`, the stored request and account values, unchanged) with the
+  app's flags and its colour and tone family per label; `residentStatusLabel` ("Mark to Release" reads "Ready for pickup"
+  to residents, MO-15); the incident (command) phases with the status a resident reads (`COMMAND_PHASE_STATUS`, the app's
+  `commandPhaseStatus`), the word staff read (`COMMAND_PHASE_WORD`, the portal's `PHASE_LABELS`) and one tone per phase;
+  the payment state words; and the resident's privacy-request words. `reference/data.ts` (the status table and `STATUS`),
+  the case notices, the incident chat card, the request notices (`wiring/domain-handlers.ts`), the notification template
+  seed, the overview and Sakuna exports, the dashboard card and the privacy requests read from it. No stored value, enum
+  value or status label changes. The backend draws no status in colour (its PDFs and pages print words), so the tones are
+  a pinned table for anything it colours later.
+- **Text that changes:** the overview exports print an older closed report's phase as "Closed before this system" (was
+  "Legacy closed"), and the Sakuna exports likewise (was "Closed before this system (older app or imported)"), as the
+  portal does; a resident's refusal messages (cancel, replace a flagged requirement, resubmit, the released document)
+  name a Mark to Release request "Ready for pickup", as the app does.
+- **Reference numbers PREFIX-YYYY-####.** `src/modules/reference/sequences.ts` adds `DUP` (`DUP-{YYYY}-{####}`): a newly
+  flagged duplicate pair is numbered from the per-year counter (`DUP-2026-0001`; was `DUP-0001` from a count of all
+  pairs). Pairs flagged before keep their numbers and are still found by id or `ref`. The demo requests are DOK-2026-0014
+  to 0017 and TUL-2026-0004 to 0006 (were DOK-0014.. and TUL-0004..), the paid one's receipt PAY-2026-0014 (was
+  SAMPLE-PAY-0014), and the sample incident report IR-2026-0001 (was SAMPLE-IR-0001). A store seeded earlier is renumbered
+  on the next demo boot (requests, receipt, payment row, the resident's notices about them; the incident and its command
+  case), unless the new number is already taken; the counters of 2026 move past the demo numbers (`reserveReference`), so
+  a request, payment or report filed later never takes one. The import templates' sample rows read IR-2024-0001/0002 (were
+  SAMPLE-IR-…) and, in the Tulong past records, DV-2024-0001 and CN-2024-0002 (were SAMPLE-DV-0001 and SAMPLE-CN-0002;
+  DV and CN are the LGU's voucher and control numbers, not prefixes of ours). Government numbers keep their SAMPLE marker
+  (the FishR sample SAMPLE-FR-0001, RSBSA and FishR in tests).
+- **Export file names** `milagros-<what>[-<barangay>]-<YYYY-MM-DD>.<ext>` (`src/lib/file-names.ts`, the Manila day from
+  `format-date.ts`; the barangay only when the file covers one, chosen or the only one the viewer covers; templates
+  undated). Old → new:
+  - Overview exports: `milagros-<page>-overview-<from>-to-<to>.<ext>` (or `…-overview-<day>`) →
+    `milagros-<page>-overview[-<barangay>]-<day>.<ext>`; the range stays in the title.
+  - Balita summary: `milagros-balita-summary-<from>-to-<to>.<ext>` → `milagros-balita-summary-<day>.<ext>`.
+  - SitRep: `SitRep-<n>-<disaster>-<cut-off day>.<ext>` → `milagros-sitrep-<n>-<disaster>-<cut-off day>.<ext>`.
+  - Center teams: `centre-teams-<disaster>.csv` → `milagros-center-teams-<disaster>-<day>.csv`.
+  - Affected people: `affected-by-sector-<disaster>.csv` / `farmers-fisherfolk-<disaster>.csv` →
+    `milagros-affected-by-sector-<disaster>-<day>.csv` / `milagros-farmers-fisherfolk-<disaster>-<day>.csv`.
+  - Disaster report export: `report-<id>.<json|csv>` → `milagros-disaster-report-<day>.<json|csv>`.
+  - Pre-disaster profile: `Pre-DisasterProfile-<center>-<day>[-PARTIAL].xlsx` →
+    `milagros-pre-disaster-profile-<center>[-partial]-<day>.xlsx`; its import template `Pre-DisasterProfile-template.xlsx`
+    → `milagros-pre-disaster-profile-template.xlsx` (the other templates already read `milagros-<kind>-template.xlsx`).
+  - Import rows: `<IMP-ref>-<outcome>.csv` → `milagros-import-imp-<year>-<n>-<outcome>-<day>.csv`.
+  - Registry: `resident-registry-<barangay|all-barangays>-<day>.<csv|pdf>` and `households-…` →
+    `milagros-resident-registry[-<barangay>]-<day>.<ext>` and `milagros-households[-<barangay>]-<day>.<ext>`;
+    `population-summary_<barangay|all-barangays>_<day>.<pdf|xlsx>` and `profiling-coverage_…` →
+    `milagros-population-summary[-<barangay>]-<day>.<ext>` and `milagros-profiling-coverage[-<barangay>]-<day>.<ext>`.
+  - Sakuna exports: `milagros-sakuna-<dataset>-<day>.<ext>` → `milagros-sakuna-<dataset>[-<barangay>]-<day>.<ext>`, with
+    `evacuation-centers` and `center-analytics` in American spelling (the path values stay `evacuation-centres` and
+    `centre-analytics`).
+  - Released document: `<reference>.pdf` → `milagros-<reference, lowercase>-<release day>.pdf`
+    (`milagros-dok-2026-0014-2026-12-05.pdf`).
+  - Staff exports (`POST /staff/exports`): `milagros-<dataset>-<day>.csv` (`problem_reports` with an underscore) →
+    `milagros-<dataset>[-<barangay>]-<day>.csv` (`problem-reports`).
+  - Data copy: `milagros-data-<DP-ref>.zip` → `milagros-data-copy-<day>.zip`.
+  - Both the staff export and the data copy now download under that name (`GET /files/{id}/raw`); they downloaded as
+    `<file id>.<ext>` before. Uploaded files (evidence, proofs, originals) still download as `<file id>.<ext>`.
+- **Tests:** `test/unit/status-labels.test.ts` (the table against the app's labels and colours, also live against the
+  mobile clone; resident wording; phases; no other file words them), `test/unit/file-names.test.ts`, the reference test
+  (DUP, `reserveReference`), the demo seed test (renumbering from SAMPLE-DOK-/DOK-0014 and SAMPLE-PAY-0014, the counters
+  past the demo numbers), and the tests that pinned old numbers and file names.
+
+## Unreleased: Dokyu Services catalogue and Requirements & forms are one sub function, services-catalogue (owner, 7 Dec 2026)
+
+- **One page, "Services".** The Admin Portal merges Dokyu's "Services catalogue" and "Requirements & forms" into one
+  page shown as "Services" (its nav.ts drops "Requirements & forms"; its roles.ts moves the Civil Registrar's grant to
+  "Services catalogue"). `SUB_DISPLAY['services-catalogue']` is "Services" (was "Services catalog"), so refusals ("No
+  access to Services"), the portal search and the access catalog's `display_label` say so. The slug and the label
+  "Services catalogue" stay the key in grants.
+- **The retired sub function maps; it is never refused or written.** `src/modules/access/retired-subs.ts` (backend-only)
+  lists it: `requirements-and-forms` (or its label "Requirements & forms") reads as `services-catalogue`, merged without
+  duplicates, so whoever had either keeps the Services page. Reads: `loadPerson` (GET /staff/me, every access check),
+  the role list and role detail, `canOpenSub` and `assertSub`. Writes: `normaliseGrantTree` accepts it (an older portal
+  tab may still send it) and stores `services-catalogue` (PUT /staff/users/{id}/grants, role create and edit,
+  apply-role); the service builder's staff step, the role rulings' merge, the reference seed's roles and the demo
+  staff (seed, sample sync, sample reset) map it too. `registerSectionPermissions` drops it from the live tab list, so
+  the sidebar, the access catalog and search never list it, whether or not the vendored nav.ts still does.
+- **Stored data.** At boot, after the reference seed, `normaliseRetiredSubs` rewrites stored staff grants and roles that
+  still name it (idempotent; one `access.retired_subs.normalise` system audit row when it changes anything; a staff grant
+  row is written fresh, as the sample sync does, so an untouched sample stays untouched). `npm run seed` runs it too.
+- Tests: `test/routes/retired-subs.test.ts` (read mapping, write mapping, de-duplication, /staff/me and the access
+  catalog, role read and edit, the boot rewrite); `test/unit/display-words.test.ts` pins "Services".
+
+## Unreleased: wording and spelling in text people read (standards batch 3, owner, 6 Dec 2026)
+
+- **One display-words module.** `src/lib/display-words.ts`: `NOT_RECORDED` ("Not recorded", the one word for a missing
+  value; zero stays 0), `optionLabel` (an option value in sentence case for display, "Solo Parent" → "Solo parent",
+  "Person with Disability (PWD)" → "Person with disability (PWD)", acronyms and proper nouns kept, as the app shows them),
+  `americanWords` (labels the exports build from keys: "open_centres" → "Open centers") and `recordNoun` / `aRecord` (a
+  Dokyu record is a "request", a Tulong record an "application"). Stored values, option values, enum values, API fields,
+  paths, operationIds, error `code`s and access keys are unchanged.
+- **Requests and applications.** Messages and notices about one record follow its kind ("An application that is
+  Approved can no longer be cancelled", "Application cancelled", "Open the application to see how to pay"); a text about
+  both says "Dokyu requests and Tulong applications"; a not-found where the kind is unknown says "No request or
+  application". The welcome and verified notices: "Your account is ready. Your resident number is MM-RES-…. Verify your
+  identity to make Dokyu requests and Tulong applications." and "Your Resident ID is active (resident number MM-RES-…).
+  Dokyu requests and Tulong applications are now open to you." The FAQ seed says "apply" and "application" for Tulong.
+  The `request.cancelled` event payload now carries `kind`.
+- **Resident, never citizen,** in messages, notices, OpenAPI descriptions and tags, the dev sign-in list's role
+  fallback, the upload refusal ("Residents cannot upload …") and a new cancellation remark ("Cancelled by resident.").
+  Kept: "senior citizen" (the sector and the Senior Citizen ID, as the app shows them), the stored history actor
+  `Citizen` (the app compares it), the stored incident source `Citizen Portal`, user `kind: citizen` and `/citizen/…`
+  paths.
+- **Resident ID.** "Not a Resident ID QR" (scan log reason, was "Not a Milagros ID QR"); the release ID-check label
+  `resident_id` reads "Resident ID ending 1234"; the overview export's "From sign-up to Resident ID" and "Resident IDs"
+  parts and its scope note. The access tab key `digital-id`, its vendored label "Digital ID" and the grant item
+  "Milagros Resident ID" stay the keys: staff see "Resident ID" through `TAB_DISPLAY` / `ITEM_DISPLAY`
+  (`section-permissions.ts`) in refusal messages, the portal search and the access catalog (`display_label` on tabs,
+  `item_labels`).
+- **Resident number.** The ID card template's locked field reads "Resident number" (was "Resident ID number"); export
+  columns keep "Resident no.".
+- **Service names** as in the app's catalog in the demo texts ("Certificate of Live Birth (Certified Copy)", "Death
+  Certificate (Certified Copy)", "Medical Assistance (AICS)", "Financial Assistance (AICS)").
+- **Not recorded** for a missing value: the released-document PDF's "Released to" and "Receipt" (a free document's
+  receipt reads "No fee"), the SitRep's unstated figures (was "Not stated"), and the duplicate-pair fields (date of birth,
+  address, mobile, ID shown; was blank or "None yet").
+- **Date of birth** as the label: registry export column, the resident field names in validation messages, the
+  duplicate-pair field, the ID card template field, and the residents and Tulong past-records import columns (old files
+  with a "Birthdate" column still match); "date of birth" in sentences.
+- **American spelling** in what people read: center, program, catalog, acknowledgment, labeled, normalized, authorized,
+  recognized, in messages, notices, export titles, headers and notes, summaries and OpenAPI descriptions. Access
+  keys that carry the old spelling (the "Evacuation centres" and "Services catalogue" pages, the Sakuna "Centre …" pages
+  and actions, "Manage relief catalogue") stay the keys; staff see the American spelling through `SUB_DISPLAY` and
+  `ACTION_LABELS`.
+- **Sentence case** for option values the backend prints: the registry export's civil status and household columns,
+  the overview export's sector classes, the registry sector labels ("Senior citizens (60+)", "Solo parents", …).
+- **Kept as is, on purpose:** status labels ("Cancelled" and the rest, batch 4) and therefore "cancelled" in sentences;
+  the sample center names "Sample Centre: <barangay>" (the demo seed finds them by name); export file names (a later
+  batch); the vendored client copies (`access/portal/*`, `seed/mobile-catalog.json`); import header aliases; the triage
+  severity and validation enum value "Unknown"; blank CSV/XLSX cells (left empty so a spreadsheet filters and sums them).
+- **Tests:** `test/unit/display-words.test.ts` (no error message says "citizen" or uses British spelling; the helpers;
+  the display names of access keys); the tests that pinned old texts assert the new ones.
+
+## Unreleased: a household's applications for the household page (owner, 7 Dec 2026)
+
+- **`GET /staff/households/{id}/applications`** (`getHouseholdApplications`, `residents/household-routes.ts`) feeds the
+  redesigned household page's Applications donut and 12-month timeline: the Dokyu requests and Tulong applications of
+  the household's people with an account (the head, and members linked to a resident account in the viewer's
+  barangays), as `GET /staff/residents/{id}/requests` attributes them to each person (filed by them, or a past imported
+  record linked to them; unlinked possible matches are not counted). It sits beside `GET /staff/households/{id}` and
+  takes the same guard (Households sub function), the same `id` forms and the same barangay scope; each kind follows the
+  per-resident rule (Dokyu needs the Dokyu tab, Tulong the Tulong tab; a kind the viewer cannot open is left out, its
+  count is null and it is named in `withheld`). The window is the last `months` calendar months in Manila time
+  (default 12, 1 to 36). The reply has the items (with the member each belongs to), counts by stored status per kind,
+  `released_centavos` for the Tulong items counted (null when Tulong is withheld), `accounts`, `from` and `as_of`. It
+  reads by indexed IN queries (family members by household, accounts by id, requests by applicant account, payouts by
+  request) and is audited as a staff read (`household.applications_read`).
+- **Tests:** `test/routes/household-applications.test.ts` (the window, order, counts and amount; an imported record
+  linked to a member; an unlinked one left out; a kind withheld; a member outside the viewer's barangays left out; no
+  kinds at all; 403 out of scope and without Households, 404, 401, 400 and the audit row).
+
+## Unreleased: sectors filter on the Residents overview (owner, 7 Dec 2026)
+
+- **`GET /staff/resident-analytics?sector=`** takes one of the registry's sector keys (`senior`, `pwd`, `solo_parent`,
+  `voter`, `four_ps`, `farmer`, `fisherfolk`; `registry/people.ts` `SECTORS`). Every figure then counts only residents in
+  that sector: registered residents and their weekly series, verification and its card series, the funnel, Digital IDs,
+  how people were registered (accounts and staff-entered members), age × sex, and households, which become the
+  households with at least one member (the head included) in the sector. Who is in a sector is the registry's own rule
+  (`sectorsOf`, now exported: the record's flags, and senior also by age 60+ today), for living people who have not
+  moved out, as the registry lists them. The sector's records are read once, inside the block gates, and pushed into
+  every query as an IN filter beside the barangays; past `ANALYTICS_LIMIT` a block reads `ANALYTICS_LOCAL_LIMIT`, never
+  a partial count. Scope and the barangay filter are unchanged. The reply echoes `sector` (and `filters.sector`), and
+  the summary names the people ("2 persons with disability are registered in Barangay Tawad.").
+- **The Residents export** (`GET /staff/overview-exports/residents`) takes the same `sector` (QA2-02: the page's
+  filters) and names it in the title.
+- **Verification queue:** each `VerificationQueueRow` (`GET /staff/verification-queue` items, `submission` of
+  `GET /staff/verification/{id}` and of the decision reply) has `sectors`, the resident's sector keys by the same rule,
+  so staff can check them against the ID and papers.
+- **Where the overview links:** `GET /staff/verification-queue?sector=` lists only residents in the sector, and
+  `GET /staff/households?sector=` only households with at least one member in it, so a filtered overview never opens an
+  unfiltered list. The rule lives once in `registry/people.ts` (`isInSector`, `sectorMembers`), used by all three.
+- **Households export:** `GET /staff/registry/exports/households?sector=` now keeps only households with at least one
+  living member (the head included) in the sector, as the households list does (before, the sector only reached the
+  title line).
+- **Tests:** `test/routes/resident-analytics-sector.test.ts` (every figure narrowed, households with a member in the
+  sector, senior by age, deceased people left out, the scope and barangay filter kept, 400 for an unknown key, the
+  export, `sectors` on the queue item and the review, the queue and households lists matching the overview).
+
+## Unreleased: people's names, barangays and offices in text people read (standards batch 2, owner, 6 Dec 2026)
+
+- **One name module.** `src/lib/format-name.ts`: `displayName` "Juan P. Dela Cruz Jr." (middle initial), `fullName`
+  "Juan Pedro Dela Cruz Jr." (a person's own record, a detail view's Name, printed documents), `sortedName` "Dela Cruz,
+  Juan Pedro Jr." (sorted lists, an export with one Name column) and `upperName` (certificates). Missing parts are
+  skipped, the stored case is kept, and a name that is one string ("Sample Resident 04", staff role names) is shown as
+  it is. It replaces `fullName` in `identity/service.ts`, the import `displayName` (now `partsFullName`, the stored full
+  name of a row) and the hand-joined names in alerts, relief, command, damage, evacuees, disasters, registry, the Sakuna
+  incident support list, the register endpoint's auth display name and the demo seed.
+- **Names that change:** the advisory community member `display_name` and the reporter stored on a new incident report
+  were "First Last" and are now "First M. Last Suffix"; relief family labels ("… family") likewise; the Affected people
+  list names a family head in full, like its members. The `POST /staff/exports` residents CSV `name` and the registry
+  households export's Head column read "Last, First Middle Suffix" (the people export already did). JSON fields that
+  already carried a full name (`full_name`, `applicant_name`, `holder_name`, …) are unchanged.
+- **Barangays:** "Barangay Tawad" in sentences: the registry report summaries (were "Brgy. Tawad"), the overview
+  summaries (" in Tawad" → " in Barangay Tawad"), the transfer notice, the Barangay updates 404s and the import row
+  messages ("Barangay Tawad is outside your barangays."). Halls: the hall directory seed names "Barangay Tawad Hall" (was
+  "… hall"), the sample centre "Barangay San Antonio Hall" (was "San Antonio Barangay Hall"), and the certificate of a
+  barangay-handled document says it was issued at "Barangay Tawad Hall". "Brgy. X" stays in the list PDFs' one-line
+  filter subtitle; staff role names ("Brgy. Tawad Staff 1") and the input parsers are unchanged.
+- **Offices** (the portal's `roles.ts` spellings): the directory seed names offices in full ("Office of the Mayor",
+  "Municipal Civil Registrar's Office", "Municipal Social Welfare and Development Office", "Municipal Disaster Risk
+  Reduction Management Office", "Municipal Treasurer's Office"; the acronym moves to the subtitle) with the roles.ts head
+  titles; the cashier 403 messages say "Municipal Treasurer's Office"; the Barangay updates 403 names "the Municipal Civil
+  Registrar's Office" and "the Municipal Planning & Development Coordinator's Office"; the older-app incident
+  acknowledgement body names the MDRRMO in full; the MDRRMO hotline's organisation and a demo request's actor ("Office of
+  the Mayor Staff") follow roles.ts.
+- **Suffix:** `PATCH /staff/residents/{id}` accepts an optional `suffix` (part of the locked name: the stored value is a
+  no-op, another is 409 `NAME_LOCKED`), and the Tulong past-records import has an optional Suffix column. Register,
+  `PATCH /citizen/profile`, `POST /staff/residents` and the citizen registry and evacuee imports already took it.
+- **Kept as is, on purpose:** the incident report phase lines (a copy of the app's `commandPhaseStep`, owner wording, so
+  "The MDRRMO has checked your report…" stays until the app changes it); the import templates' column order (Last,
+  First, Middle, Suffix, as the paper forms they come from); the evacuee profiling workbook (the DSWD form's own cells);
+  staff error messages that name the MDRRMO office by its acronym; vendored client files.
+- **Tests:** `test/unit/format-name.test.ts`; `test/routes/residents.test.ts` (staff `suffix`); the tests that pinned the
+  old texts (overview summaries, the sample centre names, the Tulong template columns) assert the new ones.
+
+## Unreleased: dates, times and money in text people read (standards batch 1, owner, 6 Dec 2026)
+
+- **One date module and one money module.** `src/lib/format-date.ts` (`formatDate` "24 Nov 2026", `formatDateTime`
+  "24 Nov 2026, 3:42 PM", `formatLongDate` / `formatLongDateTime` "24 November 2026" for printed documents,
+  `formatClock` "8:00 AM", `formatDateRange` "14–15 Oct 2026", `cellDate` / `cellDateTime` "2026-11-24 15:42" for
+  CSV/XLSX), always Asia/Manila, and `src/lib/format-money.ts` (`formatPeso` / `formatPesoAmount` "₱1,234.00",
+  `pesoCell` "1234.00" for a CSV number column, `formatCount` "12,345"), integer arithmetic with no locale data. The
+  hand-rolled month tables, `toLocaleString('en-PH')` amounts and `.slice(0, 10)` dates in notices, messages, exports,
+  reports and the certificate now go through them (see `docs/api-changelog.md` for every text that changed).
+- **Fixes on the way:** a few sentences used the UTC day (chat closed, retention, duplicate labels) and now use the
+  Manila day; the registry report and certificate no longer print month-first dates; the `POST /staff/exports` CSV no
+  longer mixes UTC ISO times with the Manila "2026-11-20 18:00" of the SitRep CSV.
+- **Kept as is, on purpose:** JSON fields (ISO timestamps, centavos); the executive disaster report export (a machine
+  manifest with `display_timezone`); the Sakuna import's disaster choice "Name (2026-11-20)", which is the value a
+  file's Disaster column must match; event labels and fees staff typed; the zone label on the SitRep ("Manila time",
+  an official cut-off instant), on export headers ("Exported … (Manila)", "Generated … (Asia/Manila)") and on the privacy
+  data copy (a legal record).
+- **Tests:** `test/unit/format-date-money.test.ts` (Manila, day first, 12-hour, long form, CSV form, ₱ with commas and
+  two decimals); `test/routes/reports.test.ts` checks a CSV time cell; the route tests that asserted the old texts
+  assert the new ones. The two tests that make an MP4 with ffmpeg (`test/routes/command.test.ts`,
+  `test/unit/command-video.test.ts`) give it `CHILD_TIMEOUT_MS` instead of 15 s, which ran out on a busy machine.
+
+## Unreleased: "Ready for pickup" in the resident's Mark to Release notice (MO-15, Kim, 3 Dec 2026)
+
+- **Resident notice wording** (`src/wiring/domain-handlers.ts`, kind `request.ready`): the notification, push and inbox
+  item sent when a request reaches Mark to Release now reads "Ready for pickup" / "… is ready for pickup. Show claim
+  code XXXX when you claim it." (was "Ready for release" / "… is ready. Show claim code XXXX when you pick it up."), as
+  the app now shows the step. The stored status `Mark to Release`, the notification kind, the portal's template name
+  and every staff text are unchanged. There is no Filipino variant of this notice on the server.
+- **Tests:** `test/routes/appeals-release.test.ts` asserts the new title and body.
+
+## Unreleased: look up my own command by client_uuid (BE-01, UI/UX review 3 Dec 2026)
+
+- **`GET /staff/command-commands/:client_uuid`** (`src/modules/command/routes.ts`): the portal can now learn whether
+  a Sakuna command & response command whose reply it never got was saved, instead of keeping "Other actions are
+  paused" for good (FE-02 calls it). It reads `command_commands` by its existing unique key `(actor_user_id,
+  client_uuid)` with `actor_user_id` = the signed-in staff person, so nobody can read another person's commands; an
+  unknown, refused or other person's `client_uuid` answers `200 { found: false }` (never 404). Any signed-in staff
+  person, no new permission. Read-only, no audit row (it returns ids and a time, no personal data; the command was
+  audited when made), and no new collection, index or migration.
+- **Tests:** `test/routes/command.test.ts` (a refused closure review is not found; the reviewer's saved review is
+  found with its incident; another person's, a resident's and an unknown `client_uuid` are not found; a resource
+  command has no incident; 401, 403 `STAFF_ONLY` and 400).
+
+## Unreleased: occupancy for LGU-wide staff and the Relief distribution report (owner, 1 Dec 2026)
+
+- **Evacuation centre occupancy for LGU-wide authority** (`src/modules/sakuna-insights/analytics.ts`
+  `managedCentres`): a Super Admin, or staff holding Centre readiness "View readiness private" with a whole-LGU Sakuna
+  scope (the MDRRMO Head), now reads every managed centre in the barangay filter without a per-centre readiness
+  assignment (`managed.data.basis: 'lgu_wide'`). Each centre is still read through the readiness view, so its scope
+  checks and exclusion reasons apply as before. A narrower scope keeps reading only its assigned centres
+  (`basis: 'assigned'`) and, with none, the block stays denied `READINESS_CENTRE_UNASSIGNED`. The Sakuna centre export
+  uses the same rule. No write and no audit change.
+- **Relief distribution report** (`src/modules/sakuna-insights/relief-distribution.ts`): new
+  `GET /staff/sakuna-analytics/relief-distribution` (relief releases in a period by barangay and by item, totals and
+  the newest 25 releases, under the gate and scope of the overview's relief block) and the `relief-distribution`
+  dataset of `GET /staff/sakuna-exports/{dataset}` (.xlsx/.pdf, audited; also needs Export reports on Reports &
+  executive). No new collection, index or migration: the reads are the relief block's own.
+- **Tests:** `test/routes/sakuna-analytics.test.ts` (LGU-wide occupancy without an assignment, the barangay filter, a
+  barangay-scoped person still denied) and `test/routes/sakuna-relief-distribution.test.ts`.
+
+## Unreleased: Sakuna dashboard additions (owner, 30 Nov 2026)
+
+- **Additive fields on the Sakuna analytics endpoints** (`src/modules/sakuna-insights/analytics.ts`, `summary.ts`,
+  schemas in `analytics-routes.ts`), each read under the gate and scope of the block it comes with, and with that
+  endpoint's filters. No new collection, index or migration: every new read uses an existing key or index.
+- `GET /staff/sakuna-analytics/incidents`: `active` (the active command cases for the map: `total`, `with_location`
+  and at most 200 `items`, newest update first, each with its reported `lat`/`lng`). It is the set `active_now`
+  counts, read in the same query; null when the `command` block is not readable. Older-app reports are not listed
+  (no command phase). The existing `event_id` filter applies.
+- `GET /staff/sakuna-analytics/advisories`: `in_effect_items` (the S04 advisories `in_effect_now` counts, newest
+  publication first, at most 20, with an area label). `event_id` is accepted but not applied, because advisories
+  carry no disaster link; `not_available` then says so.
+- `GET /staff/sakuna-analytics/evacuation-centres`: `open_centres`, `families_sheltered`, `support_needs` (needs from
+  the household vulnerability records of the families checked in now: infant, senior, PWD, medical, mobility and
+  assisted evacuation; pregnancy and nursing are not recorded) and `support_needs_reason`. Under the roster's scope;
+  the needs only with Evacuee monitoring "View evacuee needs".
+- `GET /staff/sakuna-analytics/summary`: `relief.data.relief_by_barangay` and `relief.data.relief_by_item` (exact
+  decimal sums), and `event_id` for the relief block (a release's disaster is its relief cycle's event, through the
+  release command, the intake and its mapping). Only barangays in the caller's Sakuna scope are named.
+- **Overview export** (`src/modules/overview/exports.ts`, `GET /staff/overview-exports/sakuna`): three new parts
+  (Active incidents now, Families sheltered and their needs, Advisories in effect now (S04)) under the export gate of
+  the block each comes with, and the relief lists in the Relief releases part. Map coordinates are not written to the
+  file. The overview's `event_id` now also reaches the summary (relief) and the advisories (their "not linked" note).
+- **Tests:** `test/routes/sakuna-dashboard-additions.test.ts` (fields, order and the 200/20 caps, event_id on
+  incidents, advisories and relief, barangay scope for map points, needs and releases, needs counting with families in
+  several needs and without a record, relief sums by barangay and item, the export parts and their gate).
+
+## Unreleased: Tulong people served by age (owner, 30 Nov 2026)
+
+- **`classes` in the Tulong overview** (`src/modules/overview/service-analytics.ts` `classFigures`) also counts the
+  approved applicants by age: `by_age` (`0-17`, `18-59`, `60+`, `not_recorded`), each person once, by age today (Manila
+  day) from the profile birthdate (`registry/people.ts` `ageOn`; no profile, no birthdate or a future one is
+  `not_recorded`), under the same range, barangay and programme filters as `approved_applicants`.
+- **Small numbers (owner, 30 Nov 2026):** on the whole selection, not per barangay. With 1 to 4 approved applicants every
+  band is hidden (`count` null, `display` "hidden", `by_age_hidden_table` true, `by_age_sentence` "Too few residents in
+  this selection to show safely"); otherwise a band of 1 to 4 is `count` null, `suppressed` `under_5`, `display` "<5"
+  (the shared cell's wording in `suppress.ts`), and 0 or 5 and more show exactly. The class figures are unchanged.
+- **Export** (`overview/exports.ts`): the "Approved applicants by class" block writes "By age · <band>" rows with the
+  shown values ("<5" for a small band), or one "By age" row with the sentence when the bands are hidden.
+- **Tests:** `test/routes/dashboards-tulong-ages.test.ts` (17/18, 59/60, birthday today, leap days, no birthdate or
+  profile, one person approved twice, range/barangay/programme filters, under 5 people hidden, a band of 3 as "<5", a
+  true 0, the export).
+
+## Unreleased: staff notices (owner, 27 Nov 2026)
+
+- **New module `src/modules/staff-notices/`** with a new collection `staff_notices` (`C.staffNotices`; unique per
+  recipient and event key; Postgres migration `0015_staff_notices.sql`). Routes: `GET /staff/notices`, `POST
+  /staff/notices/{id}/read`, `POST /staff/notices/read-all`, `POST /staff/notices/announce` (Super Admin). Other modules
+  write notices through `notifyStaff(tx, userIds, notice)` (and `noticeAccessChanged` / `noticeOfficeAccess`) inside the
+  unit of work of the event, never through the routes; a notice's key makes every write idempotent.
+- **Producers wired:** `POST /staff/imports/{id}/finish` and `/undo` (`imports/routes.ts`); the `export.csv` job
+  (`reports/service.ts runExport`); broadcast completion (`notifications/service.ts`: the send job, the last chunk and
+  a chunk that failed for good); advisory delivery outcomes (`alerts/delivery.ts`, once a send's attempts are all
+  settled, including interrupted ones recovered as unknown); access changes made by someone else (`access/admin.ts`
+  grants, apply role, role title, sample reset; the command, damage, advisory, report, evacuation, relief, contact
+  directory and relief intake assignment writes); disaster records started (`disasters/access.ts
+  noticeDisasterStarted`, called from `POST /staff/disasters` and `POST /staff/damage-events`).
+- **Not wired, because the event does not exist in the backend:** scheduled SitRep generation (SitReps are filed by
+  staff; the schedule only says when one is due) and scheduled advisories (an S04 advisory is sent when staff send it).
+  The privacy-request data copy is built in the background but its requester is a resident, so it writes no staff notice.
+- **Retention:** the daily sweep removes staff notices older than 90 days (`STAFF_NOTICE_KEEP_DAYS`), in batches,
+  recorded as `staff_notices_removed` in the `retention_sweep` setting.
+- `canReadDisasters` moved from `disasters/routes.ts` to `disasters/access.ts` (the damage module uses it now).
+- **Tests:** `test/routes/staff-notices.test.ts` (own notices only, filters, counts, paging, read and read-all,
+  announce 403/400/once, every producer to the right person and not the actor, idempotency of a retried job,
+  retention); `test/routes/audit-coverage.test.ts` cases for the three writes.
+
+## Unreleased: citizen password rule (owner, 26 Nov 2026)
+
+- **A password a citizen sets** must have at least 8 characters (at most 128) with at least 1 uppercase letter, 1
+  lowercase letter, 1 number and 1 special character (anything that is not a letter or a number; a space does not
+  count). The rule lives in one place, `src/lib/password-policy.ts` (`NewPassword`, `passwordProblem`, `PASSWORD_RULE`
+  for the OpenAPI wording), and the only route that sets a citizen's password uses it: `POST /citizen/register`, for
+  mock password registration and Firebase Email/Password onboarding alike. A failing password is `400
+  VALIDATION_FAILED` at `/password` with a message naming what is missing. Characters are counted as code points, and
+  letters and numbers from any alphabet count; white space, combining marks and invisible characters are not special.
+- **Unchanged:** sign-in (`/auth/sign-in`, `/dev/auth/sign-in`), the other dev routes and the staff mock-auth user
+  creation (`POST /staff/users`) do not check the rule, so accounts made before it and the demo accounts (`demo`)
+  still sign in. OpenAPI refrozen (the field's description, `minLength` 8 and example).
+- **Tests:** `test/unit/password-policy.test.ts` and `test/routes/register.test.ts` (each rule failing alone, a space,
+  other alphabets, a good password, the 128 bound, and sign-in with a pre-rule password). Tests that registered with
+  passwords now too weak use `Sample-Pass1` (`Sample-Pass2`, `Correct-Horse1`, `Synthetic-Pass1`), including the
+  Firebase emulator suites.
+
+## Unreleased: Dokyu and Tulong references read DOK and TUL (owner, 24 Nov 2026)
+
+- **New references.** A new Dokyu request is `DOK-YYYY-####` and a new Tulong request `TUL-YYYY-####` (they were
+  `DR-YYYY-####` and `AR-YYYY-####`). Only the printed prefix changed (`DEFAULT_REFERENCE_FORMATS` in
+  `src/modules/reference/sequences.ts`): the counter keys stay `DR` and `AR`, so the year's numbers carry on (a store
+  that issued `DR-2026-0012` issues `DOK-2026-0013` next), and `REF_FORMAT_DR` / `REF_FORMAT_AR` still override them.
+  Requests filed earlier keep their DR-/AR- numbers and are still found by them: nothing reads the prefix (a request is
+  looked up by its whole `reference_no`, its kind is the row's `kind`). The `reference_formats` system setting says
+  `DOK-YYYY-####` and `TUL-YYYY-####`.
+- **Demo seed.** The demo requests are `DOK-0014`..`DOK-0017` and `TUL-0004`..`TUL-0006` (they were `SAMPLE-DOK-` and
+  `SAMPLE-TUL-`), with the same ids (`client_uuid`), and the sample chats follow them. A store seeded before reads them
+  under the old numbers; the next demo boot renumbers each one (`renumberSeeded`, `src/seed/demo-requests.ts`) with the
+  receipt's request number, its payment's `request_ref` and the resident's notices about it, instead of filing it a
+  second time (which the (applicant, client_uuid) key would refuse). Payment references (`SAMPLE-PAY-0014`) and the
+  sample incident (`SAMPLE-IR-0001`) are unchanged. Tests: `test/routes/demo-seed-be09.test.ts` (a store seeded with
+  the old numbers), `test/routes/requests.test.ts` (an older DR-/AR- request is still found and cancelled by its number).
+
+## Unreleased: import QA fixes (owner-approved, 24 Nov 2026)
+
+- **Centre profiles bulk upload** gets a batch route (`POST /staff/centre-imports/{id}/rows`, 50 rows a request), so a
+  200-row file is no longer stopped by the 120-writes-a-minute limit. Each row stays its own unit with its own audit
+  row; the audit invariant accepts a batch that declares how many units it audited (`req.auditUnits`). Preview
+  messages use plain words and the template's column names; `#` lines are notes (the template's instructions).
+- **Evacuee lists**: families are all-or-nothing, and a corrected file joins a family an earlier import partly saved.
+- **Imports** keep the file's row count (`total_rows`) and what undo removed (`undo_removed`). Details in
+  `docs/api-changelog.md`.
+
+## Unreleased: faster, steadier tests; Prettier; unused code removed (wave 2, items 17 and 18, owner, 23 Nov 2026)
+
+- **Faster tests.** Under `NODE_ENV=test` the mock auth provider hashes passwords at scrypt cost 2^10 instead of 2^14.
+  Each demo boot hashed 25 demo passwords one after the other (about 2 s of every one of the suite's 300-odd demo
+  apps) and every sign-in verified at that cost; a demo boot now takes about 0.4 s. A hash records its cost
+  (`scrypt:<N>$...`); an untagged hash is the default cost, so existing dev stores still sign in, and dev and staging
+  keep the default. api-freeze and audit-coverage build the OpenAPI document once; the checkout store-fault test copies
+  one healthy file store instead of building three. `npm test` runs one file per core, 2 to 4 (`TEST_CONCURRENCY`
+  overrides). On a busy 4-core machine the suite went from 40 min (2 workers) to about 10 min (4 workers).
+- **Steadier tests on a busy machine.** No assertion depends on wall-clock speed: the storage-outage case counts reads
+  instead of timing them, the job-queue cases wait for the handler instead of sleeping, the graceful-shutdown server
+  binds port 0 and the test waits for the request in its log, the DR sequence test and the reservation-expiry audit
+  case move the app's clock instead of the real one. Child processes that load the app share one 180 s limit
+  (`test/timeouts.ts`), only there to stop a hung child. The suite also passes with ids issued in ascending and in
+  descending order, so no test leans on how rows with equal timestamps happen to sort.
+- **Prettier** (`.prettierrc.json`: print width 140, single quotes) formats the TypeScript and JavaScript; run
+  `npm run format`. `prettier --check` is part of `npm run check`. The whole-repo formatting commit is listed in
+  `.git-blame-ignore-revs`. Markdown, JSON, YAML, SQL and the three vendored Admin Portal files are left as they are.
+- **Unused code.** knip is clean: `src/recovery/build-recovery.ts` is gone, 255 exports only their own file used are no
+  longer exported (seven of them were unused and are removed), and twelve schemas read through a namespace import
+  carry `@public` with that reason.
+
+## Unreleased: the same centre team again changes nothing on Postgres too (23 Nov 2026)
+
+`PUT /staff/disasters/{id}/teams/{centreId}` compared the stored and the sent members as JSON text. Postgres keeps them
+as jsonb, which reorders each member's keys, so the same team again always saved a new version and a history row there
+(`test:pg-routes`, `centre-teams.test.ts`). Now `sameTeam` (`disasters/teams.ts`) compares kind, person and role field
+by field, leader first, members in their order. Tests: `test/unit/centre-teams-same.test.ts`; `centre-teams.test.ts`
+passes on Postgres (it failed before) and in memory.
+
+## Unreleased: evacuee list import skips the form's blank lines (imports QA, 23 Nov 2026)
+
+The LGU Pre-Disaster Profile has numbered rows below the last family, with formulas (Age, the sex and age columns) and a
+"Please choose" dropdown. Saved by a program that keeps formulas without their results (the QA file
+`evacuees-valid.xlsx`, rows 13 to 36), `xlsx-read.ts` read each empty result as 0, so those rows were not blank and
+each failed with "Last name is missing. First name is missing.". An empty cached result now reads empty. And for the
+`evacuees` kind (`numberedForm`) a line of nothing but fillers, row numbers and formula results (`isBlankFormLine` in
+`fields.ts`) is a blank line: parse leaves it out and counts it (`blank_lines`), check counts it (`summary.blank`), and
+rows saves it as skipped. A line with a name or any other real value is a record and still fails without a name; other
+kinds keep a 0 as a value. Tests: `test/unit/xlsx-read.test.ts`, `test/routes/imports-sakuna.test.ts` (a form saved
+without formula results, with numbering in Family #).
+
+## Unreleased: reads that never wait for writes (round 2, item 7, owner, 23 Nov 2026)
+
+On Postgres every unit of work took the schema's exclusive write lock, including the ~130 GET handlers wrapped in
+`store.run`, so reads queued behind writes and a long write unit (the nightly duplicate scan, an import) held up every
+page; a typhoon surge was the bad case. New in the data port: `store.read(fn)`, a read-only unit of work. On Postgres it
+is a `READ ONLY`, `REPEATABLE READ` transaction with no advisory lock: one consistent snapshot, never waiting for a
+writer and never making one wait. Any write inside it throws `ReadOnlyUnitError` (Postgres would refuse it too); inside
+a write unit it joins that unit. The memory and file adapters implement it under their existing mutex (same behaviour,
+same tests), and so do the two store wrappers (`unit-objects.ts`, `vulnerability-store.ts`). Writes are unchanged:
+still serialised by the lock, still all-or-nothing. 103 pure-read GET handlers moved to `store.read`; the 27 that write
+(a read audit row, or a record created on first view) stay in `store.run`. Postgres `project()` now returns only the
+asked fields from the database instead of whole rows. The nightly duplicate scan reads in one read unit and flags pairs
+in write units of 50 (`SCAN_BATCH`), each pair checked again on the accounts as they are then (same pairs, same
+gapless references); stuck advisory deliveries are recovered 500 per unit until none is left. Not split, on purpose:
+an import's `finish`/`undo` and a SitRep (each must be all-or-nothing); the SitRep's family reads are batched instead.
+Tests: repository contract (all adapters) for read units and projection; `postgres-store.test.ts` (read units finish
+while a write unit holds the lock, a writer commits while a read unit is open, writes refused in a read unit);
+`hot-paths.test.ts` (the batched scan finds exactly the all-pairs result, one read unit and ceil(pairs/7) write units,
+gapless references). Docs: `docs/postgres.md` ("Read units").
+
+## Unreleased: no list or figure stops at 500 rows without saying so (round 2, item 8, owner, 23 Nov 2026)
+
+One shared bound (`src/lib/row-limits.ts`): a list, figure or check that must see every record either sees them all or
+refuses with `409 TOO_MANY_RECORDS` (`details: {max, what}`). It replaces fourteen module codes
+(`ADVISORY_DELIVERY_`, `ADVISORY_SEND_`, `ALERT_AUDIENCE_`, `ALERT_HISTORY_`, `ARRIVAL_`, `CENTRE_`, `CHECKOUT_`,
+`CONFIG_`, `COVERAGE_`, `DIRECTORY_`, `EVAC_`, `INTAKE_`, `PLANNING_`, `RULE_LOCAL_LIMIT`, at 409 or 503). The six
+codes the Admin Portal reads keep their code and status, thrown through the same helper (`ANALYTICS_`, `REGISTER_`,
+`READINESS_`, `OVERVIEW_STOCK_`, `RELIEF_LOCAL_LIMIT`; `COMMAND_ACTIVE_LOCAL_LIMIT` stays a valid reason). Reads that
+used to cut silently now page or count in full: `GET /staff/disasters` (every disaster, optional `limit`/`cursor`,
+figures counted only for the page), `GET /staff/disasters/{id}/teams` (every centre and every staff account, optional
+paging; history and the personnel CSV too), a new SitRep (every centre; every named family, read 500 ids a query; every
+evacuee record), the disaster figures (incidents by barangay and phase, relief cycles and evacuee families are grouped
+counts in the database), `GET /staff/command-overview` (active incidents and affected barangays as one grouped count:
+no 5,000 bound any more), the report context (every role and disaster, not the latest 100), advisory recipients, the
+evacuee profiling centre list, the Sakuna export's centre profiles, office matching, and the stuck-delivery recovery.
+Analytics that rank or measure (medians, weekly trends, age bands) still read rows and still refuse past 5,000 with
+`ANALYTICS_LOCAL_LIMIT`, now reading only the fields they use. Tests: `test/routes/row-limits.test.ts` (530 disasters,
+520 centres, 600 incidents, 620 named families, 700 evacuee records, 1,100 stuck deliveries; paging is the same list in
+the same order) and `command-overview.test.ts` (5,001 active cases counted). OpenAPI additive (`docs/api-changelog.md`).
+README, AGENTS.md and the plan no longer say Postgres, S3 and Semaphore SMS are off `main`.
+
+## Unreleased: personal-data audit trail (owner-approved round 2, item 16, 23 Nov 2026)
+
+Under the Data Privacy Act (RA 10173) the audit trail had three gaps: staff reads of personal data were audited only
+for vulnerability, preparedness and coordination; residents' own changes were not audited at all (`audit.ts` covered
+staff writes only); and audit snapshots kept personal values in `before`/`after`. Now `src/modules/audit/policy.ts`
+lists the staff reads of personal data (`AUDITED_READS`, 65 routes: residents, households, verification, duplicates,
+Resident IDs and ID scans, requests and chats, payments, incidents, evacuee and evacuation family records, relief
+intakes, privacy requests, problem reports, and more) and the residents' own writes (`AUDITED_WRITES`, 39 routes:
+profile, mobile, household and members, verification, uploads with a personal purpose, requests created and withdrawn,
+privacy requests, incident reports, account deletion, and more), and `personal.ts` writes one audit row for each
+successful one: who, which record, when, the route, a list's filter (free text withheld) or the field names sent;
+never content. A staff signed URL for a resident's file is `file.url_issue` (`files/routes.ts`). The row is one insert
+before the response leaves; if it fails the request fails, so nothing is disclosed unaudited. A resident is recorded by
+user id with actor name "Resident". `appendAudit` now withholds personal values in new rows' `before`/`after` (field
+names, ids, statuses and versions stay); existing rows and the erasure policy are unchanged, with the open question for
+the DPO in `docs/security.md`. `audit-coverage.test.ts` now fails if a staff GET that returns personal fields, or a
+non-staff write, is neither audited nor listed with a reason. Tests: `test/routes/personal-data-audit.test.ts`.
+
+## Unreleased: retention sweep in short batches (owner, 23 Nov 2026)
+
+The daily `retention.sweep` loaded whole tables (incidents, requests, payments, verification submissions, the entire
+`audit_log`, every live file) inside one unit of work every day, even with no retention rule set, because the reads ran
+before the rule was checked; on Postgres every unit holds the schema's write lock, so a big sweep stalled every request.
+Now (`src/modules/retention/sweep.ts`) a record type without a delete rule is not read at all; with one, only finished
+rows created on or before the cut-off are read, oldest first, by indexed `find`s (one per finished status), and removed
+in batches of 200, each batch its own unit of work. Expired generated files are found by a range read on
+`retention_until` and expired in batches too. Same rows go as before (the per-row check is still `retentionDecision`);
+retention defaults are unchanged. The run is still recorded once in system setting `retention_sweep` (no `audit_log`
+rows, as before); a failed batch rolls back alone, the batches before it stay done and are recorded, the job fails and
+the next run carries on. Indexes: `(status, created_at, id)` on incidents, payments and verification submissions,
+`(kind, status, created_at, id)` on requests, and `retention_until` on files (Postgres migration 0014). Tests:
+`test/routes/retention-sweep.test.ts` (no rule, no reads; exactly the rows the old sweep removed, in batches; partial
+failure resumes; files).
+
+## Unreleased: chats follow tab access (owner, 23 Nov 2026)
+
+"make it so that officer accounts that do not have access with sakuna will have no access to sakuna chats too, and do
+the same for the dokyu and tulong". Audited every staff chat route for Dokyu, Tulong and incident report chats; the
+lists, threads, sends and read markers already followed the request or report (`requestForStaff`, `scoped`). Two leaks
+fixed, no new action and no contract change:
+- **Chat photos** (`GET /files/{id}/url`): `chat_photo` opened for anyone holding the Dokyu or Tulong tab with the
+  photo's barangay in scope, whatever the chat's kind or item (a treasurer or barangay secretary opened Tulong chat
+  photos; Tulong staff opened Dokyu ones). Staff now open a chat photo only through its chat: the request
+  (`requestForStaff`) or the incident report (Command & response); an unattached one only its sender.
+- **Office chat tools** (`/staff/chat-quick-replies`, `/staff/chat-settings`): View on an office's item was enough,
+  without the sub function that opens its chats. Now the Dokyu or Tulong queue or pickup list, or Command & response for
+  the MDRRMO, is needed too, as for the chat list.
+Staff get no inbox notice or badge for chat messages other than `unread_total` of `GET /staff/request-chats`, which
+counts only the rows listed. View-as follows the viewed person; the Super Admin is unchanged. Tests:
+`test/routes/chat-tab-access.test.ts` (per kind, people without the tab, sub function, item or barangay get nothing
+on every route; people with it do; view-as).
+
+## Unreleased: incident report chat (owner, 23 Nov 2026)
+
+- **Sakuna incident reports get the request chat** ("remember the chat mechanic for the tulong? can you also implement
+  that for dokyu and reporting in sakuna?"; Dokyu already had it). `src/modules/request-chat/incident.ts` with
+  collections `incident_chats` and `incident_chat_messages` (Postgres migration 0013); the limits, closing window,
+  text rules and photo shape the two chats share moved to `request-chat/common.ts`. API in `docs/api-changelog.md`.
+- Staff read what they can open in Command & response and reply with Respond; the MDRRMO office's quick replies and
+  after-hours automatic reply apply (`request-chat/offices.ts` lists the MDRRMO with Command & response). Incident chat
+  photos open for staff who can open the report only (`files/service.ts`), not for Dokyu or Tulong staff.
+- `command.chat_message` notices through `wiring/domain-handlers.ts` (deep link `milagros://command-reports/<id>/chat`).
+  Incident chats stay with their report: command-managed reports are kept on erasure, so nothing is deleted with them.
+- Demo seed (SEED_DEMO_ON_BOOT + SEED_DEMO_REQUESTS): one sample report of the demo resident, SAMPLE-IR-0001 (flooded
+  road, Submitted, MDRRMO), with a short conversation (the reply under the MDRRMO staff role title, unread), no notice.
+- Tests: `test/routes/incident-chat.test.ts`; `request-chat.test.ts` (demo seed lists the sample report) and
+  `audit-coverage.test.ts` (the two staff write routes) and `dashboards-main.test.ts` (takes the sample report out, as it takes out the seeded requests) updated.
+
 ## Unreleased: MDRRMO damage figures and hotlines (owner, 21 Nov 2026)
 
 - **The MDRRMO head gets Sakuna › Damage & needs** (View, Validate assessment, Consolidate assessments, Export reports;

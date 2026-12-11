@@ -45,7 +45,7 @@ export function registerAuth(app: FastifyInstance): void {
     try {
       req.auth = await authenticate(app, header);
     } catch (err) {
-      if (req.routeOptions.config.lenientAuth && (err instanceof AppError && err.statusCode === 401)) return;
+      if (req.routeOptions.config.lenientAuth && err instanceof AppError && err.statusCode === 401) return;
       throw err;
     }
   });
@@ -73,8 +73,12 @@ async function authenticate(app: FastifyInstance, header: string): Promise<AuthC
     rethrowAuthError(err, 401);
   }
   const key = sessionKeyOf(verified);
-  if (key && (await isSessionRevoked(store, key))) throw new AppError(401, 'SESSION_REVOKED', 'This session was signed out; sign in again');
-  const user = await store.repo(C.users).findOne({ auth_uid: verified.identity.uid });
+  // Both checked on every request; read at once (they are independent), then checked in the same order (11 Dec 2026).
+  const [revoked, user] = await Promise.all([
+    key ? isSessionRevoked(store, key) : false,
+    store.repo(C.users).findOne({ auth_uid: verified.identity.uid }),
+  ]);
+  if (revoked) throw new AppError(401, 'SESSION_REVOKED', 'This session was signed out; sign in again');
   if (user) {
     if (user.disabled_at) throw new AppError(401, 'ACCOUNT_DISABLED', 'This account is disabled');
     if (verified.tokenVersion !== user.token_version) throw new AppError(401, 'TOKEN_REVOKED', 'Token was revoked; sign in again');
@@ -101,7 +105,10 @@ export async function requireCitizen(req: FastifyRequest): Promise<{ user: UserR
 export async function requireCapability(req: FastifyRequest, cap: Capability) {
   const ctx = await requireCitizen(req);
   if (!hasCapability(ctx.account.status, cap)) {
-    throw new AppError(403, 'ACCOUNT_NOT_VERIFIED', `This needs a verified account (${cap})`, { capability: cap, status: ctx.account.status });
+    throw new AppError(403, 'ACCOUNT_NOT_VERIFIED', `This needs a verified account (${cap})`, {
+      capability: cap,
+      status: ctx.account.status,
+    });
   }
   return ctx;
 }
