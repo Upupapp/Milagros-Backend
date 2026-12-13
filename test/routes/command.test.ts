@@ -588,6 +588,29 @@ describe('BE-S03 command and citizen lifecycle', () => {
     assert.equal((await app.deps.store.repo(C.commandResources).require(ready.id)).reserved_quantity, 1);
     assert.equal((await app.deps.store.repo(C.commandPersonReservations).find({ where: { person_id: 'sa' } })).length, 1);
   });
+  it('accepts a receiver confirmation without a note (owner, 13 Dec 2026)', async () => {
+    const f = await commandFixture(app, sa, 'responding');
+    const receiver = await commandReviewer(app, sa, f.office.id);
+    const base = {
+      expected_version: f.bundle.incident.version,
+      destination_office_id: f.office.id,
+      receiver_person_id: 'viewer',
+      summary: 'Synthetic internal receiving task',
+    };
+    const noRef = await call('POST', `${f.path}/handoff`, sa, { ...base, client_uuid: randomUUID(), reference: '  ' });
+    assert.equal(noRef.statusCode, 400, 'the coordination reference stays required');
+    const sent = await call('POST', `${f.path}/handoff`, sa, { ...base, client_uuid: randomUUID(), reference: 'EX-NO-NOTE' });
+    assert.equal(sent.statusCode, 200, sent.body);
+    const h = await app.deps.store.repo(C.commandHandoffs).require(sent.json().incident.current_handoff_id);
+    const r = await call('POST', `/staff/command-receiving/${h.id}/acknowledge`, receiver, {
+      client_uuid: randomUUID(),
+      expected_version: sent.json().incident.version,
+      handoff_expected_version: h.version,
+      acknowledgement: '',
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().handoff.state, 'acknowledged');
+  });
   it('requires a real current receiver acknowledgement and rejects view-as or stale response confirmation', async () => {
     const f = await commandFixture(app, sa, 'responding');
     const receiver = await commandReviewer(app, sa, f.office.id);

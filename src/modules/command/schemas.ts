@@ -276,7 +276,11 @@ export const HandoffRequest = Key.extend({
   summary: required(),
   reference: required(200),
 }).strict();
-export const HandoffAck = Key.extend({ handoff_expected_version: z.number().int().min(1), acknowledgement: required(1000) }).strict();
+// Owner (13 Dec 2026): the receiver's note is optional; pressing Acknowledge with their own account is the confirmation.
+export const HandoffAck = Key.extend({
+  handoff_expected_version: z.number().int().min(1),
+  acknowledgement: text(1000).default(''),
+}).strict();
 export const ProposeClosure = Key.extend({
   expected_admission_revision: z.number().int().positive().optional(),
   closure: Closure.omit({ admission_revision: true, response_revision: true, proposed_by_user_id: true, proposed_at: true }),

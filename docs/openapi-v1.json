@@ -74268,16 +74268,15 @@
                     "maximum": 9007199254740991
                   },
                   "acknowledgement": {
+                    "default": "",
                     "type": "string",
-                    "minLength": 1,
                     "maxLength": 1000
                   }
                 },
                 "required": [
                   "client_uuid",
                   "expected_version",
-                  "handoff_expected_version",
-                  "acknowledgement"
+                  "handoff_expected_version"
                 ],
                 "additionalProperties": false
               }

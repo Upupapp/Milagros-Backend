@@ -4,8 +4,8 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 
 ## Unreleased: a shorter advisory form (owner, 13 Dec 2026)
 
-OpenAPI refrozen. Four advisory content fields are no longer required; nothing removed or renamed, no request field
-made required, no path, operationId or enum changes.
+OpenAPI refrozen. Four advisory content fields and the hand-off confirmation note are no longer required; nothing
+removed or renamed, no request field made required, no path, operationId or enum changes.
 
 - **Advisory content** (`content` on `POST /staff/alert-advisories`, `PATCH /staff/alert-advisories/{id}` and every
   response carrying it): `authority_source`, `assistance_source` and `source_url` are staff-only and the app never
@@ -15,6 +15,11 @@ made required, no path, operationId or enum changes.
   Older clients that still send them are unchanged.
 - **Wording:** errors name the fields as the portal form now labels them: `protective_action` reads "What to do" (the
   heading residents see in the app), `push_text` "Push text" and `sms_text` "SMS text".
+
+- **Hand-off confirmation** (`POST /staff/command-receiving/{id}/acknowledge`, owner 13 Dec 2026): `acknowledgement`
+  (the portal's "Note for your confirmation") is optional and may be left out or sent blank; it is stored as an empty
+  string. Confirming with the receiver's own account is the confirmation. `reference` ("Coordination reference") on
+  `POST /staff/command-incidents/{id}/handoff` stays required.
 
 ## Unreleased: after the end-to-end test (11 Dec 2026)
 
