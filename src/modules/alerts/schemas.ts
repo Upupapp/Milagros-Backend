@@ -11,6 +11,17 @@ const told = (name: string, max = 2000) =>
     .trim()
     .min(1, { error: `${name} is required` })
     .max(max, { error: `${name} must be at most ${max} characters` });
+/**
+ * Owner (13 Dec 2026): a field residents never see, or one an advisory may not have, can be left out, sent as null or
+ * sent blank; normalizedContent stores it as null.
+ */
+const optionalText = (name: string, max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, { error: `${name} must be at most ${max} characters` })
+    .nullable()
+    .optional();
 const Instant = z.iso.datetime({ offset: true });
 const instant = (what: string) => z.iso.datetime({ offset: true, error: `Give the ${what} as a date and time with its UTC offset` });
 const row = { id: z.uuid(), version: z.number().int(), created_at: z.string(), updated_at: z.string() };
@@ -78,21 +89,24 @@ export const Content = z
     office_id: z.uuid({ error: 'Choose the advisory office' }),
     title: told('Title', 140),
     authority: told('Authority', 200),
-    authority_source: told('Authority verification source', 1000),
+    authority_source: optionalText('Authority verification source', 1000),
     level: z.enum(['info', 'warning', 'danger'], { error: 'Choose the severity level: info, warning or danger' }),
     audience: z.enum(['communities', 'municipality_public'], { error: 'Choose the audience: communities or municipality_public' }),
     community_ids: z
       .array(z.uuid({ error: 'Each target community must be a community ID' }), { error: 'List the target community IDs' })
       .max(27, { error: 'List at most 27 community IDs' }),
     body: told('Message text', 4000),
-    protective_action: told('Protective action', 2000),
-    assistance: told('Assistance path', 1000),
-    assistance_source: told('Assistance verification source', 1000),
-    source_url: z.url({ protocol: /^https$/, error: 'The source reference must be an https:// address, or null' }).nullable(),
+    protective_action: told('What to do', 2000),
+    assistance: optionalText('Available assistance', 1000),
+    assistance_source: optionalText('Assistance verification source', 1000),
+    source_url: z
+      .url({ protocol: /^https$/, error: 'The source reference must be an https:// address, or null' })
+      .nullable()
+      .optional(),
     issued_at: instant('issue time (issued_at)'),
     expires_at: instant('expiry time (expires_at)'),
-    push_text: told('Equivalent push text', 1000),
-    sms_text: told('Equivalent SMS text', 1000),
+    push_text: told('Push text', 1000),
+    sms_text: told('SMS text', 1000),
   })
   .strict();
 export type ContentType = z.infer<typeof Content>;

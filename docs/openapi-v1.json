@@ -80160,9 +80160,15 @@
                         "maxLength": 200
                       },
                       "authority_source": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "level": {
                         "type": "string",
@@ -80199,14 +80205,26 @@
                         "maxLength": 2000
                       },
                       "assistance": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "assistance_source": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "source_url": {
                         "anyOf": [
@@ -80244,15 +80262,11 @@
                       "office_id",
                       "title",
                       "authority",
-                      "authority_source",
                       "level",
                       "audience",
                       "community_ids",
                       "body",
                       "protective_action",
-                      "assistance",
-                      "assistance_source",
-                      "source_url",
                       "issued_at",
                       "expires_at",
                       "push_text",
@@ -80315,9 +80329,15 @@
                               "maxLength": 200
                             },
                             "authority_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "level": {
                               "type": "string",
@@ -80354,14 +80374,26 @@
                               "maxLength": 2000
                             },
                             "assistance": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "source_url": {
                               "anyOf": [
@@ -80399,15 +80431,11 @@
                             "office_id",
                             "title",
                             "authority",
-                            "authority_source",
                             "level",
                             "audience",
                             "community_ids",
                             "body",
                             "protective_action",
-                            "assistance",
-                            "assistance_source",
-                            "source_url",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -81133,9 +81161,15 @@
                                 "maxLength": 200
                               },
                               "authority_source": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 1000
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               },
                               "level": {
                                 "type": "string",
@@ -81172,14 +81206,26 @@
                                 "maxLength": 2000
                               },
                               "assistance": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 1000
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               },
                               "assistance_source": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 1000
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 1000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               },
                               "source_url": {
                                 "anyOf": [
@@ -81217,15 +81263,11 @@
                               "office_id",
                               "title",
                               "authority",
-                              "authority_source",
                               "level",
                               "audience",
                               "community_ids",
                               "body",
                               "protective_action",
-                              "assistance",
-                              "assistance_source",
-                              "source_url",
                               "issued_at",
                               "expires_at",
                               "push_text",
@@ -81647,9 +81689,15 @@
                               "maxLength": 200
                             },
                             "authority_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "level": {
                               "type": "string",
@@ -81686,14 +81734,26 @@
                               "maxLength": 2000
                             },
                             "assistance": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "source_url": {
                               "anyOf": [
@@ -81731,15 +81791,11 @@
                             "office_id",
                             "title",
                             "authority",
-                            "authority_source",
                             "level",
                             "audience",
                             "community_ids",
                             "body",
                             "protective_action",
-                            "assistance",
-                            "assistance_source",
-                            "source_url",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -82394,9 +82450,15 @@
                         "maxLength": 200
                       },
                       "authority_source": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "level": {
                         "type": "string",
@@ -82433,14 +82495,26 @@
                         "maxLength": 2000
                       },
                       "assistance": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "assistance_source": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "source_url": {
                         "anyOf": [
@@ -82478,15 +82552,11 @@
                       "office_id",
                       "title",
                       "authority",
-                      "authority_source",
                       "level",
                       "audience",
                       "community_ids",
                       "body",
                       "protective_action",
-                      "assistance",
-                      "assistance_source",
-                      "source_url",
                       "issued_at",
                       "expires_at",
                       "push_text",
@@ -82568,9 +82638,15 @@
                               "maxLength": 200
                             },
                             "authority_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "level": {
                               "type": "string",
@@ -82607,14 +82683,26 @@
                               "maxLength": 2000
                             },
                             "assistance": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "source_url": {
                               "anyOf": [
@@ -82652,15 +82740,11 @@
                             "office_id",
                             "title",
                             "authority",
-                            "authority_source",
                             "level",
                             "audience",
                             "community_ids",
                             "body",
                             "protective_action",
-                            "assistance",
-                            "assistance_source",
-                            "source_url",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -83640,9 +83724,15 @@
                               "maxLength": 200
                             },
                             "authority_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "level": {
                               "type": "string",
@@ -83679,14 +83769,26 @@
                               "maxLength": 2000
                             },
                             "assistance": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "source_url": {
                               "anyOf": [
@@ -83724,15 +83826,11 @@
                             "office_id",
                             "title",
                             "authority",
-                            "authority_source",
                             "level",
                             "audience",
                             "community_ids",
                             "body",
                             "protective_action",
-                            "assistance",
-                            "assistance_source",
-                            "source_url",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -84473,9 +84571,15 @@
                               "maxLength": 200
                             },
                             "authority_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "level": {
                               "type": "string",
@@ -84512,14 +84616,26 @@
                               "maxLength": 2000
                             },
                             "assistance": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "source_url": {
                               "anyOf": [
@@ -84557,15 +84673,11 @@
                             "office_id",
                             "title",
                             "authority",
-                            "authority_source",
                             "level",
                             "audience",
                             "community_ids",
                             "body",
                             "protective_action",
-                            "assistance",
-                            "assistance_source",
-                            "source_url",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -85276,9 +85388,15 @@
                               "maxLength": 200
                             },
                             "authority_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "level": {
                               "type": "string",
@@ -85315,14 +85433,26 @@
                               "maxLength": 2000
                             },
                             "assistance": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "source_url": {
                               "anyOf": [
@@ -85360,15 +85490,11 @@
                             "office_id",
                             "title",
                             "authority",
-                            "authority_source",
                             "level",
                             "audience",
                             "community_ids",
                             "body",
                             "protective_action",
-                            "assistance",
-                            "assistance_source",
-                            "source_url",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -86079,9 +86205,15 @@
                               "maxLength": 200
                             },
                             "authority_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "level": {
                               "type": "string",
@@ -86118,14 +86250,26 @@
                               "maxLength": 2000
                             },
                             "assistance": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "source_url": {
                               "anyOf": [
@@ -86163,15 +86307,11 @@
                             "office_id",
                             "title",
                             "authority",
-                            "authority_source",
                             "level",
                             "audience",
                             "community_ids",
                             "body",
                             "protective_action",
-                            "assistance",
-                            "assistance_source",
-                            "source_url",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -86888,9 +87028,15 @@
                               "maxLength": 200
                             },
                             "authority_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "level": {
                               "type": "string",
@@ -86927,14 +87073,26 @@
                               "maxLength": 2000
                             },
                             "assistance": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "source_url": {
                               "anyOf": [
@@ -86972,15 +87130,11 @@
                             "office_id",
                             "title",
                             "authority",
-                            "authority_source",
                             "level",
                             "audience",
                             "community_ids",
                             "body",
                             "protective_action",
-                            "assistance",
-                            "assistance_source",
-                            "source_url",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -87703,9 +87857,15 @@
                               "maxLength": 200
                             },
                             "authority_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "level": {
                               "type": "string",
@@ -87742,14 +87902,26 @@
                               "maxLength": 2000
                             },
                             "assistance": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "source_url": {
                               "anyOf": [
@@ -87787,15 +87959,11 @@
                             "office_id",
                             "title",
                             "authority",
-                            "authority_source",
                             "level",
                             "audience",
                             "community_ids",
                             "body",
                             "protective_action",
-                            "assistance",
-                            "assistance_source",
-                            "source_url",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -88530,9 +88698,15 @@
                               "maxLength": 200
                             },
                             "authority_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "level": {
                               "type": "string",
@@ -88569,14 +88743,26 @@
                               "maxLength": 2000
                             },
                             "assistance": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "source_url": {
                               "anyOf": [
@@ -88614,15 +88800,11 @@
                             "office_id",
                             "title",
                             "authority",
-                            "authority_source",
                             "level",
                             "audience",
                             "community_ids",
                             "body",
                             "protective_action",
-                            "assistance",
-                            "assistance_source",
-                            "source_url",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -89360,9 +89542,15 @@
                                     "maxLength": 200
                                   },
                                   "authority_source": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 1000
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 1000
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   "level": {
                                     "type": "string",
@@ -89399,14 +89587,26 @@
                                     "maxLength": 2000
                                   },
                                   "assistance": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 1000
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 1000
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   "assistance_source": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 1000
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 1000
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   "source_url": {
                                     "anyOf": [
@@ -89444,15 +89644,11 @@
                                   "office_id",
                                   "title",
                                   "authority",
-                                  "authority_source",
                                   "level",
                                   "audience",
                                   "community_ids",
                                   "body",
                                   "protective_action",
-                                  "assistance",
-                                  "assistance_source",
-                                  "source_url",
                                   "issued_at",
                                   "expires_at",
                                   "push_text",
@@ -92112,9 +92308,15 @@
                         "maxLength": 200
                       },
                       "authority_source": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "level": {
                         "type": "string",
@@ -92151,14 +92353,26 @@
                         "maxLength": 2000
                       },
                       "assistance": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "assistance_source": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 1000
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "source_url": {
                         "anyOf": [
@@ -92196,15 +92410,11 @@
                       "office_id",
                       "title",
                       "authority",
-                      "authority_source",
                       "level",
                       "audience",
                       "community_ids",
                       "body",
                       "protective_action",
-                      "assistance",
-                      "assistance_source",
-                      "source_url",
                       "issued_at",
                       "expires_at",
                       "push_text",
@@ -92286,9 +92496,15 @@
                               "maxLength": 200
                             },
                             "authority_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "level": {
                               "type": "string",
@@ -92325,14 +92541,26 @@
                               "maxLength": 2000
                             },
                             "assistance": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance_source": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 1000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "source_url": {
                               "anyOf": [
@@ -92370,15 +92598,11 @@
                             "office_id",
                             "title",
                             "authority",
-                            "authority_source",
                             "level",
                             "audience",
                             "community_ids",
                             "body",
                             "protective_action",
-                            "assistance",
-                            "assistance_source",
-                            "source_url",
                             "issued_at",
                             "expires_at",
                             "push_text",

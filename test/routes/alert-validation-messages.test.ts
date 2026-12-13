@@ -15,13 +15,10 @@ import { caller, staff, type H } from '../request-helpers.ts';
 const LABELS: Record<string, string> = {
   title: 'Title',
   authority: 'Authority',
-  authority_source: 'Authority verification source',
   body: 'Message text',
-  protective_action: 'Protective action',
-  assistance: 'Assistance path',
-  assistance_source: 'Assistance verification source',
-  push_text: 'Equivalent push text',
-  sms_text: 'Equivalent SMS text',
+  protective_action: 'What to do',
+  push_text: 'Push text',
+  sms_text: 'SMS text',
 };
 
 describe('Final-QA L-2: S04 advisory validation names the field', () => {
@@ -126,9 +123,22 @@ describe('Final-QA L-2: S04 advisory validation names the field', () => {
     assert.equal(two.message, 'Authority is required (and 1 more problem)');
     assert.deepEqual(
       two.details.map((d) => d.message),
-      ['Authority is required', 'Equivalent SMS text is required'],
+      ['Authority is required', 'SMS text is required'],
     );
     assert.equal((await create({})).statusCode, 201);
+  });
+
+  it('owner, 13 Dec 2026: the staff-only sources and Available assistance may be left out, null or blank', async () => {
+    const { authority_source: _a, assistance_source: _b, source_url: _c, ...rest } = await content();
+    const left = await call('POST', '/staff/alert-advisories', desk, { client_uuid: randomUUID(), content: { ...rest, assistance: '  ' } });
+    assert.equal(left.statusCode, 201, left.body);
+    const saved = left.json().advisory.content;
+    assert.deepEqual([saved.authority_source, saved.assistance, saved.assistance_source, saved.source_url], [null, null, null, null]);
+    assert.equal((await create({ authority_source: null, assistance: null, assistance_source: null })).statusCode, 201);
+    assert.equal(
+      problem(await create({ assistance: 'x'.repeat(1001) })).details[0]!.message,
+      'Available assistance must be at most 1000 characters',
+    );
   });
 
   it('edit, review and decision reasons name their field', async () => {
