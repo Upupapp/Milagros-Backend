@@ -95,7 +95,7 @@ describe('resident case notices registry', () => {
   it('E2E 10 Dec 2026: Under Verification straight from Submitted does not say a response finished', () => {
     const body = (previous_phase: string) => CASE_NOTICES['command.closure_review']!.body({ ref: 'IR-2026-0001', previous_phase });
     assert.equal(body('received'), 'Staff reviewed your report and are closing it without sending a response team.');
-    assert.equal(body('responding'), 'The response is finished and is being verified before your report is closed.');
+    assert.equal(body('responding'), 'The response is finished. A second MDRRMO officer checks the proof before your report is closed.');
     assert.equal(
       CASE_NOTICES['command.closure_review']!.title({ ref: 'IR-2026-0001' }),
       'Incident report IR-2026-0001 · Under Verification',
@@ -106,7 +106,7 @@ describe('resident case notices registry', () => {
     const body = (p: Record<string, unknown>) => CASE_NOTICES['command.closure_review']!.body({ ref: 'IR-2026-0001', ...p });
     assert.equal(
       body({ previous_phase: 'responding', message: '  The road is clear again.  ' }),
-      'The response is finished and is being verified before your report is closed.\nThe road is clear again.',
+      'The response is finished. A second MDRRMO officer checks the proof before your report is closed.\nThe road is clear again.',
     );
     assert.equal(
       body({ previous_phase: 'received', message: 'Nothing to send a team for.' }),
@@ -114,7 +114,7 @@ describe('resident case notices registry', () => {
     );
     assert.equal(
       body({ previous_phase: 'responding', message: '   ' }),
-      'The response is finished and is being verified before your report is closed.',
+      'The response is finished. A second MDRRMO officer checks the proof before your report is closed.',
     );
     // 14 Dec 2026 (live Flow 2): every phase carries the staff message, Completed included (the closing message).
     assert.equal(
@@ -244,7 +244,7 @@ describe('resident case notices registry', () => {
         ['Incident report IR-2026-0001 · Processing', 'Responders are working on your report.'],
         [
           'Incident report IR-2026-0001 · Under Verification',
-          'The response is finished and is being verified before your report is closed.',
+          'The response is finished. A second MDRRMO officer checks the proof before your report is closed.',
         ],
         ['Incident report IR-2026-0001 · Completed', 'Your report is closed. Thank you for reporting.'],
       ],

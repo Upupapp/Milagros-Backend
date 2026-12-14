@@ -93,7 +93,7 @@ export const COMMAND_PHASE_STEP: Record<keyof typeof COMMAND_PHASE_LABEL, string
   validated: 'The MDRRMO has checked your report and is reviewing it.',
   dispatched: 'A response team has been assigned to your report.',
   responding: 'Responders are working on your report.',
-  closure_review: 'The response is finished and is being verified before your report is closed.',
+  closure_review: 'The response is finished. A second MDRRMO officer checks the proof before your report is closed.',
   closed: 'Your report is closed. Thank you for reporting.',
 };
 
