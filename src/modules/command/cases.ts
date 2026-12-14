@@ -239,8 +239,12 @@ const REVIEW_OUTCOME_LINE: Record<NonNullable<ReturnType<typeof reviewOutcome>>,
 };
 /** Whether responders were already recorded as arrived for the current dispatch (any update since the last one at Assigned). */
 function arrivedSinceDispatch(row: CommandCaseRow): boolean {
+  return sinceDispatch(row, 'arrived');
+}
+/** Whether a responder update of this kind was already recorded for the current dispatch. */
+function sinceDispatch(row: CommandCaseRow, kind: z.infer<typeof Response>['action']): boolean {
   const updates = row.public_updates;
-  return updates.slice(updates.findLastIndex((u) => u.phase === 'dispatched') + 1).some((u) => u.kind === 'arrived');
+  return updates.slice(updates.findLastIndex((u) => u.phase === 'dispatched') + 1).some((u) => u.kind === kind);
 }
 type Mutation =
   | z.infer<typeof Edit>
@@ -589,6 +593,31 @@ export async function mutate(
       },
       { actor_user_id: ctx.user.id, request_id: req.id },
     );
+  // Asked for 14 Dec 2026 after the live Flow 2 test ("when staff say help is on the way, the resident should be told"):
+  // the resident is told when responders are en route, once per dispatch, in the app's own words for it ("Responders are
+  // on the way."), in place of the Processing notice when it is also the first response, as for an arrival.
+  else if (
+    saved.owner_user_id &&
+    action === 'response' &&
+    (body as z.infer<typeof Response>).action === 'en_route' &&
+    !sinceDispatch(row, 'en_route')
+  )
+    await req.server.deps.events.emit(
+      tx,
+      {
+        type: 'command.responders_en_route',
+        entity: 'incident',
+        entity_id: saved.id,
+        payload: {
+          user_id: saved.owner_user_id,
+          ref: saved.ref,
+          phase: saved.phase,
+          previous_phase: row.phase,
+          ...(typed ? { message: typed } : {}),
+        },
+      },
+      { actor_user_id: ctx.user.id, request_id: req.id },
+    );
   // Resident case update (P1-MDR-01): only a real phase change on a resident-owned report; the command notices are on by owner ruling of 18 Nov 2026 (case-notice-rulings.ts).
   else if (saved.owner_user_id && !outcome && saved.phase !== row.phase)
     await req.server.deps.events.emit(
@@ -607,6 +636,20 @@ export async function mutate(
           // The standing not-actionable or duplicate finding, so the Completed notice says why no team came (11 Dec 2026).
           ...(reviewOutcome(saved) ? { outcome: reviewOutcome(saved) } : {}),
         },
+      },
+      { actor_user_id: ctx.user.id, request_id: req.id },
+    );
+  // Asked for 14 Dec 2026 after the live Flow 2 test: a message staff wrote for the resident reaches them even when no
+  // notice above went out (a later response update: en route, helping, ...; a re-recorded review). An update without a
+  // message still sends nothing (11 Dec 2026: no noise), and neither do the same words as the update before it.
+  else if (saved.owner_user_id && action !== 'link' && typed && typed !== row.public_updates.at(-1)?.message?.trim())
+    await req.server.deps.events.emit(
+      tx,
+      {
+        type: 'command.update_posted',
+        entity: 'incident',
+        entity_id: saved.id,
+        payload: { user_id: saved.owner_user_id, ref: saved.ref, phase: saved.phase, action, message: typed },
       },
       { actor_user_id: ctx.user.id, request_id: req.id },
     );

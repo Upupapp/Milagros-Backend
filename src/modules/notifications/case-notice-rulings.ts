@@ -74,6 +74,20 @@ export const CASE_NOTICE_RULINGS: readonly CaseNoticeRuling[] = [
       'already has it from that ruling, which turns on every command notice.',
     enables: ['command.responders_arrived'],
   },
+  {
+    id: 'command_staff_message_notice',
+    decided: '2026-12-14',
+    decision:
+      'Asked for on 14 Dec 2026 by the team after the live Flow 2 test (the closing message to the resident never reached ' +
+      'their notifications): the message staff write for the resident on an SOS or incident report reaches the resident. ' +
+      'Every status notice carries it, and a message on a change that sends no other notice (a later response update such ' +
+      'as helping) is its own notification (command.update_posted, "Staff posted an update on your report."). Responders ' +
+      'en route ("help is on the way") is a notification of its own, once per dispatch, message or not ' +
+      '(command.responders_en_route, "Responders are on the way."). ' +
+      'An update without a message still sends nothing (11 Dec 2026: no noise). A separate ruling, so an environment where ' +
+      'the earlier rulings already ran gets it once.',
+    enables: ['command.responders_en_route', 'command.update_posted'],
+  },
 ];
 
 export const caseNoticeRulingSetting = (r: Pick<CaseNoticeRuling, 'id'>) => `case_notice_ruling_${r.id}`;
