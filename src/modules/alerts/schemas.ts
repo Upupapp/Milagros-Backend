@@ -117,7 +117,8 @@ const Approval = z.object({
   content_revision: z.number().int(),
   audience_fingerprint: z.string(),
   checks: Checks,
-  source: required(1000),
+  // Owner (14 Dec 2026): the evidence source is optional; null when the reviewer gave none.
+  source: z.string().nullable(),
   ...actor,
 });
 /**
@@ -155,9 +156,18 @@ export const AlertData = z.object({
 export const Alert = AlertData.extend(row);
 export type AlertDataType = z.infer<typeof AlertData>;
 export const Create = z.object({ client_uuid: z.uuid(), content: Content }).strict();
-export const Edit = Key.extend({ content: Content, reason: told('Correction reason', 1000) }).strict();
-export const Review = Key.extend({ checks: Checks, source: told('Review/approval evidence source', 1000) }).strict();
-export const Decision = Key.extend({ reason: told('Publication/withdrawal/supersession reason', 1000) }).strict();
+/**
+ * Owner (14 Dec 2026): a draft nobody has reviewed yet can be edited without a correction reason; once a review or
+ * approval is recorded, an edit that changes the content needs one (VALIDATION_FAILED at /reason otherwise, from mutate).
+ */
+export const Edit = Key.extend({ content: Content, reason: optionalText('Correction reason', 1000) }).strict();
+/** Adopting a legacy advisory still says why. */
+export const Adopt = Key.extend({ content: Content, reason: told('Correction reason', 1000) }).strict();
+/** Owner (14 Dec 2026): review and approval are one tick in the portal; the evidence source may be left out. */
+export const Review = Key.extend({ checks: Checks, source: optionalText('Review/approval evidence source', 1000) }).strict();
+/** Owner (14 Dec 2026): publishing needs no reason; withdrawing and replacing still do (Decision). */
+export const Publish = Key.extend({ reason: optionalText('Publication reason', 1000) }).strict();
+export const Decision = Key.extend({ reason: told('Withdrawal/supersession reason', 1000) }).strict();
 export const Supersede = Decision.extend({ replacement_id: z.uuid() }).strict();
 export const OutreachData = z.object({
   advisory_id: z.uuid(),

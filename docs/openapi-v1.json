@@ -80511,9 +80511,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -80584,9 +80585,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -81348,9 +81350,10 @@
                                     "additionalProperties": false
                                   },
                                   "source": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 1000
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
                                   },
                                   "actor_user_id": {
                                     "type": "string"
@@ -81421,9 +81424,10 @@
                                     "additionalProperties": false
                                   },
                                   "source": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 1000
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
                                   },
                                   "actor_user_id": {
                                     "type": "string"
@@ -81881,9 +81885,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -81954,9 +81959,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -82589,16 +82595,21 @@
                     "additionalProperties": false
                   },
                   "reason": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1000
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "client_uuid",
                   "expected_version",
-                  "content",
-                  "reason"
+                  "content"
                 ],
                 "additionalProperties": false
               }
@@ -82840,9 +82851,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -82913,9 +82925,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -83680,16 +83693,21 @@
                     "additionalProperties": false
                   },
                   "source": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1000
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "client_uuid",
                   "expected_version",
-                  "checks",
-                  "source"
+                  "checks"
                 ],
                 "additionalProperties": false
               }
@@ -83931,9 +83949,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -84004,9 +84023,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -84532,16 +84552,21 @@
                     "additionalProperties": false
                   },
                   "source": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1000
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "client_uuid",
                   "expected_version",
-                  "checks",
-                  "source"
+                  "checks"
                 ],
                 "additionalProperties": false
               }
@@ -84783,9 +84808,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -84856,9 +84882,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -85355,15 +85382,20 @@
                     "maximum": 9007199254740991
                   },
                   "reason": {
-                    "type": "string",
-                    "minLength": 1,
-                    "maxLength": 1000
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 1000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
                 },
                 "required": [
                   "client_uuid",
-                  "expected_version",
-                  "reason"
+                  "expected_version"
                 ],
                 "additionalProperties": false
               }
@@ -85605,9 +85637,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -85678,9 +85711,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -86427,9 +86461,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -86500,9 +86535,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -87255,9 +87291,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -87328,9 +87365,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -88089,9 +88127,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -88162,9 +88201,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -88935,9 +88975,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -89008,9 +89049,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -89784,9 +89826,10 @@
                                         "additionalProperties": false
                                       },
                                       "source": {
-                                        "type": "string",
-                                        "minLength": 1,
-                                        "maxLength": 1000
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
                                       },
                                       "actor_user_id": {
                                         "type": "string"
@@ -89857,9 +89900,10 @@
                                         "additionalProperties": false
                                       },
                                       "source": {
-                                        "type": "string",
-                                        "minLength": 1,
-                                        "maxLength": 1000
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
                                       },
                                       "actor_user_id": {
                                         "type": "string"
@@ -92748,9 +92792,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"
@@ -92821,9 +92866,10 @@
                                   "additionalProperties": false
                                 },
                                 "source": {
-                                  "type": "string",
-                                  "minLength": 1,
-                                  "maxLength": 1000
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 },
                                 "actor_user_id": {
                                   "type": "string"

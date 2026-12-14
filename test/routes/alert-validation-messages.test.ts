@@ -156,24 +156,35 @@ describe('Final-QA L-2: S04 advisory validation names the field', () => {
     );
   });
 
-  it('edit, review and decision reasons name their field', async () => {
+  it('owner, 14 Dec 2026: only a reviewed draft needs a correction reason; review source and publication reason are optional', async () => {
     const f = await alertFixture(app, sa);
-    const a = f.bundle.advisory;
+    let a = f.bundle.advisory;
     const key = () => ({ client_uuid: randomUUID(), expected_version: a.version });
-    const edit = problem(await call('PATCH', `/staff/alert-advisories/${a.id}`, desk, { ...key(), content: a.content, reason: ' ' }));
+    const changed = () => ({ ...a.content, body: a.content.body + ' (corrected)' });
+    // Nobody has reviewed it yet: an edit needs no reason.
+    const draft = await call('PATCH', `/staff/alert-advisories/${a.id}`, desk, { ...key(), content: changed() });
+    assert.equal(draft.statusCode, 200, draft.body);
+    a = draft.json().advisory;
+    // One tick in the portal: the review may come without an evidence source, and stores none.
+    const review = await call('POST', `/staff/alert-advisories/${a.id}/review`, sa, {
+      ...key(),
+      checks: { audience: true, action: true, equivalence: true },
+      source: '',
+    });
+    assert.equal(review.statusCode, 200, review.body);
+    a = review.json().advisory;
+    assert.equal(a.review!.source, null);
+    // Reviewed: changing the content now needs a correction reason, named by its field.
+    const edit = problem(await call('PATCH', `/staff/alert-advisories/${a.id}`, desk, { ...key(), content: changed(), reason: ' ' }));
     assert.deepEqual(
       [edit.message, edit.details[0]!.path, edit.details[0]!.message],
       ['Correction reason is required', '/reason', 'Correction reason is required'],
     );
-    const review = problem(
-      await call('POST', `/staff/alert-advisories/${a.id}/review`, sa, {
-        ...key(),
-        checks: { audience: true, action: true, equivalence: true },
-        source: '',
-      }),
-    );
-    assert.equal(review.details[0]!.message, 'Review/approval evidence source is required');
-    const publish = problem(await call('POST', `/staff/alert-advisories/${a.id}/publish`, sa, { ...key(), reason: '' }));
-    assert.equal(publish.details[0]!.message, 'Publication/withdrawal/supersession reason is required');
+    // Publishing takes no reason (it is refused here only because the advisory is not approved yet).
+    const publish = await call('POST', `/staff/alert-advisories/${a.id}/publish`, sa, { ...key() });
+    assert.notEqual(publish.json().code, 'VALIDATION_FAILED', publish.body);
+    // Withdrawing still says why.
+    const withdraw = problem(await call('POST', `/staff/alert-advisories/${a.id}/withdraw`, sa, { ...key(), reason: '' }));
+    assert.equal(withdraw.details[0]!.message, 'Withdrawal/supersession reason is required');
   });
 });

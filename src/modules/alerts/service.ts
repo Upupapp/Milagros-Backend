@@ -14,7 +14,7 @@ import { hash } from '../damage/service.ts';
 import { access, actor, communityScope, officeAllowed, scoped, snapshotScope } from './access.ts';
 import { applicable, audience, currentMembership, normalizedContent, recordPublication, validateProvenance } from './audience.ts';
 import { noticePublished, queueRetireNotices } from './push.ts';
-import type { ContentType, Create, Edit, Review, Decision, Supersede, OutreachInput, FollowupInput } from './schemas.ts';
+import type { ContentType, Create, Edit, Adopt, Review, Publish, Decision, Supersede, OutreachInput, FollowupInput } from './schemas.ts';
 import { assertWithin, findWithin } from '../../lib/row-limits.ts';
 
 const now = (req: FastifyRequest) => req.server.deps.clock.now().toISOString();
@@ -215,7 +215,7 @@ export async function create(req: FastifyRequest, tx: RepositoryFactory, body: z
   await remember(req, tx, ctx, body.client_uuid, prior.digest, 'advisory', row);
   return bundle(req, tx, row);
 }
-export async function adopt(req: FastifyRequest, tx: RepositoryFactory, id: string, body: z.infer<typeof Edit>) {
+export async function adopt(req: FastifyRequest, tx: RepositoryFactory, id: string, body: z.infer<typeof Adopt>) {
   const content = normalizedContent(body.content);
   const ctx = await contentReferences(req, tx, content);
   assertCan(ctx.person, 'sakuna', 'Advisories & alerts', 'Publish');
@@ -339,6 +339,7 @@ export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: Al
 type Mutation =
   | z.infer<typeof Edit>
   | z.infer<typeof Review>
+  | z.infer<typeof Publish>
   | z.infer<typeof Decision>
   | z.infer<typeof Supersede>
   | z.infer<typeof OutreachInput>
@@ -366,7 +367,8 @@ export async function mutate(
   assertVersion('alert_advisory', a, body.expected_version);
   const at = now(req);
   let next = structuredClone(a);
-  let reason = 'source' in body ? body.source : 'reason' in body ? body.reason : action;
+  // Owner (14 Dec 2026): a review, approval, publication or unreviewed-draft edit may come without a source or reason.
+  let reason = ('source' in body ? body.source : 'reason' in body ? body.reason : action) || '';
   if (action === 'edit') {
     if (a.published_at !== null || ['Published', 'Withdrawn', 'Superseded'].includes(a.state))
       throw new AppError(409, 'ADVISORY_CONTENT_LOCKED', 'Ever-published/withdrawn/superseded content is immutable; create a replacement');
@@ -375,6 +377,10 @@ export async function mutate(
     await contentReferences(req, tx, content);
     if (content.office_id !== a.office_id) throw new AppError(400, 'ADVISORY_OFFICE_IMMUTABLE', 'Issuing office cannot change');
     if (!isDeepStrictEqual(content, a.content)) {
+      if ((a.review || a.approval) && !b.reason)
+        throw new AppError(400, 'VALIDATION_FAILED', 'Correction reason is required', [
+          { path: '/reason', message: 'Correction reason is required' },
+        ]);
       next = { ...next, content, content_revision: a.content_revision + 1, state: 'Draft', review: null, approval: null };
     }
   } else if (action === 'review' || action === 'approve') {
@@ -401,7 +407,7 @@ export async function mutate(
       content_revision: a.content_revision,
       audience_fingerprint: scope.dto.fingerprint,
       checks: b.checks,
-      source: b.source,
+      source: b.source || null,
       ...actor(ctx, at),
     };
     if (action === 'review') {

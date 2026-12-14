@@ -2,6 +2,22 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: one-screen advisory review (owner, 14 Dec 2026)
+
+OpenAPI refrozen. Three request fields are no longer required, and one rule moves from the schema into the service;
+nothing removed or renamed, no request field made required, no path, operationId or enum changes.
+
+- **Review and approval** (`POST /staff/alert-advisories/{id}/review` and `/approve`): `source` (the evidence source)
+  may be left out or sent blank. The portal now asks one confirmation for review and approval and sends the three
+  `checks` as before. A review or approval without a source stores `source: null` in `review` / `approval`.
+- **Publish** (`POST /staff/alert-advisories/{id}/publish`): `reason` may be left out or sent blank; the history entry
+  then has an empty reason. Withdraw and supersede still require `reason`, now worded "Withdrawal/supersession reason
+  is required".
+- **Edit** (`PATCH /staff/alert-advisories/{id}`): `reason` may be left out while the draft has no review or approval.
+  Once one is recorded, an edit that changes the content without a reason is refused with `400 VALIDATION_FAILED`,
+  `details[0].path` `/reason`, "Correction reason is required", as before. Adopting a legacy advisory
+  (`POST /staff/alert-legacy-advisories/{id}/adopt`) still requires `reason`.
+
 ## Unreleased: What to do is optional (owner, 14 Dec 2026)
 
 OpenAPI refrozen. One advisory content field is no longer required; nothing removed or renamed, no request field made
