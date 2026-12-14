@@ -80199,9 +80199,15 @@
                         "maxLength": 4000
                       },
                       "protective_action": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2000
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "assistance": {
                         "anyOf": [
@@ -80265,7 +80271,6 @@
                       "audience",
                       "community_ids",
                       "body",
-                      "protective_action",
                       "issued_at",
                       "expires_at",
                       "push_text",
@@ -80368,9 +80373,15 @@
                               "maxLength": 4000
                             },
                             "protective_action": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance": {
                               "anyOf": [
@@ -80434,7 +80445,6 @@
                             "audience",
                             "community_ids",
                             "body",
-                            "protective_action",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -81200,9 +81210,15 @@
                                 "maxLength": 4000
                               },
                               "protective_action": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 2000
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "maxLength": 2000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               },
                               "assistance": {
                                 "anyOf": [
@@ -81266,7 +81282,6 @@
                               "audience",
                               "community_ids",
                               "body",
-                              "protective_action",
                               "issued_at",
                               "expires_at",
                               "push_text",
@@ -81728,9 +81743,15 @@
                               "maxLength": 4000
                             },
                             "protective_action": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance": {
                               "anyOf": [
@@ -81794,7 +81815,6 @@
                             "audience",
                             "community_ids",
                             "body",
-                            "protective_action",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -82489,9 +82509,15 @@
                         "maxLength": 4000
                       },
                       "protective_action": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2000
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "assistance": {
                         "anyOf": [
@@ -82555,7 +82581,6 @@
                       "audience",
                       "community_ids",
                       "body",
-                      "protective_action",
                       "issued_at",
                       "expires_at",
                       "push_text",
@@ -82677,9 +82702,15 @@
                               "maxLength": 4000
                             },
                             "protective_action": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance": {
                               "anyOf": [
@@ -82743,7 +82774,6 @@
                             "audience",
                             "community_ids",
                             "body",
-                            "protective_action",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -83763,9 +83793,15 @@
                               "maxLength": 4000
                             },
                             "protective_action": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance": {
                               "anyOf": [
@@ -83829,7 +83865,6 @@
                             "audience",
                             "community_ids",
                             "body",
-                            "protective_action",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -84610,9 +84645,15 @@
                               "maxLength": 4000
                             },
                             "protective_action": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance": {
                               "anyOf": [
@@ -84676,7 +84717,6 @@
                             "audience",
                             "community_ids",
                             "body",
-                            "protective_action",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -85427,9 +85467,15 @@
                               "maxLength": 4000
                             },
                             "protective_action": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance": {
                               "anyOf": [
@@ -85493,7 +85539,6 @@
                             "audience",
                             "community_ids",
                             "body",
-                            "protective_action",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -86244,9 +86289,15 @@
                               "maxLength": 4000
                             },
                             "protective_action": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance": {
                               "anyOf": [
@@ -86310,7 +86361,6 @@
                             "audience",
                             "community_ids",
                             "body",
-                            "protective_action",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -87067,9 +87117,15 @@
                               "maxLength": 4000
                             },
                             "protective_action": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance": {
                               "anyOf": [
@@ -87133,7 +87189,6 @@
                             "audience",
                             "community_ids",
                             "body",
-                            "protective_action",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -87896,9 +87951,15 @@
                               "maxLength": 4000
                             },
                             "protective_action": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance": {
                               "anyOf": [
@@ -87962,7 +88023,6 @@
                             "audience",
                             "community_ids",
                             "body",
-                            "protective_action",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -88737,9 +88797,15 @@
                               "maxLength": 4000
                             },
                             "protective_action": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance": {
                               "anyOf": [
@@ -88803,7 +88869,6 @@
                             "audience",
                             "community_ids",
                             "body",
-                            "protective_action",
                             "issued_at",
                             "expires_at",
                             "push_text",
@@ -89581,9 +89646,15 @@
                                     "maxLength": 4000
                                   },
                                   "protective_action": {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 2000
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "maxLength": 2000
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
                                   },
                                   "assistance": {
                                     "anyOf": [
@@ -89647,7 +89718,6 @@
                                   "audience",
                                   "community_ids",
                                   "body",
-                                  "protective_action",
                                   "issued_at",
                                   "expires_at",
                                   "push_text",
@@ -92347,9 +92417,15 @@
                         "maxLength": 4000
                       },
                       "protective_action": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 2000
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "maxLength": 2000
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       },
                       "assistance": {
                         "anyOf": [
@@ -92413,7 +92489,6 @@
                       "audience",
                       "community_ids",
                       "body",
-                      "protective_action",
                       "issued_at",
                       "expires_at",
                       "push_text",
@@ -92535,9 +92610,15 @@
                               "maxLength": 4000
                             },
                             "protective_action": {
-                              "type": "string",
-                              "minLength": 1,
-                              "maxLength": 2000
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "maxLength": 2000
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             },
                             "assistance": {
                               "anyOf": [
@@ -92601,7 +92682,6 @@
                             "audience",
                             "community_ids",
                             "body",
-                            "protective_action",
                             "issued_at",
                             "expires_at",
                             "push_text",

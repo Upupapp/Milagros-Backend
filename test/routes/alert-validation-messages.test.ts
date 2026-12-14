@@ -16,7 +16,6 @@ const LABELS: Record<string, string> = {
   title: 'Title',
   authority: 'Authority',
   body: 'Message text',
-  protective_action: 'What to do',
   push_text: 'Push text',
   sms_text: 'SMS text',
 };
@@ -138,6 +137,22 @@ describe('Final-QA L-2: S04 advisory validation names the field', () => {
     assert.equal(
       problem(await create({ assistance: 'x'.repeat(1001) })).details[0]!.message,
       'Available assistance must be at most 1000 characters',
+    );
+  });
+
+  it('owner, 14 Dec 2026: What to do may be left out, null or blank, like Available assistance', async () => {
+    const { protective_action: _p, ...rest } = await content();
+    const left = await call('POST', '/staff/alert-advisories', desk, { client_uuid: randomUUID(), content: rest });
+    assert.equal(left.statusCode, 201, left.body);
+    assert.equal(left.json().advisory.content.protective_action, null);
+    for (const blank of [null, '   ']) {
+      const r = await create({ protective_action: blank });
+      assert.equal(r.statusCode, 201, r.body);
+      assert.equal(r.json().advisory.content.protective_action, null);
+    }
+    assert.equal(
+      problem(await create({ protective_action: 'x'.repeat(2001) })).details[0]!.message,
+      'What to do must be at most 2000 characters',
     );
   });
 

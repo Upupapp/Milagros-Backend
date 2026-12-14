@@ -92,7 +92,7 @@ describe('BE-S04 canonical advisories and targeting', () => {
     const f = await alertFixture(app, sa, 'Published');
     const id = f.bundle.advisory.id;
     const note = (await app.deps.store.repo(C.notifications).findOne({ user_id: f.account.user_id!, kind: 'alert.published' }))!;
-    assert.ok(!note.body.includes(f.content.protective_action));
+    assert.ok(!note.body.includes(f.content.protective_action!));
     clock.advance(86400001);
     f.citizen = bearer(await signIn(app, PERLITA));
     sa = bearer(await signIn(app, 'sa@milagros-admin.test'));

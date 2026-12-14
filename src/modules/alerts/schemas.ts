@@ -96,7 +96,8 @@ export const Content = z
       .array(z.uuid({ error: 'Each target community must be a community ID' }), { error: 'List the target community IDs' })
       .max(27, { error: 'List at most 27 community IDs' }),
     body: told('Message text', 4000),
-    protective_action: told('What to do', 2000),
+    // Owner (14 Dec 2026): optional, like Available assistance; the message may already say what to do.
+    protective_action: optionalText('What to do', 2000),
     assistance: optionalText('Available assistance', 1000),
     assistance_source: optionalText('Assistance verification source', 1000),
     source_url: z

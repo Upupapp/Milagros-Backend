@@ -20,6 +20,7 @@ export const normalizedContent = (c: ContentType): ContentType => ({
   ...c,
   // Owner (13 Dec 2026): left out or blank is stored as null, so a draft's content has one shape.
   authority_source: c.authority_source || null,
+  protective_action: c.protective_action || null,
   assistance: c.assistance || null,
   assistance_source: c.assistance_source || null,
   source_url: c.source_url || null,

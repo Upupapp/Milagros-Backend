@@ -646,7 +646,7 @@ export async function publicDto(req: FastifyRequest, tx: RepositoryFactory, a: A
     authority: hidden ? null : c.authority,
     authority_source: hidden ? null : (c.authority_source ?? null),
     body: hidden ? null : c.body,
-    protective_action: state === 'current' ? c.protective_action : null,
+    protective_action: state === 'current' ? (c.protective_action ?? null) : null,
     assistance: state === 'current' ? (c.assistance ?? null) : null,
     assistance_source: state === 'current' ? (c.assistance_source ?? null) : null,
     source_url: hidden ? null : (c.source_url ?? null),

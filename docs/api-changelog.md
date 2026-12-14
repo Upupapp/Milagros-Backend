@@ -2,6 +2,17 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: What to do is optional (owner, 14 Dec 2026)
+
+OpenAPI refrozen. One advisory content field is no longer required; nothing removed or renamed, no request field made
+required, no path, operationId or enum changes.
+
+- **Advisory content:** `protective_action` (the app's "What to do" panel) may be left out, sent as null or sent blank,
+  like `assistance`, because the message often already says what to do. It is stored as null when left out or blank,
+  and the resident's copy (`Public`) returns null for it, which the app already handles by leaving the panel out. As
+  before, a filled-in `protective_action` is withheld from residents once the advisory is no longer current. The review
+  and approval `checks.action` confirmation is unchanged.
+
 ## Unreleased: a shorter advisory form (owner, 13 Dec 2026)
 
 OpenAPI refrozen. Four advisory content fields and the hand-off confirmation note are no longer required; nothing
