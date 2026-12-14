@@ -353,7 +353,7 @@ describe('resident case notices cannot drift from what the services emit', () =>
     const enRoute = own(CASE_EVENTS.commandEnRoute, { phase: 'responding', previous_phase: 'dispatched' })!;
     assert.equal(enRoute.key, 'command.responders_en_route');
     assert.deepEqual(
-      [enRoute.notice.title, enRoute.notice.body, enRoute.notice.data['kind'], enRoute.notice.deep_link],
+      [enRoute.notice.title, enRoute.notice.body, enRoute.notice.data?.['kind'], enRoute.notice.deep_link],
       ['Incident report IR-2026-0004 · Processing', 'Responders are on the way.', 'en_route', 'milagros://command-reports/case-1'],
     );
     assert.equal(
@@ -363,7 +363,7 @@ describe('resident case notices cannot drift from what the services emit', () =>
     const update = own(CASE_EVENTS.commandUpdate, { phase: 'responding', action: 'response', message: ' The road is clear. ' })!;
     assert.equal(update.key, 'command.update_posted');
     assert.deepEqual(
-      [update.notice.title, update.notice.body, update.notice.data['kind']],
+      [update.notice.title, update.notice.body, update.notice.data?.['kind']],
       ['Incident report IR-2026-0004 · Processing', 'Staff posted an update on your report.\nThe road is clear.', 'update'],
     );
   });
