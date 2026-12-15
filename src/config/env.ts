@@ -346,6 +346,25 @@ export const ConfigSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((v) => v === 'true'),
+    /**
+     * Sign-up contact check (Kim, 15 Dec 2026). `required`: POST /citizen/register needs a `contact_token` from
+     * POST /citizen/register/email-code/verify or /citizen/register/phone-proof that matches the email or mobile being
+     * registered. `off` (default): a token is checked only when one is sent.
+     */
+    SIGNUP_CONTACT_VERIFICATION: z.enum(['off', 'required']).default('off'),
+    /**
+     * How sign-up email codes are sent. `none` (default): POST /citizen/register/email-code answers 501.
+     * `firebase-trigger-email`: one Firestore document per email in MAIL_FIRESTORE_COLLECTION, which the Firebase
+     * "Trigger Email from Firestore" extension sends (needs FIREBASE_PROJECT_ID). `log`: nothing is sent and the code is
+     * returned as `dev_code` (local and test only; refused with NODE_ENV=production).
+     */
+    MAIL_PROVIDER: z.enum(['none', 'log', 'firebase-trigger-email']).default('none'),
+    /** `firebase-trigger-email`: the collection chosen when the extension was installed. */
+    MAIL_FIRESTORE_COLLECTION: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z0-9_-]{1,100}$/, 'MAIL_FIRESTORE_COLLECTION must be a top-level Firestore collection, e.g. milagros_mail')
+      .default('milagros_mail'),
     FIREBASE_PROJECT_ID: z
       .string()
       .regex(/^[a-z][a-z0-9-]+$/)
@@ -644,6 +663,18 @@ export const ConfigSchema = z
       });
     if (c.NOTIFY === 'fcm' && !c.FIREBASE_PROJECT_ID)
       ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'NOTIFY=fcm needs the Firebase project id' });
+    if (c.MAIL_PROVIDER === 'firebase-trigger-email' && !c.FIREBASE_PROJECT_ID)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FIREBASE_PROJECT_ID'],
+        message: 'MAIL_PROVIDER=firebase-trigger-email needs FIREBASE_PROJECT_ID (the project where the extension is installed)',
+      });
+    if (c.MAIL_PROVIDER === 'log' && c.NODE_ENV === 'production')
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MAIL_PROVIDER'],
+        message: 'MAIL_PROVIDER=log returns codes to the caller; not allowed in production',
+      });
     if (c.ID_SIGNING_KEY && !isEd25519PrivateKeyBase64(c.ID_SIGNING_KEY)) {
       ctx.addIssue({
         code: 'custom',

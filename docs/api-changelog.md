@@ -2,6 +2,19 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: sign-up codes for email or mobile (Kim, 15 Dec 2026)
+
+OpenAPI refrozen. Three operations and one optional request field added; nothing removed or renamed, no request field
+made required. See [signup-codes.md](signup-codes.md).
+
+- `POST /citizen/register/email-code` (`sendSignupEmailCode`) emails a 6-digit code (5 minutes; one per address per
+  60 seconds). `POST /citizen/register/email-code/verify` (`verifySignupEmailCode`) checks it (5 tries, single use).
+- `POST /citizen/register/phone-proof` (`exchangeSignupPhoneProof`) takes the Firebase phone sign-in token the app got
+  on the device for the mobile number being registered.
+- Both answer with a `contact_token` (one hour). `POST /citizen/register` accepts it as `contact_token` and, when the
+  server sets `SIGNUP_CONTACT_VERIFICATION=required`, refuses sign-up without one (`400 CONTACT_NOT_VERIFIED`,
+  `CONTACT_MISMATCH`, `CONTACT_EXPIRED`). Default `off`: sign-up works as before.
+
 ## Unreleased: one-screen advisory review (owner, 14 Dec 2026)
 
 OpenAPI refrozen. Three request fields are no longer required, and one rule moves from the schema into the service;

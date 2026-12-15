@@ -98,8 +98,45 @@ export const RegisterBody = z
         `Rule from 26 Nov 2026 (owner). ${PASSWORD_RULE} Sign-in does not check it, so older accounts still sign in.`,
     }),
     terms_accepted: z.literal(true),
+    contact_token: z
+      .string()
+      .min(1)
+      .max(4096)
+      .optional()
+      .meta({
+        description:
+          'Sign-up contact check (15 Dec 2026): the pass from POST /citizen/register/email-code/verify or /citizen/register/phone-proof ' +
+          'for this email or mobile. Required when the server sets SIGNUP_CONTACT_VERIFICATION=required. Not part of the registration details.',
+      }),
   })
   .meta({ id: 'RegisterRequest' });
+
+export const EmailCodeBody = z.object({ email: z.email().max(254) }).meta({ id: 'SignupEmailCodeRequest' });
+export const EmailCodeResponse = z
+  .object({
+    challenge_id: z.string().meta({ description: 'Send it back with the code to /citizen/register/email-code/verify' }),
+    sent_to: z.string().meta({ example: 'ma•••@gmail.com' }),
+    expires_at: z.string(),
+    resend_after_s: z.number().int(),
+    dev_code: z.string().nullable().meta({ description: 'Only with MAIL_PROVIDER=log (local/test): the code, as nothing is sent' }),
+  })
+  .meta({ id: 'SignupEmailCodeResponse' });
+export const EmailCodeVerifyBody = z
+  .object({ challenge_id: z.string().min(1).max(4096), code: z.string().trim().min(1).max(12) })
+  .meta({ id: 'SignupEmailCodeVerifyRequest' });
+export const PhoneProofBody = z
+  .object({
+    phone_token: z.string().min(1).max(8192).meta({ description: 'Firebase phone sign-in ID token (mock auth: a code sign-in token)' }),
+    mobile: z.string().trim().min(10).max(20).meta({ example: '0917 123 4567' }),
+  })
+  .meta({ id: 'SignupPhoneProofRequest' });
+export const ContactTokenResponse = z
+  .object({
+    contact_token: z.string().meta({ description: 'Send as `contact_token` with POST /citizen/register' }),
+    channel: z.enum(['email', 'phone']),
+    expires_at: z.string(),
+  })
+  .meta({ id: 'SignupContactToken' });
 
 export const RegisterResponse = z
   .object({

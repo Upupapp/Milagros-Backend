@@ -34,6 +34,8 @@ import type { AlertTransport } from './ports/alerts.ts';
 import { UnavailableAlertTransport } from './adapters/alerts/unavailable.ts';
 import { SemaphoreSmsTransport } from './adapters/alerts/semaphore.ts';
 import { createFirebaseTwilioTransport } from './adapters/alerts/firebase-twilio.ts';
+import type { MailSender } from './ports/mail.ts';
+import { createFirebaseTriggerEmail, LogMail, UnavailableMail } from './adapters/mail/index.ts';
 import { type EvacuationAuthority } from './ports/evacuation-authority.ts';
 import { NormalRecordedScope } from './modules/normal-arrival/authority.ts';
 import { UnavailableReliefAuthority, type ReliefAuthority } from './ports/relief.ts';
@@ -44,6 +46,8 @@ export interface Deps {
   reliefAuthority: ReliefAuthority;
   evacuationAuthority: EvacuationAuthority;
   alertTransport: AlertTransport;
+  /** Sign-up email codes (MAIL_PROVIDER). */
+  mail: MailSender;
   media: MediaInspector;
   clock: Clock;
   ids: IdGen;
@@ -82,6 +86,7 @@ export type DepOverrides = Partial<
     | 'idSigner'
     | 'media'
     | 'alertTransport'
+    | 'mail'
     | 'evacuationAuthority'
     | 'reliefAuthority'
   >
@@ -167,6 +172,7 @@ export function createDeps(
       reliefAuthority: overrides.reliefAuthority ?? new UnavailableReliefAuthority(),
       evacuationAuthority: overrides.evacuationAuthority ?? new NormalRecordedScope(),
       alertTransport: overrides.alertTransport ?? createAlertTransport(config),
+      mail: overrides.mail ?? createMail(config),
       media: overrides.media ?? new LocalFfmpegInspector(),
       clock,
       ids,
@@ -210,4 +216,12 @@ function referenceFormats(config: Config) {
     PAY: config.REF_FORMAT_PAY,
     'MM-RES': config.REF_FORMAT_RESIDENT,
   };
+}
+
+/** Sign-up email codes: the sender MAIL_PROVIDER picks (the config already requires its settings). */
+function createMail(config: Config): MailSender {
+  if (config.MAIL_PROVIDER === 'firebase-trigger-email')
+    return createFirebaseTriggerEmail(config.FIREBASE_PROJECT_ID!, config.MAIL_FIRESTORE_COLLECTION);
+  if (config.MAIL_PROVIDER === 'log') return new LogMail();
+  return new UnavailableMail();
 }
