@@ -71,7 +71,8 @@ export class CitizenOnboarding {
     private readonly engine: MemoryEngine,
     private readonly project: string,
     private readonly mapping: string,
-    private readonly allowedEmails: ReadonlySet<string>,
+    /** Exact emails allowed to sign up, or `any` (FIREBASE_ONBOARDING_OPEN: open sign-up on staging). */
+    private readonly allowedEmails: ReadonlySet<string> | 'any',
     private readonly dbOverride?: Firestore,
   ) {
     engine.beforeProjectionCommit = (changes) => this.commit(changes);
@@ -225,7 +226,7 @@ export class CitizenOnboarding {
   }
   async register(deps: Deps, body: z.output<typeof RegisterBody>) {
     const allowedEmail = body.email ? normalizeEmail(body.email) : null;
-    if (!allowedEmail || !this.allowedEmails.has(allowedEmail))
+    if (!allowedEmail || (this.allowedEmails !== 'any' && !this.allowedEmails.has(allowedEmail)))
       throw new AppError(503, 'ONBOARDING_UNAVAILABLE', 'Registration is not available for this staging test account');
     if (!(deps.auth instanceof FirebaseAuthProvider) || !body.client_uuid || !body.email || !body.password) {
       throw new AppError(400, 'VALIDATION_FAILED', 'Enter the email and password.');

@@ -330,6 +330,7 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `FIREBASE_USER_MAPPING_COLLECTION` | | `milagros_user_mappings` | | |
 | `FIREBASE_CITIZEN_ONBOARDING` | (refused) | `false` | | Staging only |
 | `FIREBASE_ONBOARDING_EMAIL_ALLOWLIST` | | empty | | Synthetic test emails |
+| `FIREBASE_ONBOARDING_OPEN` | (refused) | `false` | | Staging only: any email may sign up; the allowlist is not read |
 | `FILES_URL_SECRET` | yes | generated outside production | yes | Section 1 |
 | `WALLET_ENC_KEY` | yes | generated outside production | yes | Section 1 |
 | `PAYMENTS_WEBHOOK_SECRET` | yes | generated outside production | yes | Section 1 |

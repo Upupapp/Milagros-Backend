@@ -337,6 +337,15 @@ export const ConfigSchema = z
       .default('false')
       .transform((v) => v === 'true'),
     FIREBASE_ONBOARDING_EMAIL_ALLOWLIST: z.string().default(''),
+    /**
+     * Staging only (Kim, 15 Dec 2026): `true` lets any email sign up through Firebase onboarding, the way a published
+     * app would, so testers can register with their own details. The allowlist is then not needed or read. Production
+     * stays refused, because Firebase onboarding is staging-only.
+     */
+    FIREBASE_ONBOARDING_OPEN: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
     FIREBASE_PROJECT_ID: z
       .string()
       .regex(/^[a-z][a-z0-9-]+$/)
@@ -560,7 +569,13 @@ export const ConfigSchema = z
     if (c.NODE_ENV === 'production' && c.TEST_DATA_LABELS === 'hidden') {
       ctx.addIssue({ code: 'custom', path: ['TEST_DATA_LABELS'], message: 'test data labels cannot be hidden with NODE_ENV=production' });
     }
-    if (c.FIREBASE_CITIZEN_ONBOARDING) {
+    if (c.FIREBASE_ONBOARDING_OPEN && !c.FIREBASE_CITIZEN_ONBOARDING)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FIREBASE_ONBOARDING_OPEN'],
+        message: 'FIREBASE_ONBOARDING_OPEN needs FIREBASE_CITIZEN_ONBOARDING=true',
+      });
+    if (c.FIREBASE_CITIZEN_ONBOARDING && !c.FIREBASE_ONBOARDING_OPEN) {
       const emails = c.FIREBASE_ONBOARDING_EMAIL_ALLOWLIST.split(',')
         .map((v) => v.trim().toLowerCase())
         .filter(Boolean);

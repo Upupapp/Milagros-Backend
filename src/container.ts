@@ -129,11 +129,13 @@ export function createDeps(
         rawStore as MemoryEngine,
         config.FIREBASE_PROJECT_ID!,
         config.FIREBASE_USER_MAPPING_COLLECTION,
-        new Set(
-          config.FIREBASE_ONBOARDING_EMAIL_ALLOWLIST.split(',')
-            .map((v) => v.trim().toLowerCase())
-            .filter(Boolean),
-        ),
+        config.FIREBASE_ONBOARDING_OPEN
+          ? 'any'
+          : new Set(
+              config.FIREBASE_ONBOARDING_EMAIL_ALLOWLIST.split(',')
+                .map((v) => v.trim().toLowerCase())
+                .filter(Boolean),
+            ),
       )
     : undefined;
   // Object storage never runs inside a unit of work (it would hold the Postgres write lock for as long as the bucket
