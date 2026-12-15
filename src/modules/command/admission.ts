@@ -587,6 +587,7 @@ export async function ownAdmission(req: FastifyRequest, tx: RepositoryFactory, r
   )
     throw new AppError(401, 'SESSION_REVOKED', 'Current own session required');
   const link = await head(tx, row.id);
+  const seen_at = (await tx.repo(C.commandSeen).findOne({ incident_id: row.id }))?.seen_at ?? null;
   let valid = false;
   if (link)
     try {
@@ -623,6 +624,7 @@ export async function ownAdmission(req: FastifyRequest, tx: RepositoryFactory, r
         }
         return {
           ...citizenDto(row),
+          seen_at,
           admission: OwnAdmission.parse({
             contract: 'S03-OWN-ADMISSION-1',
             state: 'confirmed',
@@ -642,6 +644,7 @@ export async function ownAdmission(req: FastifyRequest, tx: RepositoryFactory, r
     }
   return {
     ...citizenDto(row),
+    seen_at,
     admission: OwnAdmission.parse({
       contract: 'S03-OWN-ADMISSION-1',
       state: link ? (valid ? 'confirmed' : 'review_needed') : row.evacuees_transported ? 'pending' : 'not_linked',

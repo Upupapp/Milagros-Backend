@@ -55,6 +55,18 @@ export const CASE_EVENTS = {
    * also the first response. Payload: user_id, ref, phase, previous_phase, message (when staff wrote one).
    */
   commandArrival: 'command.responders_arrived',
+  /**
+   * command/cases.ts `mutate` (asked for 14 Dec 2026 after the live Flow 2 test): staff wrote a message for the resident on
+   * a change that sends no other notice (a later response update: en route, helping, ...; a re-recorded review). Payload:
+   * user_id, ref, phase, action, message.
+   */
+  commandUpdate: 'command.update_posted',
+  /**
+   * command/cases.ts `mutate` (asked for 14 Dec 2026): responders were recorded as en route, the first time for the current
+   * dispatch, in place of a phase notice when it is also the first response. Payload: user_id, ref, phase, previous_phase,
+   * message (when staff wrote one).
+   */
+  commandEnRoute: 'command.responders_en_route',
   /** relief-coverage decision and relief-physical writes. Payload: user_id, intake_id, change (the decision or physical kind). */
   relief: 'relief.tracking_changed',
   /**
@@ -81,7 +93,7 @@ export const COMMAND_PHASE_STEP: Record<keyof typeof COMMAND_PHASE_LABEL, string
   validated: 'The MDRRMO has checked your report and is reviewing it.',
   dispatched: 'A response team has been assigned to your report.',
   responding: 'Responders are working on your report.',
-  closure_review: 'The response is finished and is being verified before your report is closed.',
+  closure_review: 'The response is finished. A second MDRRMO officer checks the proof before your report is closed.',
   closed: 'Your report is closed. Thank you for reporting.',
 };
 
@@ -124,10 +136,14 @@ const COMMAND_ARRIVAL_BODY = 'Responders have arrived at the reported location.'
 /** The staff's own message to the resident, added on its own line to the notice, at most this long (as stored). */
 const COMMAND_NOTICE_MESSAGE_MAX = 500;
 /**
- * The phases whose notice carries that message: Processing (BE-22) and, decided 11 Dec 2026 by the team on the owner's
- * behalf (E2E: the "Update the resident sees" text was left out), Under Verification when staff propose closure.
+ * Asked for 14 Dec 2026 after the live Flow 2 test (the closing message "Your report is closed. Stay safe." never reached
+ * the resident's notifications): every command phase notice carries the message staff wrote for the resident, not only
+ * Processing (BE-22) and Under Verification (11 Dec 2026). The notice for a message with no status change is
+ * `command.update_posted`.
  */
-const COMMAND_MESSAGE_PHASES: ReadonlySet<string> = new Set(['responding', 'closure_review']);
+const COMMAND_UPDATE_BODY = 'Staff posted an update on your report.';
+/** The app's own line for an en route update (mobile `command_report_history.dart`, kind `en_route`). */
+const COMMAND_EN_ROUTE_BODY = 'Responders are on the way.';
 
 type Payload = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -155,7 +171,7 @@ const withMessage = (body: string, p: Payload) => {
 
 // ---- Keep status words to app_status.dart labels (Q-05). Command wording (owner, 18 Nov 2026; BE-22): the title names the
 // report and the app's chip label ("Incident report IR-… · Under Review"); the body is the app's stage line. A Processing
-// or Under Verification notice adds the message the staff wrote for the resident on a new line.
+// notice adds the message the staff wrote for the resident, if any, on a new line (14 Dec 2026: every phase).
 const commandNotice = (phase: keyof typeof COMMAND_PHASE_LABEL, when: string): CaseNoticeDef => ({
   when,
   title: (p) => `Incident report ${str(p['ref'])} · ${COMMAND_PHASE_LABEL[phase]}`,
@@ -167,7 +183,7 @@ const commandNotice = (phase: keyof typeof COMMAND_PHASE_LABEL, when: string): C
         : phase === 'closed' && outcome
           ? COMMAND_CLOSED_AFTER_REVIEW[outcome]
           : COMMAND_NOTICE_BODY[phase];
-    return COMMAND_MESSAGE_PHASES.has(phase) ? withMessage(body, p) : body;
+    return withMessage(body, p);
   },
   deepLink: (_p, id) => `milagros://command-reports/${id}`,
   data: (p, id) => ({ case_id: id, ref: str(p['ref']), phase, status: COMMAND_PHASE_LABEL[phase] }),
@@ -289,6 +305,43 @@ export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
       kind: 'arrived',
     }),
   },
+  'command.responders_en_route': {
+    when:
+      'Staff record that responders are on the way to an SOS or incident report (once per dispatch; in place of the ' +
+      'Processing notice when it is the first response)',
+    title: (p) => `Incident report ${str(p['ref'])} · ${COMMAND_PHASE_LABEL.responding}`,
+    body: (p) => withMessage(COMMAND_EN_ROUTE_BODY, p),
+    deepLink: (_p, id) => `milagros://command-reports/${id}`,
+    data: (p, id) => ({
+      case_id: id,
+      ref: str(p['ref']),
+      phase: str(p['phase']) || 'responding',
+      status: COMMAND_PHASE_LABEL.responding,
+      kind: 'en_route',
+    }),
+  },
+  'command.update_posted': {
+    when:
+      'Staff write a message for the resident on an SOS or incident report without changing its status (a later response ' +
+      'update such as en route or helping, or a re-recorded review). An update without a message sends nothing',
+    title: (p) => {
+      const phase = str(p['phase']);
+      return `Incident report ${str(p['ref'])} · ${Object.hasOwn(COMMAND_PHASE_LABEL, phase) ? COMMAND_PHASE_LABEL[phase as keyof typeof COMMAND_PHASE_LABEL] : COMMAND_PHASE_LABEL.responding}`;
+    },
+    body: (p) => withMessage(COMMAND_UPDATE_BODY, p),
+    deepLink: (_p, id) => `milagros://command-reports/${id}`,
+    data: (p, id) => {
+      const phase = str(p['phase']);
+      const known = Object.hasOwn(COMMAND_PHASE_LABEL, phase);
+      return {
+        case_id: id,
+        ref: str(p['ref']),
+        phase: known ? phase : 'responding',
+        status: known ? COMMAND_PHASE_LABEL[phase as keyof typeof COMMAND_PHASE_LABEL] : COMMAND_PHASE_LABEL.responding,
+        kind: 'update',
+      };
+    },
+  },
   ...Object.fromEntries(
     Object.entries(RELIEF_WHEN).map(([change, when]) => [`relief.${change}`, reliefNotice(change as ReliefChange, when)]),
   ),
@@ -325,13 +378,17 @@ export function caseNoticeKey(type: string, payload: Payload): string | null {
           : null
         : type === CASE_EVENTS.commandArrival
           ? 'command.responders_arrived'
-          : type === CASE_EVENTS.relief
-            ? `relief.${str(payload['change'])}`
-            : type === CASE_EVENTS.evacuation
-              ? `evacuation.${str(payload['change'])}`
-              : type === CASE_EVENTS.fee
-                ? 'request.fee_assessed'
-                : null;
+          : type === CASE_EVENTS.commandUpdate
+            ? 'command.update_posted'
+            : type === CASE_EVENTS.commandEnRoute
+              ? 'command.responders_en_route'
+              : type === CASE_EVENTS.relief
+                ? `relief.${str(payload['change'])}`
+                : type === CASE_EVENTS.evacuation
+                  ? `evacuation.${str(payload['change'])}`
+                  : type === CASE_EVENTS.fee
+                    ? 'request.fee_assessed'
+                    : null;
   return key && Object.hasOwn(CASE_NOTICES, key) ? key : null;
 }
 

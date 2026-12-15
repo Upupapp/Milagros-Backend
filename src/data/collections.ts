@@ -511,6 +511,15 @@ interface CommandCommandRow extends Row {
   result_kind: 'case' | 'resource';
   result: CommandCaseRow | CommandResourceRow;
 }
+/**
+ * Improvements (14 Dec 2026): when staff first opened a report while it was still Submitted (received), so the resident's
+ * app can say it has been seen. One row per incident, written once; never the person who opened it.
+ */
+export interface CommandSeenRow extends Row {
+  incident_id: string;
+  office_id: string;
+  seen_at: string;
+}
 interface CommandHistoryRow extends Row {
   event_snapshot?: { id: string; version: number; label: string } | null;
   incident_id: string;
@@ -2662,6 +2671,7 @@ export const C = {
   commandAccess: defineCollection<CommandAccessRow>('command_office_access', [['person_id']], { indexes: [['person_id']] }),
   commandCommands: defineCollection<CommandCommandRow>('command_commands', [['actor_user_id', 'client_uuid']]),
   commandHistory: defineCollection<CommandHistoryRow>('command_history', [], { indexes: [['incident_id']] }),
+  commandSeen: defineCollection<CommandSeenRow>('command_seen', [['incident_id']]),
   commandResourceHistory: defineCollection<CommandResourceHistoryRow>('command_resource_history', [], { indexes: [['resource_id']] }),
   commandPersonReservations: defineCollection<CommandPersonReservationRow>('command_person_reservations', [['person_id']], {
     indexes: [['assignment_id'], ['incident_id']],

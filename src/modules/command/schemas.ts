@@ -175,6 +175,10 @@ export const Citizen = z.object({
   resolution: z.enum(['resolved', 'referred', 'unable_to_complete']).nullable(),
   delivery: z.literal('server_received'),
   staff_validation: z.enum(['pending', 'reviewed', 'closed_reviewed', 'legacy_unreviewed']),
+  seen_at: z.iso.datetime({ offset: true }).nullable().optional().meta({
+    description:
+      'Improvements (14 Dec 2026): when staff first opened the report while it was still Submitted (received); null until then. The app shows it as "Seen by the MDRRMO". Never who opened it.',
+  }),
   review_outcome: ReviewOutcome.nullable().meta({
     description:
       'E2E 10 Dec 2026: `not_actionable` or `duplicate` while the review that found it stands (staff then close the report without sending a team: closure review, then closed); null otherwise, including after the report is edited or reopened, or when staff validated it.',

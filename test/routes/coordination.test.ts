@@ -20,6 +20,21 @@ describe('BE-S10 managed canonical contact lifecycle, privacy and explicit scope
     f = await coordinationFixture(app);
   });
   afterEach(() => app.close());
+  it('the context names the offices and disaster events a person may choose: their assigned ones, else every one', async () => {
+    const all = (await f.call('GET', '/staff/coordination-context', f.sa)).json();
+    const office = all.choices.offices.find((o: { id: string }) => o.id === f.office.id);
+    assert.equal(office?.name, f.office.name);
+    assert.ok(all.choices.offices.length > 1);
+    assert.ok(Array.isArray(all.choices.events));
+    await f.grant(['View', 'Edit coordination contacts']);
+    await f.assign();
+    const mine = await f.call('GET', '/staff/coordination-context', f.viewer);
+    assert.equal(mine.statusCode, 200, mine.body);
+    assert.deepEqual(
+      mine.json().choices.offices.map((o: { id: string }) => o.id),
+      [f.office.id],
+    );
+  });
   it('proposal is not public; verification and publication are separate, allowlisted and server-leased', async () => {
     assert.equal((await f.call('GET', '/coordination-contacts')).json().availability, 'unavailable');
     assert.equal((await f.call('GET', '/coordination-contacts/' + f.id)).statusCode, 404);

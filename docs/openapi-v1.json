@@ -285,6 +285,12 @@
           "terms_accepted": {
             "type": "boolean",
             "const": true
+          },
+          "contact_token": {
+            "description": "Sign-up contact check (15 Dec 2026): the pass from POST /citizen/register/email-code/verify or /citizen/register/phone-proof for this email or mobile. Required when the server sets SIGNUP_CONTACT_VERIFICATION=required. Not part of the registration details.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
           }
         },
         "required": [
@@ -294,6 +300,60 @@
           "sex",
           "mobile",
           "terms_accepted"
+        ]
+      },
+      "SignupEmailCodeRequestInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
+          }
+        },
+        "required": [
+          "email"
+        ]
+      },
+      "SignupEmailCodeVerifyRequestInput": {
+        "type": "object",
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 12
+          }
+        },
+        "required": [
+          "challenge_id",
+          "code"
+        ]
+      },
+      "SignupPhoneProofRequestInput": {
+        "type": "object",
+        "properties": {
+          "phone_token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192,
+            "description": "Firebase phone sign-in ID token (mock auth: a code sign-in token)"
+          },
+          "mobile": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 20,
+            "example": "0917 123 4567"
+          }
+        },
+        "required": [
+          "phone_token",
+          "mobile"
         ]
       },
       "DeviceRequestInput": {
@@ -2127,6 +2187,67 @@
         ],
         "additionalProperties": false,
         "description": "GET /api/v1/auth/me — the inherited contract (status, access_level, capabilities)"
+      },
+      "SignupEmailCodeResponse": {
+        "type": "object",
+        "properties": {
+          "challenge_id": {
+            "type": "string",
+            "description": "Send it back with the code to /citizen/register/email-code/verify"
+          },
+          "sent_to": {
+            "type": "string",
+            "example": "ma•••@gmail.com"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "resend_after_s": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "dev_code": {
+            "description": "Only with MAIL_PROVIDER=log (local/test): the code, as nothing is sent",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "challenge_id",
+          "sent_to",
+          "expires_at",
+          "resend_after_s",
+          "dev_code"
+        ],
+        "additionalProperties": false
+      },
+      "SignupContactToken": {
+        "type": "object",
+        "properties": {
+          "contact_token": {
+            "type": "string",
+            "description": "Send as `contact_token` with POST /citizen/register"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "email",
+              "phone"
+            ]
+          },
+          "expires_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "contact_token",
+          "channel",
+          "expires_at"
+        ],
+        "additionalProperties": false
       },
       "RegisterResponse": {
         "type": "object",
@@ -15612,6 +15733,201 @@
             }
           },
           "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/citizen/register/email-code": {
+      "post": {
+        "operationId": "sendSignupEmailCode",
+        "summary": "Sign-up: email a 6-digit code to the address being registered",
+        "tags": [
+          "identity"
+        ],
+        "description": "Sign-up contact check (15 Dec 2026). Sends a code that expires in 5 minutes (MAIL_PROVIDER; 501 NOT_SUPPORTED when none). One send per address per 60 seconds (429 CODE_RESEND_WAIT with `retry_after_s`), plus the auth rate limits. No account is needed or made.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupEmailCodeRequestInput"
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupEmailCodeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/citizen/register/email-code/verify": {
+      "post": {
+        "operationId": "verifySignupEmailCode",
+        "summary": "Sign-up: check the emailed code; returns a contact_token for POST /citizen/register",
+        "tags": [
+          "identity"
+        ],
+        "description": "Wrong code: 400 CODE_INVALID with `tries_left`; after 5 wrong tries or once used: 400 CODE_LOCKED; after 5 minutes: 400 CODE_EXPIRED. The contact_token is valid for an hour and names the checked email.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupEmailCodeVerifyRequestInput"
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupContactToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/citizen/register/phone-proof": {
+      "post": {
+        "operationId": "exchangeSignupPhoneProof",
+        "summary": "Sign-up: swap a phone verification for a contact_token for POST /citizen/register",
+        "tags": [
+          "identity"
+        ],
+        "description": "The app verifies the mobile number with Firebase on the device (a text-message code) and sends the Firebase ID token with the number it typed; the token must name that number (400 MOBILE_MISMATCH) and be at most 10 minutes old (400 PHONE_TOKEN_INVALID). Mock auth: the token of a code sign-in (POST /auth/otp/start + /auth/sign-in method otp).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupPhoneProofRequestInput"
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupContactToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -51245,6 +51561,19 @@
                         "legacy_unreviewed"
                       ]
                     },
+                    "seen_at": {
+                      "description": "Improvements (14 Dec 2026): when staff first opened the report while it was still Submitted (received); null until then. The app shows it as \"Seen by the MDRRMO\". Never who opened it.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "review_outcome": {
                       "anyOf": [
                         {
@@ -51845,6 +52174,19 @@
                               "reviewed",
                               "closed_reviewed",
                               "legacy_unreviewed"
+                            ]
+                          },
+                          "seen_at": {
+                            "description": "Improvements (14 Dec 2026): when staff first opened the report while it was still Submitted (received); null until then. The app shows it as \"Seen by the MDRRMO\". Never who opened it.",
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                              },
+                              {
+                                "type": "null"
+                              }
                             ]
                           },
                           "review_outcome": {
@@ -52449,6 +52791,19 @@
                         "reviewed",
                         "closed_reviewed",
                         "legacy_unreviewed"
+                      ]
+                    },
+                    "seen_at": {
+                      "description": "Improvements (14 Dec 2026): when staff first opened the report while it was still Submitted (received); null until then. The app shows it as \"Seen by the MDRRMO\". Never who opened it.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "review_outcome": {
@@ -133077,6 +133432,54 @@
                         "unavailable"
                       ]
                     },
+                    "choices": {
+                      "type": "object",
+                      "properties": {
+                        "offices": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "events": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "offices",
+                        "events"
+                      ],
+                      "additionalProperties": false
+                    },
                     "server_time": {
                       "type": "string"
                     }
@@ -133087,6 +133490,7 @@
                     "scope",
                     "actions",
                     "centre_authority",
+                    "choices",
                     "server_time"
                   ],
                   "additionalProperties": false

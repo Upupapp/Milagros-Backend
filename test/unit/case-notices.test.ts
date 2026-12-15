@@ -95,7 +95,7 @@ describe('resident case notices registry', () => {
   it('E2E 10 Dec 2026: Under Verification straight from Submitted does not say a response finished', () => {
     const body = (previous_phase: string) => CASE_NOTICES['command.closure_review']!.body({ ref: 'IR-2026-0001', previous_phase });
     assert.equal(body('received'), 'Staff reviewed your report and are closing it without sending a response team.');
-    assert.equal(body('responding'), 'The response is finished and is being verified before your report is closed.');
+    assert.equal(body('responding'), 'The response is finished. A second MDRRMO officer checks the proof before your report is closed.');
     assert.equal(
       CASE_NOTICES['command.closure_review']!.title({ ref: 'IR-2026-0001' }),
       'Incident report IR-2026-0001 · Under Verification',
@@ -106,7 +106,7 @@ describe('resident case notices registry', () => {
     const body = (p: Record<string, unknown>) => CASE_NOTICES['command.closure_review']!.body({ ref: 'IR-2026-0001', ...p });
     assert.equal(
       body({ previous_phase: 'responding', message: '  The road is clear again.  ' }),
-      'The response is finished and is being verified before your report is closed.\nThe road is clear again.',
+      'The response is finished. A second MDRRMO officer checks the proof before your report is closed.\nThe road is clear again.',
     );
     assert.equal(
       body({ previous_phase: 'received', message: 'Nothing to send a team for.' }),
@@ -114,10 +114,14 @@ describe('resident case notices registry', () => {
     );
     assert.equal(
       body({ previous_phase: 'responding', message: '   ' }),
-      'The response is finished and is being verified before your report is closed.',
+      'The response is finished. A second MDRRMO officer checks the proof before your report is closed.',
     );
-    // Completed keeps the stock line; staff messages stay on Processing and Under Verification only.
-    assert.equal(CASE_NOTICES['command.closed']!.body({ message: 'x' }), 'Your report is closed. Thank you for reporting.');
+    // 14 Dec 2026 (live Flow 2): every phase carries the staff message, Completed included (the closing message).
+    assert.equal(
+      CASE_NOTICES['command.closed']!.body({ message: 'Your report is closed. Stay safe.' }),
+      'Your report is closed. Thank you for reporting.\nYour report is closed. Stay safe.',
+    );
+    assert.equal(CASE_NOTICES['command.closed']!.body({}), 'Your report is closed. Thank you for reporting.');
   });
 
   it("11 Dec 2026 (the team, on the owner's behalf): a report closed after a not-actionable or duplicate review says so", () => {
@@ -240,7 +244,7 @@ describe('resident case notices registry', () => {
         ['Incident report IR-2026-0001 · Processing', 'Responders are working on your report.'],
         [
           'Incident report IR-2026-0001 · Under Verification',
-          'The response is finished and is being verified before your report is closed.',
+          'The response is finished. A second MDRRMO officer checks the proof before your report is closed.',
         ],
         ['Incident report IR-2026-0001 · Completed', 'Your report is closed. Thank you for reporting.'],
       ],
@@ -253,14 +257,14 @@ describe('resident case notices registry', () => {
           COMMAND_NOTICE_BODY[phase as keyof typeof COMMAND_NOTICE_BODY],
           COMMAND_PHASE_STEP[phase as keyof typeof COMMAND_PHASE_STEP],
         );
-    // Processing adds the message the staff wrote for the resident on its own line; other phases do not.
+    // Every phase adds the message the staff wrote for the resident on its own line (14 Dec 2026; before, Processing only).
     assert.equal(
       said('responding', { ref: 'IR-2026-0001', message: '  Team is at the bridge.  ' })[1],
       'Responders are working on your report.\nTeam is at the bridge.',
     );
     assert.equal(
       said('dispatched', { ref: 'IR-2026-0001', message: 'Team is at the bridge.' })[1],
-      'A response team has been assigned to your report.',
+      'A response team has been assigned to your report.\nTeam is at the bridge.',
     );
     assert.equal(
       said('responding', { ref: 'IR-2026-0001', message: 'x'.repeat(900) })[1].length,
@@ -332,6 +336,8 @@ describe('resident case notices cannot drift from what the services emit', () =>
       ...emitted.command.map((p) => `command.${p}`),
       'command.review_outcome', // emitted by command/cases.ts mutate (verify: not actionable or duplicate), E2E 10 Dec 2026
       'command.responders_arrived', // emitted by command/cases.ts mutate (response: arrived), 11 Dec 2026
+      'command.responders_en_route', // emitted by command/cases.ts mutate (response: en_route), 14 Dec 2026
+      'command.update_posted', // emitted by command/cases.ts mutate (a staff message with no other notice), 14 Dec 2026
       ...emitted.relief.map((c) => `relief.${c}`),
       ...emitted.evacuation.map((c) => `evacuation.${c}`),
       'request.fee_assessed', // emitted by requests/staff.ts assessFee (E2E2-07)
@@ -339,6 +345,26 @@ describe('resident case notices cannot drift from what the services emit', () =>
     assert.deepEqual(
       Object.keys(CASE_NOTICES).filter((k) => !live.has(k)),
       [],
+    );
+  });
+
+  it('14 Dec 2026 (live Flow 2): "help is on the way" and a staff message with no status change are notices', () => {
+    const own = (type: string, p: Record<string, unknown>) => caseNotice(event(type, { user_id: 'u-1', ref: 'IR-2026-0004', ...p }));
+    const enRoute = own(CASE_EVENTS.commandEnRoute, { phase: 'responding', previous_phase: 'dispatched' })!;
+    assert.equal(enRoute.key, 'command.responders_en_route');
+    assert.deepEqual(
+      [enRoute.notice.title, enRoute.notice.body, enRoute.notice.data?.['kind'], enRoute.notice.deep_link],
+      ['Incident report IR-2026-0004 · Processing', 'Responders are on the way.', 'en_route', 'milagros://command-reports/case-1'],
+    );
+    assert.equal(
+      own(CASE_EVENTS.commandEnRoute, { phase: 'responding', message: 'Help is on the way.' })!.notice.body,
+      'Responders are on the way.\nHelp is on the way.',
+    );
+    const update = own(CASE_EVENTS.commandUpdate, { phase: 'responding', action: 'response', message: ' The road is clear. ' })!;
+    assert.equal(update.key, 'command.update_posted');
+    assert.deepEqual(
+      [update.notice.title, update.notice.body, update.notice.data?.['kind']],
+      ['Incident report IR-2026-0004 · Processing', 'Staff posted an update on your report.\nThe road is clear.', 'update'],
     );
   });
 });

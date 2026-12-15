@@ -41,6 +41,10 @@ import {
   staffList,
   validateAccess,
 } from './service.ts';
+
+/** At most this many offices or disaster events are named in the context's pickers. */
+const CHOICES = 200;
+const Choice = z.object({ id: z.string(), name: z.string() });
 const base = { tags: ['directory'], security: [{ bearerAuth: [] }] };
 const errors = errorResponses(400, 401, 403, 404, 409, 422, 429, 503);
 const params = z.object({ id: z.uuid() });
@@ -101,6 +105,7 @@ export const coordinationRoutes: FastifyPluginAsyncZod = async (app) => {
             scope: AccessData.nullable(),
             actions: z.array(z.string()),
             centre_authority: z.literal('unavailable'),
+            choices: z.object({ offices: z.array(Choice), events: z.array(Choice) }),
             server_time: z.string(),
           }),
           ...errors,
@@ -111,6 +116,18 @@ export const coordinationRoutes: FastifyPluginAsyncZod = async (app) => {
       store.run(async (tx) => {
         const ctx = await access(req, tx);
         await auditRead(req, tx, null, 'context_read');
+        // Portal pickers (designer, 15 Dec 2026): the offices and disaster events this person may give a contact, by name,
+        // so nobody types an ID. Their assigned ones when the scope lists any, else every one (names only, no rights).
+        const offices = await tx
+          .repo(C.offices)
+          .find(!ctx.person.superAdmin && ctx.acl?.office_ids.length ? { in: { id: ctx.acl.office_ids } } : { limit: CHOICES });
+        const events = await tx
+          .repo(C.damageEvents)
+          .find(
+            !ctx.person.superAdmin && ctx.acl?.event_ids.length ? { in: { id: ctx.acl.event_ids } } : { order: 'desc', limit: CHOICES },
+          );
+        const named = (rows: { id: string; name: string }[]) =>
+          rows.map((r) => ({ id: r.id, name: r.name })).sort((a, b) => a.name.localeCompare(b.name));
         return {
           person_id: ctx.person.id,
           super_admin: !!ctx.person.superAdmin,
@@ -125,6 +142,7 @@ export const coordinationRoutes: FastifyPluginAsyncZod = async (app) => {
             : null,
           actions: ctx.person.superAdmin ? tabByKey('sakuna')!.actions : (ctx.person.tabs.sakuna?.items[item] ?? []),
           centre_authority: 'unavailable' as const,
+          choices: { offices: named(offices), events: named(events) },
           server_time: app.deps.clock.now().toISOString(),
         };
       }),

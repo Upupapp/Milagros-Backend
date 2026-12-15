@@ -4,10 +4,12 @@ import { operationalOverview } from './overview.ts';
 import { admissionContext, confirmAdmission, ownAdmission } from './admission.ts';
 import { AdmissionContext, AdmissionQuery, ConfirmAdmission } from './admission-schemas.ts';
 import { isDeepStrictEqual } from 'node:util';
+import type { FastifyInstance } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C, type CommandCaseRow, type CommandResourceRow, type IncidentRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { UniqueViolationError } from '../../ports/repository.ts';
 import { requireCapability } from '../../plugins/auth.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, staffGuard, scopeIn } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -542,7 +544,13 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
         response: { 200: Bundle, ...errors },
       },
     },
-    async (req) => staffBundle(req, store, (await scoped(req, store, req.params.id)).incident),
+    async (req) => {
+      const { ctx, incident } = await scoped(req, store, req.params.id);
+      // Improvements (14 Dec 2026): the first time actual staff open a report that is still Submitted, note when, so the
+      // resident's app can say it has been seen. Viewing as someone else, or opening it later, notes nothing.
+      if (incident.phase === 'received' && !ctx.viewingAs) await markSeen(store, incident, req.server.deps.clock.now().toISOString());
+      return staffBundle(req, store, incident);
+    },
   );
   app.get(
     '/staff/command-incidents/:id/admission',
@@ -1189,3 +1197,14 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 };
+
+/** Improvements (14 Dec 2026): note, once, when staff first opened a report that was still Submitted (`CommandSeenRow`). */
+async function markSeen(store: FastifyInstance['deps']['store'], incident: CommandCaseRow, now: string) {
+  if (await store.read((tx) => tx.repo(C.commandSeen).findOne({ incident_id: incident.id }))) return;
+  try {
+    await store.run((tx) => tx.repo(C.commandSeen).insert({ incident_id: incident.id, office_id: incident.office_id, seen_at: now }));
+  } catch (e) {
+    // Two staff opening it at the same moment: the first one's time stands.
+    if (!(e instanceof UniqueViolationError)) throw e;
+  }
+}

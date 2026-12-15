@@ -1,5 +1,6 @@
 import type { FastifyRequest } from 'fastify';
 import { isDeepStrictEqual } from 'node:util';
+import type { Deps } from '../../container.ts';
 import { C, type IndividualRow, type ResidentAccountRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { AuthError, normalizeMobile } from '../../ports/auth.ts';
@@ -251,6 +252,20 @@ export async function saveVerifiedMobile(req: FastifyRequest, phoneToken: string
     throw new AppError(400, 'MOBILE_NOT_IN_TOKEN', 'This sign-in did not verify a phone number. Verify the number with a code first.');
   const mobile = normalizeMobile(phone);
   if (!mobile) throw new AppError(400, 'MOBILE_NOT_PH', 'Use a Philippine mobile number (09XX XXX XXXX or +63 9XX XXX XXXX).');
+  return storeVerifiedMobile({ store, clock }, account, user.id, mobile);
+}
+
+/**
+ * Records [mobile] as the account's verified number: BE-23 above, and a sign-up whose mobile was proven with a code
+ * (POST /citizen/register with a phone contact_token, Kim 15 Dec 2026). 409 MOBILE_IN_USE when another active
+ * resident already holds it verified.
+ */
+export async function storeVerifiedMobile(
+  { store, clock }: Pick<Deps, 'store' | 'clock'>,
+  account: ResidentAccountRow,
+  userId: string,
+  mobile: string,
+) {
   return store.run(async (tx) => {
     const holders = await tx.repo(C.residentAccounts).all({ mobile });
     if (holders.some((h) => h.id !== account.id && !h.blocked && h.mobile_source === 'verified')) {
@@ -266,7 +281,7 @@ export async function saveVerifiedMobile(req: FastifyRequest, phoneToken: string
       account,
       ind,
       { mobile, mobile_source: 'verified', mobile_verified_at: clock.now().toISOString() },
-      { source: 'citizen', user_id: user.id, label: fullName(account) },
+      { source: 'citizen', user_id: userId, label: fullName(account) },
     );
     const fresh = await tx.repo(C.residentAccounts).require(account.id);
     return profileDto(fresh, updated, await tx.repo(C.emergencyContacts).findOne({ account_id: account.id }), clock.now());

@@ -23,3 +23,26 @@ it('staging onboarding requires exact finite email configuration without changin
   );
   assert.equal(parseConfig({ ...base, FIREBASE_CITIZEN_ONBOARDING: 'false' }).FIREBASE_CITIZEN_ONBOARDING, false);
 });
+
+it('open staging sign-up needs no allowlist, needs onboarding on, and is off by default', () => {
+  const base = {
+    NODE_ENV: 'test',
+    AUTH_PROVIDER: 'firebase',
+    FIREBASE_PROJECT_ID: 'demo-onboarding-config',
+    FIREBASE_WEB_API_KEY: 'local',
+    SEED_DEMO_ON_BOOT: 'false',
+  };
+  const open = parseConfig({ ...base, FIREBASE_CITIZEN_ONBOARDING: 'true', FIREBASE_ONBOARDING_OPEN: 'true' });
+  assert.equal(open.FIREBASE_ONBOARDING_OPEN, true);
+  assert.equal(open.FIREBASE_CITIZEN_ONBOARDING, true);
+  assert.throws(() => parseConfig({ ...base, FIREBASE_ONBOARDING_OPEN: 'true' }), /FIREBASE_ONBOARDING_OPEN/);
+  assert.equal(
+    parseConfig({ ...base, FIREBASE_CITIZEN_ONBOARDING: 'true', FIREBASE_ONBOARDING_EMAIL_ALLOWLIST: 'one@example.test' })
+      .FIREBASE_ONBOARDING_OPEN,
+    false,
+  );
+  assert.throws(
+    () => parseConfig({ ...base, NODE_ENV: 'production', FIREBASE_CITIZEN_ONBOARDING: 'true', FIREBASE_ONBOARDING_OPEN: 'true' }),
+    /AUTH_PROVIDER|FIREBASE/,
+  );
+});

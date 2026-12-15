@@ -2,8 +2,23 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { requireUser } from '../../plugins/auth.ts';
-import { Device, DeviceBody, Me, RegisterBody, RegisterResponse } from './schemas.ts';
+import {
+  ContactTokenResponse,
+  Device,
+  DeviceBody,
+  EmailCodeBody,
+  EmailCodeResponse,
+  EmailCodeVerifyBody,
+  Me,
+  PhoneProofBody,
+  RegisterBody,
+  RegisterResponse,
+} from './schemas.ts';
 import { IdentityService, sessionDto } from './service.ts';
+import { checkContactToken, exchangePhoneProof, startEmailCode, verifyEmailCode } from './signup-contact.ts';
+import type { Deps } from '../../container.ts';
+import { C } from '../../data/collections.ts';
+import { storeVerifiedMobile } from '../residents/service.ts';
 
 const bearer = [{ bearerAuth: [] }];
 
@@ -68,14 +83,20 @@ export const identityRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req, reply) => {
+      const proven = checkContactToken(app.deps, app.config, req.body);
+      // A mobile proven with a code at sign-up is the account's verified number (Kim, 15 Dec 2026).
+      const keep = <T extends Parameters<typeof keepVerifiedMobile>[1]>(m: T) =>
+        proven === 'phone' ? keepVerifiedMobile(app.deps, m, req.log) : Promise.resolve(m);
       if (app.deps.onboarding) {
         const result = await app.deps.onboarding.register(app.deps, req.body).catch((error) => {
           if (error instanceof AppError) throw error;
           throw new AppError(503, 'REGISTRATION_PENDING', 'Registration is not finished. Retry with the same details.');
         });
-        return reply.code(result.created ? 201 : 200).send({ ...sessionDto(result.issued), me: result.me });
+        return reply.code(result.created ? 201 : 200).send({ ...sessionDto(result.issued), me: await keep(result.me) });
       }
-      const { me, issued } = await service.register(req.body, req.auth);
+      const registered = await service.register(req.body, req.auth);
+      const { issued } = registered;
+      const me = await keep(registered.me);
       if (!issued)
         return reply.code(201).send({
           token: null,
@@ -88,6 +109,61 @@ export const identityRoutes: FastifyPluginAsyncZod = async (app) => {
         });
       return reply.code(201).send({ ...sessionDto(issued), me });
     },
+  );
+
+  app.post(
+    '/citizen/register/email-code',
+    {
+      schema: {
+        tags: ['identity'],
+        operationId: 'sendSignupEmailCode',
+        summary: 'Sign-up: email a 6-digit code to the address being registered',
+        description:
+          'Sign-up contact check (15 Dec 2026). Sends a code that expires in 5 minutes (MAIL_PROVIDER; 501 NOT_SUPPORTED when none). ' +
+          'One send per address per 60 seconds (429 CODE_RESEND_WAIT with `retry_after_s`), plus the auth rate limits. No account is needed or made.',
+        security: [{}],
+        body: EmailCodeBody,
+        response: { 200: EmailCodeResponse, ...errorResponses(400, 429, 501, 503) },
+      },
+    },
+    async (req) => startEmailCode(app.deps, app.config, req.body.email),
+  );
+
+  app.post(
+    '/citizen/register/email-code/verify',
+    {
+      schema: {
+        tags: ['identity'],
+        operationId: 'verifySignupEmailCode',
+        summary: 'Sign-up: check the emailed code; returns a contact_token for POST /citizen/register',
+        description:
+          'Wrong code: 400 CODE_INVALID with `tries_left`; after 5 wrong tries or once used: 400 CODE_LOCKED; after 5 minutes: 400 CODE_EXPIRED. ' +
+          'The contact_token is valid for an hour and names the checked email.',
+        security: [{}],
+        body: EmailCodeVerifyBody,
+        response: { 200: ContactTokenResponse, ...errorResponses(400, 429) },
+      },
+    },
+    async (req) => verifyEmailCode(app.deps, req.body.challenge_id, req.body.code),
+  );
+
+  app.post(
+    '/citizen/register/phone-proof',
+    {
+      schema: {
+        tags: ['identity'],
+        operationId: 'exchangeSignupPhoneProof',
+        summary: 'Sign-up: swap a phone verification for a contact_token for POST /citizen/register',
+        description:
+          'The app verifies the mobile number with Firebase on the device (a text-message code) and sends the Firebase ID token with the ' +
+          'number it typed; the token must name that number (400 MOBILE_MISMATCH) and be at most 10 minutes old (400 PHONE_TOKEN_INVALID). ' +
+          'Mock auth: the token of a code sign-in (POST /auth/otp/start + /auth/sign-in method otp).',
+        security: [{}],
+        body: PhoneProofBody,
+        response: { 200: ContactTokenResponse, ...errorResponses(400, 429, 501) },
+      },
+    },
+    async (req) => exchangePhoneProof(app.deps, req.body.phone_token, req.body.mobile),
   );
 
   app.post(
@@ -132,3 +208,25 @@ export const identityRoutes: FastifyPluginAsyncZod = async (app) => {
     },
   );
 };
+
+/**
+ * After a sign-up whose mobile was proven with a code: store it as the verified number. Best effort: the account is
+ * already made, so a refusal (another account holds the number verified) leaves it unverified, to verify later from
+ * Profile, rather than failing a registration that cannot be repeated.
+ */
+async function keepVerifiedMobile<T extends { account: { id: string; mobile_verified: boolean } | null }>(
+  deps: Deps,
+  me: T,
+  log: { warn: (obj: object, msg: string) => void },
+): Promise<T> {
+  if (!me.account) return me;
+  try {
+    const account = await deps.store.repo(C.residentAccounts).require(me.account.id);
+    if (!account.user_id || !account.mobile) return me;
+    await storeVerifiedMobile(deps, account, account.user_id, account.mobile);
+    return { ...me, account: { ...me.account, mobile_verified: true } };
+  } catch (err) {
+    log.warn({ code: err instanceof AppError ? err.code : 'ERROR' }, 'sign-up: verified mobile not stored');
+    return me;
+  }
+}

@@ -12,7 +12,14 @@ import { normalizeEmail, normalizeMobile } from '../ports/auth.ts';
  */
 type RouteClass = 'auth' | 'upload' | 'write' | 'read' | 'exempt';
 
-const AUTH_PATHS = [/\/dev\/auth\//, /\/auth\/otp/, /\/citizen\/register$/, /\/auth\/sign-in/, /\/auth\/refresh$/];
+const AUTH_PATHS = [
+  /\/dev\/auth\//,
+  /\/auth\/otp/,
+  /\/citizen\/register$/,
+  /\/citizen\/register\/(email-code|phone-proof)/,
+  /\/auth\/sign-in/,
+  /\/auth\/refresh$/,
+];
 export function routeClass(method: string, url: string): RouteClass {
   const path = url.split('?')[0]!;
   if (/\/health(\/|$)/.test(path) || path.startsWith('/docs') || path === '/openapi.json' || /\/payments\/webhooks\//.test(path))
