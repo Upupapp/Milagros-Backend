@@ -1,5 +1,5 @@
-// BE-22 (owner, 18 Nov 2026): the MDRRMO may print the evacuee roster (its roles read Evacuee monitoring and export,
-// write nothing there; existing holders get it once with the MDRRMO office for Evacuee monitoring), and a problem report
+// BE-22 (owner, 18 Nov 2026): the MDRRMO may print the evacuee roster (its roles read Evacuee monitoring and export, and
+// since 15 Dec 2026 work it too; existing holders get it once with the MDRRMO office for Evacuee monitoring), and a problem report
 // can be closed before anyone replied, with a required note the resident reads. Sample staff and demo residents only.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -26,12 +26,11 @@ describe('BE-22: the MDRRMO prints the evacuee roster (owner, 18 Nov 2026)', () 
   });
   afterEach(() => app.close());
 
-  it('the vendored MDRRMO roles and the sample people read and export Evacuee monitoring, and write nothing there', () => {
+  it('the vendored MDRRMO roles and the sample people read and export Evacuee monitoring (and, since 15 Dec 2026, work it)', () => {
     for (const key of ['mdrrmo', 'mdrrmo-staff']) {
       const g = roleByKey(key)!.grant['sakuna']!;
       assert.ok(g.subs.includes('evacuee-monitoring'), key);
-      assert.deepEqual(g.items['Evacuee monitoring'], ROSTER, key);
-      for (const a of WRITES) assert.ok(!g.items['Evacuee monitoring']!.includes(a), `${key} ${a}`);
+      for (const a of [...ROSTER, ...WRITES]) assert.ok(g.items['Evacuee monitoring']!.includes(a), `${key} ${a}`);
     }
     assert.deepEqual(PEOPLE.find((p) => p.id === 'mdrrmo-head')!.tabs, roleByKey('mdrrmo')!.grant);
     assert.deepEqual(PEOPLE.find((p) => p.id === 'mdrrmo1')!.tabs, roleByKey('mdrrmo-staff')!.grant);
@@ -41,7 +40,7 @@ describe('BE-22: the MDRRMO prints the evacuee roster (owner, 18 Nov 2026)', () 
     assert.equal(RULING.heldItemsOnly, undefined, 'a new sub function, so not held items only');
   });
 
-  it('the demo MDRRMO head and staff list the family registry and a centre with people present, may export it, and cannot register', async () => {
+  it('the demo MDRRMO head and staff list the family registry and a centre with people present, may export it, and may register', async () => {
     const f = await normalArrivalFixture(app);
     await f.grantOps();
     await f.arrive();
@@ -70,13 +69,13 @@ describe('BE-22: the MDRRMO prints the evacuee roster (owner, 18 Nov 2026)', () 
       assert.equal(summary.json().export.allowed, true);
       const file = await app.inject({ method: 'GET', url: `/api/v1/staff/evacuee-profiling/centres/${f.id}/export`, headers: h });
       assert.equal(file.statusCode, 200, file.body);
-      // No write: registering a family is refused.
+      // Owner, 15 Dec 2026: they may register a family; this one is already registered, so only that refuses it.
       const reg = await call('POST', '/staff/evacuation-families', h, {
         client_uuid: randomUUID(),
         family_id: f.familyId,
         office_id: mdrrmo.id,
       });
-      assert.equal(reg.statusCode, 403, reg.body);
+      assert.equal(reg.json().error.code, 'EVAC_FAMILY_EXISTS', reg.body);
     }
   });
 
@@ -105,12 +104,14 @@ describe('BE-22: the MDRRMO prints the evacuee roster (owner, 18 Nov 2026)', () 
     for (const id of ['mdrrmo-head', 'mdrrmo1']) {
       const p = (await store.repo(C.staffProfiles).findOne({ person_id: id }))!;
       const g = (await store.repo(C.staffGrants).findOne({ staff_id: p.id, tab: 'sakuna' }))!;
-      // Added sub functions go after the stored ones (mergeGrant), so compare them as a set.
+      // Added sub functions and items go after the stored ones (mergeGrant), so compare them as sets. The ruling gives back
+      // what it added on its day (the roster); the rest of Evacuee monitoring is ruling mdrrmo_full_sakuna's (15 Dec 2026).
       const role = roleByKey(p.role_key!)!.grant['sakuna']!;
+      const sorted = (items: Record<string, string[]>) => Object.fromEntries(Object.entries(items).sort(([a], [b]) => a.localeCompare(b)));
       assert.deepEqual(
-        { subs: [...g.subs].sort(), items: g.items },
-        { subs: [...role.subs].sort(), items: role.items },
-        `${id} holds the role's Sakuna access again`,
+        { subs: [...g.subs].sort(), items: sorted(g.items) },
+        { subs: [...role.subs].sort(), items: sorted({ ...role.items, 'Evacuee monitoring': ROSTER }) },
+        `${id} holds the role's Sakuna access again, with the roster`,
       );
       assert.deepEqual((await store.repo(C.evacuationAccess).findOne({ person_id: id }))!.office_ids, [mdrrmo.id]);
     }

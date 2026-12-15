@@ -12,7 +12,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { C } from '../../data/collections.ts';
 import type { Clock } from '../../ports/clock.ts';
 import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
-import { SERVER_ADVISORY_ACTIONS, SERVER_SAKUNA_SUBS, roleByKey } from './portal/roles.ts';
+import { SERVER_ADVISORY_ACTIONS, roleByKey } from './portal/roles.ts';
 import { TABS, subSlug, tabByKey } from './portal/nav.ts';
 import type { StaffProfileRow } from '../../data/collections.ts';
 import { registerSectionPermissions } from './section-permissions.ts';
@@ -20,7 +20,7 @@ import { withCurrentSubs } from './retired-subs.ts';
 import type { Person, TabGrant } from './portal/types.ts';
 
 type Grant = Record<string, TabGrant>;
-type OfficeKind = 'alert' | 'command' | 'evacuation' | 'damage' | 'directory';
+type OfficeKind = 'alert' | 'command' | 'evacuation' | 'damage' | 'directory' | 'report' | 'relief';
 
 interface RoleRuling {
   /** Stable id; the setting `access_ruling_<id>` records that existing holders were brought up to it. */
@@ -48,6 +48,8 @@ interface RoleRuling {
    * `directory` (owner, 21 Nov 2026) is not an office: it is the Coordination directory's object scope (PUT
    * /staff/coordination-access), given as the whole LGU (`wholeLguDirectory`), and only to someone with no directory
    * scope row at all, so a scope a Super Admin set (even an empty one) is never replaced.
+   * `report` (owner, 15 Dec 2026) = Reports & executive offices (PUT /staff/report-office-access); `relief` = relief offices
+   * (the relief scope's office_ids; its warehouses stay the Super Admin's assignment, so an existing row keeps them).
    */
   offices?: { key: string; kinds: ReadonlyArray<OfficeKind> };
   /**
@@ -82,7 +84,9 @@ function dokyuPart(roleKey: string, items: readonly string[], subs: string[]): G
  * MDRRMO roles gain, Command & response and those the backend registers (Coordination directory, Centre profiles, Centre
  * readiness), and the advisory actions (Edit/Review/Approve/Send advisory, targeting, outreach, follow-up).
  */
-const MDRRMO_NEW_SUBS = ['Command & response', ...Object.keys(SERVER_SAKUNA_SUBS)];
+// The backend sub functions the proposal named, frozen: SERVER_SAKUNA_SUBS has since grown (owner, 15 Dec 2026), and that
+// ruling's grant is ruling mdrrmo_full_sakuna's.
+const MDRRMO_NEW_SUBS = ['Command & response', 'Coordination directory', 'Centre profiles', 'Centre readiness'];
 
 /** The vendored MDRRMO role's Sakuna grant narrowed to what the proposal adds (the rest the role already had). */
 function mdrrmoPart(roleKey: string): Grant {
@@ -111,18 +115,26 @@ function actionPart(roleKey: string, tab: string, action: string): Grant {
 }
 const combine = (...parts: Grant[]): Grant => Object.assign({}, ...parts);
 
-/** The vendored role's grant narrowed to one Sakuna sub function, with its actions (BE-22). */
-function sakunaSubPart(roleKey: string, sub: string): Grant {
-  const g = roleByKey(roleKey)?.grant['sakuna'];
-  if (!g?.items[sub]) return {};
-  return { sakuna: { subs: g.subs.filter((s) => s === subSlug(sub)), items: { [sub]: [...g.items[sub]!] } } };
+/**
+ * The vendored role's grant narrowed to one Sakuna sub function, with its actions (BE-22), or only those in `only`: the
+ * actions a ruling added on its day, since the role has grown since (owner, 15 Dec 2026, ruling mdrrmo_full_sakuna).
+ */
+function sakunaSubPart(roleKey: string, sub: string, only?: readonly string[]): Grant {
+  return subPart(roleKey, 'sakuna', sub, only);
 }
 
 /** The vendored role's grant narrowed to one sub function of a tab without items (Residents), with its actions (Sakuna step 7). */
-function subPart(roleKey: string, tab: string, sub: string): Grant {
+function subPart(roleKey: string, tab: string, sub: string, only?: readonly string[]): Grant {
   const g = roleByKey(roleKey)?.grant[tab];
   if (!g?.items[sub]) return {};
-  return { [tab]: { subs: g.subs.filter((s) => s === subSlug(sub)), items: { [sub]: [...g.items[sub]!] } } };
+  const actions = g.items[sub]!.filter((a) => !only || only.includes(a));
+  return { [tab]: { subs: g.subs.filter((s) => s === subSlug(sub)), items: { [sub]: actions } } };
+}
+
+/** The vendored role's whole Sakuna grant (owner, 15 Dec 2026: the MDRRMO has all of Sakuna). */
+function sakunaPart(roleKey: string): Grant {
+  const g = roleByKey(roleKey)?.grant['sakuna'];
+  return g ? { sakuna: structuredClone(g) } : {};
 }
 
 /** Owner, 21 Nov 2026: the Coordination directory scope an MDRRMO role holder gets, the whole LGU with no narrower boundary. */
@@ -194,7 +206,9 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
       'download and Print roster need, and no write action on evacuee records. With the rest of the MDRRMO roles (ruling ' +
       'mdrrmo_incident_response_advisories), approved by the owner, 19 Nov 2026. Holders get the new sub function in their own scope, and the MDRRMO ' +
       'office for Evacuee monitoring (the office the evacuation registry records families under). Additive.',
-    adds: Object.fromEntries(['mdrrmo', 'mdrrmo-staff'].map((k) => [k, sakunaSubPart(k, 'Evacuee monitoring')])),
+    adds: Object.fromEntries(
+      ['mdrrmo', 'mdrrmo-staff'].map((k) => [k, sakunaSubPart(k, 'Evacuee monitoring', ['View', 'View evacuee needs', 'Export reports'])]),
+    ),
     officeToolsStay: false,
     offices: { key: 'mdrrmo', kinds: ['evacuation'] },
   },
@@ -206,7 +220,7 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
       'is the action this backend registers on Reports & executive (section-permissions.ts), so the head also reads Reports & ' +
       'executive. Portal roles.ts (headLines): the MDRRMO head gets View and Manage disasters there; MDRRMO staff get neither. ' +
       'Holders of the head role get that sub function in their own scope. Additive.',
-    adds: { mdrrmo: sakunaSubPart('mdrrmo', 'Reports & executive') },
+    adds: { mdrrmo: sakunaSubPart('mdrrmo', 'Reports & executive', ['View', 'Manage disasters']) },
     officeToolsStay: false,
   },
   {
@@ -235,7 +249,10 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
       'Portal roles.ts: the MSWDO head gets Import past records on Tulong > Applications; the MDRRMO head gets Import records on Sakuna > ' +
       'Reports & executive (next to Manage disasters). Import residents is given to no role (the Super Admin has every action and can ' +
       'grant it). Staff of those offices do not get it. Additive.',
-    adds: { mswdo: subPart('mswdo', 'tulong', 'Applications'), mdrrmo: subPart('mdrrmo', 'sakuna', 'Reports & executive') },
+    adds: {
+      mswdo: subPart('mswdo', 'tulong', 'Applications'),
+      mdrrmo: subPart('mdrrmo', 'sakuna', 'Reports & executive', ['View', 'Import records']),
+    },
     officeToolsStay: false,
   },
   {
@@ -248,7 +265,9 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
       "none of it. Damage reads are limited to the person's damage offices, and an assessment is filed under whichever office its " +
       'author was assigned, so holders of the head role are assigned every office for damage assessments (the head consolidates ' +
       "the municipality's assessments; a Super Admin can narrow it under Office assignments). Nobody else's access changes. Additive.",
-    adds: { mdrrmo: sakunaSubPart('mdrrmo', 'Damage & needs') },
+    adds: {
+      mdrrmo: sakunaSubPart('mdrrmo', 'Damage & needs', ['View', 'Validate assessment', 'Consolidate assessments', 'Export reports']),
+    },
     officeToolsStay: false,
     offices: { key: 'mdrrmo', kinds: ['damage'] },
   },
@@ -264,6 +283,21 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     adds: { mdrrmo: {}, 'mdrrmo-staff': {} },
     officeToolsStay: false,
     offices: { key: 'mdrrmo', kinds: ['directory'] },
+  },
+  {
+    id: 'mdrrmo_full_sakuna',
+    decided: '2026-12-15',
+    decision:
+      'Owner, 15 Dec 2026: "MDRRMO should have full access of sakuna features"; the head gets everything, the staff everything ' +
+      'but the deciding actions. Portal roles.ts (MDRRMO_SAKUNA, DECIDING): both roles open every Sakuna sub function except the ' +
+      'two sample tools; the head holds every action, the staff all but Publish, Close, approving or sending an advisory, ' +
+      'publishing or revoking a contact, sharing a centre profile, approving readiness or relief, validating an assessment, ' +
+      'managing disasters, closing improvements, and deciding or revoking an administrative review. Holders get the MDRRMO office ' +
+      'for Reports & executive and relief, and every office for damage assessments (as the head did on 21 Nov). Centre ' +
+      "assignments and relief warehouses stay the Super Admin's step. Additive.",
+    adds: { mdrrmo: sakunaPart('mdrrmo'), 'mdrrmo-staff': sakunaPart('mdrrmo-staff') },
+    officeToolsStay: false,
+    offices: { key: 'mdrrmo', kinds: ['damage', 'report', 'relief'] },
   },
 ];
 
@@ -331,7 +365,9 @@ interface RulingOutcome {
 const rulingAuditOf = (kind: OfficeKind): [string, string] =>
   kind === 'directory'
     ? ['coordination.scope_assign.ruling', 'coordination_access']
-    : [`${kind}.office_access.ruling`, `${kind}_office_access`];
+    : kind === 'relief'
+      ? ['relief.assign_scope.ruling', 'relief_access']
+      : [`${kind}.office_access.ruling`, `${kind}_office_access`];
 
 /** One office assignment a ruling made: the kind, and the row before (null: none) and after. */
 interface OfficeChange {
@@ -361,6 +397,19 @@ async function assignRulingOffices(
       if (await tx.repo(C.directoryAccess).findOne({ person_id })) continue;
       const after = await tx.repo(C.directoryAccess).insert({ person_id, ...wholeLguDirectory() });
       done.push({ kind, before: null, after });
+      continue;
+    }
+    if (kind === 'report' || kind === 'relief') {
+      const repo = kind === 'report' ? tx.repo(C.reportAccess) : tx.repo(C.reliefAccess);
+      const before = await repo.findOne({ person_id });
+      if (before?.office_ids.includes(office.id)) continue;
+      const office_ids = [...(before?.office_ids ?? []), office.id].sort();
+      const after = before
+        ? await repo.update(before.id, { office_ids })
+        : kind === 'report'
+          ? await tx.repo(C.reportAccess).insert({ person_id, office_ids })
+          : await tx.repo(C.reliefAccess).insert({ person_id, office_ids, warehouse_ids: [] });
+      done.push({ kind, before: before ?? null, after });
       continue;
     }
     const before =

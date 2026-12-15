@@ -123,7 +123,8 @@ describe('Sakuna step 3: SitRep schedule', () => {
 
   it('shows no SitRep block to staff who cannot open Reports & executive', async () => {
     const f = await damageFixture(app, sa);
-    const worker = bearer(await signIn(app, staff('mdrrmo1')));
+    // MDRRMO staff open Reports & executive since 15 Dec 2026; the sample viewer does not.
+    const worker = bearer(await signIn(app, staff('viewer')));
     const d = (await call('GET', `/staff/disasters/${f.event.id}`, worker)).json();
     assert.equal(d.sitrep, null);
     const head = bearer(await signIn(app, staff('mdrrmo-head')));

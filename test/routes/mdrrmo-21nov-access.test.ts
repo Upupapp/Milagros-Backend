@@ -33,13 +33,12 @@ describe('Owner rulings of 21 Nov 2026: the MDRRMO head reads damage; the whole 
   });
   afterEach(() => app.close());
 
-  it('the vendored head role and sample head hold Damage & needs without field work; the staff do not; the rulings name only that', () => {
+  it("the vendored roles and sample people hold Damage & needs (since 15 Dec 2026 with field work; validating and consolidating stay the head's); the rulings name only that", () => {
     const head = roleByKey('mdrrmo')!.grant['sakuna']!,
       worker = roleByKey('mdrrmo-staff')!.grant['sakuna']!;
-    assert.ok(head.subs.includes('damage-and-needs'));
-    assert.deepEqual(head.items['Damage & needs'], HEAD_DAMAGE);
-    assert.ok(!worker.subs.includes('damage-and-needs'));
-    assert.equal(worker.items['Damage & needs'], undefined);
+    assert.ok(head.subs.includes('damage-and-needs') && worker.subs.includes('damage-and-needs'));
+    for (const a of HEAD_DAMAGE) assert.ok(head.items['Damage & needs']!.includes(a), a);
+    assert.deepEqual(worker.items['Damage & needs'], ['View', 'Edit assessment', 'Submit assessment', 'Export reports']);
     assert.deepEqual(PEOPLE.find((p) => p.id === 'mdrrmo-head')!.tabs, roleByKey('mdrrmo')!.grant);
     assert.deepEqual(PEOPLE.find((p) => p.id === 'mdrrmo1')!.tabs, roleByKey('mdrrmo-staff')!.grant);
     assert.deepEqual(DAMAGE.adds, { mdrrmo: { sakuna: { subs: ['damage-and-needs'], items: { 'Damage & needs': HEAD_DAMAGE } } } });
@@ -49,10 +48,11 @@ describe('Owner rulings of 21 Nov 2026: the MDRRMO head reads damage; the whole 
     assert.deepEqual(DIRECTORY.offices, { key: 'mdrrmo', kinds: ['directory'] });
     // Nobody else gains Damage & needs actions from a ruling.
     for (const r of ROLE_RULINGS)
-      for (const [role, add] of Object.entries(r.adds)) if (add['sakuna']?.items['Damage & needs']) assert.equal(role, 'mdrrmo', r.id);
+      for (const [role, add] of Object.entries(r.adds))
+        if (add['sakuna']?.items['Damage & needs']) assert.ok(['mdrrmo', 'mdrrmo-staff'].includes(role), r.id);
   });
 
-  it("the demo MDRRMO head reads a disaster's damage figures and Affected people, whichever office filed the assessment; the staff do not", async () => {
+  it("the demo MDRRMO head reads a disaster's damage figures and Affected people, whichever office filed the assessment; the staff read the figures", async () => {
     const store = app.deps.store;
     const offices = await store.repo(C.offices).find({});
     assert.deepEqual(
@@ -60,7 +60,11 @@ describe('Owner rulings of 21 Nov 2026: the MDRRMO head reads damage; the whole 
       offices.map((o) => o.id).sort(),
       'the seed gives the head every office for damage',
     );
-    assert.equal(await store.repo(C.damageAccess).findOne({ person_id: 'mdrrmo1' }), null, 'the staff get no damage office');
+    assert.deepEqual(
+      [...(await store.repo(C.damageAccess).findOne({ person_id: 'mdrrmo1' }))!.office_ids].sort(),
+      offices.map((o) => o.id).sort(),
+      'since 15 Dec 2026 the staff get every office for damage too',
+    );
     const sa = bearer(await signIn(app, staff('sa')));
     const f = await damageFixture(app, sa, 'validated', { families: 3, people: 12 });
     const head = bearer(await signIn(app, staff('mdrrmo-head'))),
@@ -82,10 +86,10 @@ describe('Owner rulings of 21 Nov 2026: the MDRRMO head reads damage; the whole 
     assert.equal(sitrep.statusCode, 201, sitrep.body);
     assert.equal(sitrep.json().content.damage.families, 3);
     assert.notEqual(sitrep.json().content.affected, null);
-    // The staff do not open Damage & needs.
-    assert.equal((await call('GET', `/staff/disasters/${f.event.id}`, worker)).json().figures.damage, null);
-    assert.equal((await call('GET', `/staff/disasters/${f.event.id}/affected`, worker)).statusCode, 403);
-    // The head validates but does not write an assessment (field work).
+    // Since 15 Dec 2026 the staff open Damage & needs and read the figures and Affected people.
+    assert.equal((await call('GET', `/staff/disasters/${f.event.id}`, worker)).json().figures.damage.families, 3);
+    assert.equal((await call('GET', `/staff/disasters/${f.event.id}/affected`, worker)).statusCode, 200);
+    // Since 15 Dec 2026 the head also writes an assessment (field work).
     const draft = await call('POST', '/staff/damage-assessments', head, {
       client_uuid: randomUUID(),
       event_id: f.event.id,
@@ -93,7 +97,7 @@ describe('Owner rulings of 21 Nov 2026: the MDRRMO head reads damage; the whole 
       office_id: f.office.id,
       data: f.b.assessment.data,
     });
-    assert.equal(draft.statusCode, 403, draft.body);
+    assert.notEqual(draft.statusCode, 403, draft.body);
   });
 
   it('MDRRMO staff create and edit a hotline contact with no Super Admin step, and still cannot publish it', async () => {
@@ -235,7 +239,7 @@ describe('Owner rulings of 21 Nov 2026: the MDRRMO head reads damage; the whole 
       undefined,
     );
 
-    // Giving the role now: a new MDRRMO staff member gets the whole-LGU scope (no damage office), a new head both; an existing
+    // Giving the role now: a new MDRRMO staff member gets the whole-LGU scope and (since 15 Dec 2026) every damage office, a new head both; an existing
     // scope is kept; another office's role gets neither.
     const mk = async (name: string, email: string, role: string) => {
       const made = await call('POST', '/staff/users', sa, { name, email });
@@ -246,7 +250,7 @@ describe('Owner rulings of 21 Nov 2026: the MDRRMO head reads damage; the whole 
     const s9 = await mk('MDRRMO Staff 9', 'mdrrmo9@milagros-admin.test', 'mdrrmo-staff');
     assert.equal((await s9.apply()).statusCode, 200);
     assert.deepEqual(scopeOf(await store.repo(C.directoryAccess).findOne({ person_id: s9.id })), LGU);
-    assert.equal(await store.repo(C.damageAccess).findOne({ person_id: s9.id }), null);
+    assert.equal((await store.repo(C.damageAccess).findOne({ person_id: s9.id }))!.office_ids.length, offices.length);
     const h9 = await mk('MDRRMO Head 9', 'mdrrmohead9@milagros-admin.test', 'mdrrmo');
     assert.equal((await call('PUT', `/staff/coordination-access/${h9.id}`, sa, { ...narrow, expected_version: 0 })).statusCode, 200);
     assert.equal((await h9.apply()).statusCode, 200);

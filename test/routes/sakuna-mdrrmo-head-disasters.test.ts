@@ -25,16 +25,19 @@ describe('Sakuna step 2: the MDRRMO head manages disasters (owner, 19 Nov 2026)'
   });
   afterEach(() => app.close());
 
-  it('the vendored head role and sample head hold Reports & executive with View and Manage disasters; the staff hold neither', () => {
+  it('the vendored head role and sample head hold Reports & executive with Manage disasters; the staff (since 15 Dec 2026) open it without', () => {
     const head = roleByKey('mdrrmo')!.grant['sakuna']!,
       staffRole = roleByKey('mdrrmo-staff')!.grant['sakuna']!;
     assert.ok(head.subs.includes('reports-and-executive'));
-    assert.deepEqual(head.items['Reports & executive'], HEAD_RE);
-    assert.ok(!staffRole.subs.includes('reports-and-executive'));
-    assert.equal(staffRole.items['Reports & executive'], undefined);
+    for (const a of HEAD_RE) assert.ok(head.items['Reports & executive']!.includes(a), a);
+    assert.ok(staffRole.subs.includes('reports-and-executive'));
+    assert.ok(!staffRole.items['Reports & executive']!.includes('Manage disasters'));
+    assert.ok(!staffRole.items['Damage & needs']!.includes('Consolidate assessments'), 'consolidating also manages disasters');
     assert.deepEqual(PEOPLE.find((p) => p.id === 'mdrrmo-head')!.tabs, roleByKey('mdrrmo')!.grant);
     assert.deepEqual(PEOPLE.find((p) => p.id === 'mdrrmo1')!.tabs, roleByKey('mdrrmo-staff')!.grant);
-    assert.deepEqual(RULING.adds, { mdrrmo: { sakuna: { subs: ['reports-and-executive'], items: { 'Reports & executive': HEAD_RE } } } });
+    assert.deepEqual(RULING.adds, {
+      mdrrmo: { sakuna: { subs: ['reports-and-executive'], items: { 'Reports & executive': ['View', 'Manage disasters'] } } },
+    });
   });
 
   it('the demo MDRRMO head starts and changes a disaster; MDRRMO staff can read disasters but not change them', async () => {
@@ -78,7 +81,8 @@ describe('Sakuna step 2: the MDRRMO head manages disasters (owner, 19 Nov 2026)'
     assert.deepEqual(out.holders, ['mdrrmo-head']);
     const after = (await store.repo(C.staffGrants).findOne({ staff_id: p.id, tab: 'sakuna' }))!;
     assert.ok(after.subs.includes('reports-and-executive'));
-    assert.deepEqual(after.items['Reports & executive'], HEAD_RE);
+    // The ruling gives back what it added on its day; the rest of the head's Reports & executive came from later rulings.
+    assert.deepEqual(after.items['Reports & executive'], ['View', 'Manage disasters']);
     const again = (await applyRoleRulings(store, clock)).find((r) => r?.id === RULING.id);
     assert.equal(again, undefined, 'applied once per environment');
   });
