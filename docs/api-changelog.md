@@ -2,6 +2,15 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: offices and disaster events by name in the coordination context (designer, 15 Dec 2026)
+
+OpenAPI refrozen. One response field added; nothing removed or renamed, no request field made required.
+
+- `GET /staff/coordination-context` (`getCoordinationContext`) adds `choices: { offices, events }`, each `{ id, name }`
+  sorted by name: the offices and disaster events the person may give a contact. Those in their directory access when
+  it lists any, else every one (up to 200). Names only; it grants nothing. The portal's contact form and directory
+  access page show these as pickers instead of ID boxes.
+
 ## Unreleased: sign-up codes for email or mobile (Kim, 15 Dec 2026)
 
 OpenAPI refrozen. Three operations and one optional request field added; nothing removed or renamed, no request field

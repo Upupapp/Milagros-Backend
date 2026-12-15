@@ -133432,6 +133432,54 @@
                         "unavailable"
                       ]
                     },
+                    "choices": {
+                      "type": "object",
+                      "properties": {
+                        "offices": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "events": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "offices",
+                        "events"
+                      ],
+                      "additionalProperties": false
+                    },
                     "server_time": {
                       "type": "string"
                     }
@@ -133442,6 +133490,7 @@
                     "scope",
                     "actions",
                     "centre_authority",
+                    "choices",
                     "server_time"
                   ],
                   "additionalProperties": false
