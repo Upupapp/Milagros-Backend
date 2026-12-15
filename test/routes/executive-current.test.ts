@@ -81,8 +81,10 @@ describe('S09-2 pure current scoped report sources', () => {
       json = await call('GET', path + '/export?format=json', sa),
       csv = await call('GET', path + '/export?format=csv', sa);
     assert.deepEqual(json.json(), report);
-    assert.ok(csv.body.includes('period_not_applied_to_current_snapshot'));
-    assert.ok(csv.body.includes('active_incidents'));
+    assert.ok(csv.body.includes('They are not tied to this disaster.'));
+    assert.ok(csv.body.toLowerCase().includes(m.metrics[0].label.toLowerCase()));
+    assert.ok(csv.body.includes(x.bar.name));
+    assert.ok(!csv.body.includes(x.bar.id));
     assert.ok(!json.body.includes('private_source_refs'));
     assert.ok(!json.body.includes('Synthetic incident exercise'));
     const c = (await app.deps.store.repo(C.commandCases).find({ limit: 1 }))[0]!;

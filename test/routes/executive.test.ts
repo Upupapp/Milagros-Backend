@@ -101,8 +101,16 @@ describe('BE-S09 frozen reports, privacy and accountable plans', () => {
     const csv = await call('GET', `${path}/export?format=csv`, sa);
     assert.equal(csv.statusCode, 200, csv.body);
     assert.ok(csv.body.includes(f.report.manifest_sha256));
-    assert.ok(csv.body.includes('knowledge_cutoff'));
-    assert.ok(csv.body.includes('unknown'));
+    // Owner, 16 Dec 2026: the spreadsheet is for people. Names, Philippine time and plain notes; no ids or system wording.
+    const params = f.report.manifest.params;
+    for (const id of [...params.office_ids, ...params.barangay_ids]) assert.ok(!csv.body.includes(id), 'an id in the spreadsheet');
+    const [office] = await app.deps.store.repo(C.offices).find({ in: { id: params.office_ids } });
+    const [barangay] = await app.deps.store.repo(C.barangays).find({ in: { id: params.barangay_ids } });
+    assert.ok(csv.body.includes(office!.name));
+    assert.ok(csv.body.includes(barangay!.name));
+    assert.ok(csv.body.includes('Times,Philippine time'));
+    assert.ok(csv.body.includes('No data'));
+    assert.doesNotMatch(csv.body, /\d{4}-\d{2}-\d{2}T|S0\d|atomic|implementation/);
     assert.ok(f.report.manifest.metrics.every((m: { value: string | null }) => m.value === null));
     const changed = await call('POST', `${f.source.path}/correction`, sa, {
       client_uuid: randomUUID(),

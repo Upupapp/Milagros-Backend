@@ -266,7 +266,12 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const bytes = await store.run(async (tx) => {
         const { report } = await reportAccess(req, tx, req.params.id, 'Export reports');
-        const bytes = exportBytes(report, req.query.format);
+        const { office_ids, barangay_ids } = report.manifest.params;
+        const named = (rows: { id: string; name: string }[]) => new Map(rows.map((v) => [v.id, v.name]));
+        const bytes = exportBytes(report, req.query.format, {
+          offices: named(await tx.repo(C.offices).find({ in: { id: office_ids } })),
+          barangays: named(await tx.repo(C.barangays).find({ in: { id: barangay_ids } })),
+        });
         await appendAudit(tx, req, {
           action: 'report.export',
           entity: 'disaster_report',

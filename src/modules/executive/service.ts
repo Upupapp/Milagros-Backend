@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { C, type DamageRow, type DisasterReportRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { cellDateTime } from '../../lib/format-date.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { bundle, hash } from '../damage/service.ts';
@@ -283,211 +284,144 @@ export async function makeManifest(req: FastifyRequest, tx: RepositoryFactory, p
   return { manifest: LegacyManifest.parse(manifest), sourceLinks, sourceDamage };
 }
 
-export function exportBytes(row: DisasterReportRow, format: 'json' | 'csv') {
+/** Names for the ids a saved report holds, so the spreadsheet reads in words. */
+export type ReportNames = { offices: Map<string, string>; barangays: Map<string, string> };
+const KIND_WORDS: Record<string, string> = {
+  executive: 'Executive',
+  situation: 'Situation',
+  vulnerability: 'Vulnerability and preparedness',
+  evacuation: 'Evacuation and relief',
+  damage: 'Damage and needs',
+  afteraction: 'After-action',
+};
+/** The part of the system a figure or gap belongs to. */
+const DOMAIN_WORDS: Record<string, string> = { ...KIND_WORDS, evacuation: 'Evacuation', relief: 'Relief' };
+const SOURCE_WORDS: Record<string, string> = {
+  S08: 'Damage assessment',
+  command: 'Incidents and response',
+  household_support: 'Household support needs',
+  preparedness: 'Barangay preparedness',
+  centre_readiness: 'Evacuation centers',
+  relief_inventory: 'Relief stock',
+};
+/** Notes saved inside a locked report, in plain words. A saved report never changes, so they are put into words when read. */
+const NOTE_WORDS: [RegExp, string][] = [
+  [/implementation triggered|canonical disaster-event binding/, 'No data yet from this part of the system for this disaster.'],
+  [/Current atomic S08 validation/, 'From validated assessments. Families reported by more than one source may be counted twice.'],
+  [/current_revision_not_validated/, 'From assessments not validated yet. Families reported by more than one source may be counted twice.'],
+  [/No eligible known observation/, 'No report for these barangays in this period. This does not mean zero.'],
+  [
+    /Historical recorded values only|Historical currentness unavailable/,
+    'As recorded at the cut-off time. Not checked against later changes.',
+  ],
+  [/Current source access unavailable/, 'Your access does not include these records.'],
+  [
+    /^Flow counts, historical/,
+    'Totals add up what each barangay reported. People are not matched between reports, and losses are not added together.',
+  ],
+  [/^Ambiguous/, 'The saved records disagree, so this figure is left out.'],
+  [
+    /^Current scoped records at generation/,
+    'Current records for the chosen area when the report was made. They are not tied to this disaster.',
+  ],
+];
+const plain = (v: string) => {
+  const t = v.replace(/_/g, ' ').trim();
+  return t ? t[0]!.toUpperCase() + t.slice(1) : t;
+};
+export const reportNote = (v: string) => NOTE_WORDS.find(([match]) => match.test(v))?.[1] ?? plain(v);
+/** Philippine time, in the spreadsheets' one format. */
+const when = (v: string | null | undefined) => (v ? cellDateTime(v) : 'Not recorded');
+const formulaLike = (value: string) => {
+  let index = 0;
+  while (index < value.length && (value.charCodeAt(index) <= 32 || /\s/.test(value[index]!))) index++;
+  return /^[=+\-@]/.test(value.slice(index));
+};
+
+/**
+ * A saved report's download. JSON is the locked report as stored. The spreadsheet is for people (owner, 16 Dec 2026): office
+ * and barangay names, Philippine time and plain notes, with the report's id and check code at the end.
+ */
+export function exportBytes(row: DisasterReportRow, format: 'json' | 'csv', names?: ReportNames) {
   const safe = reportDto(row);
   if (format === 'json') return Buffer.from(JSON.stringify(safe, null, 2) + '\n');
   const m = safe.manifest;
-  if (m.schema_version === 'S09-2') {
-    const lines: unknown[][] = [
-      ['schema', m.schema_version],
-      ['report_id', row.id],
-      ['manifest_sha256', row.manifest_sha256],
-      ['source_basis', m.source_basis],
-      ['event_role', m.event_role],
-      ['period_application', m.period_application],
-      [
-        'qualification',
-        'Current scoped records at generation. Selected event is report context; these records are not attributed to that disaster.',
-      ],
-      ['params', JSON.stringify(m.params)],
-      ['event_name', m.event_name],
-      ['generated_at', m.generated_at],
-      ['effective_cutoff', m.effective_cutoff],
-      ['scope_key', m.scope_key],
-      ['display_timezone', m.display_timezone],
-      ['interval_semantics', m.interval_semantics],
-    ];
-    lines.push([
-      'source',
-      'status',
-      'checked_at',
-      'scope_basis',
-      'office_application',
-      'office_ids',
-      'barangay_ids',
-      'complete',
-      'known_records',
-      'unknown_records',
-      'reasons',
-      'oldest_updated_at',
-      'newest_updated_at',
-      'earliest_expires_at',
-      'provenance_ref',
-      'source_digest',
-    ]);
-    for (const s of m.current_sources)
-      lines.push([
-        s.source,
-        s.status,
-        s.checked_at,
-        s.scope_basis,
-        s.office_application,
-        s.office_ids,
-        s.barangay_ids,
-        s.complete,
-        s.known_records,
-        s.unknown_records,
-        s.reasons,
-        s.oldest_updated_at,
-        s.newest_updated_at,
-        s.earliest_expires_at,
-        s.provenance_ref,
-        s.source_digest,
-      ]);
-    lines.push([
-      'source',
-      'domain',
-      'metric',
-      'label',
-      'kind',
-      'unit',
-      'validation',
-      'value',
-      'known',
-      'unknown',
-      'coverage',
-      'qualification',
-      'dimensions',
-    ]);
-    for (const v of m.metrics)
-      lines.push([
-        v.source,
-        v.domain,
-        v.metric,
-        v.label,
-        v.kind,
-        v.unit,
-        v.validation,
-        v.value,
-        v.known,
-        v.unknown,
-        v.coverage,
-        v.qualification,
-        v.dimensions,
-      ]);
-    lines.push([
-      'ref',
-      'source',
-      'checked_at',
-      'digest',
-      'record_count',
-      'oldest_updated_at',
-      'newest_updated_at',
-      'office_ids',
-      'barangay_ids',
-      'inspection',
-    ]);
-    for (const v of m.provenance)
-      lines.push([
-        v.ref,
-        v.source,
-        v.checked_at,
-        v.digest,
-        v.record_count,
-        v.oldest_updated_at,
-        v.newest_updated_at,
-        v.office_ids,
-        v.barangay_ids,
-        v.inspection,
-      ]);
-    lines.push(['unavailable_domain', 'reason']);
-    for (const d of m.dependencies) lines.push([d.domain, d.reason]);
-    return Buffer.from(
-      toCsv(
-        ['record', 'value'],
-        lines.map((line) => line.map((v) => (typeof v === 'string' && /^\s*[=+\-@]/.test(v) ? "'" + v : v))),
-      ),
-    );
-  }
+  const office = (id: string) => names?.offices.get(id) ?? 'Office no longer listed';
+  const barangay = (id: string) => names?.barangays.get(id) ?? 'Barangay no longer listed';
+  const list = (ids: readonly string[] | null | undefined, name: (id: string) => string) => (ids ?? []).map(name).sort().join('; ');
+  const current = m.schema_version === 'S09-2';
   const lines: unknown[][] = [
-    ['schema', m.schema_version],
-    ['report_id', row.id],
-    ['manifest_sha256', row.manifest_sha256],
-    ['event_id', m.params.event_id],
-    ['event_name', m.event_name],
-    ['kind', m.kind],
-    ['from', m.params.from],
-    ['through', m.params.through],
-    ['knowledge_cutoff', m.effective_cutoff],
-    ['cutoff_mode', m.cutoff_mode],
-    ['scope_key', m.scope_key],
-    ['office_ids', m.params.office_ids.join('|')],
-    ['barangay_ids', m.params.barangay_ids.join('|')],
-    ['generated_at', m.generated_at],
+    ['Disaster', m.event_name],
+    ['Period starts', when(m.params.from)],
+    ['Period ends', when(m.params.through)],
+    ['Figures as of', when(m.effective_cutoff)],
+    ['Offices', list(m.params.office_ids, office)],
+    ['Barangays', list(m.params.barangay_ids, barangay)],
+    ['Times', 'Philippine time'],
   ];
-  lines.push(['domain', 'metric', 'label', 'kind', 'unit', 'validation', 'value', 'known', 'unknown', 'coverage', 'qualification']);
-  for (const v of m.metrics)
+  if (current) lines.push(['Note', reportNote('Current scoped records at generation')]);
+  lines.push([], ['Figure', 'Status', 'Value', 'Unit', 'Barangays with data', 'Records with no data', 'Note']);
+  for (const v of m.metrics) {
+    // A part of the system with no data is said once, under "No data yet", not as a figure.
+    if (v.metric.endsWith('_source') && v.unit === 'unavailable') continue;
     lines.push([
-      v.domain,
-      v.metric,
-      v.label,
-      v.kind,
-      v.unit,
-      v.validation,
-      v.value,
-      v.known,
+      plain(v.label),
+      v.validation === 'Unknown' ? 'No data' : v.validation,
+      v.value ?? 'No data',
+      v.unit === 'persons' ? 'people' : v.unit,
+      list(v.coverage, barangay),
       v.unknown,
-      v.coverage.join('|'),
-      v.qualification,
+      reportNote(v.qualification),
     ]);
-  lines.push([
-    'provenance_ref',
-    'source',
-    'revision',
-    'content_revision',
-    'observed_at',
-    'recorded_at',
-    'recorded_status',
-    'digest',
-    'barangay_id',
-    'office_id',
-  ]);
-  for (const v of m.provenance)
-    lines.push([
-      v.ref,
-      v.source,
-      v.revision,
-      v.content_revision,
-      v.observed_at,
-      v.recorded_at,
-      v.recorded_status,
-      v.digest,
-      v.barangay_id,
-      v.office_id,
-    ]);
-  lines.push([
-    'improvement_id',
-    'version',
-    'stage',
-    'barangay_id',
-    'office_id',
-    'due',
-    'evidence_recorded',
-    'owner_recorded',
-    'measure_recorded',
-  ]);
-  for (const v of m.improvements)
-    lines.push([v.id, v.version, v.stage, v.barangay_id, v.office_id, v.due, v.evidence_recorded, v.owner_recorded, v.measure_recorded]);
-  lines.push(['unavailable_domain', 'reason']);
-  for (const v of m.dependencies) lines.push([v.domain, v.reason]);
-  lines.push(['display_timezone', m.display_timezone], ['interval_semantics', m.interval_semantics]);
-  const formulaLike = (value: string) => {
-    let index = 0;
-    while (index < value.length && (value.charCodeAt(index) <= 32 || /\s/.test(value[index]!))) index++;
-    return /^[=+\-@]/.test(value.slice(index));
-  };
+  }
+  if (m.schema_version === 'S09-2') {
+    lines.push([], ['Source', 'Status', 'Checked', 'Offices', 'Barangays', 'Records with data', 'Records with no data', 'Notes']);
+    for (const v of m.current_sources)
+      lines.push([
+        SOURCE_WORDS[v.source] ?? plain(v.source),
+        plain(v.status),
+        when(v.checked_at),
+        list(v.office_ids, office),
+        list(v.barangay_ids, barangay),
+        v.known_records,
+        v.unknown_records,
+        v.reasons.map(reportNote).join('; '),
+      ]);
+  } else {
+    if (m.provenance.length) {
+      lines.push([], ['Source', 'Barangay', 'Office', 'Status', 'Observed', 'Recorded']);
+      for (const v of m.provenance)
+        lines.push([
+          SOURCE_WORDS[v.source] ?? plain(v.source),
+          barangay(v.barangay_id),
+          office(v.office_id),
+          plain(v.recorded_status),
+          when(v.observed_at),
+          when(v.recorded_at),
+        ]);
+    }
+    if (m.improvements.length) {
+      const yes = (v: boolean) => (v ? 'Yes' : 'No');
+      lines.push([], ['Improvement in', 'Office', 'Stage', 'Due', 'Evidence recorded', 'Owner recorded', 'Measure recorded']);
+      for (const v of m.improvements)
+        lines.push([
+          barangay(v.barangay_id),
+          office(v.office_id),
+          plain(v.stage),
+          v.due,
+          yes(v.evidence_recorded),
+          yes(v.owner_recorded),
+          yes(v.measure_recorded),
+        ]);
+    }
+  }
+  if (m.dependencies.length) {
+    lines.push([], ['No data yet', 'Why']);
+    for (const v of m.dependencies) lines.push([DOMAIN_WORDS[v.domain] ?? plain(v.domain), reportNote(v.reason)]);
+  }
+  lines.push([], ['Report ID', row.id], ['Report check code', row.manifest_sha256]);
   const guarded = lines.map((line) => line.map((value) => (typeof value === 'string' && formulaLike(value) ? `'${value}` : value)));
-  return Buffer.from(toCsv(['record', 'value'], guarded));
+  return Buffer.from(toCsv(['Report', KIND_WORDS[m.kind] ?? plain(m.kind)], guarded));
 }
 
 export function compare(a: DisasterReportRow, b: DisasterReportRow) {
