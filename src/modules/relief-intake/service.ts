@@ -553,6 +553,16 @@ export async function recoverAssessment(req: FastifyRequest, tx: RepositoryFacto
   return { original: S.AssessmentOriginal.parse(cmd.result), current: (await scoped(req, tx, cmd.resource_id, true)).value };
 }
 
+/**
+ * Who may change someone's relief review assignments: the access rules (nobody edits the Super Admin, nobody edits
+ * their own access), with one exception: the Super Admin may give themselves one, so they can see and act on every
+ * relief request (owner, 15 Dec 2026). It is an ordinary recorded assignment and is revoked the same way.
+ */
+function assertAssignable(ctx: AccessContext, target: Awaited<ReturnType<typeof findTarget>>) {
+  const self = target.profile.person_id === ctx.profile.person_id;
+  if (self && ctx.profile.super_admin && target.profile.super_admin && !ctx.viewingAs) return;
+  assertEditable(ctx, target);
+}
 async function control(req: FastifyRequest, tx: RepositoryFactory, person: string) {
   const ctx = await staff(req, tx);
   assertSub(ctx.person, 'access', 'Admin users');
@@ -561,7 +571,7 @@ async function control(req: FastifyRequest, tx: RepositoryFactory, person: strin
   if (target.profile.person_id !== person) throw new AppError(404, 'NOT_FOUND', 'Choose the person from the list.');
   let editable = true;
   try {
-    assertEditable(ctx, target);
+    assertAssignable(ctx, target);
   } catch (e) {
     if (!(e instanceof AppError && e.statusCode === 403)) throw e;
     editable = false;
@@ -592,7 +602,7 @@ export async function assignmentControl(req: FastifyRequest, tx: RepositoryFacto
 }
 export async function assign(req: FastifyRequest, tx: RepositoryFactory, person: string, b: z.infer<typeof S.AssignBody>) {
   const d = await control(req, tx, person);
-  assertEditable(d.ctx, d.target);
+  assertAssignable(d.ctx, d.target);
   assertCan(d.ctx.person, 'access', 'Permissions', b.active ? 'Grant' : 'Revoke');
   const cmd = await replay(req, tx, d.ctx.user.id, d.ctx.person.id, b, S.ASSIGN, b.active ? 'assign' : 'revoke', person);
   if (cmd.old) return { original: S.AssignmentOriginal.parse(cmd.old.result), current: d.value };
@@ -663,7 +673,7 @@ export async function recoverAssignment(req: FastifyRequest, tx: RepositoryFacto
     );
   const original = S.AssignmentOriginal.parse(cmd.result),
     d = await control(req, tx, cmd.resource_id);
-  assertEditable(ctx, d.target);
+  assertAssignable(ctx, d.target);
   assertCan(ctx.person, 'access', 'Permissions', original.kind === 'assign' ? 'Grant' : 'Revoke');
   return { original, current: d.value };
 }

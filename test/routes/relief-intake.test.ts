@@ -215,19 +215,40 @@ it('assignment normal controls, exact versions, revocation, no implicit fine gra
       ).statusCode,
       403,
     );
-    assert.equal(
-      (
-        await call('PUT', '/staff/relief-intake-assignments/sa', sa, {
-          ...key(ASSIGN),
-          expected_version: 0,
-          scope: { kind: 'tulong_overall' },
-          active: true,
-        })
-      ).statusCode,
-      403,
-    );
     assert.equal((await call('GET', '/staff/relief-intake-assignments/viewer?contract=' + ASSIGN, citizen)).statusCode, 403);
     assert.equal((await call('GET', '/staff/relief-intake-context?contract=' + ASSESS, { ...sa, 'x-view-as': 'viewer' })).statusCode, 403);
+  } finally {
+    await app.close();
+  }
+});
+// Owner, 15 Dec 2026: the Super Admin sees and acts on every relief request. They give themselves an ordinary
+// overall assignment (the one exception to "nobody edits their own access"), and can revoke it the same way.
+it('the Super Admin may give themselves an overall assignment, then sees and opens every submitted request', async () => {
+  const x = await setup();
+  const { app, call, sa } = x;
+  try {
+    const d = await x.create();
+    await x.submit(d.id);
+    assert.equal((await call('GET', '/staff/relief-intakes?contract=' + ASSESS, sa)).statusCode, 403);
+    const control = await call('GET', '/staff/relief-intake-assignments/sa?contract=' + ASSIGN, sa);
+    assert.equal(control.statusCode, 200, control.body);
+    assert.equal(control.json().capabilities.grant.allowed, true);
+    const b = { ...key(ASSIGN), expected_version: 0, scope: { kind: 'tulong_overall' }, active: true },
+      given = await call('PUT', '/staff/relief-intake-assignments/sa', sa, b);
+    assert.equal(given.statusCode, 200, given.body);
+    assert.equal(given.json().original.target_person_id, 'sa');
+    const queue = await call('GET', '/staff/relief-intakes?contract=' + ASSESS, sa);
+    assert.equal(queue.statusCode, 200, queue.body);
+    assert(queue.json().items.some((i: { intake: { id: string } }) => i.intake.id === d.id));
+    assert.equal((await call('GET', '/staff/relief-intakes/' + d.id + '?contract=' + ASSESS, sa)).statusCode, 200);
+    const revoked = await call('PUT', '/staff/relief-intake-assignments/sa', sa, {
+      ...key(ASSIGN),
+      expected_version: 1,
+      scope: { kind: 'tulong_overall' },
+      active: false,
+    });
+    assert.equal(revoked.statusCode, 200, revoked.body);
+    assert.equal((await call('GET', '/staff/relief-intakes?contract=' + ASSESS, sa)).statusCode, 403);
   } finally {
     await app.close();
   }

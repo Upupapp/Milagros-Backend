@@ -2,6 +2,15 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: the Super Admin may give themselves a relief review assignment (owner, 15 Dec 2026)
+
+OpenAPI unchanged. One rule relaxed; nothing added, removed or renamed.
+
+- `PUT /staff/relief-intake-assignments/{person}` (and its control read and command recovery) now lets the Super Admin
+  give themselves an assignment, usually `tulong_overall`, so they see and act on every submitted relief request. It
+  was refused before (`SUPER_ADMIN_IMMUTABLE` / `SELF_EDIT`). It is an ordinary recorded assignment and is revoked the
+  same way. Everyone else still cannot edit their own access, and nobody else can edit the Super Admin.
+
 ## Unreleased: offices and disaster events by name in the coordination context (designer, 15 Dec 2026)
 
 OpenAPI refrozen. One response field added; nothing removed or renamed, no request field made required.
