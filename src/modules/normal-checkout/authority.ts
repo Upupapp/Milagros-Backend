@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { C, type EvacuationRow } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
-import { openingCounts, centreScope, bounded } from '../centre-readiness/basis.ts';
+import { openingCounts, counterData, counterMatches, centreScope, bounded } from '../centre-readiness/basis.ts';
 import { evacuationFamily } from '../evacuees/identity.ts';
 import { checkout, validateState } from '../evacuees/transitions.ts';
 import { hash } from '../damage/service.ts';
@@ -87,7 +87,7 @@ export async function exitCounter(req: FastifyRequest, tx: RepositoryFactory, ct
     throw reconciliation(
       'This center has no opening count yet: no readiness with an opening count has been approved for it. Contact the coordinator.',
     );
-  if (match && (c.population_hash !== b.population_hash || !isDeepStrictEqual(c.counts, b.counts)))
+  if (match && !counterMatches(c, b))
     throw reconciliation("The center's saved count no longer matches its recorded stays. Contact the coordinator to reconcile them.");
   return {
     basis: b,
@@ -228,9 +228,7 @@ export async function refresh(req: FastifyRequest, tx: RepositoryFactory, ctx: C
     const a = await exitCounter(req, tx, ctx, b.centre_id, false);
     if (a.counter.id !== b.counter_id || a.counter.version !== b.counter_version || a.counter.generation !== b.opening_generation)
       throw reconciliation();
-    const c = await tx
-      .repo(C.readinessCounters)
-      .update(a.counter.id, { population_hash: a.basis.population_hash, counts: a.basis.counts }, b.counter_version);
+    const c = await tx.repo(C.readinessCounters).update(a.counter.id, counterData(a.basis), b.counter_version);
     results.push({ centre_id: b.centre_id, opening_generation: c.generation, counter_version: c.version, counts: c.counts });
   }
   for (const b of s.sources) await exitCounter(req, tx, ctx, b.centre_id);

@@ -90,6 +90,9 @@ export const Basis = z.object({
   membership_hash: sha,
   needs_hash: sha,
   population_hash: sha,
+  placement_hash: sha.optional().meta({
+    description: 'Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.',
+  }),
   basis_hash: sha,
   counter_version: n,
   opening_generation: n,
@@ -138,7 +141,16 @@ const DeclarationData = z.object({
   decision: Decision.nullable(),
 });
 export const Declaration = DeclarationData.extend(Row);
-const CounterData = z.object({ centre_id: id, generation: v, population_hash: sha, counts: Counts });
+const CounterData = z.object({
+  centre_id: id,
+  generation: v,
+  population_hash: sha,
+  placement_hash: sha.optional().meta({
+    description:
+      'The placements this count was saved for. Absent on a count saved before 16 Dec 2026, which is matched on `population_hash`.',
+  }),
+  counts: Counts,
+});
 export const Counter = CounterData.extend(Row);
 export const Receipt = z.object({
   namespace: z.literal('S05-READINESS-1'),
@@ -177,6 +189,21 @@ export const View = z.object({
     assign: z.boolean(),
   }),
   basis: Basis.nullable(),
+  families_inside: z
+    .array(
+      z.object({
+        aggregate_id: id,
+        family_id: id,
+        family_name: z.string(),
+        members: z.number().int().meta({ description: 'How many people the family has now, here or not.' }),
+        not_checked_in: z
+          .array(z.string())
+          .meta({ description: 'Names of those who can still be checked in: at no center, and not on the way to one.' }),
+      }),
+    )
+    .meta({
+      description: 'The families with someone present in `basis`, by name; empty without it. Not part of what is approved.',
+    }),
   declaration: DeclarationView.nullable(),
   counter: Counter.nullable(),
   applicability: z.object({
@@ -197,6 +224,48 @@ export const DecideBody = SubmitBody.extend({
   reason: text,
 }).strict();
 export const AssignBody = Key.extend({ manager: z.boolean(), mdrrmo: z.boolean(), mdrrmo_office_id: id.nullable() }).strict();
+/** Kim, 16 Dec 2026: who sends a center for approval and who approves it, chosen together (null = no one). */
+const sees_inside = z.boolean().meta({
+  description: 'False when a family recorded at this center is outside their own access, so they could neither send nor approve it.',
+});
+const TeamPerson = z.object({
+  person_id: z.string(),
+  name: z.string(),
+  role: z.string(),
+  version: z.number().int().nonnegative(),
+  sees_inside,
+  has_access: z.boolean().meta({
+    description:
+      'False when they lack what saving the team gives: Center configuration (View) for a manager, My work queue (View), which shows the notification bell, for an approver.',
+  }),
+});
+export const Team = z.object({
+  managers: z.array(TeamPerson),
+  approvers: z.array(TeamPerson),
+  /** Filled only for someone who may assign. `self` is the caller, who can keep a role but not take one. */
+  candidates: z.array(
+    z.object({
+      person_id: z.string(),
+      name: z.string(),
+      role: z.string(),
+      can_manage: z.boolean(),
+      can_approve: z.boolean(),
+      sees_inside,
+      self: z.boolean(),
+    }),
+  ),
+  can_assign: z.boolean(),
+  /** Changes whenever an assignment of this center does; the save sends it back. */
+  revision: z.string(),
+});
+export const TeamBody = z
+  .object({
+    client_uuid: id,
+    expected_revision: z.string().min(1).max(200),
+    manager_person_id: z.string().min(1).nullable(),
+    approver_person_id: z.string().min(1).nullable(),
+  })
+  .strict();
 export type AssignmentType = z.infer<typeof Assignment>;
 export type MaterialType = z.infer<typeof Material>;
 export type BasisType = z.infer<typeof Basis>;

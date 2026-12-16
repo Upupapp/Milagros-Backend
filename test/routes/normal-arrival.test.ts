@@ -10,6 +10,12 @@ import { ManualClock } from '../../src/ports/clock.ts';
 import { AppError } from '../../src/lib/errors.ts';
 import type { RepositoryFactory } from '../../src/ports/repository.ts';
 import { verifiedCitizen } from '../request-helpers.ts';
+/** Audit rows, without the ones this test's own reads of the center page leave. */
+async function auditedWrites(app: FastifyInstance) {
+  const log = app.deps.store.repo(C.auditLog);
+  return (await log.count()) - (await log.count({ entity: 'centre_readiness', action: 'centre_readiness.read' }));
+}
+
 describe('S06 versioned normal arrival-only commands and own-family compatibility', () => {
   let app: FastifyInstance, f: Awaited<ReturnType<typeof normalArrivalFixture>>, clock: ManualClock;
   beforeEach(async () => {
@@ -22,7 +28,7 @@ describe('S06 versioned normal arrival-only commands and own-family compatibilit
     Promise.all([
       app.deps.store.repo(C.normalArrivalCommands).count(),
       app.deps.store.repo(C.evacuationHistory).count(),
-      app.deps.store.repo(C.auditLog).count(),
+      auditedWrites(app),
       app.deps.store.repo(C.evacuationMembers).count(),
     ]);
   it('independent own assistance preserves performed records and request recovery across normal arrival without private placement fields', async () => {
@@ -190,6 +196,71 @@ describe('S06 versioned normal arrival-only commands and own-family compatibilit
     );
     assert.equal(c.version, 4);
     assert.equal(c.generation, 1);
+  });
+  /** Saves every member's needs the way the check-in page does, through the staff route. */
+  async function saveNeeds(medical: { status: string; help: string }) {
+    let r = await f.call('GET', '/staff/families/' + f.familyId + '/vulnerability', f.sa);
+    const needs = r.json().state;
+    r = await f.call('PATCH', '/staff/families/' + f.familyId + '/vulnerability', f.sa, {
+      expected_version: needs.version,
+      members: needs.members.map((m: object) => ({ ...m, medical })),
+      source: 'SYNTHETIC needs asked at check-in',
+    });
+    assert.equal(r.statusCode, 200, r.body);
+  }
+  it('saving needs while some of a family is inside does not stop the rest from being checked in (16 Dec 2026)', async () => {
+    await f.arrive([f.memberIds[0]!]);
+    const before = (await f.read()).counter!;
+    await saveNeeds({ status: 'required', help: 'SYNTHETIC daily medicine' });
+    const between = await f.read();
+    assert.equal(between.applicability.available, true, JSON.stringify(between.applicability));
+    assert.deepEqual(between.counter, before);
+    assert.notEqual(between.basis!.population_hash, before.population_hash);
+    await f.arrive([f.memberIds[1]!]);
+    const after = await f.read();
+    assert.equal(after.counter!.counts.present, 2);
+    assert.equal(after.applicability.available, true);
+    // An unknown need of someone inside is still a reason to stop: the needs are checked, only not through the count.
+    await saveNeeds({ status: 'unknown', help: '' });
+    assert.deepEqual((await f.read()).applicability.reasons, ['PERSON_NEEDS_UNKNOWN']);
+  });
+  it('the team picker says who cannot see the families inside, and refuses to name them (16 Dec 2026)', async () => {
+    const url = '/staff/centre-readiness/' + f.id + '/team',
+      team = async () => (await f.call('GET', url, f.sa)).json(),
+      sees = (t: { candidates: { person_id: string; sees_inside: boolean }[] }, id: string) =>
+        t.candidates.find((c) => c.person_id === id)?.sees_inside;
+    const empty = await team();
+    assert.equal(sees(empty, 'viewer'), true);
+    assert.equal(sees(empty, 'editor1'), true, 'an empty center asks for nothing');
+    await f.arrive([f.memberIds[0]!]);
+    const t = await team();
+    assert.equal(sees(t, 'viewer'), true);
+    assert.equal(sees(t, 'sa'), true);
+    assert.equal(sees(t, 'editor1'), false, 'no evacuation office');
+    assert.equal(t.approvers.find((p: { person_id: string }) => p.person_id === 'mswdo2').sees_inside, false);
+    const put = await f.call('PUT', url, f.sa, {
+      client_uuid: randomUUID(),
+      expected_revision: t.revision,
+      manager_person_id: 'mswdo2',
+      approver_person_id: 'mdrrmo-head',
+    });
+    assert.equal(put.statusCode, 422, put.body);
+    assert.equal(put.json().error.code, 'READINESS_PERSON_ACCESS');
+    assert.match(put.json().error.message, /Office assignments/);
+  });
+  it('a count that does not describe the people placed there still stops arrivals; an older count is matched as before', async () => {
+    await f.arrive([f.memberIds[0]!]);
+    const repo = app.deps.store.repo(C.readinessCounters),
+      saved = (await repo.findOne({ centre_id: f.id }))!,
+      reasons = async () => (await f.read()).applicability.reasons;
+    let row = await repo.update(saved.id, { placement_hash: 'a'.repeat(64) }, saved.version);
+    assert.deepEqual(await reasons(), ['CANONICAL_COUNTER_RECONCILIATION_REQUIRED']);
+    row = await repo.update(row.id, { placement_hash: saved.placement_hash, counts: { ...saved.counts, present: 2 } }, row.version);
+    assert.deepEqual(await reasons(), ['CANONICAL_COUNTER_RECONCILIATION_REQUIRED']);
+    await repo.update(row.id, { placement_hash: undefined, counts: saved.counts }, row.version);
+    assert.deepEqual(await reasons(), []);
+    await saveNeeds({ status: 'required', help: 'SYNTHETIC daily medicine' });
+    assert.deepEqual(await reasons(), ['CANONICAL_COUNTER_RECONCILIATION_REQUIRED']);
   });
   it('split family other-centre hash refresh is atomic even with unchanged previous-centre count', async () => {
     await f.arrive([f.memberIds[0]!]);

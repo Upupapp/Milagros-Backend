@@ -13,6 +13,12 @@ import { evacuationFixture } from '../evacuation-fixtures.ts';
 import { centreFixture } from '../centre-fixtures.ts';
 import { indexEvacuationCentres } from '../../src/modules/evacuees/centre-index.ts';
 import { ensureVulnerability } from '../../src/modules/residents/vulnerability.ts';
+/** Audit rows, without the ones this test's own reads of the center page leave. */
+async function auditedWrites(app: FastifyInstance) {
+  const log = app.deps.store.repo(C.auditLog);
+  return (await log.count()) - (await log.count({ entity: 'centre_readiness', action: 'centre_readiness.read' }));
+}
+
 describe('S05 normal sourced readiness/opening boundaries', () => {
   let app: FastifyInstance, f: Awaited<ReturnType<typeof readinessFixture>>, clock: ManualClock;
   beforeEach(async () => {
@@ -27,7 +33,7 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
       app.deps.store.repo(C.readinessHistory).count(),
       app.deps.store.repo(C.readinessCommands).count(),
       app.deps.store.repo(C.readinessCounters).count(),
-      app.deps.store.repo(C.auditLog).count(),
+      auditedWrites(app),
     ]);
   // Isolated persisted-state test fixture, never an integration preparer or source of runtime authority.
   async function canonicalPopulation() {
@@ -168,6 +174,158 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
     assert.equal((await f.call('POST', f.root + '/material', { ...f.sa, 'x-view-as': 'viewer' }, b)).statusCode, 403);
     assert.equal((await f.call('GET', f.root, bearer(await signIn(app, PERLITA)))).statusCode, 403);
     assert.equal((await f.call('GET', f.root)).statusCode, 401);
+  });
+  it('a status change leaves an approved center approved; the approver hears when one is sent', async () => {
+    await f.save();
+    await f.submit();
+    const notices = async (email: string) => (await f.call('GET', '/staff/notices', bearer(await signIn(app, email)))).json().items;
+    const waiting = (await notices('mswdo2@milagros-admin.test')).filter((n: { title: string }) =>
+      n.title.startsWith('Waiting for your approval'),
+    );
+    assert.equal(waiting.length, 1);
+    // This approver has Center readiness but not the center's page, so the notice opens what they can open.
+    assert.equal(waiting[0].link, '/sakuna/centre-readiness/' + f.id);
+    assert.equal(
+      (await notices('viewer@milagros-admin.test')).some((n: { title: string }) => n.title.startsWith('Waiting')),
+      false,
+      'not whoever sent it',
+    );
+    await f.decide();
+    assert.equal((await f.read()).applicability.available, true);
+    const centre = await app.deps.store.repo(C.evacuationCentres).require(f.id);
+    const r = await f.call('POST', '/staff/centre-profiles/' + f.id + '/status', f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: centre.version,
+      reported_status: centre.profile_state!.profile.reported_status === 'Full' ? 'Open' : 'Full',
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    const v = await f.read();
+    assert.deepEqual(v.applicability.reasons, []);
+    assert.equal(v.applicability.available, true);
+    // With the center's page in their access, the next notice opens that page.
+    const granted = await f.call('PUT', '/staff/users/mswdo2/grants', f.sa, {
+      scope: 'lgu',
+      tabs: {
+        sakuna: {
+          subs: ['centre-readiness', 'centre-profiles'],
+          items: { 'Centre readiness': actions, 'Centre profiles': ['View'] },
+        },
+      },
+    });
+    assert.equal(granted.statusCode, 200, granted.body);
+    await f.save({ ...f.material, opening: { ...f.material.opening, intent: 'preserve' } });
+    await f.submit();
+    assert.ok(
+      (await notices('mswdo2@milagros-admin.test')).some((n: { link: string }) => n.link === '/sakuna/centre-profiles/profile/' + f.id),
+    );
+  });
+  it('team: an administrator names one manager and one approver together; two people, never oneself, never without the access', async () => {
+    const url = f.root + '/team',
+      put = (b: object, headers = f.sa) => f.call('PUT', url, headers, { client_uuid: randomUUID(), ...b });
+    const first = (await f.call('GET', url, f.sa)).json();
+    assert.deepEqual(first.managers.map((m: { person_id: string }) => m.person_id).sort(), ['editor1', 'viewer']);
+    assert.equal(first.can_assign, true);
+    const find = (id: string) => first.candidates.find((c: { person_id: string }) => c.person_id === id);
+    assert.equal(find('viewer').can_manage && find('viewer').can_approve, true);
+    assert.equal(find('sa').self, true);
+    // Someone who may not assign sees who it is, and nobody to choose.
+    const seen = (await f.call('GET', url, f.manager)).json();
+    assert.equal(seen.can_assign, false);
+    assert.deepEqual(seen.candidates, []);
+    assert.equal(
+      (await put({ expected_revision: first.revision, manager_person_id: 'viewer', approver_person_id: 'mswdo2' }, f.manager)).statusCode,
+      403,
+    );
+    const same = await put({ expected_revision: first.revision, manager_person_id: 'viewer', approver_person_id: 'viewer' });
+    assert.equal(same.statusCode, 422, same.body);
+    assert.equal(same.json().error.code, 'READINESS_SAME_PERSON');
+    const self = await put({ expected_revision: first.revision, manager_person_id: 'sa', approver_person_id: 'mswdo2' });
+    assert.equal(self.json().error.code, 'READINESS_SELF_ASSIGNMENT');
+    await f.grant('editor1', ['View', 'View readiness private']);
+    const access = await put({ expected_revision: first.revision, manager_person_id: 'viewer', approver_person_id: 'editor1' });
+    // editor1 already approves here, so keeping them is not an addition; a person newly named needs the access first.
+    assert.equal(access.statusCode, 200, access.body);
+    const swapped = await put({ expected_revision: access.json().revision, manager_person_id: 'editor1', approver_person_id: 'mswdo2' });
+    assert.equal(swapped.json().error.code, 'READINESS_PERSON_ACCESS');
+    const stale = await put({ expected_revision: first.revision, manager_person_id: 'viewer', approver_person_id: 'mswdo2' });
+    assert.equal(stale.statusCode, 409, stale.body);
+    const body = {
+      client_uuid: randomUUID(),
+      expected_revision: access.json().revision,
+      manager_person_id: 'viewer',
+      approver_person_id: 'mswdo2',
+    };
+    const done = await f.call('PUT', url, f.sa, body);
+    assert.equal(done.statusCode, 200, done.body);
+    assert.deepEqual(
+      [
+        done.json().managers.map((m: { person_id: string }) => m.person_id),
+        done.json().approvers.map((m: { person_id: string }) => m.person_id),
+      ],
+      [['viewer'], ['mswdo2']],
+    );
+    const version = async () =>
+      (await app.deps.store.repo(C.readinessAssignments).findOne({ centre_id: f.id, person_id: 'mswdo2' }))!.version;
+    const v = await version();
+    assert.equal((await f.call('PUT', url, f.sa, body)).statusCode, 200, 'the same request again');
+    assert.equal(await version(), v);
+    const told = (await f.call('GET', '/staff/notices', f.mdrrmo))
+      .json()
+      .items.filter((n: { title: string }) => n.title.startsWith('You are now the approver'));
+    assert.equal(told.length, 1);
+    // The two named can run the whole approval.
+    await f.save();
+    await f.submit();
+    await f.decide();
+    assert.equal((await f.read()).applicability.available, true);
+  });
+  it('team: saving gives the manager Center configuration and the approver My work queue, to look only, and keeps the rest', async () => {
+    const url = f.root + '/team',
+      mine = async (id: string) => (await f.call('GET', '/staff/users/' + id, f.sa)).json(),
+      grants = async (id: string) => {
+        const p = await app.deps.store.repo(C.staffProfiles).findOne({ person_id: id });
+        return new Map((await app.deps.store.repo(C.staffGrants).find({ where: { staff_id: p!.id } })).map((g) => [g.tab, g]));
+      };
+    assert.ok(await mine('viewer'));
+    // The approver has no bell before this.
+    const row = (await grants('mswdo2')).get('dashboard');
+    if (row) await app.deps.store.repo(C.staffGrants).delete(row.id);
+    const before = { viewer: await grants('viewer'), mswdo2: await grants('mswdo2') };
+    assert.equal(before.viewer.get('sakuna')!.items['Centre configuration'], undefined);
+    const first = (await f.call('GET', url, f.sa)).json();
+    const put = (revision: string, manager: string, approver: string) =>
+      f.call('PUT', url, f.sa, {
+        client_uuid: randomUUID(),
+        expected_revision: revision,
+        manager_person_id: manager,
+        approver_person_id: approver,
+      });
+    const done = await put(first.revision, 'viewer', 'mswdo2');
+    assert.equal(done.statusCode, 200, done.body);
+    assert.equal(done.json().managers[0].has_access && done.json().approvers[0].has_access, true);
+    const after = { viewer: await grants('viewer'), mswdo2: await grants('mswdo2') };
+    assert.deepEqual(after.viewer.get('sakuna')!.items['Centre configuration'], ['View']);
+    assert.deepEqual(after.mswdo2.get('dashboard')!.items, { 'My work queue': ['View'] });
+    // Everything they held before is still there, and neither got the other's page.
+    for (const [item, acts] of Object.entries(before.viewer.get('sakuna')!.items))
+      assert.deepEqual([...after.viewer.get('sakuna')!.items[item]!].sort(), [...acts].sort(), item);
+    assert.equal(after.mswdo2.get('sakuna')!.items['Centre configuration'], undefined);
+    assert.equal((await f.call('GET', '/staff/centre-configuration-context', f.manager)).statusCode, 200);
+    const audited = (await app.deps.store.repo(C.auditLog).find({ where: { action: 'readiness.assignment', entity_id: f.id } })).at(-1)!;
+    assert.deepEqual(
+      (audited.after as { access_given: { person_id: string }[] }).access_given.map((g) => g.person_id),
+      ['mswdo2', 'viewer'],
+    );
+    const told = (await f.call('GET', '/staff/notices', f.mdrrmo)).json().items.map((n: { detail: string }) => n.detail);
+    assert.ok(told.some((d: string) => d.startsWith('You can now open My work queue.')));
+    // Someone named before this gets it on the next save, though nobody's part changed.
+    const dash = (await grants('mswdo2')).get('dashboard')!;
+    await app.deps.store.repo(C.staffGrants).delete(dash.id);
+    const lacks = (await f.call('GET', url, f.sa)).json();
+    assert.equal(lacks.approvers[0].has_access, false);
+    const again = await put(lacks.revision, 'viewer', 'mswdo2');
+    assert.equal(again.statusCode, 200, again.body);
+    assert.equal(again.json().approvers[0].has_access, true);
   });
   it('unknown facts and incomplete/nonoverlap opening stay drafts; explicit zero/known facts required', async () => {
     for (const material of [

@@ -93,6 +93,39 @@ describe('Placement counts across evacuation offices (H-1)', () => {
       assert.equal(body.includes(v), false, 'leaked ' + v);
   }
 
+  it('the check-in search says who is already checked in; another office’s family reads registered, with nothing more (16 Dec 2026)', async () => {
+    const o = await twoOffices(),
+      mswdo = (await app.deps.store.repo(C.offices).findOne({ key: 'mswdo' }))!;
+    const find = async (family: string, office: string, headers: Record<string, string>) => {
+      const r = await f.call('GET', `/staff/evacuation-family-identities/${family}?office_id=${office}`, headers);
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json().registration;
+    };
+    // The Super Admin works in every office: the record, and the one member checked in.
+    assert.deepEqual(await find(f.familyId, f.office.id, f.sa), { id: o.mdrrmoAggregate, present_member_ids: [f.memberIds[0]] });
+    // The MSWDO officer is told it is registered, not where its record or its people are.
+    assert.deepEqual(await find(f.familyId, mswdo.id, o.officer), { id: null, present_member_ids: [] });
+    const own = (await app.deps.store.repo(C.evacuationFamilies).require(o.aggregateId)).family_id;
+    assert.deepEqual(await find(own, mswdo.id, o.officer), { id: o.aggregateId, present_member_ids: [] });
+    const name = (await app.deps.store.repo(C.families).require(f.familyId)).family_name;
+    const page = await f.call('GET', `/staff/evacuation-family-identities?office_id=${f.office.id}&q=${encodeURIComponent(name)}`, f.sa);
+    assert.equal(page.json().items.find((x: { family_id: string }) => x.family_id === f.familyId).registration.id, o.mdrrmoAggregate);
+    // The center's page names the families inside, beside what is approved and not in it.
+    const view = await f.call('GET', '/staff/centre-readiness/' + f.id, f.sa);
+    const people = f.registered.current.display.members;
+    assert.ok(people.length > 1, 'the family needs someone who is not checked in');
+    assert.deepEqual(view.json().families_inside, [
+      {
+        aggregate_id: o.mdrrmoAggregate,
+        family_id: f.familyId,
+        family_name: name,
+        members: people.length,
+        not_checked_in: people.filter((m) => m.member_id !== f.memberIds[0]).map((m) => m.name),
+      },
+    ]);
+    assert.equal(view.json().applicability.available, true, view.body);
+  });
+
   it("MSWDO officer gets arrival options and places their own family at a centre that holds a MDRRMO family, without that family's names or needs", async () => {
     const o = await twoOffices(),
       r = await o.options();

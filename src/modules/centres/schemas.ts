@@ -58,6 +58,8 @@ export const State = z.object({
 export const Key = z.object({ client_uuid: z.uuid(), expected_version: z.number().int().positive() }).strict();
 export const Create = z.object({ client_uuid: z.uuid(), profile: Profile }).strict();
 export const Edit = Key.extend({ profile: Profile }).strict();
+/** Kim, 16 Dec 2026: the reported status alone. Sharing, the content revision and so the readiness approval stay as they are. */
+export const StatusChange = Key.extend({ reported_status: z.enum(['Standby', 'Open', 'Full', 'Closed']) }).strict();
 export const Sharing = Key.extend({
   attested: z.literal(true),
   checked_at: z.iso.datetime({ offset: true }),

@@ -95749,6 +95749,44 @@
                             "type": "boolean",
                             "description": "False for a family in the household records with no resident app sign-in (added by staff or imported). It can be registered (owner decision, 10 Dec 2026); staff confirm who they are in person, and no app notice reaches them."
                           },
+                          "registration": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "anyOf": [
+                                      {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "present_member_ids": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "present_member_ids"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The family's evacuation registration, or null when it has none yet. `id` is null when an office outside the person's evacuation offices registered it. `present_member_ids` are the members checked in at a center now."
+                          },
                           "arrival_confirmed": {
                             "type": "boolean",
                             "enum": [
@@ -95770,6 +95808,7 @@
                           "fingerprint",
                           "identity",
                           "app_sign_in",
+                          "registration",
                           "arrival_confirmed",
                           "admission_authorized"
                         ],
@@ -97295,6 +97334,44 @@
                       "type": "boolean",
                       "description": "False for a family in the household records with no resident app sign-in (added by staff or imported). It can be registered (owner decision, 10 Dec 2026); staff confirm who they are in person, and no app notice reaches them."
                     },
+                    "registration": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "present_member_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              }
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "present_member_ids"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The family's evacuation registration, or null when it has none yet. `id` is null when an office outside the person's evacuation offices registered it. `present_member_ids` are the members checked in at a center now."
+                    },
                     "arrival_confirmed": {
                       "type": "boolean",
                       "enum": [
@@ -97316,6 +97393,7 @@
                     "fingerprint",
                     "identity",
                     "app_sign_in",
+                    "registration",
                     "arrival_confirmed",
                     "admission_authorized"
                   ],
@@ -97535,6 +97613,44 @@
                       "type": "boolean",
                       "description": "False for a family in the household records with no resident app sign-in (added by staff or imported). It can be registered (owner decision, 10 Dec 2026); staff confirm who they are in person, and no app notice reaches them."
                     },
+                    "registration": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "present_member_ids": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              }
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "present_member_ids"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The family's evacuation registration, or null when it has none yet. `id` is null when an office outside the person's evacuation offices registered it. `present_member_ids` are the members checked in at a center now."
+                    },
                     "arrival_confirmed": {
                       "type": "boolean",
                       "enum": [
@@ -97556,6 +97672,7 @@
                     "fingerprint",
                     "identity",
                     "app_sign_in",
+                    "registration",
                     "arrival_confirmed",
                     "admission_authorized"
                   ],
@@ -142149,6 +142266,195 @@
         }
       }
     },
+    "/api/v1/staff/centre-profiles/{id}/status": {
+      "post": {
+        "operationId": "setManagedCentreStatus",
+        "summary": "Reported status only; sharing, setup links and readiness approval are kept",
+        "tags": [
+          "centres"
+        ],
+        "description": "Changes Standby, Open, Full or Closed and nothing else. A center shared with residents stays shared and shows the new status at once. The same status again is a no-op.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_uuid": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "reported_status": {
+                    "type": "string",
+                    "enum": [
+                      "Standby",
+                      "Open",
+                      "Full",
+                      "Closed"
+                    ]
+                  }
+                },
+                "required": [
+                  "client_uuid",
+                  "expected_version",
+                  "reported_status"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "entity_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "version": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "content_revision": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "command_uuid": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "recorded_at": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "entity_id",
+                    "version",
+                    "content_revision",
+                    "command_uuid",
+                    "recorded_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/centre-profiles/{id}/share": {
       "post": {
         "operationId": "shareManagedCentreProfile",
@@ -150633,6 +150939,11 @@
                               "type": "string",
                               "pattern": "^[a-f0-9]{64}$"
                             },
+                            "placement_hash": {
+                              "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            },
                             "basis_hash": {
                               "type": "string",
                               "pattern": "^[a-f0-9]{64}$"
@@ -151100,6 +151411,49 @@
                         }
                       ]
                     },
+                    "families_inside": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "aggregate_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "family_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "family_name": {
+                            "type": "string"
+                          },
+                          "members": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "How many people the family has now, here or not."
+                          },
+                          "not_checked_in": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "Names of those who can still be checked in: at no center, and not on the way to one."
+                          }
+                        },
+                        "required": [
+                          "aggregate_id",
+                          "family_id",
+                          "family_name",
+                          "members",
+                          "not_checked_in"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "The families with someone present in `basis`, by name; empty without it. Not part of what is approved."
+                    },
                     "declaration": {
                       "anyOf": [
                         {
@@ -151414,6 +151768,11 @@
                                       "pattern": "^[a-f0-9]{64}$"
                                     },
                                     "population_hash": {
+                                      "type": "string",
+                                      "pattern": "^[a-f0-9]{64}$"
+                                    },
+                                    "placement_hash": {
+                                      "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
                                       "type": "string",
                                       "pattern": "^[a-f0-9]{64}$"
                                     },
@@ -152077,6 +152436,11 @@
                               "type": "string",
                               "pattern": "^[a-f0-9]{64}$"
                             },
+                            "placement_hash": {
+                              "description": "The placements this count was saved for. Absent on a count saved before 16 Dec 2026, which is matched on `population_hash`.",
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            },
                             "counts": {
                               "type": "object",
                               "properties": {
@@ -152231,6 +152595,7 @@
                     "assignment",
                     "capabilities",
                     "basis",
+                    "families_inside",
                     "declaration",
                     "counter",
                     "applicability",
@@ -152945,6 +153310,11 @@
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
                                 },
+                                "placement_hash": {
+                                  "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
                                 "basis_hash": {
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
@@ -153412,6 +153782,49 @@
                             }
                           ]
                         },
+                        "families_inside": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "aggregate_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "family_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "family_name": {
+                                "type": "string"
+                              },
+                              "members": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "How many people the family has now, here or not."
+                              },
+                              "not_checked_in": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Names of those who can still be checked in: at no center, and not on the way to one."
+                              }
+                            },
+                            "required": [
+                              "aggregate_id",
+                              "family_id",
+                              "family_name",
+                              "members",
+                              "not_checked_in"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The families with someone present in `basis`, by name; empty without it. Not part of what is approved."
+                        },
                         "declaration": {
                           "anyOf": [
                             {
@@ -153726,6 +154139,11 @@
                                           "pattern": "^[a-f0-9]{64}$"
                                         },
                                         "population_hash": {
+                                          "type": "string",
+                                          "pattern": "^[a-f0-9]{64}$"
+                                        },
+                                        "placement_hash": {
+                                          "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
                                           "type": "string",
                                           "pattern": "^[a-f0-9]{64}$"
                                         },
@@ -154389,6 +154807,11 @@
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
                                 },
+                                "placement_hash": {
+                                  "description": "The placements this count was saved for. Absent on a count saved before 16 Dec 2026, which is matched on `population_hash`.",
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
                                 "counts": {
                                   "type": "object",
                                   "properties": {
@@ -154543,6 +154966,7 @@
                         "assignment",
                         "capabilities",
                         "basis",
+                        "families_inside",
                         "declaration",
                         "counter",
                         "applicability",
@@ -155049,6 +155473,11 @@
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
                                 },
+                                "placement_hash": {
+                                  "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
                                 "basis_hash": {
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
@@ -155516,6 +155945,49 @@
                             }
                           ]
                         },
+                        "families_inside": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "aggregate_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "family_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "family_name": {
+                                "type": "string"
+                              },
+                              "members": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "How many people the family has now, here or not."
+                              },
+                              "not_checked_in": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Names of those who can still be checked in: at no center, and not on the way to one."
+                              }
+                            },
+                            "required": [
+                              "aggregate_id",
+                              "family_id",
+                              "family_name",
+                              "members",
+                              "not_checked_in"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The families with someone present in `basis`, by name; empty without it. Not part of what is approved."
+                        },
                         "declaration": {
                           "anyOf": [
                             {
@@ -155830,6 +156302,11 @@
                                           "pattern": "^[a-f0-9]{64}$"
                                         },
                                         "population_hash": {
+                                          "type": "string",
+                                          "pattern": "^[a-f0-9]{64}$"
+                                        },
+                                        "placement_hash": {
+                                          "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
                                           "type": "string",
                                           "pattern": "^[a-f0-9]{64}$"
                                         },
@@ -156493,6 +156970,11 @@
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
                                 },
+                                "placement_hash": {
+                                  "description": "The placements this count was saved for. Absent on a count saved before 16 Dec 2026, which is matched on `population_hash`.",
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
                                 "counts": {
                                   "type": "object",
                                   "properties": {
@@ -156647,6 +157129,7 @@
                         "assignment",
                         "capabilities",
                         "basis",
+                        "families_inside",
                         "declaration",
                         "counter",
                         "applicability",
@@ -157173,6 +157656,11 @@
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
                                 },
+                                "placement_hash": {
+                                  "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
                                 "basis_hash": {
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
@@ -157640,6 +158128,49 @@
                             }
                           ]
                         },
+                        "families_inside": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "aggregate_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "family_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "family_name": {
+                                "type": "string"
+                              },
+                              "members": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "How many people the family has now, here or not."
+                              },
+                              "not_checked_in": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Names of those who can still be checked in: at no center, and not on the way to one."
+                              }
+                            },
+                            "required": [
+                              "aggregate_id",
+                              "family_id",
+                              "family_name",
+                              "members",
+                              "not_checked_in"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The families with someone present in `basis`, by name; empty without it. Not part of what is approved."
+                        },
                         "declaration": {
                           "anyOf": [
                             {
@@ -157954,6 +158485,11 @@
                                           "pattern": "^[a-f0-9]{64}$"
                                         },
                                         "population_hash": {
+                                          "type": "string",
+                                          "pattern": "^[a-f0-9]{64}$"
+                                        },
+                                        "placement_hash": {
+                                          "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
                                           "type": "string",
                                           "pattern": "^[a-f0-9]{64}$"
                                         },
@@ -158617,6 +159153,11 @@
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
                                 },
+                                "placement_hash": {
+                                  "description": "The placements this count was saved for. Absent on a count saved before 16 Dec 2026, which is matched on `population_hash`.",
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
                                 "counts": {
                                   "type": "object",
                                   "properties": {
@@ -158771,6 +159312,7 @@
                         "assignment",
                         "capabilities",
                         "basis",
+                        "families_inside",
                         "declaration",
                         "counter",
                         "applicability",
@@ -159296,6 +159838,11 @@
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
                                 },
+                                "placement_hash": {
+                                  "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
                                 "basis_hash": {
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
@@ -159763,6 +160310,49 @@
                             }
                           ]
                         },
+                        "families_inside": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "aggregate_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "family_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "family_name": {
+                                "type": "string"
+                              },
+                              "members": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "How many people the family has now, here or not."
+                              },
+                              "not_checked_in": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Names of those who can still be checked in: at no center, and not on the way to one."
+                              }
+                            },
+                            "required": [
+                              "aggregate_id",
+                              "family_id",
+                              "family_name",
+                              "members",
+                              "not_checked_in"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The families with someone present in `basis`, by name; empty without it. Not part of what is approved."
+                        },
                         "declaration": {
                           "anyOf": [
                             {
@@ -160077,6 +160667,11 @@
                                           "pattern": "^[a-f0-9]{64}$"
                                         },
                                         "population_hash": {
+                                          "type": "string",
+                                          "pattern": "^[a-f0-9]{64}$"
+                                        },
+                                        "placement_hash": {
+                                          "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
                                           "type": "string",
                                           "pattern": "^[a-f0-9]{64}$"
                                         },
@@ -160740,6 +161335,11 @@
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
                                 },
+                                "placement_hash": {
+                                  "description": "The placements this count was saved for. Absent on a count saved before 16 Dec 2026, which is matched on `population_hash`.",
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
                                 "counts": {
                                   "type": "object",
                                   "properties": {
@@ -160894,6 +161494,7 @@
                         "assignment",
                         "capabilities",
                         "basis",
+                        "families_inside",
                         "declaration",
                         "counter",
                         "applicability",
@@ -160905,6 +161506,560 @@
                   "required": [
                     "original",
                     "current"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/centre-readiness/{id}/team": {
+      "get": {
+        "operationId": "getCentreReadinessTeam",
+        "summary": "Who sends this center for approval and who approves it, with the people an administrator can choose",
+        "tags": [
+          "centre-readiness"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "managers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "person_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "sees_inside": {
+                            "type": "boolean",
+                            "description": "False when a family recorded at this center is outside their own access, so they could neither send nor approve it."
+                          },
+                          "has_access": {
+                            "type": "boolean",
+                            "description": "False when they lack what saving the team gives: Center configuration (View) for a manager, My work queue (View), which shows the notification bell, for an approver."
+                          }
+                        },
+                        "required": [
+                          "person_id",
+                          "name",
+                          "role",
+                          "version",
+                          "sees_inside",
+                          "has_access"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "approvers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "person_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "sees_inside": {
+                            "type": "boolean",
+                            "description": "False when a family recorded at this center is outside their own access, so they could neither send nor approve it."
+                          },
+                          "has_access": {
+                            "type": "boolean",
+                            "description": "False when they lack what saving the team gives: Center configuration (View) for a manager, My work queue (View), which shows the notification bell, for an approver."
+                          }
+                        },
+                        "required": [
+                          "person_id",
+                          "name",
+                          "role",
+                          "version",
+                          "sees_inside",
+                          "has_access"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "candidates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "person_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "can_manage": {
+                            "type": "boolean"
+                          },
+                          "can_approve": {
+                            "type": "boolean"
+                          },
+                          "sees_inside": {
+                            "type": "boolean",
+                            "description": "False when a family recorded at this center is outside their own access, so they could neither send nor approve it."
+                          },
+                          "self": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "person_id",
+                          "name",
+                          "role",
+                          "can_manage",
+                          "can_approve",
+                          "sees_inside",
+                          "self"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "can_assign": {
+                      "type": "boolean"
+                    },
+                    "revision": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "managers",
+                    "approvers",
+                    "candidates",
+                    "can_assign",
+                    "revision"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setCentreReadinessTeam",
+        "summary": "Sets the manager and the approver of a center together; two different people, never oneself",
+        "tags": [
+          "centre-readiness"
+        ],
+        "description": "Needs Grant (to add) or Revoke (to take away) on Access control › Permissions. Whoever held either role and is not named loses it. Each person newly named gets a staff notice; their own access is never changed.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "client_uuid": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "expected_revision": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "manager_person_id": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "approver_person_id": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "client_uuid",
+                  "expected_revision",
+                  "manager_person_id",
+                  "approver_person_id"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "managers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "person_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "sees_inside": {
+                            "type": "boolean",
+                            "description": "False when a family recorded at this center is outside their own access, so they could neither send nor approve it."
+                          },
+                          "has_access": {
+                            "type": "boolean",
+                            "description": "False when they lack what saving the team gives: Center configuration (View) for a manager, My work queue (View), which shows the notification bell, for an approver."
+                          }
+                        },
+                        "required": [
+                          "person_id",
+                          "name",
+                          "role",
+                          "version",
+                          "sees_inside",
+                          "has_access"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "approvers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "person_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "sees_inside": {
+                            "type": "boolean",
+                            "description": "False when a family recorded at this center is outside their own access, so they could neither send nor approve it."
+                          },
+                          "has_access": {
+                            "type": "boolean",
+                            "description": "False when they lack what saving the team gives: Center configuration (View) for a manager, My work queue (View), which shows the notification bell, for an approver."
+                          }
+                        },
+                        "required": [
+                          "person_id",
+                          "name",
+                          "role",
+                          "version",
+                          "sees_inside",
+                          "has_access"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "candidates": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "person_id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "role": {
+                            "type": "string"
+                          },
+                          "can_manage": {
+                            "type": "boolean"
+                          },
+                          "can_approve": {
+                            "type": "boolean"
+                          },
+                          "sees_inside": {
+                            "type": "boolean",
+                            "description": "False when a family recorded at this center is outside their own access, so they could neither send nor approve it."
+                          },
+                          "self": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "person_id",
+                          "name",
+                          "role",
+                          "can_manage",
+                          "can_approve",
+                          "sees_inside",
+                          "self"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "can_assign": {
+                      "type": "boolean"
+                    },
+                    "revision": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "managers",
+                    "approvers",
+                    "candidates",
+                    "can_assign",
+                    "revision"
                   ],
                   "additionalProperties": false
                 }
@@ -161392,6 +162547,11 @@
                                         "pattern": "^[a-f0-9]{64}$"
                                       },
                                       "population_hash": {
+                                        "type": "string",
+                                        "pattern": "^[a-f0-9]{64}$"
+                                      },
+                                      "placement_hash": {
+                                        "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
                                         "type": "string",
                                         "pattern": "^[a-f0-9]{64}$"
                                       },
@@ -162510,6 +163670,11 @@
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
                                 },
+                                "placement_hash": {
+                                  "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
                                 "basis_hash": {
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
@@ -162977,6 +164142,49 @@
                             }
                           ]
                         },
+                        "families_inside": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "aggregate_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "family_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "family_name": {
+                                "type": "string"
+                              },
+                              "members": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "How many people the family has now, here or not."
+                              },
+                              "not_checked_in": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                },
+                                "description": "Names of those who can still be checked in: at no center, and not on the way to one."
+                              }
+                            },
+                            "required": [
+                              "aggregate_id",
+                              "family_id",
+                              "family_name",
+                              "members",
+                              "not_checked_in"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The families with someone present in `basis`, by name; empty without it. Not part of what is approved."
+                        },
                         "declaration": {
                           "anyOf": [
                             {
@@ -163291,6 +164499,11 @@
                                           "pattern": "^[a-f0-9]{64}$"
                                         },
                                         "population_hash": {
+                                          "type": "string",
+                                          "pattern": "^[a-f0-9]{64}$"
+                                        },
+                                        "placement_hash": {
+                                          "description": "Who is present or reserved in which room, without their needs or household details. Absent on older saved bases.",
                                           "type": "string",
                                           "pattern": "^[a-f0-9]{64}$"
                                         },
@@ -163954,6 +165167,11 @@
                                   "type": "string",
                                   "pattern": "^[a-f0-9]{64}$"
                                 },
+                                "placement_hash": {
+                                  "description": "The placements this count was saved for. Absent on a count saved before 16 Dec 2026, which is matched on `population_hash`.",
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
                                 "counts": {
                                   "type": "object",
                                   "properties": {
@@ -164108,6 +165326,7 @@
                         "assignment",
                         "capabilities",
                         "basis",
+                        "families_inside",
                         "declaration",
                         "counter",
                         "applicability",

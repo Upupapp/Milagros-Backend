@@ -3,8 +3,8 @@ import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { errorResponses } from '../../lib/errors.ts';
 import { can } from '../access/engine.ts';
-import { Create, Edit, EditReceipt, Key, Sharing, Profile, Receipt, StaffCentre, PublicCentre, Query } from './schemas.ts';
-import { access, item, audit, create, edit, share, scoped, dto, staffList, publicList, publicDetail } from './service.ts';
+import { Create, Edit, EditReceipt, Key, Sharing, StatusChange, Profile, Receipt, StaffCentre, PublicCentre, Query } from './schemas.ts';
+import { access, item, audit, create, edit, setStatus, share, scoped, dto, staffList, publicList, publicDetail } from './service.ts';
 const tags = ['centres'];
 const base = { tags, security: [{ bearerAuth: [] }] };
 const errors = errorResponses(400, 401, 403, 404, 409, 422, 429, 503);
@@ -163,6 +163,22 @@ export const centreProfileRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     (req) => store.run((tx) => edit(req, tx, req.params.id, req.body)),
+  );
+  app.post(
+    '/staff/centre-profiles/:id/status',
+    {
+      schema: {
+        ...base,
+        operationId: 'setManagedCentreStatus',
+        summary: 'Reported status only; sharing, setup links and readiness approval are kept',
+        description:
+          'Changes Standby, Open, Full or Closed and nothing else. A center shared with residents stays shared and shows the new status at once. The same status again is a no-op.',
+        params,
+        body: StatusChange,
+        response: { 200: Receipt, ...errors },
+      },
+    },
+    (req) => store.run((tx) => setStatus(req, tx, req.params.id, req.body)),
   );
   app.post(
     '/staff/centre-profiles/:id/share',

@@ -11,7 +11,7 @@ import { can, visibleBarangays, tabByKey } from '../access/engine.ts';
 import { isSessionRevoked } from '../identity/sessions.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
-import type { CentreState, ProfileData, ReceiptData, Create, Edit, Key, Sharing, Query } from './schemas.ts';
+import type { CentreState, ProfileData, ReceiptData, Create, Edit, Key, Sharing, StatusChange, Query } from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 
 export const item = 'Centre profiles';
@@ -272,6 +272,31 @@ export async function edit(req: FastifyRequest, tx: RepositoryFactory, id: strin
   const saved = await tx.repo(C.evacuationCentres).update(id, legacy(profile, b.name, s), row.version);
   await record(req, tx, ctx, saved, 'edit');
   return receipt(req, tx, ctx, body.client_uuid, cmd.hash, saved, { public_share_ended: shared(req, row) });
+}
+/**
+ * Kim, 16 Dec 2026: Standby, Open, Full or Closed on its own. It is a day-to-day fact, not a change to what was checked
+ * and approved, so the content revision is kept: a share in effect stays in effect with the new status, the setup stays
+ * linked and an approved readiness stays approved. Any other profile change still goes through `edit`.
+ */
+export async function setStatus(req: FastifyRequest, tx: RepositoryFactory, id: string, body: z.infer<typeof StatusChange>) {
+  const { ctx, row } = await scoped(req, tx, id, 'Edit centre profiles');
+  actual(ctx);
+  const cmd = await command(req, tx, ctx, body.client_uuid, body);
+  if (cmd.prior) {
+    markNoChange(req);
+    return cmd.prior.result;
+  }
+  assertVersion('evacuation_centre', row, body.expected_version);
+  const s = state(row);
+  if (s.profile.reported_status === body.reported_status) {
+    markNoChange(req);
+    return receipt(req, tx, ctx, body.client_uuid, cmd.hash, row);
+  }
+  const saved = await tx
+    .repo(C.evacuationCentres)
+    .update(id, { profile_state: { ...s, profile: { ...s.profile, reported_status: body.reported_status } } }, row.version);
+  await record(req, tx, ctx, saved, 'status');
+  return receipt(req, tx, ctx, body.client_uuid, cmd.hash, saved);
 }
 export async function share(
   req: FastifyRequest,

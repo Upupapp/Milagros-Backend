@@ -82,6 +82,9 @@ export const AUDITED_READS: Record<string, ReadRule> = {
   'GET /staff/normal-transfer/families/:id': read('evacuation_family', 'transfer_read'),
   'GET /staff/normal-transfer/families/:id/options': read('evacuation_family', 'transfer_options_read'),
   'GET /staff/normal-transfer/receiving-inbox': list('evacuation_family', 'transfer_inbox_list'),
+  // Both name the people inside the center and their families (16 Dec 2026).
+  'GET /staff/centre-readiness/:id': read('centre_readiness'),
+  'GET /staff/centre-readiness-commands/:id': read('centre_readiness', 'command_read'),
   'GET /staff/synthetic-arrivals/families': list('family', 'synthetic_arrival_list'),
   'GET /staff/synthetic-arrivals/families/:id': read('family', 'synthetic_arrival_read'),
   'GET /staff/synthetic-checkouts/families': list('evacuation_family', 'synthetic_checkout_list'),

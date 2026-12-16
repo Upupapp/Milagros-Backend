@@ -2,10 +2,10 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import { C } from '../../data/collections.ts';
-import { View, Outcome, SaveBody, SubmitBody, DecideBody, AssignBody, DeclarationView } from './schemas.ts';
+import { View, Outcome, SaveBody, SubmitBody, DecideBody, AssignBody, Team, TeamBody, DeclarationView } from './schemas.ts';
 import { access, actions } from './basis.ts';
 import { can } from '../access/engine.ts';
-import { view, centres, save, submit, decide, assign, recover, history } from './service.ts';
+import { view, centres, save, submit, decide, assign, team, setTeam, recover, history } from './service.ts';
 const base = { tags: ['centre-readiness'], security: [{ bearerAuth: [] }] },
   errors = errorResponses(400, 401, 403, 404, 409, 422, 429, 503),
   params = z.object({ id: z.uuid() }),
@@ -137,6 +137,35 @@ export const centreReadinessRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     (req) => store.run((tx) => assign(req, tx, req.params.id, req.params.personId, req.body)),
+  );
+  app.get(
+    '/staff/centre-readiness/:id/team',
+    {
+      schema: {
+        ...base,
+        operationId: 'getCentreReadinessTeam',
+        summary: 'Who sends this center for approval and who approves it, with the people an administrator can choose',
+        params,
+        response: { 200: Team, ...errors },
+      },
+    },
+    (req) => store.read((tx) => team(req, tx, req.params.id)),
+  );
+  app.put(
+    '/staff/centre-readiness/:id/team',
+    {
+      schema: {
+        ...base,
+        operationId: 'setCentreReadinessTeam',
+        summary: 'Sets the manager and the approver of a center together; two different people, never oneself',
+        description:
+          'Needs Grant (to add) or Revoke (to take away) on Access control › Permissions. Whoever held either role and is not named loses it. Each person newly named gets a staff notice; their own access is never changed.',
+        params,
+        body: TeamBody,
+        response: { 200: Team, ...errors },
+      },
+    },
+    (req) => store.run((tx) => setTeam(req, tx, req.params.id, req.body)),
   );
   app.get(
     '/staff/centre-readiness/:id/history',

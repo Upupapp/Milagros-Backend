@@ -1,17 +1,33 @@
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
-import { isDeepStrictEqual } from 'node:util';
 import { C } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
-import { can } from '../access/engine.ts';
+import { can, canOpenSub, inScope } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
+import type { Person } from '../access/portal/types.ts';
+import { activeStaff, notifyStaff } from '../staff-notices/service.ts';
 import { assertCan, assertSub, loadPerson } from '../access/service.ts';
-import { findTarget } from '../access/admin.ts';
+import { findTarget, giveView } from '../access/admin.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
+import { item as profileItem } from '../centres/service.ts';
+import { item as configurationItem } from '../centre-config/service.ts';
 import { hash } from '../damage/service.ts';
-import { access, centreScope, savedScope, openingBasis, blockers, bounded, item, type Context } from './basis.ts';
+import { fullName } from '../../lib/format-name.ts';
+import {
+  access,
+  centreScope,
+  savedScope,
+  openingBasis,
+  blockers,
+  bounded,
+  counterData,
+  counterMatches,
+  item,
+  type Context,
+} from './basis.ts';
 import {
   Receipt,
   type ReceiptType,
@@ -21,6 +37,7 @@ import {
   type SubmitBody,
   type DecideBody,
   type AssignBody,
+  type TeamBody,
 } from './schemas.ts';
 const time = (req: FastifyRequest) => req.server.deps.clock.now().toISOString();
 const fail = (code: string, message: string) => new AppError(409, code, message);
@@ -60,6 +77,39 @@ async function historyScope(tx: RepositoryFactory, ctx: Context, id: string, row
   for (const h of rows) await savedScope(tx, ctx, h.snapshot.material_basis);
   return rows;
 }
+/** Names beside `basis`, not in it: the basis is hashed into the approval, so a renamed family would undo it. */
+async function familiesInside(tx: RepositoryFactory, basis: BasisType | null) {
+  const inside = new Map((basis?.present ?? []).map((p) => [p.family_id, p.aggregate_id]));
+  if (!inside.size) return [];
+  const ids = [...inside.keys()],
+    families = await tx.repo(C.families).find({ in: { id: ids } });
+  const [registered, heads, members] = await Promise.all([
+    tx.repo(C.evacuationFamilies).find({ in: { family_id: ids } }),
+    tx
+      .repo(C.individuals)
+      .project({ in: { id: families.map((f) => f.head_individual_id) } }, ['id', 'first_name', 'middle_name', 'last_name', 'suffix']),
+    tx.repo(C.familyMembers).project({ in: { family_id: ids } }, ['id', 'family_id', 'full_name']),
+  ]);
+  return families.map((f) => {
+    const people = [
+      ...heads.filter((h) => h.id === f.head_individual_id).map((h) => ({ id: h.id, name: fullName(h) })),
+      ...members.filter((m) => m.family_id === f.id).map((m) => ({ id: m.id, name: m.full_name })),
+    ];
+    // Whoever is at a center, on the way to one or expected at one can't be checked in: the arrival's own rule.
+    const state = registered.find((r) => r.family_id === f.id)?.state,
+      placed = new Set([
+        ...(state?.stays ?? []).filter((s) => s.state !== 'departed').map((s) => s.member_id),
+        ...(state?.transfers ?? []).filter((t) => ['reserved', 'in_transit'].includes(t.state)).flatMap((t) => t.member_ids),
+      ]);
+    return {
+      aggregate_id: inside.get(f.id)!,
+      family_id: f.id,
+      family_name: f.family_name,
+      members: people.length,
+      not_checked_in: people.filter((p) => !placed.has(p.id)).map((p) => p.name),
+    };
+  });
+}
 export async function view(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   const ctx = await access(req, tx),
     c = await centreScope(tx, ctx, id);
@@ -87,8 +137,7 @@ export async function view(req: FastifyRequest, tx: RepositoryFactory, id: strin
       if (d.decision.material_version !== d.material_version || d.decision.source_hash !== basis.source_hash)
         reasons.push('APPROVED_MATERIAL_CHANGED');
       if (!counter || counter.generation !== d.decision.opening_generation) reasons.push('OPENING_GENERATION_CHANGED');
-      if (counter && (counter.population_hash !== basis.population_hash || !isDeepStrictEqual(counter.counts, basis.counts)))
-        reasons.push('CANONICAL_COUNTER_RECONCILIATION_REQUIRED');
+      if (counter && !counterMatches(counter, basis)) reasons.push('CANONICAL_COUNTER_RECONCILIATION_REQUIRED');
     }
   }
   const available = reasons.length === 0;
@@ -114,6 +163,7 @@ export async function view(req: FastifyRequest, tx: RepositoryFactory, id: strin
       assign: !ctx.viewingAs && assign,
     },
     basis,
+    families_inside: await familiesInside(tx, basis),
     declaration: d
       ? {
           ...d,
@@ -322,6 +372,7 @@ export async function submit(req: FastifyRequest, tx: RepositoryFactory, id: str
     row.version,
   );
   await event(req, tx, ctx, updated, 'submit');
+  await noticeSubmitted(tx, ctx, id, updated);
   return remember(req, tx, ctx, id, body.client_uuid, cmd.digest, 'submit', [action, 'View readiness private'], 'prepare');
 }
 export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: string, body: z.infer<typeof DecideBody>) {
@@ -376,18 +427,13 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
     const intent = row.material.opening.intent;
     if (intent === 'establish' && counter) throw fail('READINESS_OPENING_EXISTS', 'Opening is already established');
     if (intent !== 'establish' && !counter) throw fail('READINESS_OPENING_UNKNOWN', 'Explicit initial opening declaration required');
-    if (
-      intent === 'preserve' &&
-      counter &&
-      (counter.population_hash !== basis.population_hash || !isDeepStrictEqual(counter.counts, basis.counts))
-    )
+    if (intent === 'preserve' && counter && !counterMatches(counter, basis))
       throw fail('READINESS_RECONCILIATION_REQUIRED', 'Explicit sourced opening reconciliation and approval required');
     if (intent !== 'preserve') {
       const data = {
         centre_id: id,
         generation: (counter?.generation ?? 0) + 1,
-        population_hash: basis.population_hash,
-        counts: basis.counts,
+        ...counterData(basis),
       };
       counter = counter
         ? await tx.repo(C.readinessCounters).update(counter.id, data, counter.version)
@@ -473,6 +519,220 @@ export async function assign(req: FastifyRequest, tx: RepositoryFactory, id: str
     after: { centre_id: id, person_id: target.profile.person_id, version: row.version, manager: row.manager, mdrrmo: row.mdrrmo },
   });
   return remember(req, tx, ctx, id, body.client_uuid, cmd.digest, 'assignment', required, 'assign', target.profile.person_id);
+}
+/**
+ * Where this person sends or approves the center: its page, or Center readiness when their access stops short of the
+ * page (naming someone asks for Center readiness only, so that one always opens). Each address starts with the sub
+ * function it needs: the portal shows a notice's link only when the person can open that.
+ */
+const centrePath = (p: Person, id: string) =>
+  (canOpenSub(p, 'sakuna', subSlug(profileItem)) ? '/sakuna/centre-profiles/profile/' : '/sakuna/centre-readiness/') + id;
+/** Kim, 16 Dec 2026: the approver hears that a center waits for them, once per submission; never whoever sent it. */
+async function noticeSubmitted(tx: RepositoryFactory, ctx: Context, id: string, row: DeclarationType) {
+  const approvers = (await tx.repo(C.readinessAssignments).find({ where: { centre_id: id } }))
+    .filter((a) => a.mdrrmo)
+    .map((a) => a.person_id);
+  if (!approvers.length) return;
+  const centre = await tx.repo(C.evacuationCentres).require(id);
+  const to = await Promise.all(approvers.map((p) => findTarget(tx, p)));
+  for (const { user, person } of to.filter((t) => t.user.id !== ctx.user.id))
+    await notifyStaff(tx, [user.id], {
+      category: 'sakuna',
+      level: 'warning',
+      title: `Waiting for your approval: ${centre.profile_state?.profile.name ?? centre.name}`,
+      detail: `Sent by ${ctx.person.role.trim() || 'its manager'}. People can be checked in once you approve it.`,
+      link: centrePath(person, id),
+      link_label: 'Open the center',
+      key: `readiness:${id}:submitted:${row.submission!.id}`,
+    });
+}
+/**
+ * Kim, 16 Dec 2026: what naming someone also gives them, to look only. The manager reads the setup, which the short send
+ * form is filled from; the approver gets My work queue, which shows the bell where they hear a center waits for them.
+ */
+const ROLE_VIEWS = {
+  manager: [{ tab: 'sakuna', item: configurationItem }],
+  mdrrmo: [{ tab: 'dashboard', item: 'My work queue' }],
+} as const;
+const hasViews = (p: Person, role: keyof typeof ROLE_VIEWS) =>
+  ROLE_VIEWS[role].every((v) => canOpenSub(p, v.tab, subSlug(v.item)) && can(p, v.tab, v.item, 'View'));
+/** What a person's own access must already allow before they are named: naming someone never grants an action that changes something. */
+const readinessActions = (p: Person, act: string) =>
+  canOpenSub(p, 'sakuna', subSlug(item)) && ['View', 'View readiness private', act].every((a) => can(p, 'sakuna', item, a));
+const canManage = (p: Person) => readinessActions(p, 'Submit centre readiness') && can(p, 'sakuna', item, 'Prepare centre readiness');
+const canApprove = (p: Person) => readinessActions(p, 'Approve centre readiness');
+/**
+ * Who could read the center's people, which sending and approving both need (`openingBasis`): every family recorded there
+ * must be in their own evacuation offices and barangays. An empty center asks for nothing.
+ */
+async function seesInside(tx: RepositoryFactory, id: string): Promise<(p: Person) => boolean> {
+  const refs = await tx.repo(C.evacuationCentreRefs).find({ where: { centre_id: id }, limit: 501 });
+  bounded(refs.length);
+  if (!refs.length) return () => true;
+  const families = await tx.repo(C.evacuationFamilies).find({ in: { id: refs.map((r) => r.aggregate_id) } }),
+    offices = new Set(families.map((f) => f.office_id)),
+    barangays = (await tx.repo(C.barangays).find({ in: { id: [...new Set(families.map((f) => f.barangay_id))] } })).map((b) => b.name),
+    access = new Map((await tx.repo(C.evacuationAccess).find({})).map((a) => [a.person_id, new Set(a.office_ids)]));
+  return (p) =>
+    canOpenSub(p, 'sakuna', subSlug('Evacuee monitoring')) &&
+    ['View', 'View evacuee needs'].every((a) => can(p, 'sakuna', 'Evacuee monitoring', a)) &&
+    barangays.every((b) => inScope(p, 'sakuna', b)) &&
+    (p.superAdmin || [...offices].every((o) => access.get(p.id)?.has(o)));
+}
+const mayAssign = (p: Person) =>
+  can(p, 'access', 'Permissions', 'View') && (can(p, 'access', 'Permissions', 'Grant') || can(p, 'access', 'Permissions', 'Revoke'));
+async function assignments(tx: RepositoryFactory, id: string) {
+  const rows = await tx.repo(C.readinessAssignments).find({ where: { centre_id: id }, limit: 501 });
+  bounded(rows.length);
+  return rows;
+}
+const teamRevision = (rows: Awaited<ReturnType<typeof assignments>>) =>
+  hash(rows.map((r) => r.person_id + ':' + r.version).sort((a, b) => (a < b ? -1 : 1)));
+/** Who sends this center for approval and who approves it, by name; for someone who may assign, also who can be chosen. */
+export async function team(req: FastifyRequest, tx: RepositoryFactory, id: string) {
+  const ctx = await access(req, tx);
+  const centre = await centreScope(tx, ctx, id);
+  if (!centre.managed_profile || !centre.profile_state) throw new AppError(404, 'READINESS_MANAGED_REQUIRED', 'Managed center required');
+  const rows = await assignments(tx, id),
+    can_assign = !ctx.viewingAs && mayAssign(ctx.person),
+    places = new Set([
+      centre.barangay,
+      ...(await tx.repo(C.centreHistory).find({ where: { centre_id: id }, limit: 501 })).map((h) => h.snapshot.barangay),
+    ]);
+  const staff = new Map((await activeStaff(tx)).map((m) => [m.person.id, m.person])),
+    sees = await seesInside(tx, id);
+  const named = (role: 'manager' | 'mdrrmo') =>
+    rows
+      .filter((r) => r[role])
+      .map((r) => ({
+        person_id: r.person_id,
+        name: staff.get(r.person_id)?.name ?? 'Account turned off',
+        role: staff.get(r.person_id)?.role ?? '',
+        version: r.version,
+        sees_inside: staff.has(r.person_id) && sees(staff.get(r.person_id)!),
+        has_access: staff.has(r.person_id) && hasViews(staff.get(r.person_id)!, role),
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  const candidates = can_assign
+    ? [...staff.values()]
+        .filter((p) => [...places].every((b) => inScope(p, 'sakuna', b)))
+        .map((p) => ({
+          person_id: p.id,
+          name: p.name,
+          role: p.role,
+          can_manage: canManage(p),
+          can_approve: canApprove(p),
+          sees_inside: sees(p),
+          self: p.id === ctx.actor.id,
+        }))
+        .filter((p) => p.can_manage || p.can_approve)
+        .sort((a, b) => a.name.localeCompare(b.name))
+    : [];
+  return { managers: named('manager'), approvers: named('mdrrmo'), candidates, can_assign, revision: teamRevision(rows) };
+}
+/**
+ * Kim, 16 Dec 2026: the manager and the approver of a center, chosen together on its page. They must be two people, so
+ * nobody approves what they sent. The rules are those of `assign`: Grant to add, Revoke to take away, no role for
+ * oneself, and the person's own access must already allow it. Anyone else who held either role here loses it.
+ * Saving also gives each of the two the pages their part needs (`ROLE_VIEWS`), someone named before this included; taking
+ * a role away leaves that access, which Access control can remove.
+ */
+export async function setTeam(req: FastifyRequest, tx: RepositoryFactory, id: string, body: z.infer<typeof TeamBody>) {
+  const ctx = await requireRole(req, tx, id, 'View', 'assign');
+  const cmd = await existing(req, tx, ctx, id, body.client_uuid, 'assignment', body);
+  if (cmd.prior) {
+    markNoChange(req);
+    return team(req, tx, id);
+  }
+  if (body.manager_person_id && body.manager_person_id === body.approver_person_id)
+    throw new AppError(422, 'READINESS_SAME_PERSON', 'Choose two different people: nobody approves what they sent.');
+  const rows = await assignments(tx, id);
+  if (teamRevision(rows) !== body.expected_revision)
+    throw fail('VERSION_CONFLICT', 'Someone else changed who manages or approves this center. Check it, then choose again.');
+  const before = new Map(rows.map((r) => [r.person_id, r])),
+    office = await tx.repo(C.offices).findOne({ key: 'mdrrmo' });
+  const people = new Set([...rows.filter((r) => r.manager || r.mdrrmo).map((r) => r.person_id)]);
+  for (const p of [body.manager_person_id, body.approver_person_id]) if (p) people.add(p);
+  const centre = await tx.repo(C.evacuationCentres).require(id),
+    name = centre.profile_state!.profile.name,
+    sees = await seesInside(tx, id),
+    required = new Set<string>();
+  const people_changed: { person_id: string; version: number; manager: boolean; mdrrmo: boolean }[] = [];
+  const access_given: { person_id: string; added: string[] }[] = [];
+  for (const personId of [...people].sort()) {
+    const old = before.get(personId),
+      manager = personId === body.manager_person_id,
+      mdrrmo = personId === body.approver_person_id;
+    const addsManager = manager && !old?.manager,
+      addsApprover = mdrrmo && (!old?.mdrrmo || old.mdrrmo_office_id !== office?.id),
+      removes = !!old && ((old.manager && !manager) || (old.mdrrmo && !mdrrmo));
+    // Someone who keeps their part gets what it needs too, when whoever saves may give it.
+    const give = async () => {
+      const views = [...(manager ? ROLE_VIEWS.manager : []), ...(mdrrmo ? ROLE_VIEWS.mdrrmo : [])];
+      if (!views.length || personId === ctx.actor.id || !can(ctx.person, 'access', 'Permissions', 'Grant')) return;
+      const given = await giveView(tx, ctx, personId, views);
+      if (given) access_given.push(given);
+    };
+    if (!addsManager && !addsApprover && !removes) {
+      await give();
+      continue;
+    }
+    if (removes) required.add('Revoke');
+    if (addsManager || addsApprover) {
+      required.add('Grant');
+      const target = await findTarget(tx, personId);
+      if (personId !== target.profile.person_id || target.user.disabled_at)
+        throw new AppError(403, 'ACCOUNT_DISABLED', 'This person’s account is turned off. Choose someone else.');
+      if (personId === ctx.actor.id)
+        throw new AppError(403, 'READINESS_SELF_ASSIGNMENT', 'You can’t choose yourself. Ask another administrator to do it.');
+      await centreScope(tx, { ...ctx, person: target.person }, id);
+      if ((addsManager && !canManage(target.person)) || (addsApprover && !canApprove(target.person)))
+        throw new AppError(
+          422,
+          'READINESS_PERSON_ACCESS',
+          `${target.person.name} can’t do this yet. Give them ${addsApprover ? 'Approve' : 'Prepare and Submit'} on Center readiness in Access control first.`,
+        );
+      if (!sees(target.person))
+        throw new AppError(
+          422,
+          'READINESS_PERSON_ACCESS',
+          `${target.person.name} can’t see every family recorded at this center, so they couldn’t ${addsApprover ? 'approve' : 'send'} it. Give them that office in Access control › Office assignments first.`,
+        );
+      if (addsApprover && !office)
+        throw new AppError(422, 'READINESS_MDRRMO_OFFICE', 'The MDRRMO isn’t in the office directory yet. Add it there first.');
+      const version = (old?.version ?? 0) + 1,
+        does = [...(addsManager ? ['send it for approval'] : []), ...(addsApprover ? ['approve it when it’s sent'] : [])].join(' and ');
+      await notifyStaff(tx, [target.user.id], {
+        category: 'sakuna',
+        level: 'info',
+        title: `You are now the ${addsApprover ? 'approver' : 'manager'} of ${name}`,
+        detail: `You can ${does}. Set by ${ctx.actor.role.trim() || 'an administrator'}.`,
+        link: centrePath(target.person, id),
+        link_label: 'Open the center',
+        key: `readiness:${id}:role:${personId}:${version}`,
+      });
+    }
+    const data = { centre_id: id, person_id: personId, manager, mdrrmo, mdrrmo_office_id: mdrrmo ? office!.id : null };
+    const row = old
+      ? await tx.repo(C.readinessAssignments).update(old.id, data, old.version)
+      : await tx.repo(C.readinessAssignments).insert(data);
+    people_changed.push({ person_id: personId, version: row.version, manager, mdrrmo });
+    await give();
+  }
+  for (const a of required) assertCan(ctx.person, 'access', 'Permissions', a);
+  if (!people_changed.length && !access_given.length) {
+    markNoChange(req);
+    return team(req, tx, id);
+  }
+  // One save, one audit entry, naming everyone whose role changed and the access it gave.
+  await appendAudit(tx, req, {
+    action: 'readiness.assignment',
+    entity: 'evacuation_centre',
+    entity_id: id,
+    after: { centre_id: id, people: people_changed, ...(access_given.length ? { access_given } : {}) },
+  });
+  await remember(req, tx, ctx, id, body.client_uuid, cmd.digest, 'assignment', [...required], 'assign');
+  return team(req, tx, id);
 }
 export async function recover(req: FastifyRequest, tx: RepositoryFactory, uuid: string) {
   const ctx = await access(req, tx, 'View', true),

@@ -73,6 +73,48 @@ describe('S05-A1 durable reported centre profile and explicit sharing', () => {
     assert.equal((await f.raw()).profile_state!.content_revision, 3);
     assert.equal((await f.call('GET', f.path, f.sa)).json().location_review, 'unconfirmed');
   });
+  it('a status change alone keeps the share, the revision and the profile; residents see it at once', async () => {
+    await f.publish();
+    const before = (await f.raw()).profile_state!;
+    const body = { client_uuid: randomUUID(), expected_version: (await f.raw()).version, reported_status: 'Full' };
+    const r = await f.call('POST', f.path + '/status', f.sa, body);
+    assert.equal(r.statusCode, 200, r.body);
+    const after = await f.raw();
+    assert.deepEqual(after.profile_state, { ...before, profile: { ...before.profile, reported_status: 'Full' } });
+    const pub = await f.call('GET', '/centre-profiles/' + f.id);
+    assert.equal(pub.statusCode, 200, pub.body);
+    assert.equal(pub.json().reported_status, 'Full');
+    assert.equal((await f.call('GET', f.path, f.sa)).json().sharing_current, true);
+    assert.equal(
+      (await app.deps.store.repo(C.centreHistory).find({ where: { centre_id: f.id } })).filter((h) => h.action === 'status').length,
+      1,
+    );
+    // The same request again, and the same status again, change nothing; an old version and a made-up status are refused.
+    assert.deepEqual((await f.call('POST', f.path + '/status', f.sa, body)).json(), r.json());
+    const again = await f.call('POST', f.path + '/status', f.sa, { ...body, client_uuid: randomUUID(), expected_version: after.version });
+    assert.equal(again.statusCode, 200, again.body);
+    assert.equal((await f.raw()).version, after.version);
+    const stale = await f.call('POST', f.path + '/status', f.sa, { ...body, client_uuid: randomUUID(), reported_status: 'Open' });
+    assert.equal(stale.statusCode, 409, stale.body);
+    const odd = await f.call('POST', f.path + '/status', f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: after.version,
+      reported_status: 'Busy',
+    });
+    assert.equal(odd.statusCode, 400, odd.body);
+    // Someone who can only look at centers cannot change it.
+    const viewer = bearer(await signIn(app, 'viewer@milagros-admin.test'));
+    assert.equal(
+      (
+        await f.call('POST', f.path + '/status', viewer, {
+          client_uuid: randomUUID(),
+          expected_version: after.version,
+          reported_status: 'Open',
+        })
+      ).statusCode,
+      403,
+    );
+  });
   it('immutable receipts/no-op/current GET remain separate; stale and changed UUID fail', async () => {
     const replay = await f.call('POST', f.base, f.sa, f.body);
     assert.equal(replay.statusCode, 200, replay.body);

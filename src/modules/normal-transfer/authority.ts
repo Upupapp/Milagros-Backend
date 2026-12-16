@@ -6,7 +6,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { actual } from '../normal-arrival/service.ts';
 import { centreAuthority } from '../normal-arrival/authority.ts';
 import { exitCounter, affected, identity, reads as exitReads, requestHash } from '../normal-checkout/authority.ts';
-import { centreScope, bounded } from '../centre-readiness/basis.ts';
+import { centreScope, bounded, counterData } from '../centre-readiness/basis.ts';
 import { reserveTransfer, moveTransfer, type Placement } from '../evacuees/transitions.ts';
 import { hash } from '../damage/service.ts';
 import { Selection, Destination, Reason, type SelectionType, type PhaseType, type ReasonType } from './schemas.ts';
@@ -231,9 +231,7 @@ export async function refresh(req: FastifyRequest, tx: RepositoryFactory, ctx: A
     const a = await exitCounter(req, tx, ctx, b.centre_id, false);
     if (a.counter.id !== b.counter_id || a.counter.version !== b.counter_version || a.counter.generation !== b.opening_generation)
       throw failure('COUNTER_CHANGED', 'counter', 'Counter changed before publication');
-    const c = await tx
-      .repo(C.readinessCounters)
-      .update(a.counter.id, { population_hash: a.basis.population_hash, counts: a.basis.counts }, b.counter_version);
+    const c = await tx.repo(C.readinessCounters).update(a.counter.id, counterData(a.basis), b.counter_version);
     results.push({ centre_id: b.centre_id, opening_generation: c.generation, counter_version: c.version, counts: c.counts });
   }
   for (const b of s.sources) await exitCounter(req, tx, ctx, b.centre_id);

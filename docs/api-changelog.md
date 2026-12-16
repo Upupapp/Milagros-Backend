@@ -2,6 +2,38 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: a center's status on its own, and its manager and approver together (Kim, 16 Dec 2026)
+
+OpenAPI refrozen. Three operations and two response fields added; nothing removed or renamed, no request field made required.
+
+- `POST /staff/centre-profiles/{id}/status` (`setManagedCentreStatus`) changes only the reported status (Standby, Open,
+  Full, Closed). Public sharing, the content revision, and with them the readiness approval and setup, stay as they were,
+  and residents see the new status at once. The full edit (`PATCH`) still ends sharing, as before. Same access as an
+  edit: `Edit centre profiles`.
+- `GET /staff/centre-readiness/{id}/team` (`getCentreReadinessTeam`) names who sends the center for approval and who
+  approves it; for someone who may assign, also who can be chosen.
+- `PUT /staff/centre-readiness/{id}/team` (`setCentreReadinessTeam`) sets both in one save, under the rules of the
+  existing assignment route: two different people (`READINESS_SAME_PERSON`), never oneself
+  (`READINESS_SELF_ASSIGNMENT`), and only someone whose access already allows it (`READINESS_PERSON_ACCESS`). That
+  includes seeing every family recorded at the center (`sees_inside` on each person): without it they could neither send
+  nor approve.
+- Saving the team also gives the manager `View` on Center configuration and the approver `View` on My work queue (the
+  notification bell), when they lack it (`has_access` on each named person). Nothing else they hold changes, the
+  save's audit entry lists it (`access_given`), and they are told. Taking the role away leaves that access in place.
+- Evacuation family identities (the list, one family, and the Resident ID lookup) add `registration`: null when the
+  family isn't registered for evacuation yet, else its `id` (null when an office outside yours registered it) and
+  `present_member_ids`, the members checked in now.
+- `GET /staff/centre-readiness/{id}` (and each readiness outcome's `current`) adds `families_inside`: the names of the
+  families with someone present, how many people each has (`members`), and who can still be checked in
+  (`not_checked_in`). It is outside `basis`, so it is not part of what is approved.
+- `GET /staff/centre-readiness/{id}` and `GET /staff/centre-readiness-commands/{id}` now leave a read entry in the audit
+  log (`centre_readiness.read`, `centre_readiness.command_read`), like the other reads that name evacuees.
+- A center's saved count is matched on who is in which room (`placement_hash`, added to `basis` and `counter`, optional),
+  no longer on their needs or household details. Saving a need, or correcting a phone number, for someone inside used to
+  stop every arrival and check-out at that center until it was sent and approved again. Needs are still checked against
+  the rooms on each arrival. A count saved before this is matched as it was, until its next arrival, check-out or approval.
+- Staff notices: each newly named person is told, and the approver is told when a center is sent for approval.
+
 ## Unreleased: the Super Admin may give themselves a relief review assignment (owner, 15 Dec 2026)
 
 OpenAPI unchanged. One rule relaxed; nothing added, removed or renamed.

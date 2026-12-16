@@ -96,6 +96,28 @@ export async function evacuationFamily(tx: RepositoryFactory, familyId: string) 
   };
 }
 
+/**
+ * A family's evacuation registration as the check-in search shows it (Kim, 16 Dec 2026): who is already checked in, and
+ * the record to check the others in on. Null when the family isn't registered yet. `id` is null when another office
+ * registered it and `offices` (the person's own; null for every office) doesn't include that one: they are told so, and
+ * nothing about where the family is. One indexed read for the whole page.
+ */
+export async function registrations(tx: RepositoryFactory, familyIds: string[], offices: string[] | null) {
+  const rows = familyIds.length ? await tx.repo(C.evacuationFamilies).find({ in: { family_id: familyIds } }) : [];
+  return new Map(
+    rows.map((r) => {
+      const mine = !offices || offices.includes(r.office_id);
+      return [
+        r.family_id,
+        {
+          id: mine ? r.id : null,
+          present_member_ids: mine ? r.state.stays.filter((s) => s.state === 'present').map((s) => s.member_id) : [],
+        },
+      ];
+    }),
+  );
+}
+
 /** Lower case, without accents or repeated spaces: the picker's name search ("PEÑA" finds "Pena"). */
 function foldName(s: string): string {
   return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();

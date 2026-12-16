@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { C } from '../../data/collections.ts';
@@ -8,7 +9,7 @@ import { isSessionRevoked } from '../identity/sessions.ts';
 import { evacuationFamily } from '../evacuees/identity.ts';
 import { validateState } from '../evacuees/transitions.ts';
 import { hash } from '../damage/service.ts';
-import type { BasisType, MaterialType } from './schemas.ts';
+import type { BasisType, CounterType, MaterialType } from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 export const item = 'Centre readiness';
 export const actions = [
@@ -194,6 +195,7 @@ async function build(
   const present: BasisType['present'] = [],
     reservations: BasisType['reservations'] = [],
     memberships: unknown[] = [],
+    states: unknown[] = [],
     needsBindings: unknown[] = [],
     centres = new Set([centreId]),
     bars = new Set<string>(),
@@ -248,6 +250,7 @@ async function build(
     if (view === 'counts' && !(await familyVisible(tx, ctx, agg.office_id, famBars, famCentres, seen))) hidden.add(agg.family_id);
     const needs = await tx.repo(C.vulnerability).findOne({ family_id: agg.family_id });
     needsBindings.push({ family_id: agg.family_id, revision: needs?.dependency_revision ?? 0, members: needs?.members ?? [] });
+    states.push([agg.id, agg.family_id, index.state_hash]);
     memberships.push({ aggregate_id: agg.id, family_id: agg.family_id, identity: identity.fingerprint, state: index.state_hash });
     const person = async (memberId: string, roomId: string) => {
       if (!identity.member_ids.includes(memberId))
@@ -327,7 +330,13 @@ async function build(
   const source_hash = hash({ profile: centre.profile_state.content_revision, configuration: cfg }),
     membership_hash = hash(memberships),
     needs_hash = hash(needsBindings),
-    population_hash = hash({ membership_hash, needs_hash, present, reservations });
+    population_hash = hash({ membership_hash, needs_hash, present, reservations }),
+    placed = (p: BasisType['present'][number]) => [p.aggregate_id, p.family_id, p.member_id, p.identity_key, p.room_id],
+    placement_hash = hash({
+      states,
+      present: present.map(placed),
+      reservations: reservations.map((p) => [...placed(p), p.transfer_id]),
+    });
   const now = req.server.deps.clock.now().getTime(),
     evidence = cfg.evidence.map((e) => {
       const reasons: string[] = [];
@@ -370,6 +379,7 @@ async function build(
     membership_hash,
     needs_hash,
     population_hash,
+    placement_hash,
     basis_hash: hash({
       source_hash,
       population_hash,
@@ -397,6 +407,22 @@ async function build(
     });
   }
   return { ...common, view: 'counts', support: [...support.values()] };
+}
+/**
+ * Whether a center's saved count still describes the people placed there. It compares who is in which room, not their
+ * needs or household details: saving a need or a phone number for someone inside moves nobody, so it must not stop
+ * arrivals and check-outs for the whole center. Needs are checked against the rooms by `blockers` on every arrival. A
+ * count saved before `placement_hash` existed is still matched on the whole population.
+ */
+export function counterMatches(counter: CounterType, basis: BasisType | CountBasis) {
+  return (
+    isDeepStrictEqual(counter.counts, basis.counts) &&
+    (counter.placement_hash ? counter.placement_hash === basis.placement_hash : counter.population_hash === basis.population_hash)
+  );
+}
+/** What a counter saves from the population it was just worked out from. */
+export function counterData(basis: BasisType | CountBasis) {
+  return { population_hash: basis.population_hash, placement_hash: basis.placement_hash, counts: basis.counts };
 }
 export async function blockers(req: FastifyRequest, tx: RepositoryFactory, b: BasisType | CountBasis, m: MaterialType) {
   const people: RoomSupport[] = 'support' in b ? b.support : [...b.present, ...b.reservations];

@@ -244,6 +244,15 @@ export const normalSourceAuditCases: Record<string, Case> = {
       payload: { client_uuid: randomUUID(), expected_version: 1, manager: false, mdrrmo: false, mdrrmo_office_id: null },
     };
   },
+  'PUT /staff/centre-readiness/{id}/team': async ({ app }) => {
+    const f = await readinessFixture(app);
+    const { revision } = (await f.call('GET', f.root + '/team', f.sa)).json();
+    return {
+      method: 'PUT',
+      url: f.root + '/team',
+      payload: { client_uuid: randomUUID(), expected_revision: revision, manager_person_id: 'viewer', approver_person_id: 'mswdo2' },
+    };
+  },
   'POST /staff/centre-configurations/{id}/evidence/{evidence_id}/originals/intents': async ({ app }) => {
     const f = await originalAuditFixture(app);
     return { method: 'POST', url: f.root + '/intents', headers: f.sa, payload: f.body };
@@ -432,6 +441,14 @@ export const normalSourceAuditCases: Record<string, Case> = {
       method: 'PATCH',
       url: f.path,
       payload: { client_uuid: randomUUID(), expected_version: 1, profile: { ...f.profile, address: 'Synthetic changed audit address' } },
+    };
+  },
+  'POST /staff/centre-profiles/{id}/status': async ({ app }) => {
+    const f = await centreFixture(app);
+    return {
+      method: 'POST',
+      url: f.path + '/status',
+      payload: { client_uuid: randomUUID(), expected_version: 1, reported_status: 'Full' },
     };
   },
   'POST /staff/centre-profiles/{id}/share': async ({ app }) => {

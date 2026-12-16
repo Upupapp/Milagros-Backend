@@ -11,10 +11,12 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange, saveChange } from '../audit/no-change.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { noticeAccessChanged, type NoticeActor } from '../staff-notices/service.ts';
-import { can, type Person, type TabGrant } from './engine.ts';
+import { can, canOpenSub, type Person, type TabGrant } from './engine.ts';
 import { accessDiff, applyRoleTo, normaliseGrantTree } from './grants.ts';
 import { assignRoleRulingOffices } from './role-rulings.ts';
 import { withCurrentSubs } from './retired-subs.ts';
+import { itemLabel } from './section-permissions.ts';
+import { subSlug } from './portal/nav.ts';
 import { denyMissingAction, loadPerson, requireStaff, type StaffContext } from './service.ts';
 import type { Scope } from './portal/types.ts';
 
@@ -145,6 +147,40 @@ export async function setGrants(
     });
     return { profile, person: next };
   });
+}
+
+/**
+ * Gives a person `View` on the sub functions another save needs them to have (naming a center's manager or approver),
+ * inside that save. Adds only: nothing they hold changes. The rules are those of `setGrants`: the caller needs Grant,
+ * nobody edits themselves, and the person is told. Returns what was added, for the one audit entry of the caller's save
+ * (as `office_access` is in `applyRole`); null when there was nothing to give.
+ */
+export async function giveView(
+  tx: RepositoryFactory,
+  ctx: StaffContext,
+  id: string,
+  wanted: readonly { tab: string; item: string }[],
+): Promise<{ person_id: string; added: string[] } | null> {
+  const t = await findTarget(tx, id),
+    missing = wanted.filter((w) => !can(t.person, w.tab, w.item, 'View') || !canOpenSub(t.person, w.tab, subSlug(w.item)));
+  if (!missing.length) return null;
+  assertEditable(ctx, t);
+  const tabs = structuredClone(t.person.tabs);
+  for (const { tab, item } of missing) {
+    const g = (tabs[tab] ??= { subs: [], items: {} });
+    g.subs = [...new Set([...g.subs, subSlug(item)])];
+    g.items[item] = [...new Set([...(g.items[item] ?? []), 'View'])];
+  }
+  const next: Person = { ...t.person, tabs: normaliseGrantTree(tabs) },
+    diff = assertMayChange(ctx, t.person, next),
+    profile = await writePerson(tx, t, next);
+  await noticeAccessChanged(tx, {
+    user_id: t.user.id,
+    by: changedBy(ctx),
+    what: `You can now open ${missing.map((m) => itemLabel(m.item)).join(' and ')}.`,
+    key: `grants:${profile.id}:${profile.version}`,
+  });
+  return { person_id: t.profile.person_id, added: diff.added };
 }
 
 export async function applyRole(req: FastifyRequest, id: string, roleKey: string, expectedVersion?: number) {

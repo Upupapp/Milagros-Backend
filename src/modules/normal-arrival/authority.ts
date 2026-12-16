@@ -1,11 +1,10 @@
 import type { FastifyRequest } from 'fastify';
-import { isDeepStrictEqual } from 'node:util';
 import { C, type EvacuationRow } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import type { EvacuationAuthority } from '../../ports/evacuation-authority.ts';
 import { AppError } from '../../lib/errors.ts';
 import { assertInScope, loadPerson } from '../access/service.ts';
-import { openingCounts, blockers, centreScope, savedScope, bounded } from '../centre-readiness/basis.ts';
+import { openingCounts, blockers, counterData, counterMatches, centreScope, savedScope, bounded } from '../centre-readiness/basis.ts';
 import { evacuationFamily } from '../evacuees/identity.ts';
 import { arrive, type Placement } from '../evacuees/transitions.ts';
 import { hash } from '../damage/service.ts';
@@ -65,7 +64,7 @@ export async function centreAuthority(req: FastifyRequest, tx: RepositoryFactory
   const reasons = await blockers(req, tx, basis, d.material);
   if (reasons.length)
     throw new AppError(409, 'ARRIVAL_UNAVAILABLE', "The center's suitability cannot be checked right now. Try again shortly.", { reasons });
-  if (matchCounter && (counter.population_hash !== basis.population_hash || !isDeepStrictEqual(counter.counts, basis.counts)))
+  if (matchCounter && !counterMatches(counter, basis))
     throw unavailable('ARRIVAL_COUNTER_RECONCILIATION', 'Canonical population and opening counter must match');
   const binding = SourceBinding.parse({
     centre_id: id,
@@ -189,9 +188,7 @@ export async function refreshCounters(req: FastifyRequest, tx: RepositoryFactory
       after.binding.decision_id !== before.decision_id
     )
       throw unavailable('ARRIVAL_SOURCE_CHANGED', 'Affected authority changed before counter publication');
-    const row = await tx
-      .repo(C.readinessCounters)
-      .update(after.counter.id, { population_hash: after.basis.population_hash, counts: after.basis.counts }, before.counter_version);
+    const row = await tx.repo(C.readinessCounters).update(after.counter.id, counterData(after.basis), before.counter_version);
     results.push({ centre_id: before.centre_id, opening_generation: row.generation, counter_version: row.version, counts: row.counts });
   }
   for (const source of selected.sources) await centreAuthority(req, tx, ctx, source.centre_id);

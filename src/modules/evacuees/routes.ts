@@ -16,7 +16,7 @@ import {
   officeAccessList,
 } from '../access/office-access.ts';
 import { assertVersion } from '../audit/no-change.ts';
-import { evacuationFamily, NAME_SEARCH_BUDGET, qrFamily, searchFamilies } from './identity.ts';
+import { evacuationFamily, NAME_SEARCH_BUDGET, qrFamily, registrations, searchFamilies } from './identity.ts';
 import {
   access,
   ownAssistance,
@@ -79,6 +79,14 @@ const Identity = z.object({
       'False for a family in the household records with no resident app sign-in (added by staff or imported). It can be ' +
       'registered (owner decision, 10 Dec 2026); staff confirm who they are in person, and no app notice reaches them.',
   }),
+  registration: z
+    .object({ id: z.uuid().nullable(), present_member_ids: z.array(z.uuid()) })
+    .nullable()
+    .meta({
+      description:
+        "The family's evacuation registration, or null when it has none yet. `id` is null when an office outside the " +
+        "person's evacuation offices registered it. `present_member_ids` are the members checked in at a center now.",
+    }),
   arrival_confirmed: z.literal(false),
   admission_authorized: z.literal(false),
 });
@@ -172,9 +180,19 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
         // counted instead; the single-family lookup still gives the reason.
         const items: Array<z.infer<typeof Identity>> = [];
         let unavailable = 0;
+        const registered = await registrations(
+          tx,
+          page.families.map((f) => f.id),
+          ctx.offices,
+        );
         for (const family of page.families) {
           try {
-            items.push({ ...(await evacuationFamily(tx, family.id)), arrival_confirmed: false, admission_authorized: false });
+            items.push({
+              ...(await evacuationFamily(tx, family.id)),
+              registration: registered.get(family.id) ?? null,
+              arrival_confirmed: false,
+              admission_authorized: false,
+            });
           } catch (e) {
             if (!(e instanceof AppError) || !UNAVAILABLE_IDENTITY.has(e.code)) throw e;
             unavailable++;
@@ -360,7 +378,12 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
         const family = await tx.repo(C.families).require(req.params.id);
         const b = await tx.repo(C.barangays).require(family.barangay_id);
         assertInScope(ctx.person, 'sakuna', b.name);
-        return { ...(await evacuationFamily(tx, family.id)), arrival_confirmed: false as const, admission_authorized: false as const };
+        return {
+          ...(await evacuationFamily(tx, family.id)),
+          registration: (await registrations(tx, [family.id], ctx.offices)).get(family.id) ?? null,
+          arrival_confirmed: false as const,
+          admission_authorized: false as const,
+        };
       }),
   );
   app.post(
@@ -388,7 +411,7 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
           entity_id: result.family_id,
           after: { arrival_confirmed: false },
         });
-        return result;
+        return { ...result, registration: (await registrations(tx, [result.family_id], ctx.offices)).get(result.family_id) ?? null };
       }),
   );
   app.post(
