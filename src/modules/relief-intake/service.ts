@@ -460,6 +460,17 @@ async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, ap
 export async function staffDetail(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   return (await scoped(req, tx, id)).value;
 }
+/** The stages each staff list filter covers. A resident's unsent draft is never listed. */
+type IntakeStage = z.infer<typeof S.OwnIntake>['stage'];
+const QUEUE_STAGES: Record<NonNullable<z.infer<typeof S.QueueQuery>['stage']>, IntakeStage[]> = {
+  requested: ['requested'],
+  under_review: ['under_review'],
+  open: ['requested', 'under_review'],
+  approved: ['approved', 'reserved'],
+  given_out: ['released', 'delivery_recorded', 'received'],
+  closed: ['declined', 'cancelled'],
+  all: ['requested', 'under_review', 'approved', 'reserved', 'released', 'delivery_recorded', 'received', 'declined', 'cancelled'],
+};
 export async function queue(
   req: FastifyRequest,
   tx: RepositoryFactory,
@@ -475,7 +486,7 @@ export async function queue(
   if ((q.unassigned_only && !overall) || (q.program_key && !overall && !keys.includes(q.program_key)))
     throw new AppError(403, 'INTAKE_ASSIGNMENT_REQUIRED', 'Filter outside current assignments');
   const rows = await tx.repo(C.reliefIntakes).find({
-    in: { stage: q.stage ? [q.stage] : ['requested', 'under_review'], ...(!overall ? { program_key: keys } : {}) },
+    in: { stage: QUEUE_STAGES[q.stage ?? 'open'], ...(!overall ? { program_key: keys } : {}) },
     ...(q.program_key ? { where: { program_key: q.program_key } } : q.unassigned_only ? { where: { program_key: null } } : {}),
     limit: 501,
   });

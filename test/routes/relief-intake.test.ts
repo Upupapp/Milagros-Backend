@@ -241,6 +241,17 @@ it('the Super Admin may give themselves an overall assignment, then sees and ope
     assert.equal(queue.statusCode, 200, queue.body);
     assert(queue.json().items.some((i: { intake: { id: string } }) => i.intake.id === d.id));
     assert.equal((await call('GET', '/staff/relief-intakes/' + d.id + '?contract=' + ASSESS, sa)).statusCode, 200);
+    // Every submitted request can be listed for the records, by group; the work queue stays the default.
+    const has = async (stage: string) =>
+      (await call('GET', '/staff/relief-intakes?contract=' + ASSESS + '&stage=' + stage, sa))
+        .json()
+        .items.some((i: { intake: { id: string } }) => i.intake.id === d.id);
+    assert.equal(await has('all'), true);
+    assert.equal(await has('open'), true);
+    assert.equal(await has('closed'), false);
+    assert.equal(await has('approved'), false);
+    assert.equal(await has('given_out'), false);
+    assert.equal((await call('GET', '/staff/relief-intakes?contract=' + ASSESS + '&stage=draft', sa)).statusCode, 400);
     const revoked = await call('PUT', '/staff/relief-intake-assignments/sa', sa, {
       ...key(ASSIGN),
       expected_version: 1,
