@@ -2,6 +2,14 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: who follows up a need is picked by name (Kim, 17 Dec 2026)
+
+OpenAPI refrozen. One operation added; nothing removed or renamed, no request field made required.
+
+- `GET /staff/damage-owners?office_id&barangay_id` (`listDamageNeedOwners`) lists, by name, the staff who can be named as
+  accountable for a need in that office and barangay: the same rule the save applies, without turned-off accounts. Same
+  access as `GET /staff/damage-owners/{personId}`, which stays.
+
 ## Unreleased: a map pin no longer cancels a center's approval (Kim, 16 Dec 2026)
 
 OpenAPI unchanged. One rule relaxed; nothing added, removed or renamed.

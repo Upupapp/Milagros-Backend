@@ -4,7 +4,7 @@ import { noticeOfficeAccess } from '../staff-notices/service.ts';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { C, type DamageRow } from '../../data/collections.ts';
+import { C, type DamageRow, type StaffProfileRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
@@ -166,9 +166,23 @@ async function execute(
   return bundle(req, tx, saved);
 }
 
+/** The same rule validateContent() applies when the assessment is saved. */
+const eligibleOwner = (s: StaffProfileRow, offices: string[] | undefined, office: string, barangay: string) =>
+  (s.super_admin || !!offices?.includes(office)) && (s.scope === 'lgu' || s.scope.includes(barangay));
+
 export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store, clock } = app.deps;
   const base = { tags: ['sakuna'], security: bearer };
+  /** The office and barangay a need's owner is chosen for, when the caller may use both. */
+  const ownerScope = async (req: FastifyRequest, q: { office_id: string; barangay_id: string }) => {
+    const ctx = await permissions(req, store);
+    const barangay = await store.repo(C.barangays).require(q.barangay_id);
+    assertInScope(ctx.person, 'sakuna', barangay.name);
+    await store.repo(C.offices).require(q.office_id);
+    if (ctx.offices && !ctx.offices.includes(q.office_id))
+      throw new AppError(403, 'OFFICE_OUT_OF_SCOPE', 'This office is outside your assignment');
+    return barangay;
+  };
   app.get(
     '/staff/damage-context',
     {
@@ -254,6 +268,34 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
       return { items, next_cursor: page.next_cursor };
     },
   );
+  // E2E review (16 Dec 2026): the form picks who follows up a need from a list of names, not a typed staff ID.
+  app.get(
+    '/staff/damage-owners',
+    {
+      preHandler: staffGuard(guard),
+      schema: {
+        ...base,
+        operationId: 'listDamageNeedOwners',
+        summary: 'Staff who can be named as accountable for a need in an allowed office and barangay, by name',
+        querystring: z.object({ office_id: z.uuid(), barangay_id: z.uuid() }),
+        response: { 200: z.object({ items: z.array(z.object({ person_id: z.string(), name: z.string() })) }), ...errors },
+      },
+    },
+    async (req) => {
+      const barangay = await ownerScope(req, req.query);
+      const staff = await store.repo(C.staffProfiles).find({});
+      const offices = new Map((await store.repo(C.damageAccess).find({})).map((a) => [a.person_id, a.office_ids]));
+      const eligible = staff.filter((s) => eligibleOwner(s, offices.get(s.person_id), req.query.office_id, barangay.name));
+      const users = await store.repo(C.users).find({ in: { id: eligible.map((s) => s.user_id) } });
+      const on = new Set(users.filter((u) => !u.disabled_at).map((u) => u.id));
+      return {
+        items: eligible
+          .filter((s) => on.has(s.user_id))
+          .map((s) => ({ person_id: s.person_id, name: s.display_name }))
+          .sort((a, b) => a.name.localeCompare(b.name)),
+      };
+    },
+  );
   app.get(
     '/staff/damage-owners/:personId',
     {
@@ -268,19 +310,10 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => {
-      const ctx = await permissions(req, store);
-      const barangay = await store.repo(C.barangays).require(req.query.barangay_id);
-      assertInScope(ctx.person, 'sakuna', barangay.name);
-      await store.repo(C.offices).require(req.query.office_id);
-      if (ctx.offices && !ctx.offices.includes(req.query.office_id))
-        throw new AppError(403, 'OFFICE_OUT_OF_SCOPE', 'This office is outside your assignment');
+      const barangay = await ownerScope(req, req.query);
       const owner = await store.repo(C.staffProfiles).findOne({ person_id: req.params.personId });
       const acl = owner ? await store.repo(C.damageAccess).findOne({ person_id: owner.person_id }) : null;
-      if (
-        !owner ||
-        (!owner.super_admin && !acl?.office_ids.includes(req.query.office_id)) ||
-        (owner.scope !== 'lgu' && !owner.scope.includes(barangay.name))
-      )
+      if (!owner || !eligibleOwner(owner, acl?.office_ids, req.query.office_id, barangay.name))
         throw new AppError(404, 'NOT_FOUND', 'No eligible accountable staff owner');
       return { person_id: owner.person_id, name: owner.display_name };
     },

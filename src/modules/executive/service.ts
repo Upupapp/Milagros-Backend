@@ -29,7 +29,11 @@ export function validPeriod(req: FastifyRequest, p: ParamsType) {
     (p.cutoff && p.cutoff > now) ||
     Date.parse(p.through) - Date.parse(p.from) > 366 * 86400000
   )
-    throw new AppError(400, 'INVALID_REPORT_PERIOD', 'Use inclusive start ≤ end ≤ cutoff ≤ now, spanning at most366 days');
+    throw new AppError(
+      400,
+      'INVALID_REPORT_PERIOD',
+      'The period must start before it ends, end no later than now (or the cut-off), and cover 366 days or less.',
+    );
 }
 const metricSpecs = [
   ['families', 'Reported affected families', 'families'],

@@ -70,6 +70,35 @@ describe('BE-S08 damage assessment lifecycle and isolation', () => {
     await assign([]);
     assert.equal((await call('GET', `${f.path}/history`, viewer)).statusCode, 403);
   });
+  it('lists by name who can follow up a need, for the office and barangay only, without turned-off accounts', async () => {
+    const f = await damageFixture(app, sa);
+    const at = (barangay = f.barangay.id) => `/staff/damage-owners?office_id=${f.office.id}&barangay_id=${barangay}`;
+    const ids = async (headers = sa) => {
+      const r = await call('GET', at(), headers);
+      assert.equal(r.statusCode, 200, r.body);
+      return (r.json().items as { person_id: string; name: string }[]).map((p) => p.person_id);
+    };
+    assert.equal((await call('GET', at(), citizen)).statusCode, 403);
+    assert.ok((await ids()).includes('sa'));
+    assert.ok(!(await ids()).includes('viewer'), 'no office yet');
+    await grant(['View']);
+    assert.equal((await call('GET', at(), viewer)).statusCode, 403);
+    await assign([f.office.id]);
+    assert.ok((await ids(viewer)).includes('viewer'));
+    const items = (await call('GET', at(), sa)).json().items as { name: string }[];
+    assert.deepEqual(
+      items.map((p) => p.name),
+      items.map((p) => p.name).sort((a, b) => a.localeCompare(b)),
+    );
+    await grant(['View'], ['Bacolod']);
+    assert.ok(!(await ids()).includes('viewer'), 'the person covers another barangay');
+    assert.equal((await call('GET', at(), viewer)).statusCode, 403);
+    await grant(['View']);
+    const user = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!.user_id;
+    const row = (await app.deps.store.repo(C.users).get(user))!;
+    await app.deps.store.repo(C.users).update(user, { disabled_at: app.deps.clock.now().toISOString() }, row.version);
+    assert.ok(!(await ids()).includes('viewer'), 'a turned-off account is not offered');
+  });
   it('keeps exact original PDF bytes, blocks signed URLs and revokes byte access immediately', async () => {
     const f = await damageFixture(app, sa);
     const r = await call('GET', `${f.path}/evidence/${f.file.id}/raw`, sa);
