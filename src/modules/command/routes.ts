@@ -19,7 +19,15 @@ import { createCase, mutate } from './cases.ts';
 import { acknowledgeHandoff, requestHandoff } from './handoffs.ts';
 import { adopt } from './legacy.ts';
 import { bytes, evidence, staffBundle } from './media.ts';
-import { allocatedElsewhere, canonicalPerson, effectiveReady, resourceScoped, withIncidents, writeResource } from './resources.ts';
+import {
+  allocatedElsewhere,
+  canonicalPerson,
+  effectiveReady,
+  resourceScoped,
+  responderChoices,
+  withIncidents,
+  writeResource,
+} from './resources.ts';
 import {
   OfficeAccessItem,
   OfficeAccessPaging,
@@ -463,6 +471,30 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const ctx = await access(req, store);
       return store.repo(C.damageEvents).list({ ...req.query, ...(ctx.events ? { in: { id: ctx.events } } : {}) });
+    },
+  );
+  app.get(
+    '/staff/command-people',
+    {
+      preHandler: staffGuard(guard),
+      schema: {
+        ...base,
+        operationId: 'listCommandResponders',
+        summary: 'Active responders for one authorized office, by name, for a team’s people picker',
+        description:
+          'Owner 17 Dec 2026: exactly the people GET /staff/command-people/{personId} resolves for this office: an enabled staff account with the office assigned for command, or a Super Admin. Sorted by name. Office assignments are read within 2,000 rows; past that, 409 TOO_MANY_RECORDS.',
+        querystring: z.object({ office_id: z.uuid() }),
+        response: {
+          200: z.object({ items: z.array(z.object({ person_id: z.string(), name: z.string(), role: z.string().nullable() })) }),
+          ...errors,
+        },
+      },
+    },
+    async (req) => {
+      const ctx = await access(req, store);
+      officeAllowed(ctx.offices, req.query.office_id);
+      await store.repo(C.offices).require(req.query.office_id);
+      return responderChoices(store, req.query.office_id);
     },
   );
   app.get(

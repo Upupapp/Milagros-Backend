@@ -1,7 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
-import { C, type CommandCaseRow, type CommandResourceRow } from '../../data/collections.ts';
+import { C, type CommandCaseRow, type CommandResourceRow, type StaffProfileRow } from '../../data/collections.ts';
+import { findWithin } from '../../lib/row-limits.ts';
 import { AppError } from '../../lib/errors.ts';
 import { NotFoundError, type RepositoryFactory } from '../../ports/repository.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -10,6 +11,37 @@ import { hash } from '../damage/service.ts';
 import { access, officeAllowed } from './access.ts';
 import type { Dispatch, ResourceCheck, ResourceCreate, ResourceEdit, ResourceFields } from './schemas.ts';
 
+/** The most command office assignments, or Super Admins, the responder list reads; past it, 409 TOO_MANY_RECORDS. */
+const RESPONDERS_MAX = 2000;
+/**
+ * Owner (17 Dec 2026): every staff person GET /staff/command-people/{personId} resolves for this office, by name, for the
+ * team page's People picker. An officer without Admin users could only type staff IDs. The rule is the same: an enabled
+ * staff account with this command office assigned, or a Super Admin. Office assignments are one small row per assigned
+ * person and keep their offices as a list, which no index reaches, so they are read within RESPONDERS_MAX; Super Admins,
+ * profiles and accounts come by index.
+ */
+export async function responderChoices(tx: RepositoryFactory, officeId: string) {
+  const assigned = (await findWithin(tx.repo(C.commandAccess), {}, RESPONDERS_MAX, 'command office assignments'))
+    .filter((r) => r.office_ids.includes(officeId))
+    .map((r) => r.person_id);
+  const profiles = new Map<string, StaffProfileRow>();
+  for (const p of [
+    ...(assigned.length ? await tx.repo(C.staffProfiles).find({ in: { person_id: assigned } }) : []),
+    ...(await findWithin(tx.repo(C.staffProfiles), { where: { super_admin: true } }, RESPONDERS_MAX, 'Super Admins')),
+  ])
+    profiles.set(p.id, p);
+  const rows = [...profiles.values()];
+  const users = new Map((rows.length ? await tx.repo(C.users).find({ in: { id: rows.map((p) => p.user_id) } }) : []).map((u) => [u.id, u]));
+  return {
+    items: rows
+      .filter((p) => {
+        const u = users.get(p.user_id);
+        return !!u && u.kind === 'staff' && !u.disabled_at;
+      })
+      .map((p) => ({ person_id: p.person_id, name: p.display_name, role: p.role_title || null }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.person_id.localeCompare(b.person_id)),
+  };
+}
 export async function canonicalPerson(tx: RepositoryFactory, id: string) {
   const profile = await tx.repo(C.staffProfiles).findOne({ person_id: id });
   const user = profile ? await tx.repo(C.users).get(profile.user_id) : null;

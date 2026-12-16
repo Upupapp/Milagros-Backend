@@ -1118,4 +1118,47 @@ describe('BE-S03 command and citizen lifecycle', () => {
     assert.equal((await lookup('viewer', 'mdrrmo')).json().error.code, 'VALIDATION_FAILED');
     assert.equal((await call('GET', `/staff/command-people/viewer?office_id=${office.id}`)).statusCode, 401);
   });
+
+  it('lists by name exactly the responders the lookup resolves for an office (owner, 17 Dec 2026)', async () => {
+    const store = app.deps.store;
+    const office = (await store.repo(C.offices).findOne({ key: 'mdrrmo' }))!;
+    const otherOffice = (await store.repo(C.offices).all()).find((o) => o.id !== office.id)!;
+    await grant(['View']);
+    await assign('viewer', [office.id]);
+    const list = (officeId: string, h = viewer) => call('GET', `/staff/command-people?office_id=${officeId}`, h);
+    const res = await list(office.id);
+    assert.equal(res.statusCode, 200, res.body);
+    const items: { person_id: string; name: string; role: string | null }[] = res.json().items;
+    const ids = items.map((i) => i.person_id);
+    assert.ok(ids.includes('viewer'), 'an assigned officer is listed');
+    assert.ok(ids.includes('sa'), 'a Super Admin needs no office assignment');
+    assert.deepEqual(
+      items.map((i) => i.name),
+      [...items.map((i) => i.name)].sort((a, b) => a.localeCompare(b)),
+      'sorted by name',
+    );
+    // Every one of them resolves through the single lookup, so a pick from the list is never refused as unknown.
+    for (const i of items) {
+      const one = await call('GET', `/staff/command-people/${encodeURIComponent(i.person_id)}?office_id=${office.id}`, sa);
+      assert.equal(one.statusCode, 200, `${i.person_id}: ${one.body}`);
+      assert.equal(one.json().name, i.name);
+    }
+    // Someone not assigned to the other office is not offered there.
+    const other = (await list(otherOffice.id, sa)).json().items.map((i: { person_id: string }) => i.person_id);
+    assert.ok(!other.includes('viewer'));
+    // A disabled account is left off.
+    const profile = (await store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!;
+    const user = await store.repo(C.users).require(profile.user_id);
+    await store.repo(C.users).update(user.id, { disabled_at: new Date().toISOString() });
+    try {
+      const after = (await list(office.id, sa)).json().items.map((i: { person_id: string }) => i.person_id);
+      assert.ok(!after.includes('viewer'), 'a disabled account is not offered');
+    } finally {
+      await store.repo(C.users).update(user.id, { disabled_at: null });
+    }
+    // Guards: an office outside my assignment, a malformed office id, no token.
+    assert.equal((await list(otherOffice.id)).json().error.code, 'COMMAND_OFFICE_OUT_OF_SCOPE');
+    assert.equal((await list('mdrrmo')).json().error.code, 'VALIDATION_FAILED');
+    assert.equal((await call('GET', `/staff/command-people?office_id=${office.id}`)).statusCode, 401);
+  });
 });
