@@ -2,6 +2,15 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: a map pin no longer cancels a center's approval (Kim, 16 Dec 2026)
+
+OpenAPI unchanged. One rule relaxed; nothing added, removed or renamed.
+
+- `PATCH /staff/centre-profiles/{id}` keeps the content revision when only `latitude`, `longitude` or `location_source`
+  changed. The setup stays linked, an approved readiness stays approved, and check-ins go on. Public sharing still ends,
+  as with any edit, so residents see the new pin once the center is shared again. A pin saved together with any other
+  change raises the revision as before. The CSV import follows the same rule.
+
 ## Unreleased: a center's status on its own, and its manager and approver together (Kim, 16 Dec 2026)
 
 OpenAPI refrozen. Three operations and two response fields added; nothing removed or renamed, no request field made required.

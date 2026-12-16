@@ -115,6 +115,24 @@ describe('S05-A1 durable reported centre profile and explicit sharing', () => {
       403,
     );
   });
+  it('a map pin alone keeps the revision but still ends the share; a pin with anything else does not keep it', async () => {
+    await f.publish();
+    const before = await f.raw();
+    const pinned = { ...f.profile, latitude: 12.2188, longitude: 123.5112, location_source: 'Synthetic pin' };
+    const save = async (profile: object) =>
+      f.call('PATCH', f.path, f.sa, { client_uuid: randomUUID(), expected_version: (await f.raw()).version, profile });
+    const r = await save(pinned);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().content_revision, before.profile_state!.content_revision);
+    assert.equal(r.json().public_share_ended, true);
+    const after = await f.raw();
+    assert.equal(after.version, before.version + 1);
+    assert.equal(after.profile_state!.profile.latitude, 12.2188);
+    assert.equal(after.profile_state!.sharing, null, 'residents see a new pin only once it is shared again');
+    assert.equal((await f.call('GET', '/centre-profiles/' + f.id)).statusCode, 404);
+    const both = await save({ ...pinned, latitude: 12.2201, address: 'Another synthetic address' });
+    assert.equal(both.json().content_revision, before.profile_state!.content_revision + 1);
+  });
   it('immutable receipts/no-op/current GET remain separate; stale and changed UUID fail', async () => {
     const replay = await f.call('POST', f.base, f.sa, f.body);
     assert.equal(replay.statusCode, 200, replay.body);

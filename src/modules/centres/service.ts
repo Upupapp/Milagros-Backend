@@ -243,6 +243,14 @@ export async function create(
   await record(req, tx, ctx, row, old ? 'adopt' : 'create');
   return receipt(req, tx, ctx, body.client_uuid, cmd.hash, row);
 }
+/**
+ * Kim, 16 Dec 2026: true when only the map pin (and the note on where it came from) differs. The setup and its approval
+ * cover rooms, limits and needs; the pin is in neither, so adding or moving it must not stop check-ins.
+ */
+function onlyPinChanged(before: ProfileData, after: ProfileData) {
+  const { latitude, longitude, location_source } = after;
+  return isDeepStrictEqual({ ...before, latitude, longitude, location_source }, after);
+}
 export async function edit(req: FastifyRequest, tx: RepositoryFactory, id: string, body: z.infer<typeof Edit>) {
   const { ctx, row } = await scoped(req, tx, id, 'Edit centre profiles');
   actual(ctx);
@@ -263,7 +271,7 @@ export async function edit(req: FastifyRequest, tx: RepositoryFactory, id: strin
   const s: CentreState = {
     ...state(row),
     profile,
-    content_revision: state(row).content_revision + 1,
+    content_revision: state(row).content_revision + (onlyPinChanged(state(row).profile, profile) ? 0 : 1),
     supplied_by: ctx.user.id,
     supplied_at: time(req),
     sharing: null,

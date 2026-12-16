@@ -202,6 +202,19 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
     const v = await f.read();
     assert.deepEqual(v.applicability.reasons, []);
     assert.equal(v.applicability.available, true);
+    // Nor does a map pin added on its own (Kim, 16 Dec 2026).
+    const now = await app.deps.store.repo(C.evacuationCentres).require(f.id);
+    const edit = (version: number, change: object) =>
+      f.call('PATCH', '/staff/centre-profiles/' + f.id, f.sa, {
+        client_uuid: randomUUID(),
+        expected_version: version,
+        profile: { ...now.profile_state!.profile, ...change },
+      });
+    const pin = await edit(now.version, { latitude: 12.2188, longitude: 123.5112, location_source: 'Synthetic pin' });
+    assert.equal(pin.statusCode, 200, pin.body);
+    const pinned = await f.read();
+    assert.deepEqual(pinned.applicability.reasons, []);
+    assert.equal(pinned.applicability.available, true);
     // With the center's page in their access, the next notice opens that page.
     const granted = await f.call('PUT', '/staff/users/mswdo2/grants', f.sa, {
       scope: 'lgu',
