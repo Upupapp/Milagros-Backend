@@ -2,6 +2,7 @@ import { C } from '../data/collections.ts';
 import { BARANGAYS, OFFICE_SEEDS, STATUS_LABELS, SYSTEM_SETTINGS } from '../modules/reference/data.ts';
 import { barangayId } from '../modules/reference/barangay-ref.ts';
 import { ROLES } from '../modules/access/portal/roles.ts';
+import { withBackendRulings } from '../modules/access/role-rulings.ts';
 import { withCurrentSubs } from '../modules/access/retired-subs.ts';
 import type { DataStore, Row, CollectionSpec, NewRow, RepositoryFactory } from '../ports/repository.ts';
 
@@ -67,7 +68,8 @@ export async function seedReference(store: DataStore) {
         scope: r.scope,
         note: r.note ?? null,
         // A retired sub function the vendored list may still name is stored as the page it merged into (retired-subs.ts).
-        grant: withCurrentSubs(structuredClone(r.grant)),
+        // An owner ruling the vendored list does not carry is added here (role-rulings.ts, backendOnly).
+        grant: withBackendRulings(r.key, withCurrentSubs(structuredClone(r.grant))),
       })),
       // Roles edited in the portal (v1.1) keep their edits across restarts (BE-12: applyRoleRulings adds an owner ruling to
       // an edited role and to the people who hold the role, once).

@@ -112,8 +112,8 @@ describe('BE-14 (approved 19 Nov 2026): MDRRMO roles cover incident response and
     const audit = (await app.deps.store.repo(C.auditLog).all()).find((a) => a.entity_id === id && a.action === 'staff_user.role.apply')!;
     assert.deepEqual(
       (audit.after as { office_access: Array<{ kind: string }> }).office_access.map((c) => c.kind),
-      ['alert', 'command', 'evacuation', 'directory'],
-      'in the one audit row of the write (BE-22 adds Evacuee monitoring; owner, 21 Nov 2026, the directory scope)',
+      ['alert', 'command', 'evacuation', 'directory', 'damage'],
+      'in the one audit row of the write (BE-22 adds Evacuee monitoring; owner, 21 Nov 2026, the directory scope; 17 Dec 2026, damage)',
     );
     // Another role gives no office.
     const other = await call('POST', '/staff/users', sa, { name: 'Health Office Staff 9', email: 'health9@milagros-admin.test' });

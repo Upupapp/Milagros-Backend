@@ -1,6 +1,7 @@
 import type { Person } from '../modules/access/portal/types.ts';
 import { PEOPLE } from '../modules/access/portal/people.ts';
 import { roleByKey } from '../modules/access/portal/roles.ts';
+import { withBackendRulings } from '../modules/access/role-rulings.ts';
 import { withCurrentSubs } from '../modules/access/retired-subs.ts';
 
 /** A synthetic demo staff member with exactly a vendored role's default access (role-named, no real people). */
@@ -33,6 +34,9 @@ export const SERVER_DEMO_STAFF: Person[] = [
 /**
  * Every demo staff member: the portal's sample people, then the server-side additions. A retired sub function the
  * vendored lists may still name reads as the page it merged into (retired-subs.ts), so the seed, the sample sync and the
- * sample reset never store it.
+ * sample reset never store it. An owner ruling the vendored lists do not carry is added (role-rulings.ts, backendOnly).
  */
-export const DEMO_STAFF: Person[] = [...PEOPLE, ...SERVER_DEMO_STAFF].map((p) => ({ ...p, tabs: withCurrentSubs(p.tabs) }));
+export const DEMO_STAFF: Person[] = [...PEOPLE, ...SERVER_DEMO_STAFF].map((p) => ({
+  ...p,
+  tabs: withBackendRulings(p.roleKey, withCurrentSubs(p.tabs)),
+}));

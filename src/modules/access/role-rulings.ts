@@ -49,7 +49,17 @@ interface RoleRuling {
    * /staff/coordination-access), given as the whole LGU (`wholeLguDirectory`), and only to someone with no directory
    * scope row at all, so a scope a Super Admin set (even an empty one) is never replaced.
    */
-  offices?: { key: string; kinds: ReadonlyArray<OfficeKind> };
+  offices?: {
+    key: string;
+    kinds: ReadonlyArray<OfficeKind>;
+    /** Roles given only the ruling's own office for `damage`, not every office (owner, 17 Dec 2026: the MDRRMO staff). */
+    ownDamageOffice?: readonly string[];
+  };
+  /**
+   * True when the access is not in the vendored role list: the ruling writes it out, and `withBackendRulings` adds it to the
+   * built-in role and the sample people, so a new environment starts with it and a boot does not take it back off the role.
+   */
+  backendOnly?: boolean;
   /**
    * True when the ruling adds actions to items the holder already works and nothing else (no new item or sub function):
    * an item someone does not hold, or was given only part of, is left as it is (BE-18).
@@ -124,6 +134,14 @@ function subPart(roleKey: string, tab: string, sub: string): Grant {
   if (!g?.items[sub]) return {};
   return { [tab]: { subs: g.subs.filter((s) => s === subSlug(sub)), items: { [sub]: [...g.items[sub]!] } } };
 }
+
+/** Owner, 17 Dec 2026: recording and sending a damage assessment (ruling mdrrmo_staff_damage_capture). */
+const damageCapture = (): Grant => ({
+  sakuna: {
+    subs: [subSlug('Damage & needs')],
+    items: { 'Damage & needs': ['View', 'Edit assessment', 'Submit assessment'] },
+  },
+});
 
 /** Owner, 21 Nov 2026: the Coordination directory scope an MDRRMO role holder gets, the whole LGU with no narrower boundary. */
 const wholeLguDirectory = () => ({
@@ -265,6 +283,20 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     officeToolsStay: false,
     offices: { key: 'mdrrmo', kinds: ['directory'] },
   },
+  {
+    id: 'mdrrmo_staff_damage_capture',
+    decided: '2026-12-17',
+    decision:
+      'Owner, 17 Dec 2026: "staff create and send, head validates and can do everything the staff can" (Sakuna > Damage & needs). ' +
+      'This replaces the part of ruling mdrrmo_head_damage_needs that kept recording an assessment away from the MDRRMO. Both MDRRMO ' +
+      "roles get View, Edit assessment and Submit assessment; Validate, Consolidate and Export reports stay the head's. MDRRMO staff " +
+      'are assigned the MDRRMO office only for damage assessments, the office the portal files them under. Nothing else in Sakuna ' +
+      'changes. Already applied on staging on that day, under this id. Additive.',
+    adds: { mdrrmo: damageCapture(), 'mdrrmo-staff': damageCapture() },
+    officeToolsStay: false,
+    offices: { key: 'mdrrmo', kinds: ['damage'], ownDamageOffice: ['mdrrmo-staff'] },
+    backendOnly: true,
+  },
 ];
 
 /**
@@ -289,6 +321,14 @@ function mergeGrant(base: Grant, add: Grant, heldItemsOnly = false): Grant {
     out[key] = { subs: join(cur.subs, g.subs).filter((s) => slugs.has(s)), items };
   }
   return Object.fromEntries(TABS.filter((t) => out[t.key]).map((t) => [t.key, out[t.key]!]));
+}
+
+/** A built-in role's (or a sample person's) vendored grant with the access the `backendOnly` rulings add to that role. */
+export function withBackendRulings(roleKey: string | null | undefined, grant: Grant): Grant {
+  const adds = ROLE_RULINGS.filter((r) => r.backendOnly && roleKey && r.adds[roleKey]).map((r) => r.adds[roleKey!]!);
+  if (!adds.length) return grant;
+  registerSectionPermissions(); // mergeGrant keeps only actions the tab has, the backend's own included
+  return adds.reduce<Grant>((g, add) => mergeGrant(g, add), grant);
 }
 
 /**
@@ -347,7 +387,7 @@ interface OfficeChange {
 async function assignRulingOffices(
   tx: RepositoryFactory,
   spec: NonNullable<RoleRuling['offices']>,
-  profile: Pick<StaffProfileRow, 'person_id' | 'user_id' | 'super_admin'>,
+  profile: Pick<StaffProfileRow, 'person_id' | 'user_id' | 'super_admin' | 'role_key'>,
 ): Promise<OfficeChange[]> {
   if (profile.super_admin) return [];
   const office = await tx.repo(C.offices).findOne({ key: spec.key });
@@ -371,7 +411,8 @@ async function assignRulingOffices(
           : kind === 'damage'
             ? await tx.repo(C.damageAccess).findOne({ person_id })
             : await tx.repo(C.evacuationAccess).findOne({ person_id });
-    const give = kind === 'damage' ? (await tx.repo(C.offices).find({})).map((o) => o.id) : [office.id];
+    const every = kind === 'damage' && !spec.ownDamageOffice?.includes(profile.role_key ?? '');
+    const give = every ? (await tx.repo(C.offices).find({})).map((o) => o.id) : [office.id];
     const missing = give.filter((id) => !before?.office_ids.includes(id));
     if (!missing.length) continue;
     const office_ids = [...(before?.office_ids ?? []), ...missing].sort();

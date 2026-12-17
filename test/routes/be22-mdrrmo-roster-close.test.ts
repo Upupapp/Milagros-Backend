@@ -9,7 +9,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { PEOPLE } from '../../src/modules/access/portal/people.ts';
 import { roleByKey } from '../../src/modules/access/portal/roles.ts';
-import { ROLE_RULINGS, applyRoleRulings, rulingSetting } from '../../src/modules/access/role-rulings.ts';
+import { ROLE_RULINGS, applyRoleRulings, rulingSetting, withBackendRulings } from '../../src/modules/access/role-rulings.ts';
 import { NICANOR, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff } from '../request-helpers.ts';
 import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
@@ -106,7 +106,7 @@ describe('BE-22: the MDRRMO prints the evacuee roster (owner, 18 Nov 2026)', () 
       const p = (await store.repo(C.staffProfiles).findOne({ person_id: id }))!;
       const g = (await store.repo(C.staffGrants).findOne({ staff_id: p.id, tab: 'sakuna' }))!;
       // Added sub functions go after the stored ones (mergeGrant), so compare them as a set.
-      const role = roleByKey(p.role_key!)!.grant['sakuna']!;
+      const role = withBackendRulings(p.role_key, roleByKey(p.role_key!)!.grant)['sakuna']!;
       assert.deepEqual(
         { subs: [...g.subs].sort(), items: g.items },
         { subs: [...role.subs].sort(), items: role.items },

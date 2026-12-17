@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { C } from '../../src/data/collections.ts';
 import { PEOPLE } from '../../src/modules/access/portal/people.ts';
+import { withBackendRulings } from '../../src/modules/access/role-rulings.ts';
 import { withCurrentSubs } from '../../src/modules/access/retired-subs.ts';
 import { assertCan, assertInScope, loadPerson, requireStaff, scopeList, staffGuard } from '../../src/modules/access/service.ts';
 import { NICANOR, PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
@@ -54,7 +55,9 @@ describe('staff RBAC (Sprint 4)', () => {
     for (const p of PEOPLE) {
       const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: p.id }))!;
       // Owner, 7 Dec 2026: a retired sub function (Requirements & forms) reads as the page it merged into (retired-subs.ts).
-      assert.deepEqual(await loadPerson(app.deps.store, profile), { ...p, tabs: withCurrentSubs(p.tabs) }, p.id);
+      // Owner, 17 Dec 2026: the MDRRMO people also hold what the backend's own ruling adds (role-rulings.ts, backendOnly).
+      const tabs = withBackendRulings(p.roleKey, withCurrentSubs(p.tabs));
+      assert.deepEqual(await loadPerson(app.deps.store, profile), { ...p, tabs }, p.id);
     }
   });
 

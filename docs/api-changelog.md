@@ -2,6 +2,19 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: MDRRMO staff record and send damage assessments (Kim, 17 Dec 2026)
+
+OpenAPI unchanged. Built-in role access only.
+
+- **Built-in roles** (`GET /staff/roles`, `GET /staff/roles/{key}`, `POST /staff/users/{id}/apply-role`): `mdrrmo-staff` gets
+  Sakuna › Damage & needs with View, Edit assessment and Submit assessment, and `mdrrmo` gets Edit assessment and Submit
+  assessment beside Validate, Consolidate and Export reports. Validating stays the head's. This replaces the rule of
+  21 Nov 2026 that the MDRRMO does not record assessments.
+- Ruling `mdrrmo_staff_damage_capture` brings existing holders up once, at boot (staging already has it). MDRRMO staff are
+  assigned the MDRRMO office for damage assessments, also when the role is given later; a head keeps every office.
+- With Damage & needs open, MDRRMO staff also read their office's damage figures on a disaster and its Affected people
+  totals (`GET /staff/disasters/{id}/affected`). The named farmers and fisherfolk stay with the head.
+
 ## Unreleased: who follows up a need is picked by name (Kim, 17 Dec 2026)
 
 OpenAPI refrozen. One operation added; nothing removed or renamed, no request field made required.

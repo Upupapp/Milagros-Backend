@@ -5,6 +5,11 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: after the end-to-end test (11 Dec 2026)
 
+- **MDRRMO staff record and send damage assessments; the head does too and validates** (Kim, 17 Dec 2026). Ruling
+  `mdrrmo_staff_damage_capture` (`src/modules/access/role-rulings.ts`). It is `backendOnly`: the vendored role list does not
+  carry it, so `withBackendRulings()` adds it to the built-in roles (`seed/reference.ts`) and the sample people
+  (`seed/demo-staff.ts`). The portal's `roles.ts` holds a wider MDRRMO rule of 15 Dec 2026 that this backend has not
+  re-vendored; this ruling covers Damage & needs only. Tested in `test/routes/mdrrmo-damage-capture.test.ts`.
 - **Duplicate pairs say when the accounts no longer match as flagged.** A pair's `match` is saved once by `flagPair()`
   and the page shows it next to the accounts' current names, so a pair flagged before a resident renamed read "Match 100 ·
   Same name, date of birth and barangay" beside two different names. The stored match is still never re-scored and the

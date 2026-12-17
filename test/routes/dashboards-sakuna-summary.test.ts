@@ -109,7 +109,9 @@ describe('Dashboards: Sakuna summary counts (DB-12)', () => {
     assert.equal(body.stock.status, 'denied');
     assert.equal(body.preparedness.status, 'denied');
     assert.equal(body.situation_reports.status, 'available', JSON.stringify(body.situation_reports));
-    // MDRRMO staff open none of the four pages: still refused.
-    assert.equal((await call('GET', '/staff/sakuna-analytics/summary', bearer(await signIn(app, staff('mdrrmo1'))))).statusCode, 403);
+    // Since 17 Dec 2026 MDRRMO staff open Damage & needs, so they get that block only.
+    const worker = await get('/staff/sakuna-analytics/summary', bearer(await signIn(app, staff('mdrrmo1'))));
+    assert.equal(worker.damage.status, 'available', JSON.stringify(worker.damage));
+    for (const block of ['relief', 'stock', 'preparedness', 'situation_reports']) assert.equal(worker[block].status, 'denied', block);
   });
 });
