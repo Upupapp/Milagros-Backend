@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ 6e4d91c: itemsOf + the PEOPLE sample admins (role-named, no real people).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ fca5d43: itemsOf + the PEOPLE sample admins (role-named, no real people).
 // VENDORED edits, each undone by the parity test: non-null assertions and .ts import paths for strict TS; the tab list comes from ./defaults.ts
 // VENDORED instead of ./nav.ts, so the sample viewer leaves out the withheld disaster-response sub functions (see defaults.ts). The portal's
 // VENDORED /staff/me client helpers between itemsOf and the samples are not vendored. The access engine (can, visibleBarangays, …) is ported in engine.ts.
@@ -22,9 +22,9 @@ const grant = (key: string, subs: string[], items: Record<string, string[]>): Ta
 const each = (names: string[], actions: string[]) => Object.fromEntries(names.map((n) => [n, actions]));
 
 /**
- * Proposed 17 Nov 2026 (QA-04), approved by the owner, 19 Nov 2026 (docs/ROLES.md): the MDRRMO's Sakuna access, as roles.ts
- * gives it. Command & response, the Coordination directory, Centre profiles and Centre readiness are the backend's sub
- * functions; in the sample-data build only the first is a page of its own.
+ * The MDRRMO's Sakuna access, as roles.ts gives it (docs/ROLES.md). Owner, 15 Dec 2026: every Sakuna page and action; the
+ * staff leave out the deciding ones, which stay the head's (19 Nov 2026). The Coordination directory, Centre profiles,
+ * readiness, configuration, planning and administrative review are the backend's sub functions.
  */
 function mdrrmoSakuna(head: boolean): TabGrant {
   const drop = head
@@ -38,6 +38,13 @@ function mdrrmoSakuna(head: boolean): TabGrant {
         'Revoke coordination contacts',
         'Share centre profiles',
         'Approve centre readiness',
+        'Approve relief',
+        'Validate assessment',
+        'Consolidate assessments',
+        'Manage disasters',
+        'Close improvements',
+        'Decide administrative review',
+        'Revoke administrative review',
       ];
   const keep = (a: string[]) => a.filter((x) => !drop.includes(x));
   return {
@@ -46,12 +53,18 @@ function mdrrmoSakuna(head: boolean): TabGrant {
       'hotlines',
       'evacuation-centres',
       'advisories-and-alerts',
+      'barangay-preparedness',
       'command-and-response',
       'evacuee-monitoring',
-      ...(head ? ['damage-and-needs', 'reports-and-executive'] : []),
+      'relief-and-logistics',
+      'damage-and-needs',
+      'reports-and-executive',
       'coordination-directory',
       'centre-profiles',
       'centre-readiness',
+      'centre-configuration',
+      'evacuation-planning',
+      'centre-administrative-review',
     ],
     items: {
       'Incident reports': keep(['View', 'Respond', 'Publish']),
@@ -69,7 +82,52 @@ function mdrrmoSakuna(head: boolean): TabGrant {
         'Record outreach',
         'Manage advisory followup',
       ]),
+      'Barangay preparedness': ['View', 'Edit'],
       'Command & response': keep(['View', 'Edit', 'Verify', 'Dispatch', 'Respond', 'Close']),
+      'Evacuee monitoring': [
+        'View',
+        'Check in',
+        'Assist',
+        'Transfer',
+        'Receive',
+        'Check out',
+        'Register evacuees',
+        'Manage evacuation',
+        'Receive evacuation',
+        'Record evacuee assistance',
+        'View evacuee needs',
+        'Export reports',
+      ],
+      'Relief & logistics': keep([
+        'View',
+        'Receive stock',
+        'Adjust stock',
+        'Request relief',
+        'Approve relief',
+        'Release relief',
+        'Distribute relief',
+        'Receive relief',
+        'Manage relief catalogue',
+        'Declare opening stock',
+        'View relief notes',
+      ]),
+      'Damage & needs': keep([
+        'View',
+        'Edit assessment',
+        'Submit assessment',
+        'Validate assessment',
+        'Consolidate assessments',
+        'Export reports',
+      ]),
+      'Reports & executive': keep([
+        'View',
+        'Generate reports',
+        'Export reports',
+        'Edit improvements',
+        'Close improvements',
+        'Manage disasters',
+        'Import records',
+      ]),
       'Coordination directory': keep([
         'View',
         'Edit coordination contacts',
@@ -96,13 +154,26 @@ function mdrrmoSakuna(head: boolean): TabGrant {
         'Approve centre readiness',
         'View readiness history',
       ]),
-      // Owner, 18 Nov 2026 (FE-29): the MDRRMO prints the evacuee roster; read and export only.
-      'Evacuee monitoring': ['View', 'View evacuee needs', 'Export reports'],
-      // Owner, 19 Nov 2026 (Sakuna step 2): the head alone manages disasters, which sits on Reports & executive.
-      // Historical imports (20 Nov 2026): and imports past disasters, incident reports and evacuee lists.
-      ...(head ? { 'Reports & executive': ['View', 'Manage disasters', 'Import records'] } : {}),
-      // Owner, 21 Nov 2026: the head also reads, validates, consolidates and exports the damage assessments (no field work).
-      ...(head ? { 'Damage & needs': ['View', 'Validate assessment', 'Consolidate assessments', 'Export reports'] } : {}),
+      'Centre configuration': [
+        'View',
+        'Edit configuration inventory',
+        'Record configuration evidence',
+        'View private configuration evidence',
+        'Edit configuration policy',
+        'Submit configuration proposal',
+        'View configuration history',
+      ],
+      'Evacuation planning': ['View', 'View planning private', 'Compare evacuation plans'],
+      'Centre administrative review': keep([
+        'View',
+        'View review private',
+        'View review history',
+        'Edit review provenance',
+        'Prepare administrative review',
+        'Submit administrative review',
+        'Decide administrative review',
+        'Revoke administrative review',
+      ]),
     },
   };
 }

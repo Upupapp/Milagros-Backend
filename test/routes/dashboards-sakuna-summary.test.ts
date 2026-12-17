@@ -100,18 +100,11 @@ describe('Dashboards: Sakuna summary counts (DB-12)', () => {
     assert.equal((await call('GET', '/staff/sakuna-analytics/summary?from=2026-02-31', sa)).statusCode, 400);
   });
 
-  it('BE-27: the MDRRMO head (Reports & executive and, since 21 Nov 2026, Damage & needs; no Relief) is answered; relief and stock read as denied', async () => {
-    const head = bearer(await signIn(app, staff('mdrrmo-head')));
-    const body = await get('/staff/sakuna-analytics/summary', head);
-    // Owner, 21 Nov 2026: the head opens Damage & needs with every office for damage assessments.
-    assert.equal(body.damage.status, 'available', JSON.stringify(body.damage));
-    assert.equal(body.relief.status, 'denied');
-    assert.equal(body.stock.status, 'denied');
-    assert.equal(body.preparedness.status, 'denied');
-    assert.equal(body.situation_reports.status, 'available', JSON.stringify(body.situation_reports));
-    // Since 17 Dec 2026 MDRRMO staff open Damage & needs, so they get that block only.
-    const worker = await get('/staff/sakuna-analytics/summary', bearer(await signIn(app, staff('mdrrmo1'))));
-    assert.equal(worker.damage.status, 'available', JSON.stringify(worker.damage));
-    for (const block of ['relief', 'stock', 'preparedness', 'situation_reports']) assert.equal(worker[block].status, 'denied', block);
+  it('BE-27 (owner, 15 Dec 2026: the MDRRMO has all of Sakuna): the MDRRMO head and staff are answered on every part', async () => {
+    for (const who of ['mdrrmo-head', 'mdrrmo1']) {
+      const body = await get('/staff/sakuna-analytics/summary', bearer(await signIn(app, staff(who))));
+      for (const part of ['damage', 'stock', 'relief', 'preparedness', 'situation_reports'])
+        assert.equal(body[part].status, 'available', `${who} ${part}: ${JSON.stringify(body[part])}`);
+    }
   });
 });

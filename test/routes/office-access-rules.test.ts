@@ -55,8 +55,9 @@ describe('office assignments: reads and write rules', () => {
     offices = (await app.deps.store.repo(C.offices).find({ limit: 2 })).map((o) => o.id);
     assert.equal(offices.length, 2);
     // BE-14 (approved by the owner, 19 Nov 2026): the demo MDRRMO people are seeded with the MDRRMO office for advisories and Command & response,
-    // and (owner, 21 Nov 2026) the MDRRMO head with every office for damage assessments. These tests start from no rows, so those are taken out here.
-    for (const spec of [C.commandAccess, C.alertAccess, C.damageAccess]) {
+    // and (owner, 21 Nov 2026) the MDRRMO head with every office for damage assessments, and (15 Dec 2026) both with the MDRRMO
+    // office for reports. These tests start from no rows, so those are taken out here.
+    for (const spec of [C.commandAccess, C.alertAccess, C.damageAccess, C.reportAccess]) {
       for (const row of await app.deps.store.repo(spec).all())
         if (['mdrrmo-head', 'mdrrmo1'].includes(row.person_id)) await app.deps.store.repo(spec).delete(row.id);
     }

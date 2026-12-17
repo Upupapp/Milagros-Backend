@@ -122,7 +122,8 @@ describe('Sakuna step 5b: affected people by sector and the disaster SitRep', ()
     const csv = await app.inject({ method: 'GET', url: `/api/v1/staff/disaster-sitreps/${s.id}/export`, headers: sa });
     assert.equal(csv.statusCode, 200, csv.body);
     assert.ok(csv.body.includes('Affected people (named),All,Farmers,<5'));
-    const worker = bearer(await signIn(app, staff('mdrrmo1')));
+    // Without Generate reports (since 15 Dec 2026 MDRRMO staff have it, so the sample viewer stands in).
+    const worker = bearer(await signIn(app, staff('viewer')));
     assert.equal((await call('POST', `/staff/disasters/${eventId}/sitreps`, worker, { client_uuid: randomUUID() })).statusCode, 403);
     const head = bearer(await signIn(app, staff('mdrrmo-head')));
     const second = await call('POST', `/staff/disasters/${eventId}/sitreps`, head, { client_uuid: randomUUID() });

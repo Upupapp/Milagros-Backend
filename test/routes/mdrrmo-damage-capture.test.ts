@@ -1,6 +1,7 @@
 // Owner, 17 Dec 2026: "staff create and send, head validates and can do everything the staff can" (Sakuna > Damage & needs).
-// The ruling mdrrmo_staff_damage_capture is the backend's own (the vendored role list does not carry it), so a new setup, a
-// restart, the sample people and someone given the role later must all get it. Sample staff and synthetic records only.
+// With the owner's wider rule of 15 Dec 2026 ("MDRRMO should have full access of sakuna features": the head everything, the staff
+// all but the deciding actions). A new setup, a restart, the sample people, someone given the role later and staging, where the
+// narrower rule was applied first, must all get it. Sample staff and synthetic records only.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, it } from 'node:test';
@@ -8,16 +9,30 @@ import type { FastifyInstance } from 'fastify';
 import { PDFDocument } from 'pdf-lib';
 import { C } from '../../src/data/collections.ts';
 import { storeUpload } from '../../src/modules/files/service.ts';
+import { roleByKey } from '../../src/modules/access/portal/roles.ts';
 import { ROLE_RULINGS, applyRoleRulings, rulingSetting } from '../../src/modules/access/role-rulings.ts';
 import { seedReference } from '../../src/seed/reference.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff } from '../request-helpers.ts';
 import { damageFixture } from '../damage-fixtures.ts';
 
-const RULING = ROLE_RULINGS.find((r) => r.id === 'mdrrmo_staff_damage_capture')!;
+const FULL = ROLE_RULINGS.find((r) => r.id === 'mdrrmo_full_sakuna')!;
+const CAPTURE = ROLE_RULINGS.find((r) => r.id === 'mdrrmo_staff_damage_capture')!;
 const ITEM = 'Damage & needs';
-const STAFF = ['Edit assessment', 'Submit assessment', 'View'];
-const HEAD = [...STAFF, 'Consolidate assessments', 'Export reports', 'Validate assessment'].sort();
+const STAFF = ['Edit assessment', 'Export reports', 'Submit assessment', 'View'];
+const HEAD = [...STAFF, 'Consolidate assessments', 'Validate assessment'].sort();
+/** The actions that stay the head's on the pages the wider rule opened. */
+const HEAD_ONLY = [
+  'Validate assessment',
+  'Consolidate assessments',
+  'Approve relief',
+  'Manage disasters',
+  'Close improvements',
+  'Decide administrative review',
+  'Revoke administrative review',
+  'Approve centre readiness',
+  'Publish',
+];
 
 describe('Owner ruling of 17 Dec 2026: MDRRMO staff record and send damage assessments, the head does too and validates', () => {
   let app: FastifyInstance;
@@ -42,15 +57,26 @@ describe('Owner ruling of 17 Dec 2026: MDRRMO staff record and send damage asses
 
   it('a new setup starts with it: both roles, the sample people and their offices; no other role gains it', async () => {
     const offices = await app.deps.store.repo(C.offices).find({});
-    const own = offices.find((o) => o.key === 'mdrrmo')!;
     assert.deepEqual(await roleActions('mdrrmo-staff'), STAFF);
     assert.deepEqual(await roleActions('mdrrmo'), HEAD);
     assert.deepEqual(await actionsOf('mdrrmo1'), STAFF);
     assert.deepEqual(await actionsOf('mdrrmo-head'), HEAD);
-    assert.deepEqual(await officesOf('mdrrmo1'), [own.id], 'the staff get their own office only');
-    assert.equal((await officesOf('mdrrmo-head'))!.length, offices.length);
+    for (const id of ['mdrrmo1', 'mdrrmo-head']) assert.equal((await officesOf(id))!.length, offices.length, id);
     for (const r of await app.deps.store.repo(C.roles).all())
       if (!r.key.startsWith('mdrrmo')) assert.ok(!r.grant['sakuna']?.items[ITEM]?.includes('Edit assessment'), r.key);
+  });
+
+  it('everything the staff can do, the head can; the deciding actions are the head’s only', () => {
+    const head = roleByKey('mdrrmo')!.grant,
+      worker = roleByKey('mdrrmo-staff')!.grant;
+    for (const [tab, g] of Object.entries(worker))
+      for (const [item, actions] of Object.entries(g.items))
+        for (const a of actions) assert.ok(head[tab]?.items[item]?.includes(a), `${tab} › ${item} › ${a}`);
+    const held = (g: typeof head) => new Set(Object.values(g['sakuna']!.items).flat());
+    for (const a of HEAD_ONLY) {
+      assert.ok(held(head).has(a), `the head: ${a}`);
+      assert.ok(!held(worker).has(a), `not the staff: ${a}`);
+    }
   });
 
   it('staff record and send but cannot validate; the head validates what they sent, and can record and send too', async () => {
@@ -59,10 +85,9 @@ describe('Owner ruling of 17 Dec 2026: MDRRMO staff record and send damage asses
       worker = bearer(await signIn(app, staff('mdrrmo1'))),
       head = bearer(await signIn(app, staff('mdrrmo-head')));
     const f = await damageFixture(app, sa, 'draft');
-    const own = (await store.repo(C.offices).findOne({ key: 'mdrrmo' }))!,
-      other = (await store.repo(C.offices).find({})).find((o) => o.key !== 'mdrrmo')!;
+    const own = (await store.repo(C.offices).findOne({ key: 'mdrrmo' }))!;
     const places = (await store.repo(C.barangays).find({})).filter((b) => b.id !== f.barangay.id);
-    const record = async (person: string, as: Record<string, string>, barangay_id: string, office_id = own.id) => {
+    const record = async (person: string, as: Record<string, string>, barangay_id: string) => {
       const p = (await store.repo(C.staffProfiles).findOne({ person_id: person }))!;
       const user = (await store.repo(C.users).get(p.user_id))!;
       const pdf = await PDFDocument.create();
@@ -72,7 +97,7 @@ describe('Owner ruling of 17 Dec 2026: MDRRMO staff record and send damage asses
         client_uuid: randomUUID(),
         event_id: f.event.id,
         barangay_id,
-        office_id,
+        office_id: own.id,
         data: { ...f.b.assessment.data, evidence_ids: [file.id], families: 4 },
       });
     };
@@ -99,8 +124,6 @@ describe('Owner ruling of 17 Dec 2026: MDRRMO staff record and send damage asses
     const refused = await validate(worker, sent.json());
     assert.equal(refused.statusCode, 403, refused.body);
     assert.equal(refused.json().error.code, 'MISSING_ACTION');
-    const elsewhere = await record('mdrrmo1', worker, places[1]!.id, other.id);
-    assert.equal(elsewhere.statusCode, 403, 'another office is outside the staff member’s offices');
 
     const validated = await validate(head, sent.json());
     assert.equal(validated.statusCode, 200, validated.body);
@@ -110,30 +133,11 @@ describe('Owner ruling of 17 Dec 2026: MDRRMO staff record and send damage asses
     assert.equal((await send(head, mine.json())).statusCode, 200);
   });
 
-  it('a restart keeps it, existing holders are brought up once, and someone given the staff role later gets the role and office', async () => {
-    const store = app.deps.store,
-      clock = app.deps.clock;
-    const own = (await store.repo(C.offices).findOne({ key: 'mdrrmo' }))!;
+  it('a restart keeps it, and someone given the staff role later gets the role and its offices', async () => {
+    const store = app.deps.store;
     await seedReference(store);
     assert.deepEqual(await roleActions('mdrrmo-staff'), STAFF, 'the reference seed does not take it back');
     assert.deepEqual(await roleActions('mdrrmo'), HEAD);
-
-    // An environment from before the ruling: the staff member without Damage & needs and with no damage office.
-    const p = (await store.repo(C.staffProfiles).findOne({ person_id: 'mdrrmo1' }))!;
-    const row = (await store.repo(C.staffGrants).findOne({ staff_id: p.id, tab: 'sakuna' }))!;
-    const items = { ...row.items };
-    delete items[ITEM];
-    await store.repo(C.staffGrants).update(row.id, { subs: row.subs.filter((s) => s !== 'damage-and-needs'), items });
-    await store.repo(C.damageAccess).delete((await store.repo(C.damageAccess).findOne({ person_id: 'mdrrmo1' }))!.id);
-    const setting = (await store.repo(C.systemSettings).findOne({ key: rulingSetting(RULING) }))!;
-    await store.repo(C.systemSettings).delete(setting.id);
-    const out = (await applyRoleRulings(store, clock)).find((r) => r?.id === RULING.id)!;
-    assert.deepEqual(out.holders, ['mdrrmo1']);
-    assert.deepEqual(out.offices, ['mdrrmo1']);
-    assert.deepEqual(await actionsOf('mdrrmo1'), STAFF);
-    assert.deepEqual(await officesOf('mdrrmo1'), [own.id]);
-    assert.ok(!(await applyRoleRulings(store, clock)).some(Boolean), 'applied once per environment');
-
     const sa = bearer(await signIn(app, staff('sa')));
     const made = await call('POST', '/staff/users', sa, { name: 'MDRRMO Staff 9', email: 'mdrrmo9@milagros-admin.test' });
     assert.equal(made.statusCode, 201, made.body);
@@ -141,6 +145,47 @@ describe('Owner ruling of 17 Dec 2026: MDRRMO staff record and send damage asses
     const applied = await call('POST', `/staff/users/${id}/apply-role`, sa, { role_key: 'mdrrmo-staff' });
     assert.equal(applied.statusCode, 200, applied.body);
     assert.deepEqual(await actionsOf(id), STAFF);
-    assert.deepEqual(await officesOf(id), [own.id]);
+    assert.ok((await officesOf(id))!.includes((await store.repo(C.offices).findOne({ key: 'mdrrmo' }))!.id));
+  });
+
+  it('staging: the narrower rule came first, on edited roles; the next boot adds the rest once, to the roles and the people', async () => {
+    const store = app.deps.store,
+      clock = app.deps.clock;
+    const own = (await store.repo(C.offices).findOne({ key: 'mdrrmo' }))!;
+    // As staging was left on 17 Dec 2026: the edited staff role and its holder with Damage & needs only, and one damage office.
+    const narrow = { subs: ['damage-and-needs'], items: { [ITEM]: ['View', 'Edit assessment', 'Submit assessment'] } };
+    const role = (await store.repo(C.roles).findOne({ key: 'mdrrmo-staff' }))!;
+    const { sakuna: _all, ...rest } = role.grant;
+    await store.repo(C.roles).update(role.id, { grant: { ...rest, sakuna: narrow }, customized_at: clock.now().toISOString() });
+    const p = (await store.repo(C.staffProfiles).findOne({ person_id: 'mdrrmo1' }))!;
+    const row = (await store.repo(C.staffGrants).findOne({ staff_id: p.id, tab: 'sakuna' }))!;
+    await store.repo(C.staffGrants).update(row.id, narrow);
+    const acl = (await store.repo(C.damageAccess).findOne({ person_id: 'mdrrmo1' }))!;
+    await store.repo(C.damageAccess).update(acl.id, { office_ids: [own.id] });
+    await store.repo(C.reportAccess).delete((await store.repo(C.reportAccess).findOne({ person_id: 'mdrrmo1' }))!.id);
+    await store.repo(C.reliefAccess).delete((await store.repo(C.reliefAccess).findOne({ person_id: 'mdrrmo1' }))!.id);
+    await store.repo(C.systemSettings).delete((await store.repo(C.systemSettings).findOne({ key: rulingSetting(FULL) }))!.id);
+    assert.ok(await store.repo(C.systemSettings).findOne({ key: rulingSetting(CAPTURE) }), 'already applied there');
+
+    await seedReference(store);
+    const out = (await applyRoleRulings(store, clock)).filter((r) => r !== null);
+    assert.deepEqual(
+      out.map((r) => r.id),
+      [FULL.id],
+    );
+    assert.deepEqual(out[0]!.holders, ['mdrrmo1']);
+    const want = roleByKey('mdrrmo-staff')!.grant['sakuna']!;
+    const sets = (g: { items: Record<string, string[]> }) =>
+      Object.fromEntries(
+        Object.entries(g.items)
+          .map(([k, v]): [string, string[]] => [k, [...v].sort()])
+          .sort(([a], [b]) => a.localeCompare(b)),
+      );
+    assert.deepEqual(sets((await store.repo(C.roles).findOne({ key: 'mdrrmo-staff' }))!.grant['sakuna']!), sets(want));
+    assert.deepEqual(sets((await store.repo(C.staffGrants).findOne({ staff_id: p.id, tab: 'sakuna' }))!), sets(want));
+    assert.equal((await officesOf('mdrrmo1'))!.length, (await store.repo(C.offices).find({})).length);
+    assert.deepEqual((await store.repo(C.reportAccess).findOne({ person_id: 'mdrrmo1' }))!.office_ids, [own.id]);
+    assert.deepEqual((await store.repo(C.reliefAccess).findOne({ person_id: 'mdrrmo1' }))!.office_ids, [own.id]);
+    assert.ok(!(await applyRoleRulings(store, clock)).some(Boolean), 'applied once per environment');
   });
 });

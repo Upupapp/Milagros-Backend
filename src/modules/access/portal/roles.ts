@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ 01d6174 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ fca5d43 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
 // VENDORED edits, each undone by the parity test: OFFICES, OfficeSpec and Line exported for the offices seed; non-null assertions and .ts
 // VENDORED import paths for strict TS; TabGrant from ./types.ts; and the tab list comes from ./defaults.ts instead of ./nav.ts, so the broad
 // VENDORED defaults leave out the withheld disaster-response sub functions (see defaults.ts; P1-PRE-03, Q-01, Q-02, Q-03, Q-15).
@@ -101,6 +101,24 @@ export const SERVER_SAKUNA_SUBS: Readonly<Record<string, readonly string[]>> = {
     'Approve centre readiness',
     'View readiness history',
   ],
+  'Centre configuration': [
+    'Edit configuration inventory',
+    'Record configuration evidence',
+    'View private configuration evidence',
+    'Edit configuration policy',
+    'Submit configuration proposal',
+    'View configuration history',
+  ],
+  'Evacuation planning': ['View planning private', 'Compare evacuation plans'],
+  'Centre administrative review': [
+    'View review private',
+    'View review history',
+    'Edit review provenance',
+    'Prepare administrative review',
+    'Submit administrative review',
+    'Decide administrative review',
+    'Revoke administrative review',
+  ],
 };
 /** Advisories & alerts actions the backend registers on the Sakuna tab (the same file). */
 export const SERVER_ADVISORY_ACTIONS: readonly string[] = [
@@ -119,17 +137,63 @@ export const SERVER_ADVISORY_ACTIONS: readonly string[] = [
 export const SERVER_EVACUEE_ACTIONS: readonly string[] = ['View evacuee needs'];
 /** Reports & executive action the backend registers (the same file): start, change or close a disaster (Sakuna step 2). */
 export const SERVER_DISASTER_ACTIONS: readonly string[] = ['Manage disasters'];
+/** Evacuee monitoring actions the backend registers for the work on evacuee records (the same file). */
+export const SERVER_EVACUEE_WORK: readonly string[] = [
+  'Register evacuees',
+  'Manage evacuation',
+  'Receive evacuation',
+  'Record evacuee assistance',
+];
+/** Relief & logistics actions the backend registers on top of nav.ts's (the same file). */
+export const SERVER_RELIEF_ACTIONS: readonly string[] = ['Manage relief catalogue', 'Declare opening stock', 'View relief notes'];
 /**
- * Owner, 18 Nov 2026 (FE-29): the MDRRMO may print the evacuee roster. Its roles open Evacuee monitoring's family registry
- * and print (or download) a centre's roster: View, View evacuee needs and Export reports. No write action on evacuee
- * records (registering, check-in, transfer, assistance); Export reports is not a deciding action, so the staff keep it.
+ * Owner, 15 Dec 2026: "MDRRMO should have full access of sakuna features". The head gets every Sakuna page with every
+ * action; the staff get the same pages with every action except the deciding ones (`DECIDING`), which stay the head's
+ * (the 19 Nov 2026 ruling). This replaces the narrower grants of 18 Nov (roster only), 19 Nov (disasters for the head)
+ * and 21 Nov 2026 (damage assessments for the head). The sample tools (Sample arrival, Sample checkout) are for testing,
+ * not Sakuna work, and stay out.
  */
-const MDRRMO_EVACUEE_ROSTER = ['View', ...SERVER_EVACUEE_ACTIONS, 'Export reports'];
-/**
- * Owner, 21 Nov 2026: the MDRRMO head gets Sakuna › Damage & needs to read the damage assessments, validate them, consolidate
- * them across barangays and export their reports. No Edit or Submit assessment (field work). Head only (`headLines`).
- */
-const MDRRMO_HEAD_DAMAGE = ['View', 'Validate assessment', 'Consolidate assessments', 'Export reports'];
+const MDRRMO_SAKUNA: Line[] = [
+  ['sakuna', ['Incident reports', 'Hotlines', 'Evacuation centres'], '*', ['View', 'Respond', 'Publish']],
+  ['sakuna', ['Advisories & alerts'], '*', ['View', 'Respond', 'Publish', ...SERVER_ADVISORY_ACTIONS]],
+  ['sakuna', ['Barangay preparedness'], '*', ['View', 'Edit']],
+  ['sakuna', ['Command & response'], '*', ['View', 'Edit', 'Verify', 'Dispatch', 'Respond', 'Close']],
+  [
+    'sakuna',
+    ['Evacuee monitoring'],
+    '*',
+    ['View', 'Check in', 'Assist', 'Transfer', 'Receive', 'Check out', ...SERVER_EVACUEE_WORK, ...SERVER_EVACUEE_ACTIONS, 'Export reports'],
+  ],
+  [
+    'sakuna',
+    ['Relief & logistics'],
+    '*',
+    [
+      'View',
+      'Receive stock',
+      'Adjust stock',
+      'Request relief',
+      'Approve relief',
+      'Release relief',
+      'Distribute relief',
+      'Receive relief',
+      ...SERVER_RELIEF_ACTIONS,
+    ],
+  ],
+  [
+    'sakuna',
+    ['Damage & needs'],
+    '*',
+    ['View', 'Edit assessment', 'Submit assessment', 'Validate assessment', 'Consolidate assessments', 'Export reports'],
+  ],
+  [
+    'sakuna',
+    ['Reports & executive'],
+    '*',
+    ['View', 'Generate reports', 'Export reports', 'Edit improvements', 'Close improvements', ...SERVER_DISASTER_ACTIONS, 'Import records'],
+  ],
+  ...Object.entries(SERVER_SAKUNA_SUBS).map(([sub, actions]): Line => ['sakuna', [sub], '*', ['View', ...actions]]),
+];
 
 /**
  * Actions that decide something. The head of an office holds them; its staff do the work up to that point. The Sakuna
@@ -150,6 +214,16 @@ const DECIDING = [
   'Revoke coordination contacts',
   'Share centre profiles',
   'Approve centre readiness',
+  // Owner, 15 Dec 2026 (MDRRMO full Sakuna access): approving relief, validating or consolidating assessments (the backend
+  // lets consolidating start and close a disaster too), starting or closing a disaster, closing an improvement and deciding
+  // or revoking an administrative review are the head's too.
+  'Approve relief',
+  'Validate assessment',
+  'Consolidate assessments',
+  'Manage disasters',
+  'Close improvements',
+  'Decide administrative review',
+  'Revoke administrative review',
 ];
 const CIVIL = roleDefaultItems('dokyu')![1]!.items;
 const BARANGAY_DOCS = roleDefaultItems('dokyu')![0]!.items;
@@ -432,30 +506,12 @@ export const OFFICES: OfficeSpec[] = [
     head: 'Local Disaster Risk Reduction and Management Officer',
     basis: 'RA 10121',
     staff: 'MDRRMO staff',
-    // Proposed 17 Nov 2026 (QA-04), approved by the owner, 19 Nov 2026: the office's own emergency work. The incident reports
-    // the app files (Command & response), the hotlines the app shows (Coordination directory), the centres it lists
-    // (Centre profiles) and their readiness, which the MDRRMO approves, and composing and publishing advisories.
-    // Owner, 18 Nov 2026 (FE-29): and printing the evacuee roster (Evacuee monitoring, read and export only).
+    // Proposed 17 Nov 2026 (QA-04), approved by the owner, 19 Nov 2026: the office's own emergency work, which the head
+    // decides and its staff prepare. Owner, 15 Dec 2026: every Sakuna page and action (MDRRMO_SAKUNA).
     lines: [
-      ['sakuna', ['Incident reports', 'Hotlines', 'Evacuation centres', 'Advisories & alerts'], '*', ['View', 'Respond', 'Publish']],
-      ['sakuna', ['Advisories & alerts'], '*', ['View', ...SERVER_ADVISORY_ACTIONS]],
-      ['sakuna', ['Command & response'], '*', ['View', 'Edit', 'Verify', 'Dispatch', 'Respond', 'Close']],
-      ['sakuna', ['Coordination directory'], '*', ['View', ...SERVER_SAKUNA_SUBS['Coordination directory']!]],
-      ['sakuna', ['Centre profiles'], '*', ['View', ...SERVER_SAKUNA_SUBS['Centre profiles']!]],
-      ['sakuna', ['Centre readiness'], '*', ['View', ...SERVER_SAKUNA_SUBS['Centre readiness']!]],
-      ['sakuna', ['Evacuee monitoring'], '*', MDRRMO_EVACUEE_ROSTER],
+      ...MDRRMO_SAKUNA,
       ['notifications', ['Broadcasts', 'Delivery log'], '*', ['View', 'Send']],
       ['dashboard', ['My work queue'], '*', ['View']],
-    ],
-    // Owner, 19 Nov 2026 (Sakuna restructure step 2): the MDRRMO head starts, changes and closes disasters ("Manage
-    // disasters"), which sits on Reports & executive, so the head also reads Reports & executive. The staff get neither.
-    // Historical imports (Kim, 20 Nov 2026): the head also imports past disasters, incident reports and evacuee lists.
-    // Owner, 21 Nov 2026: the head also reads, validates and consolidates the damage assessments and exports their reports
-    // (Damage & needs), so the head's SitReps, disaster cards and Affected people carry the damage figures. Editing and
-    // submitting an assessment is field work and stays out; the staff get none of it.
-    headLines: [
-      ['sakuna', ['Reports & executive'], '*', ['View', ...SERVER_DISASTER_ACTIONS, 'Import records']],
-      ['sakuna', ['Damage & needs'], '*', MDRRMO_HEAD_DAMAGE],
     ],
   },
   {

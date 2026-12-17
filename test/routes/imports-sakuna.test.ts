@@ -158,8 +158,9 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
   after(() => app.close());
 
   it('needs Import records on Reports & executive; the templates download, the evacuee one is the LGU form itself', async () => {
-    // Historical imports ruling (20 Nov 2026): the MDRRMO head has it by default; MDRRMO staff do not.
-    const crew = bearer(await signIn(app, staff('mdrrmo1')));
+    // Historical imports ruling (20 Nov 2026): the MDRRMO head has it by default (and, since 15 Dec 2026, its staff); the
+    // sample viewer, without Reports & executive, does not.
+    const crew = bearer(await signIn(app, staff('viewer')));
     assert.equal((await call('GET', '/staff/imports/disasters/template', crew)).statusCode, 403);
     const head = bearer(await signIn(app, staff('mdrrmo-head')));
     assert.equal((await app.inject({ method: 'GET', url: '/api/v1/staff/imports/disasters/template', headers: head })).statusCode, 200);
