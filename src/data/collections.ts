@@ -1025,6 +1025,18 @@ export interface RoleRow extends Row {
   built_in?: boolean;
   /** v1.1: set when staff edit a role; boot-time reference seeding then leaves it alone. */
   customized_at?: string | null;
+  /**
+   * Which emergency contacts (Coordination directory) people given the role see (owner, 18 Dec 2026: everything a
+   * role gives is set on the role). The portal copies it to a person's contacts area when it gives them the role and
+   * they have none. lgu: all contacts; otherwise the listed offices, in the listed barangays (none listed: every
+   * barangay; a barangay role keeps each person's own). Absent or null: not set on the role.
+   */
+  contacts?: RoleContacts | null;
+}
+export interface RoleContacts {
+  lgu: boolean;
+  office_ids: string[];
+  barangay_ids: string[];
 }
 
 const AccessCollections = {

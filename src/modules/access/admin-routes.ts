@@ -61,6 +61,18 @@ function adminUserDto(profile: StaffProfileRow, user: UserRow, person: Person) {
   };
 }
 
+const RoleContactsSchema = z
+  .object({
+    lgu: z.boolean().meta({ description: 'true: every emergency contact' }),
+    office_ids: z.array(z.uuid()).max(100),
+    barangay_ids: z.array(z.uuid()).max(100).meta({ description: 'Empty: every barangay' }),
+  })
+  .strict()
+  .meta({
+    id: 'RoleContacts',
+    description: 'Which emergency contacts people given the role see. The portal copies it to a person who has no contacts area yet.',
+  });
+
 const RoleDto = z
   .object({
     key: z.string(),
@@ -77,6 +89,9 @@ const RoleDto = z
     version: z.number().int().optional().meta({ description: 'v1.1: send as expected_version when editing or deleting' }),
     built_in: z.boolean().optional().meta({ description: 'v1.1: true for the roles from core/roles.ts (editable, not deletable)' }),
     customized_at: z.string().nullable().optional().meta({ description: 'v1.1: when staff last edited it (null = as shipped)' }),
+    contacts: RoleContactsSchema.nullable()
+      .optional()
+      .meta({ description: 'Which emergency contacts people given the role see (null = not set)' }),
   })
   .meta({ id: 'Role' });
 
@@ -94,6 +109,9 @@ const RoleBody = z
     grant: z
       .record(z.string(), TabGrantSchema)
       .meta({ description: 'Tab key → TabGrant (same validation as PUT /staff/users/:id/grants)' }),
+    contacts: RoleContactsSchema.nullable()
+      .optional()
+      .meta({ description: 'Which emergency contacts people given the role see; null clears it. Offices and barangays must exist.' }),
   })
   .meta({ id: 'RoleRequest' });
 const RolePatch = RoleBody.omit({ key: true })
@@ -126,6 +144,7 @@ function roleDto(r: RoleRow, holders: string[]) {
     version: r.version,
     built_in: r.built_in !== false,
     customized_at: r.customized_at ?? null,
+    contacts: r.contacts ?? null,
   };
 }
 

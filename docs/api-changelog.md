@@ -2,6 +2,17 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: a role keeps which emergency contacts it gives (owner, 18 Dec 2026)
+
+OpenAPI refrozen. One optional field added; nothing removed or renamed, no request field made required.
+
+- `contacts` on `Role` (`GET /staff/roles`, `GET /staff/roles/{key}`) and on `POST /staff/roles` and
+  `PATCH /staff/roles/{key}`: `{ lgu, office_ids, barangay_ids }`, or `null` when not set. `lgu: true` is every
+  contact; otherwise at least one office, in the listed barangays (none: every barangay). Offices and barangays must
+  exist (`VALIDATION_FAILED`, field `contacts`); ids are kept once each, sorted. Changing it needs Grant, like the other
+  role fields, and is in the role's audit entry. The portal copies it to a person's contacts area when it gives them the
+  role and they have none; the server does not apply it by itself.
+
 ## Unreleased: the MDRRMO works all of Sakuna (owner, 15 and 17 Dec 2026)
 
 OpenAPI unchanged. Built-in role access only.

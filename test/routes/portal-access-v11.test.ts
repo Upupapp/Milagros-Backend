@@ -112,6 +112,39 @@ describe('v1.1 portal access APIs', () => {
     assert.match(String(get.headers['access-control-expose-headers']), /x-request-id/i);
   });
 
+  it('roles keep which emergency contacts they give (owner, 18 Dec 2026): set, read back, change, clear, checked', async () => {
+    const office = (await app.deps.store.repo(C.offices).all({}))[0]!;
+    const brgy = (await app.deps.store.repo(C.barangays).all({}))[0]!;
+    const created = await call('POST', '/staff/roles', sa, {
+      title: 'Contacts Clerk (Pilot)',
+      scope: 'lgu',
+      grant: {},
+      contacts: { lgu: false, office_ids: [office.id, office.id], barangay_ids: [brgy.id] },
+    });
+    assert.equal(created.statusCode, 201, created.body);
+    assert.deepEqual(created.json().contacts, { lgu: false, office_ids: [office.id], barangay_ids: [brgy.id] });
+    const listed = (await call('GET', '/staff/roles', sa)).json().items.find((r: { key: string }) => r.key === 'contacts-clerk-pilot');
+    assert.deepEqual(listed.contacts, { lgu: false, office_ids: [office.id], barangay_ids: [brgy.id] });
+    const all = await call('PATCH', '/staff/roles/contacts-clerk-pilot', sa, {
+      contacts: { lgu: true, office_ids: [], barangay_ids: [] },
+      expected_version: listed.version,
+    });
+    assert.equal(all.statusCode, 200, all.body);
+    assert.equal(all.json().contacts.lgu, true);
+    const cleared = await call('PATCH', '/staff/roles/contacts-clerk-pilot', sa, { contacts: null, expected_version: all.json().version });
+    assert.equal(cleared.json().contacts, null);
+    const nothing = await call('PATCH', '/staff/roles/contacts-clerk-pilot', sa, {
+      contacts: { lgu: false, office_ids: [], barangay_ids: [] },
+    });
+    assert.equal(nothing.json().error.code, 'VALIDATION_FAILED');
+    const unknown = await call('PATCH', '/staff/roles/contacts-clerk-pilot', sa, {
+      contacts: { lgu: false, office_ids: ['00000000-0000-4000-8000-000000000000'], barangay_ids: [] },
+    });
+    assert.equal(unknown.json().error.code, 'VALIDATION_FAILED');
+    // A built-in role without contacts reads as null (not set).
+    assert.equal((await call('GET', '/staff/roles', sa)).json().items.find((r: { built_in: boolean }) => r.built_in).contacts, null);
+  });
+
   it('roles: create → edit (versioned) → apply → delete is refused while held → delete; all audited', async () => {
     const someRole = (await call('GET', '/staff/roles', sa))
       .json()

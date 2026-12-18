@@ -64,6 +64,41 @@
         ],
         "description": "'lgu' or barangay names"
       },
+      "RoleContactsInput": {
+        "type": "object",
+        "properties": {
+          "lgu": {
+            "type": "boolean",
+            "description": "true: every emergency contact"
+          },
+          "office_ids": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "barangay_ids": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "Empty: every barangay"
+          }
+        },
+        "required": [
+          "lgu",
+          "office_ids",
+          "barangay_ids"
+        ],
+        "additionalProperties": false,
+        "description": "Which emergency contacts people given the role see. The portal copies it to a person who has no contacts area yet."
+      },
       "RoleRequestInput": {
         "type": "object",
         "properties": {
@@ -128,6 +163,17 @@
               "$ref": "#/components/schemas/TabGrantInput"
             },
             "description": "Tab key → TabGrant (same validation as PUT /staff/users/:id/grants)"
+          },
+          "contacts": {
+            "description": "Which emergency contacts people given the role see; null clears it. Offices and barangays must exist.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoleContactsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -194,6 +240,17 @@
               "$ref": "#/components/schemas/TabGrantInput"
             },
             "description": "Tab key → TabGrant (same validation as PUT /staff/users/:id/grants)"
+          },
+          "contacts": {
+            "description": "Which emergency contacts people given the role see; null clears it. Offices and barangays must exist.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoleContactsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "expected_version": {
             "type": "integer",
@@ -1634,6 +1691,41 @@
         ],
         "additionalProperties": false
       },
+      "RoleContacts": {
+        "type": "object",
+        "properties": {
+          "lgu": {
+            "type": "boolean",
+            "description": "true: every emergency contact"
+          },
+          "office_ids": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "barangay_ids": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "description": "Empty: every barangay"
+          }
+        },
+        "required": [
+          "lgu",
+          "office_ids",
+          "barangay_ids"
+        ],
+        "additionalProperties": false,
+        "description": "Which emergency contacts people given the role see. The portal copies it to a person who has no contacts area yet."
+      },
       "Role": {
         "type": "object",
         "properties": {
@@ -1707,6 +1799,17 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "contacts": {
+            "description": "Which emergency contacts people given the role see (null = not set)",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoleContacts"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -48844,7 +48947,8 @@
               "type": "string",
               "enum": [
                 "json",
-                "csv"
+                "csv",
+                "xlsx"
               ]
             },
             "in": "query",
@@ -240019,7 +240123,12 @@
               "type": "string",
               "enum": [
                 "requested",
-                "under_review"
+                "under_review",
+                "open",
+                "approved",
+                "given_out",
+                "closed",
+                "all"
               ]
             },
             "in": "query",

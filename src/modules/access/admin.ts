@@ -1,7 +1,7 @@
 import { revokeAllSessions } from '../identity/sessions.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
-import { C, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
+import { C, type RoleContacts, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { AuthError } from '../../ports/auth.ts';
 import { VersionConflictError, type RepositoryFactory } from '../../ports/repository.ts';
@@ -397,6 +397,20 @@ interface RoleInput {
   scope?: RoleRow['scope'] | undefined;
   note?: string | null | undefined;
   grant?: Record<string, TabGrant> | undefined;
+  contacts?: RoleContacts | null | undefined;
+}
+
+/** A role's contacts: offices and barangays that exist, each once, in a stable order (null stays null). */
+async function roleContacts(tx: RepositoryFactory, c: RoleContacts | null): Promise<RoleContacts | null> {
+  if (!c) return null;
+  const out = { lgu: c.lgu, office_ids: [...new Set(c.office_ids)].sort(), barangay_ids: [...new Set(c.barangay_ids)].sort() };
+  for (const id of out.office_ids)
+    if (!(await tx.repo(C.offices).get(id))) throw new AppError(400, 'VALIDATION_FAILED', `No office "${id}"`, { field: 'contacts' });
+  for (const id of out.barangay_ids)
+    if (!(await tx.repo(C.barangays).get(id))) throw new AppError(400, 'VALIDATION_FAILED', `No barangay "${id}"`, { field: 'contacts' });
+  if (!out.lgu && !out.office_ids.length)
+    throw new AppError(400, 'VALIDATION_FAILED', 'Choose all contacts or at least one office', { field: 'contacts' });
+  return out;
 }
 
 const slug = (s: string) =>
@@ -436,6 +450,7 @@ export async function createRole(
       scope: body.scope,
       note: body.note ?? null,
       grant: normaliseGrantTree(body.grant),
+      contacts: await roleContacts(tx, body.contacts ?? null),
       built_in: false,
       customized_at: req.server.deps.clock.now().toISOString(),
     });
@@ -459,8 +474,10 @@ export async function updateRole(req: FastifyRequest, key: string, body: RoleInp
     const metaChanged = (['title', 'office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const).some(
       (k) => body[k] !== undefined && body[k] !== role[k],
     );
-    if (metaChanged) needGrant(ctx);
+    const contacts = body.contacts === undefined ? undefined : await roleContacts(tx, body.contacts);
+    if (metaChanged || (contacts !== undefined && !isDeepStrictEqual(contacts, role.contacts ?? null))) needGrant(ctx);
     const patch: Partial<RoleRow> = { grant };
+    if (contacts !== undefined) patch.contacts = contacts;
     for (const k of ['office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const)
       if (body[k] !== undefined) (patch as Record<string, unknown>)[k] = body[k];
     if (body.title !== undefined) patch.title = body.title.trim();

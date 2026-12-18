@@ -5,6 +5,9 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: after the end-to-end test (11 Dec 2026)
 
+- **A role keeps which emergency contacts it gives** (owner, 18 Dec 2026: "pag magseset ng role andito na lahat").
+  `contacts` on roles (`src/modules/access/admin.ts`), checked against the office and barangay lists, null when not set.
+  Tested in `test/routes/portal-access-v11.test.ts`; see `docs/api-changelog.md`.
 - **The MDRRMO works all of Sakuna** (owner, 15 Dec 2026, "MDRRMO should have full access of sakuna features"; merged
   17 Dec 2026). The portal's `roles.ts` and sample people are re-vendored, and ruling `mdrrmo_full_sakuna`
   (`src/modules/access/role-rulings.ts`) brings existing holders up once, at boot: the head every action, the staff every
