@@ -8,7 +8,16 @@ import { PHYSICAL, STOCK } from '../src/modules/relief-physical/schemas.ts';
 
 export async function physicalFixture(
   app: FastifyInstance,
-  o: { email?: string; duration?: number; separate?: boolean; delivery?: boolean; full?: boolean; stock?: string } = {},
+  o: {
+    email?: string;
+    duration?: number;
+    separate?: boolean;
+    delivery?: boolean;
+    full?: boolean;
+    stock?: string;
+    /** Rule form fields to change, such as an allowance (relief plan 4.3). */
+    rule?: Record<string, string>;
+  } = {},
 ) {
   const f = await ruleFixture(app, o.email),
     own = await f.okay('GET', '/citizen/relief-intake-context?contract=S07-INTAKE-1', f.citizen),
@@ -63,12 +72,13 @@ export async function physicalFixture(
     separate_issuer_receiver: o.separate ? ('yes' as const) : ('no' as const),
     distinct_delivery_required: o.delivery ? ('yes' as const) : ('no' as const),
     receipt_mode: o.full ? ('full_usable_only' as const) : ('record_variance_for_assigned_resolution' as const),
+    ...o.rule,
   };
   await f.save(form);
   await f.publish();
-  async function approved() {
-    const id = await f.intake(),
-      root = '/staff/relief-operations/' + id;
+  /** Maps a request to the program and reviews its past relief: the decision is next. */
+  async function reviewed(id: string) {
+    const root = '/staff/relief-operations/' + id;
     await f.okay('POST', root + '/mapping', f.reviewer, f.mapBody(await f.operation(id)));
     const c = await f.okay('GET', root + '/coverage-context?contract=' + COVERAGE, f.reviewer);
     await f.okay('POST', root + '/coverage-reviews', f.reviewer, {
@@ -91,7 +101,30 @@ export async function physicalFixture(
         : 'confirmed_no_records',
       reference: 'SYNTHETIC full source review',
     });
-    const d = await f.okay('GET', root + '/decision?contract=' + DECISION, f.reviewer);
+    return f.okay('GET', root + '/decision?contract=' + DECISION, f.reviewer);
+  }
+  const decisionBody = (d: Awaited<ReturnType<typeof reviewed>>) => ({
+    ...key(DECISION),
+    expected_intake_version: d.intake.version,
+    expected_operation_version: d.operation.version,
+    expected_mapping_version: d.mapping.version,
+    expected_publication_id: d.mapping.publication.id,
+    expected_rule_revision: d.mapping.publication.revision,
+    expected_material_hash: d.mapping.publication.material_hash,
+    expected_identity_fingerprint: d.identity.fingerprint,
+    expected_coverage_generation: d.coverage.generation,
+    expected_scope_version: d.coverage.scope.version,
+    evaluation_binding: d.evaluation.binding,
+    note: null,
+    supporting_reference: null,
+    decision: 'approve' as const,
+    lines: [{ item_id: d.mapping.line.item.id, unit: d.mapping.line.item.unit, quantity: d.mapping.line.quantity }],
+    citizen_reason: 'SYNTHETIC approved allocation',
+  });
+  async function approved() {
+    const id = await f.intake(),
+      root = '/staff/relief-operations/' + id;
+    const d = await reviewed(id);
     assert.equal(d.evaluation.status, 'eligible');
     const decision = await f.okay('POST', root + '/decision', f.reviewer, {
       ...key(DECISION),
@@ -189,6 +222,8 @@ export async function physicalFixture(
     warehouse,
     lot,
     form,
+    reviewed,
+    decisionBody,
     approved,
     context,
     expected,

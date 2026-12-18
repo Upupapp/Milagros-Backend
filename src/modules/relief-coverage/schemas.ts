@@ -206,6 +206,29 @@ export const ManualDecision = z.object({
   supporting_reference: text.nullable(),
   recorded_at: instant,
 });
+/** A family's allowance in a program now (relief plan 4.3): the same words on the request page and in the app. */
+export const AllowanceView = z.object({
+  can_get_now: z.boolean(),
+  next_pack_date: z.iso.date().nullable(),
+  last_pack: z.object({ date: z.iso.date(), quantity: Decimal, unit_code: z.string(), intake_id: id }).nullable(),
+  pending: z.object({ intake_id: id, stage: z.string() }).nullable(),
+  used_in_operation: z.number().int().nonnegative(),
+  cap: z.number().int().positive().nullable(),
+  reason_code: z.enum([
+    'OK',
+    'RELIEF_NOT_YET_ELIGIBLE',
+    'RELIEF_PENDING_PACK',
+    'RELIEF_OPERATION_CAP_REACHED',
+    'RELIEF_OPERATION_CLOSED',
+    'COVERAGE_ALREADY_ALLOCATED',
+  ]),
+  allowance_text: z.string(),
+  period: z.enum(['rolling_days', 'calendar_week', 'calendar_month', 'once_per_operation']),
+  period_days: z.number().int().positive().nullable(),
+  in_evacuation_centre: z.boolean(),
+  extra_amount: Decimal.nullable(),
+  make_up_this_period: z.number().int().nonnegative(),
+});
 export const Detail = z.object({
   contract: z.literal(DECISION),
   actor: Actor,
@@ -216,6 +239,8 @@ export const Detail = z.object({
   coverage: z.object({ scope: Scope, generation: text, status: z.enum(['current', 'needs_verification']), gaps: z.array(Gap) }),
   mapping: Mapping.nullable(),
   evaluation: Evaluation.nullable(),
+  /** Relief plan 4.3: present when the program's rule has an allowance and the request is being decided. */
+  allowance: AllowanceView.nullable().optional(),
   manual_decision: ManualDecision.nullable(),
   capabilities: z.object({ approve: Capability, decline: Capability }),
   stock_effect: z.literal('none'),
@@ -289,3 +314,22 @@ const MappingCurrent = z.object({
 });
 export const MappingOutcome = z.object({ original: MappingOriginal, current: MappingCurrent });
 export const CoverageQuery = Paging.extend({ contract: z.literal(COVERAGE) }).strict();
+
+/** Relief plan 4.5: put a request on the waiting list until its next pack date. */
+export const WaitingList = z
+  .object({
+    contract: z.literal(DECISION),
+    client_uuid: id,
+    attempt_id: id,
+    expected_intake_version: v,
+    note: text.max(2000).nullable(),
+  })
+  .strict();
+export const WaitingOutcome = z.object({
+  contract: z.literal(DECISION),
+  intake_id: id,
+  intake_version: v,
+  stage: z.literal('waiting'),
+  eligible_from: z.iso.date(),
+  recorded_at: instant,
+});

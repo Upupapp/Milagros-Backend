@@ -15,7 +15,7 @@ export const QueueQuery = Paging.extend({
   // requested and under_review are the work queue (the default). The groups let staff see every submitted request
   // for their records: open, approved (incl. reserved), given out (released, delivery recorded, received), closed
   // (declined, cancelled) and all. Resident drafts are never listed.
-  stage: z.enum(['requested', 'under_review', 'open', 'approved', 'given_out', 'closed', 'all']).optional(),
+  stage: z.enum(['requested', 'under_review', 'open', 'waiting', 'approved', 'given_out', 'closed', 'all']).optional(),
   program_key: text.min(1).optional(),
   unassigned_only: z
     .enum(['true'])
@@ -78,6 +78,10 @@ export const OwnIntake = z.object({
     'received',
     'declined',
     'cancelled',
+    // Relief plan 4.5, 4.6, 4.8 (owner's decisions D1, D6, D7, 18 Dec 2026).
+    'waiting',
+    'make_up_pending',
+    'appeal_under_review',
   ]),
   capabilities: z.object({ edit: z.boolean(), submit: z.boolean() }),
   item: z.object({ label: text, unit_code: text, precision: z.number().int() }).nullable(),
@@ -87,6 +91,8 @@ export const OwnIntake = z.object({
   received_quantity: text.nullable(),
   variance: z.object({ recorded: text, follow_up_pending: z.boolean() }).nullable(),
   decision: z.object({ kind: z.enum(['approve', 'decline']), recorded_at: text, citizen_reason: text.nullable() }).nullable(),
+  /** Relief plan 4.5: a waiting request's next pack date (Manila day), else null. */
+  eligible_from: z.iso.date().nullable().optional(),
   dependency: z.object({ status: z.enum(['available', 'needs_configuration', 'needs_verification']), reasons: z.array(text) }),
   history_complete: z.boolean(),
   history: z.array(
@@ -104,6 +110,9 @@ export const OwnIntake = z.object({
         'received',
         'declined',
         'cancelled',
+        'waiting',
+        'make_up_pending',
+        'appeal_under_review',
       ]),
       recorded_at: text,
     }),
@@ -245,6 +254,8 @@ export type IntakeData = {
   stage: z.infer<typeof OwnIntake>['stage'];
   catalogue_choice: z.infer<typeof Create>['catalogue_choice'];
   assessment: z.infer<typeof Assessment> | null;
+  /** Relief plan 4.5: the Manila day a waiting request goes back to review (its next pack date). */
+  eligible_from?: string | null;
 };
 export type AssignmentData = {
   person_id: string;
@@ -254,3 +265,24 @@ export type AssignmentData = {
   active: boolean;
   recorded_at: string;
 };
+
+/** Relief plan 4.3 and 6.1: what the family can get, before it asks. */
+export const ELIGIBILITY = 'S07-RELIEF-ELIGIBILITY-1' as const;
+export const EligibilityQuery = z.object({ contract: z.literal(ELIGIBILITY), program_key: text.min(1).max(200).optional() }).strict();
+export const OwnEligibility = z.object({
+  contract: z.literal(ELIGIBILITY),
+  family_label: text,
+  open_request: z.object({ id: uuid, stage: OwnIntake.shape.stage, eligible_from: z.iso.date().nullable() }).nullable(),
+  programs: z.array(
+    z.object({
+      program: z.object({ key: text, label: text }),
+      operation: z.object({ id: uuid, label: text }),
+      can_get_now: z.boolean(),
+      next_pack_date: z.iso.date().nullable(),
+      last_pack_date: z.iso.date().nullable(),
+      allowance_text: text,
+      reason_code: text,
+    }),
+  ),
+  server_time: text,
+});

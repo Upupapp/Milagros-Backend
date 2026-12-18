@@ -339,6 +339,7 @@ describe('resident case notices cannot drift from what the services emit', () =>
       'command.responders_en_route', // emitted by command/cases.ts mutate (response: en_route), 14 Dec 2026
       'command.update_posted', // emitted by command/cases.ts mutate (a staff message with no other notice), 14 Dec 2026
       ...emitted.relief.map((c) => `relief.${c}`),
+      'relief.waiting', // emitted by relief-coverage/decision.ts waitingList (relief plan 4.5, 18 Dec 2026)
       ...emitted.evacuation.map((c) => `evacuation.${c}`),
       'request.fee_assessed', // emitted by requests/staff.ts assessFee (E2E2-07)
     ]);

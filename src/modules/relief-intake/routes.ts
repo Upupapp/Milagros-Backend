@@ -86,6 +86,19 @@ export const intakeRoutes: FastifyPluginAsyncZod = async (app) => {
     (req) => store.read((tx) => F.ownContext(req, tx)),
   );
   app.get(
+    '/citizen/relief-eligibility',
+    {
+      schema: {
+        ...base,
+        operationId: 'getOwnReliefEligibility',
+        summary: 'What the family can get from each relief program now, and its open request',
+        querystring: S.EligibilityQuery,
+        response: { 200: S.OwnEligibility, ...errors },
+      },
+    },
+    (req) => store.read((tx) => F.ownEligibility(req, tx, req.query)),
+  );
+  app.get(
     '/citizen/relief-programs',
     {
       schema: {

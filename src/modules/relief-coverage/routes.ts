@@ -10,7 +10,7 @@ import { program } from '../relief-rules/service.ts';
 import { recoverMapping } from './recovery.ts';
 import { authority } from './authority.ts';
 import { coverageContext, page, writeCoverage, context, assertCommandScope } from './service.ts';
-import { detail, decide } from './decision.ts';
+import { detail, decide, waitingList } from './decision.ts';
 import * as Own from './own.ts';
 import * as S from './schemas.ts';
 declare module 'fastify' {
@@ -335,6 +335,21 @@ export const coverageRoutes: FastifyPluginAsyncZod = async (app) => {
       write(req, S.DECISION, req.body.decision, { intake_id: req.params.intake_id }, (tx) =>
         decide(req, tx, req.params.intake_id, req.body),
       ),
+  );
+  app.post(
+    '/staff/relief-operations/:intake_id/waiting-list',
+    {
+      schema: {
+        ...base,
+        operationId: 'putReliefRequestOnWaitingList',
+        summary: 'Put a request on the waiting list until the family can get its next pack',
+        params: intake,
+        body: S.WaitingList,
+        response: { 200: S.WaitingOutcome, ...errors },
+      },
+    },
+    (req) =>
+      write(req, S.DECISION, 'waiting', { intake_id: req.params.intake_id }, (tx) => waitingList(req, tx, req.params.intake_id, req.body)),
   );
   app.get(
     '/staff/relief-decision-commands/:uuid',

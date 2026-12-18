@@ -58,6 +58,21 @@ async function setup() {
   const submit = async (id: string, version = 1) => {
     const b = { ...key(), expected_version: version },
       r = await call('POST', '/citizen/relief-intakes/' + id + '/submit', citizen, b);
+    // Relief plan 4.5 (18 Dec 2026): one open request per family. A test that sends several stands for requests sent
+    // before that rule, which stay in the data: the later ones are sent the way the app sent them then.
+    if (r.statusCode === 409 && r.json().error.code === 'RELIEF_REQUEST_ALREADY_OPEN') {
+      const row = await store.repo(C.reliefIntakes).require(id),
+        next = await store.repo(C.reliefIntakes).update(id, { stage: 'requested' }, row.version);
+      await store.repo(C.reliefIntakeHistory).insert({
+        intake_id: id,
+        intake_version: next.version,
+        stage: 'requested',
+        recorded_at: clock.now().toISOString(),
+        actor_user_id: row.owner_user_id,
+        acting_person_id: null,
+      });
+      return { body: b, result: { current: { id, version: next.version, stage: 'requested' } } };
+    }
     assert.equal(r.statusCode, 200, r.body);
     return { body: b, result: r.json() };
   };

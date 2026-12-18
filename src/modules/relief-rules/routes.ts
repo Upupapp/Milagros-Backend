@@ -116,6 +116,20 @@ export const ruleRoutes: FastifyPluginAsyncZod = async (app) => {
         F.writeRule(req, tx, req.params.program_key, 'save_draft', req.body),
       ),
   );
+  app.get(
+    '/staff/relief-programs/:program_key/rules/revoke-impact',
+    {
+      schema: {
+        ...base,
+        operationId: 'getReliefRuleRevokeImpact',
+        summary: 'Count the requests that stopping the program rule would affect',
+        params: program,
+        querystring: query(S.RULES),
+        response: { 200: S.RevokeImpact, ...errors },
+      },
+    },
+    (req) => store.read((tx) => F.revokeImpact(req, tx, req.params.program_key)),
+  );
   app.post(
     '/staff/relief-programs/:program_key/rules/publish',
     {

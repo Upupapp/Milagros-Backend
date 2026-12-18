@@ -211,12 +211,23 @@ const RELIEF_WORDING: Record<ReliefChange, [string, string]> = {
     'follow-up finished',
     'The follow-up on damaged or missing supplies is finished. Open your request to read the result.',
   ],
+  // Relief plan 4.5 and 6.8 (18 Dec 2026); the body names the date (reliefNotice).
+  waiting: ['waiting for your next pack', 'You can get your next pack soon. Staff will look at your request then.'],
+};
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "17 Dec 2026" for a Manila day (YYYY-MM-DD), or '' when it isn't one. */
+const dayWords = (v: unknown) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof v === 'string' ? v : '');
+  return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : '';
 };
 const reliefNotice = (change: ReliefChange, when: string): CaseNoticeDef => ({
   when,
   title: (p) =>
     `${str(p['program']).trim() ? `Relief request, ${str(p['program']).trim()}` : 'Relief request'}: ${RELIEF_WORDING[change][0]}`,
-  body: () => RELIEF_WORDING[change][1],
+  body: (p) =>
+    change === 'waiting' && dayWords(p['date'])
+      ? `You can get your next pack from ${dayWords(p['date'])}. Staff will look at your request then.`
+      : RELIEF_WORDING[change][1],
   deepLink: (p, id) => `milagros://relief/${str(p['intake_id']) || id}`,
   data: (p, id) => ({ intake_id: str(p['intake_id']) || id }),
 });
@@ -234,7 +245,7 @@ const evacuationNotice = (when: string): CaseNoticeDef => ({
  * adding a kind to a schema fails the typecheck here until it has a "when" line (and so a notice, off until enabled).
  * Staff-only steps (drafts and confirmations) are excluded because the services do not emit them.
  */
-type ReliefChange = z.infer<typeof DecisionOriginal>['kind'] | z.infer<typeof PhysicalKind>;
+type ReliefChange = z.infer<typeof DecisionOriginal>['kind'] | z.infer<typeof PhysicalKind> | 'waiting';
 type EvacuationChange =
   | Exclude<z.infer<typeof ArrivalOriginal>['kind'], 'draft' | 'confirm'>
   | `transfer_${Exclude<z.infer<typeof TransferKind>, 'draft' | 'confirm'>}`
@@ -258,6 +269,7 @@ const RELIEF_WHEN: Record<ReliefChange, string> = {
   deliver: 'A relief delivery is recorded',
   receive: 'Receipt of relief goods is recorded',
   resolve_variance: 'A receipt variance follow-up is resolved',
+  waiting: 'A relief request is put on the waiting list until the family can get its next pack',
 };
 const EVACUATION_WHEN: Record<EvacuationChange, string> = {
   registry: 'The family is registered at an evacuation office',

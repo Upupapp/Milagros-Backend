@@ -88,6 +88,15 @@ export const CASE_NOTICE_RULINGS: readonly CaseNoticeRuling[] = [
       'the earlier rulings already ran gets it once.',
     enables: ['command.responders_en_route', 'command.update_posted'],
   },
+  {
+    id: 'relief_waiting_notice',
+    decided: '2026-12-18',
+    decision:
+      "Owner, 18 Dec 2026 (relief plan, decisions D1–D10): families who can't get their next pack yet go on a waiting list " +
+      'instead of being declined, and the resident is told the date (relief.waiting, relief plan 6.8). A separate ruling, ' +
+      'so an environment where fee_and_relief_notices already ran gets it once.',
+    enables: ['relief.waiting'],
+  },
 ];
 
 export const caseNoticeRulingSetting = (r: Pick<CaseNoticeRuling, 'id'>) => `case_notice_ruling_${r.id}`;

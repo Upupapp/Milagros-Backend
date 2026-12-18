@@ -104,3 +104,37 @@ export const qrResolveAuditCase: Case = async ({ app }: { app: FastifyInstance }
     },
   };
 };
+
+/** Relief plan 4.5: a family that collected today asks again; staff put the request on the waiting list. */
+export const waitingListAuditCase: Case = async ({ app }: { app: FastifyInstance }) => {
+  const n = ++subject,
+    who = await verifiedCitizen(app, {
+      first: 'WaitAudit' + n,
+      last: 'Synthetic',
+      mobile: '0998666' + String(n).padStart(4, '0'),
+      barangay: 'Matanglad',
+    }),
+    f = await physicalFixture(app, {
+      email: who.email,
+      stock: '20.000',
+      rule: { allowance_period: 'rolling_days', allowance_days_raw: '1', allowance_count_from: 'received', repeat_rule: '' },
+    }),
+    first = await f.approved();
+  await f.reserve(first.id);
+  await f.release(first.id);
+  await f.okay('POST', first.root + '/receipts', f.reviewer, await f.receiveBody(first.id));
+  const second = await f.intake(),
+    d = await f.reviewed(second);
+  return {
+    method: 'POST',
+    url: '/staff/relief-operations/' + second + '/waiting-list',
+    headers: f.reviewer,
+    payload: {
+      contract: 'S07-RELIEF-DECISION-1',
+      client_uuid: randomUUID(),
+      attempt_id: randomUUID(),
+      expected_intake_version: d.intake.version,
+      note: null,
+    },
+  };
+};

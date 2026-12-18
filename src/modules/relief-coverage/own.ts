@@ -28,6 +28,9 @@ const historyKind = z.enum([
   'receipt_recorded',
   'variance_resolved',
   'cancelled',
+  // Relief plan 4.5 and 4.8 (18 Dec 2026).
+  'waiting_listed',
+  'appeal_sent',
 ]);
 export const Tracking = z.object({
   contract: z.literal(OWN),
@@ -114,6 +117,10 @@ async function tracking(req: FastifyRequest, tx: RepositoryFactory, own: z.infer
     delivery_recorded: 'delivery_recorded',
     received: 'receipt_recorded',
     cancelled: 'cancelled',
+    waiting: 'waiting_listed',
+    // A make-up pack waits for a second person's approval; the resident reads it as still under review.
+    make_up_pending: 'review_updated',
+    appeal_under_review: 'appeal_sent',
   };
   return Tracking.parse({
     contract: OWN,

@@ -911,8 +911,13 @@ describe('resident case notices: owner rulings of 18 Nov 2026 (command, fee and 
     const fifth = (await app.deps.store.repo(C.systemSettings).findOne({ key: caseNoticeRulingSetting(CASE_NOTICE_RULINGS[4]!) }))!;
     assert.deepEqual((fifth.value as { added: string[] }).added, []);
     assert.equal((fifth.value as { decided: string }).decided, '2026-12-14');
+    // 18 Dec 2026 (relief plan): the waiting-list notice is a relief notice, already on from fee_and_relief_notices.
+    const sixth = (await app.deps.store.repo(C.systemSettings).findOne({ key: caseNoticeRulingSetting(CASE_NOTICE_RULINGS[5]!) }))!;
+    assert.equal(CASE_NOTICE_RULINGS[5]!.id, 'relief_waiting_notice');
+    assert.deepEqual((sixth.value as { added: string[] }).added, []);
+    assert.ok(BOOT_KEYS.includes('relief.waiting'));
     // A second boot changes nothing.
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, null]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, null, null]);
   });
 
   it("is additive and runs once: an administrator's keys stay, and a notice turned off afterwards stays off", async () => {
@@ -929,10 +934,11 @@ describe('resident case notices: owner rulings of 18 Nov 2026 (command, fee and 
       null,
       null,
       null,
+      null,
     ]);
     assert.deepEqual(await enabledNow(), [...COMMAND_KEYS, 'relief.approve'].sort());
     await enable(app, []);
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, null]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, null, null]);
     assert.deepEqual(await enabledNow(), []);
   });
 
@@ -945,13 +951,20 @@ describe('resident case notices: owner rulings of 18 Nov 2026 (command, fee and 
       await tx.repo(C.systemSettings).delete(r.id);
     });
     await enable(app, COMMAND_KEYS);
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, FEE_AND_RELIEF_NOTICE_KEYS, null, null, null]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [
+      null,
+      FEE_AND_RELIEF_NOTICE_KEYS,
+      null,
+      null,
+      null,
+      null,
+    ]);
     assert.deepEqual(await enabledNow(), BOOT_KEYS);
     await enable(
       app,
       BOOT_KEYS.filter((k) => k !== 'relief.approve'),
     );
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, null]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, null, null]);
     assert.ok(!(await enabledNow()).includes('relief.approve'), 'turned off afterwards stays off');
   });
 
@@ -968,13 +981,20 @@ describe('resident case notices: owner rulings of 18 Nov 2026 (command, fee and 
       app,
       BOOT_KEYS.filter((k) => k !== 'command.review_outcome'),
     );
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, ['command.review_outcome'], null, null]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [
+      null,
+      null,
+      ['command.review_outcome'],
+      null,
+      null,
+      null,
+    ]);
     assert.deepEqual(await enabledNow(), BOOT_KEYS);
     await enable(
       app,
       BOOT_KEYS.filter((k) => k !== 'command.review_outcome'),
     );
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, null]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, null, null]);
     assert.ok(!(await enabledNow()).includes('command.review_outcome'), 'turned off afterwards stays off');
   });
 
@@ -996,10 +1016,11 @@ describe('resident case notices: owner rulings of 18 Nov 2026 (command, fee and 
       null,
       ['command.responders_arrived'],
       null,
+      null,
     ]);
     assert.deepEqual(await enabledNow(), BOOT_KEYS);
     await enable(app, without);
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, null]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, null, null]);
     assert.ok(!(await enabledNow()).includes('command.responders_arrived'), 'turned off afterwards stays off');
   });
 
@@ -1014,10 +1035,10 @@ describe('resident case notices: owner rulings of 18 Nov 2026 (command, fee and 
     });
     const without = BOOT_KEYS.filter((k) => !ruling.enables.includes(k));
     await enable(app, without);
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, ruling.enables]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, ruling.enables, null]);
     assert.deepEqual(await enabledNow(), BOOT_KEYS);
     await enable(app, without);
-    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, null]);
+    assert.deepEqual(await applyCaseNoticeRulings(app.deps.store, app.deps.clock), [null, null, null, null, null, null]);
     assert.ok(!(await enabledNow()).includes('command.update_posted'), 'turned off afterwards stays off');
   });
 

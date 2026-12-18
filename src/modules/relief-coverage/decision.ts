@@ -12,7 +12,11 @@ import { atoms } from '../relief/quantity.ts';
 import { Evaluation } from '../relief-rules/schemas.ts';
 import { can } from '../access/engine.ts';
 import { advancePublicTracking } from '../relief-intake/tracking.ts';
+import { effectiveStage } from '../relief-intake/service.ts';
+import { appendAudit } from '../audit/audit.ts';
 import { authority, bounded } from './authority.ts';
+import { operationOpen, publicationHolds } from '../relief-rules/holds.ts';
+import { allowanceFor, type AllowanceResult } from './allowance.ts';
 import { command, remember } from './service.ts';
 import * as S from './schemas.ts';
 
@@ -86,13 +90,12 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
       code: 'PROGRAMME_RECIPIENT_LIMIT',
       detail: 'The published recipient repeat limit includes previous normal relief approvals',
     });
+  // Relief plan 4.2: a request mapped under an earlier publication keeps its mapping while its operation is open and the
+  // active rule gives the same item in the same unit; only an item or unit change needs the program chosen again.
   const current =
-    active?.id === m.publication.id &&
-    active.material_hash === m.publication.material_hash &&
-    active.revision === m.publication.revision &&
-    cycle.version === m.cycle.version &&
+    publicationHolds(active, m.publication, a.policy) &&
     item.version === m.line.item.version &&
-    cycle.active &&
+    operationOpen(cycle, at.toISOString()) &&
     item.active &&
     a.policy.eligibility.service_version === a.p.svc.published_version &&
     a.policy.eligibility.window_version === (a.p.window?.version ?? 0) &&
@@ -115,7 +118,28 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
       consumed += atoms(row.claim.quantity, row.claim.unit.precision);
   const quantity = atoms(m.line.quantity, item.precision),
     maximum = atoms(a.policy.items[0].quantity_rule.amount, item.precision);
-  if ((a.policy.coverage.repeat === 'once_per_cycle' && consumed > 0n) || consumed + quantity > maximum)
+  // Relief plan 4.3 (D1–D5): a rule with an allowance is checked against the family's own clock; the request's own
+  // pack is the one being decided. A rule without one keeps "once per round" and its quantity cap.
+  const rulePolicy = current && active && active.material.coverage.allowance ? active.material : a.policy;
+  let allowance: AllowanceResult | null = null;
+  if (rulePolicy.coverage.allowance) {
+    allowance = await allowanceFor(tx, {
+      policy: rulePolicy,
+      programKey: m.program.key,
+      cycle,
+      memberKeys: a.membershipKeys,
+      familyId: a.d.identity.family_id,
+      memberCount: a.d.identity.member_ids.length,
+      itemLabel: m.line.item.label,
+      excludeIntakeId: a.d.row.id,
+      at,
+    });
+    if (allowance.reason_code !== 'OK' && allowance.reason_code !== 'RELIEF_OPERATION_CLOSED')
+      reasons.push({ code: allowance.reason_code, detail: 'The family allowance does not allow another pack yet' });
+    const extra = allowance.extra_amount ? atoms(allowance.extra_amount, item.precision) : 0n;
+    if (quantity > maximum + extra)
+      reasons.push({ code: 'COVERAGE_ALREADY_ALLOCATED', detail: 'The amount is more than the allowance gives this family' });
+  } else if ((a.policy.coverage.repeat === 'once_per_cycle' && consumed > 0n) || consumed + quantity > maximum)
     reasons.push({
       code: 'COVERAGE_ALREADY_ALLOCATED',
       detail: 'Shared canonical recipient coverage would exceed the published repeat or quantity rule',
@@ -157,30 +181,34 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
           valid_until: validUntil,
         })
       : null;
-  return Evaluation.parse({
-    status,
-    intake_id: a.d.row.id,
-    intake_version: a.d.row.version,
-    operation_version: a.op.version,
-    mapping_version: m.version,
-    publication_id: m.publication.id,
-    publication_revision: m.publication.revision,
-    material_hash: m.publication.material_hash,
-    identity_fingerprint: a.d.identity.fingerprint,
-    coverage_generation: a.generation,
-    binding,
-    reasons: [...reasons, ...a.gaps.map((g) => ({ code: g.code, detail: g.detail }))],
-    evaluated_at: at.toISOString(),
-    valid_until: status === 'eligible' ? validUntil : null,
-    manual_approval_recorded: false,
-    stock_effect: 'none',
-  });
+  return Object.assign(
+    Evaluation.parse({
+      status,
+      intake_id: a.d.row.id,
+      intake_version: a.d.row.version,
+      operation_version: a.op.version,
+      mapping_version: m.version,
+      publication_id: m.publication.id,
+      publication_revision: m.publication.revision,
+      material_hash: m.publication.material_hash,
+      identity_fingerprint: a.d.identity.fingerprint,
+      coverage_generation: a.generation,
+      binding,
+      reasons: [...reasons, ...a.gaps.map((g) => ({ code: g.code, detail: g.detail }))],
+      evaluated_at: at.toISOString(),
+      valid_until: status === 'eligible' ? validUntil : null,
+      manual_approval_recorded: false,
+      stock_effect: 'none',
+    }),
+    { allowance },
+  );
 }
 export async function detail(req: FastifyRequest, tx: RepositoryFactory, id: string, a?: Authority) {
   a ??= await authority(req, tx, id);
   const saved = (await tx.repo(C.reliefDecisions).findOne({ intake_id: id }))?.decision ?? null,
     manual = saved && !can(req.staffCtx!.person, 'sakuna', 'Relief & logistics', 'View relief notes') ? { ...saved, note: null } : saved,
-    ev = a.d.row.stage === 'under_review' ? await evaluate(req, tx, a) : null;
+    stage = effectiveStage(a.d.row, req.server.deps.clock.now()),
+    ev = stage === 'under_review' ? await evaluate(req, tx, a) : null;
   const cap = (allowed: boolean) => ({
     allowed,
     reasons: allowed
@@ -195,7 +223,7 @@ export async function detail(req: FastifyRequest, tx: RepositoryFactory, id: str
   return S.Detail.parse({
     contract: S.DECISION,
     actor: a.p.actor,
-    intake: { id, version: a.d.row.version, stage: a.d.row.stage, need: a.d.row.need, family_label: a.d.detail.family.family_name },
+    intake: { id, version: a.d.row.version, stage, need: a.d.row.need, family_label: a.d.detail.family.family_name },
     operation: { id: a.op.id, version: a.op.version },
     applicable_assignment: a.p.assignment,
     identity: {
@@ -211,10 +239,11 @@ export async function detail(req: FastifyRequest, tx: RepositoryFactory, id: str
     coverage: { scope: a.scope, generation: a.generation, status: a.gaps.length ? 'needs_verification' : 'current', gaps: a.gaps },
     mapping: a.op.mapping,
     evaluation: ev,
+    allowance: ev?.allowance ?? null,
     manual_decision: manual,
     capabilities: {
-      approve: cap(!manual && a.d.row.stage === 'under_review' && ev?.status === 'eligible'),
-      decline: cap(!manual && a.d.row.stage === 'under_review' && ev !== null && ev.status !== 'needs_configuration'),
+      approve: cap(!manual && stage === 'under_review' && ev?.status === 'eligible'),
+      decline: cap(!manual && stage === 'under_review' && ev !== null && ev.status !== 'needs_configuration'),
     },
     stock_effect: 'none',
     server_time: a.server_time,
@@ -225,7 +254,10 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
     cmd = await command(req, tx, a, b, S.DECISION, b.decision);
   if (cmd.prior) return S.DecisionOutcome.parse({ original: cmd.prior.original, current: await detail(req, tx, id, a) });
   const m = a.op.mapping;
-  if (a.d.row.stage !== 'under_review' || (await tx.repo(C.reliefDecisions).findOne({ intake_id: id })))
+  if (
+    effectiveStage(a.d.row, req.server.deps.clock.now()) !== 'under_review' ||
+    (await tx.repo(C.reliefDecisions).findOne({ intake_id: id }))
+  )
     throw new AppError(409, 'DECISION_STAGE_REQUIRED', 'A single manual decision requires Under review');
   if (b.note && !can(req.staffCtx!.person, 'sakuna', 'Relief & logistics', 'View relief notes'))
     throw new AppError(403, 'RELIEF_NOTE_PERMISSION', 'Current View relief notes permission required for a private decision note');
@@ -346,4 +378,64 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
   });
   await remember(req, tx, a, b, S.DECISION, b.decision, cmd.digest, original);
   return S.DecisionOutcome.parse({ original, current: await detail(req, tx, id) });
+}
+
+/**
+ * Relief plan 4.5 (owner's decision D1, 18 Dec 2026): a family that can't get its next pack yet is put on the waiting
+ * list instead of being declined. The request reads Waiting until its next pack date, then goes back to review by
+ * itself (`effectiveStage`). Only when the allowance says "not yet": a pending pack or a used-up operation is decided.
+ */
+export async function waitingList(req: FastifyRequest, tx: RepositoryFactory, id: string, b: z.infer<typeof S.WaitingList>) {
+  const a = await authority(req, tx, id);
+  if (!can(req.staffCtx!.person, 'sakuna', 'Relief & logistics', 'Approve relief'))
+    throw new AppError(403, 'MISSING_ACTION', 'Approve relief is needed to put a request on the waiting list', {
+      action: 'Approve relief',
+    });
+  if (
+    effectiveStage(a.d.row, req.server.deps.clock.now()) !== 'under_review' ||
+    (await tx.repo(C.reliefDecisions).findOne({ intake_id: id }))
+  )
+    throw new AppError(409, 'DECISION_STAGE_REQUIRED', 'Only a request under review can go on the waiting list');
+  if (b.expected_intake_version !== a.d.row.version) throw new AppError(409, 'DECISION_CHANGED', 'Refresh the request first');
+  const ev = await evaluate(req, tx, a),
+    next = ev.allowance?.reason_code === 'RELIEF_NOT_YET_ELIGIBLE' ? ev.allowance.next_pack_date : null;
+  if (!next)
+    throw new AppError(409, 'RELIEF_WAITING_NOT_NEEDED', 'This family can get a pack now, or the request must be decided', {
+      reason: ev.allowance?.reason_code ?? null,
+    });
+  const at = a.server_time,
+    row = await tx.repo(C.reliefIntakes).update(id, { stage: 'waiting', eligible_from: next }, a.d.row.version);
+  await tx.repo(C.reliefIntakeHistory).insert({
+    intake_id: id,
+    intake_version: row.version,
+    stage: 'waiting',
+    recorded_at: at,
+    actor_user_id: a.p.actor.user_id,
+    acting_person_id: a.p.actor.person_id,
+  });
+  await advancePublicTracking(tx, id, a.d.row.version);
+  await appendAudit(tx, req, {
+    action: 'relief_decision.waiting_list',
+    entity: 'relief_intake',
+    entity_id: id,
+    after: { stage: 'waiting', eligible_from: next, intake_version: row.version, note: b.note ? 'recorded' : null },
+  });
+  await req.server.deps.events.emit(
+    tx,
+    {
+      type: 'relief.tracking_changed',
+      entity: 'relief_intake',
+      entity_id: id,
+      payload: { user_id: row.owner_user_id, intake_id: id, change: 'waiting', program: row.program_label ?? '', date: next },
+    },
+    { actor_user_id: a.p.actor.user_id, request_id: req.id },
+  );
+  return S.WaitingOutcome.parse({
+    contract: S.DECISION,
+    intake_id: id,
+    intake_version: row.version,
+    stage: 'waiting',
+    eligible_from: next,
+    recorded_at: at,
+  });
 }

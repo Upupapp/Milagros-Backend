@@ -162,7 +162,10 @@ export async function resolve(req: FastifyRequest, tx: RepositoryFactory, body: 
       throw new AppError(404, 'RELIEF_QR_NOT_AVAILABLE', 'No available reference');
     throw e;
   }
-  if (body.expected_program_key !== a.op.mapping.program.key || body.expected_cycle_id !== a.op.mapping.cycle.id)
+  if (
+    body.expected_program_key !== a.op.mapping.program.key ||
+    (body.expected_cycle_id && body.expected_cycle_id !== a.op.mapping.cycle.id)
+  )
     throw fail('RELIEF_QR_PROGRAM_CYCLE_MISMATCH', 'Use the current selected program and cycle');
   const b = await validateReference(req, tx, row),
     recipient = a.context.recipients.find((r) => r.member_id === b.member_id) ?? null;

@@ -29,7 +29,9 @@ export function preview(program: string, f: S.FormType, o: Options): z.infer<typ
     'distinct_delivery_required',
     'citizen_selectable',
   ];
-  for (const field of required) if (f[field] === '') issue(field, 'Choose this policy explicitly');
+  const period = f.allowance_period || '';
+  // With an allowance (relief plan 4.3) the period decides how often; the old repeat rule follows from it.
+  for (const field of required) if (f[field] === '' && !(field === 'repeat_rule' && period)) issue(field, 'Choose this policy explicitly');
   const quantity = f.quantity_raw.trim();
   if (item) {
     try {
@@ -71,6 +73,59 @@ export function preview(program: string, f: S.FormType, o: Options): z.infer<typ
     if (!/^[1-9]\d*$/.test(s) || !Number.isSafeInteger(Number(s))) issue('reservation_seconds_raw', 'Enter positive safe-integer seconds');
     else seconds = Number(s);
   } else na.push('reservation_seconds_raw');
+  let allowance: z.infer<typeof S.Allowance> | null = null;
+  if (period) {
+    const whole = (field: keyof S.FormType, min: number, max: number, need: boolean) => {
+      const v = String(f[field] ?? '').trim();
+      if (!v) {
+        if (need) issue(field, 'Enter a whole number of days');
+        return null;
+      }
+      if (!/^\d+$/.test(v) || Number(v) < min || Number(v) > max) {
+        issue(field, `Enter a whole number from ${min} to ${max}`);
+        return null;
+      }
+      return Number(v);
+    };
+    const days = period === 'rolling_days' ? whole('allowance_days_raw', 1, 365, true) : null,
+      evacuation = period === 'rolling_days' ? whole('allowance_evacuation_days_raw', 1, 365, false) : null,
+      cap = period === 'once_per_operation' ? null : whole('allowance_cap_raw', 1, 100, false),
+      min = whole('large_family_min_raw', 2, 30, false),
+      extraRaw = String(f.large_family_extra_raw ?? '').trim();
+    if (period !== 'rolling_days') na.push('allowance_days_raw', 'allowance_evacuation_days_raw');
+    if (period === 'once_per_operation') na.push('allowance_cap_raw');
+    if (days !== null && evacuation !== null && evacuation > days)
+      issue('allowance_evacuation_days_raw', 'The evacuation centre period must not be longer than the usual one');
+    let extra: string | null = null;
+    if (min !== null || extraRaw) {
+      if (min === null) issue('large_family_min_raw', 'Enter the family size that gets the extra');
+      if (!extraRaw) issue('large_family_extra_raw', 'Enter the extra amount');
+      else if (item)
+        try {
+          positive(atoms(extraRaw, item.unit.precision));
+          extra = extraRaw;
+        } catch (e) {
+          if (!(e instanceof AppError)) throw e;
+          issue('large_family_extra_raw', e.message);
+        }
+    } else na.push('large_family_min_raw', 'large_family_extra_raw');
+    allowance = {
+      period,
+      days,
+      evacuation_centre_days: evacuation,
+      count_from: f.allowance_count_from || 'received',
+      operation_cap: cap,
+      large_family: min !== null && extra ? { min_members: min, extra_amount: extra } : null,
+    };
+  } else
+    na.push(
+      'allowance_days_raw',
+      'allowance_evacuation_days_raw',
+      'allowance_count_from',
+      'allowance_cap_raw',
+      'large_family_min_raw',
+      'large_family_extra_raw',
+    );
   if (issues.length || !eligibility || !cycle || !item) return { material: null, material_hash: null, issues, not_applicable_fields: na };
   const material = S.Material.parse({
     program_key: program,
@@ -90,7 +145,12 @@ export function preview(program: string, f: S.FormType, o: Options): z.infer<typ
         citizen_quantity_choices: choices,
       },
     ],
-    coverage: { unit: f.coverage_unit, shared_family_centre_history_required: true, repeat: f.repeat_rule },
+    coverage: {
+      unit: f.coverage_unit,
+      shared_family_centre_history_required: true,
+      repeat: allowance ? (allowance.period === 'once_per_operation' ? 'once_per_cycle' : 'within_published_quantity_cap') : f.repeat_rule,
+      ...(allowance ? { allowance } : {}),
+    },
     reservation: {
       validity: f.reservation_lifetime === 'duration' ? { kind: 'duration', seconds } : { kind: 'no_auto_expiry' },
       pre_release_cancellation: 'assigned_staff',

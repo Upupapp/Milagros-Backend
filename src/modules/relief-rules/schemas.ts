@@ -31,8 +31,26 @@ export const Form = z
     distinct_delivery_required: yes,
     supporting_reference_raw: raw,
     source_note_raw: raw,
+    // Relief plan 4.3 (owner's decisions D1–D5, 18 Dec 2026): the allowance, in place of "once per round". Optional, so
+    // forms saved before it keep loading; a rule without a period keeps its old repeat rule.
+    allowance_period: z.enum(['', 'rolling_days', 'calendar_week', 'calendar_month', 'once_per_operation']).optional(),
+    allowance_days_raw: raw.optional(),
+    allowance_evacuation_days_raw: raw.optional(),
+    allowance_count_from: z.enum(['', 'received', 'approved']).optional(),
+    allowance_cap_raw: raw.optional(),
+    large_family_min_raw: raw.optional(),
+    large_family_extra_raw: raw.optional(),
   })
   .strict();
+/** What a family (or person) can get and how often in an operation (relief plan 4.3). */
+export const Allowance = z.object({
+  period: z.enum(['rolling_days', 'calendar_week', 'calendar_month', 'once_per_operation']),
+  days: z.number().int().min(1).max(365).nullable(),
+  evacuation_centre_days: z.number().int().min(1).max(365).nullable(),
+  count_from: z.enum(['received', 'approved']),
+  operation_cap: z.number().int().min(1).max(100).nullable(),
+  large_family: z.object({ min_members: z.number().int().min(2).max(30), extra_amount: Decimal }).nullable(),
+});
 export const Material = z.object({
   program_key: text,
   eligibility: z.object({
@@ -55,6 +73,7 @@ export const Material = z.object({
     unit: z.enum(['canonical_family', 'canonical_person']),
     shared_family_centre_history_required: z.literal(true),
     repeat: z.enum(['once_per_cycle', 'within_published_quantity_cap']),
+    allowance: Allowance.optional(),
   }),
   reservation: z.object({
     validity: z.discriminatedUnion('kind', [
@@ -293,3 +312,14 @@ export type HeadData = {
 };
 export type OperationData = { intake_id: string; mapping: z.infer<typeof Mapping> };
 export type FormType = z.infer<typeof Form>;
+
+/** Relief plan 4.2: who "Stop giving relief now" would affect, counted before it is saved. */
+export const RevokeImpact = z.object({
+  contract: z.literal(RULES),
+  program_key: text,
+  approved: zero,
+  released: zero,
+  under_review: zero,
+  waiting: zero,
+  server_time: text,
+});

@@ -15,7 +15,8 @@ export const Generate = Query.extend({ client_uuid: id, expected_intake_version:
 export const Resolve = Query.extend({
   reference: z.string().min(1).max(100),
   expected_program_key: text.min(1).max(200),
-  expected_cycle_id: id,
+  /** Optional since relief plan 4.2: a pack approved in an earlier operation is handed out under its program. */
+  expected_cycle_id: id.nullable().optional(),
 }).strict();
 export const Own = z.object({
   contract: z.literal(CONTRACT),

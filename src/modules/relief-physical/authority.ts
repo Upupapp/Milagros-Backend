@@ -15,6 +15,7 @@ import { StockReceipt } from '../relief/stock-schemas.ts';
 import { atoms, decimal } from '../relief/quantity.ts';
 import { ManualDecision, Claim } from '../relief-coverage/schemas.ts';
 import { Material } from '../relief-rules/schemas.ts';
+import { closedButHeld, publicationHolds } from '../relief-rules/holds.ts';
 import { bounded } from '../relief-coverage/authority.ts';
 import * as S from './schemas.ts';
 
@@ -193,9 +194,8 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     svc.status === 'Published' &&
     !!def &&
     currentOffice?.id === officeId &&
-    active?.id === decision.publication.id &&
-    active.material_hash === decision.publication.material_hash &&
-    active.revision === decision.publication.revision &&
+    // Relief plan 4.2: a later publication of the same item and unit (a new operation or allowance) keeps the approval.
+    publicationHolds(active, decision.publication, policy) &&
     policy.eligibility.service_version === svc.published_version &&
     policy.eligibility.window_version === (window?.version ?? 0) &&
     op.mapping.eligibility.source_hash === bodyHash({ definition: def, window }) &&
@@ -204,13 +204,10 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     !aliases.ambiguous &&
     item.version === decision.line.unit.item_version &&
     item.active &&
-    cycle.active &&
-    cycle.version === op.mapping.cycle.version &&
-    [item, cycle].every(
-      (r) => Date.parse(r.provenance.checked_at) <= Date.parse(at) && Date.parse(r.provenance.expires_at) > Date.parse(at),
-    ) &&
-    Date.parse(at) >= Date.parse(cycle.opens_at) &&
-    Date.parse(at) <= Date.parse(cycle.closes_at);
+    Date.parse(item.provenance.checked_at) <= Date.parse(at) &&
+    Date.parse(item.provenance.expires_at) > Date.parse(at) &&
+    // The operation (cycle) may be renamed or closed: approved packs can be handed out until their hold ends.
+    closedButHeld(cycle, at, policy, state.reservation);
   const reasons = sourceCurrent
     ? []
     : [

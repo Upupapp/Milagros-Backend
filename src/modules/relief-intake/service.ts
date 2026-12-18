@@ -19,6 +19,9 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import * as S from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
+import { manilaDate } from '../../lib/time.ts';
+import { allowanceFor } from '../relief-coverage/allowance.ts';
+import { recipientAliases } from '../residents/identity-aliases.ts';
 import { displayName } from '../../lib/format-name.ts';
 
 type Intake = S.IntakeData & Row;
@@ -47,6 +50,25 @@ declare module 'fastify' {
   interface FastifyRequest {
     intakeBodyHash?: string;
   }
+}
+/** Requests that are still open: the family can't send another one until it is collected, declined or cancelled. */
+export const OPEN_STAGES: z.infer<typeof S.OwnIntake>['stage'][] = [
+  'requested',
+  'under_review',
+  'waiting',
+  'make_up_pending',
+  'appeal_under_review',
+  'approved',
+  'reserved',
+  'released',
+  'delivery_recorded',
+];
+/**
+ * Relief plan 4.5 (D1, 18 Dec 2026): a waiting request goes back to review by itself on its next pack date. It is read
+ * that way (no write on a read): from that Manila day it shows, lists and is decided as Under review.
+ */
+export function effectiveStage(row: { stage: z.infer<typeof S.OwnIntake>['stage']; eligible_from?: string | null }, at: Date) {
+  return row.stage === 'waiting' && row.eligible_from && manilaDate(at) >= row.eligible_from ? 'under_review' : row.stage;
 }
 export async function currentUser(req: FastifyRequest, tx: RepositoryFactory) {
   const issued = requireUser(req),
@@ -169,7 +191,8 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, row: Intake, own
     version: row.version,
     need: row.need,
     program,
-    stage: row.stage,
+    // A make-up pack waiting for its second approval reads as Under review to the resident.
+    stage: own && row.stage === 'make_up_pending' ? 'under_review' : effectiveStage(row, req.server.deps.clock.now()),
     capabilities: { edit: own && row.stage === 'draft', submit: own && row.stage === 'draft' },
     item,
     requested_quantity: null,
@@ -178,6 +201,7 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, row: Intake, own
     received_quantity: null,
     variance: null,
     decision: manual ? { kind: manual.kind, recorded_at: manual.recorded_at, citizen_reason: manual.citizen_reason } : null,
+    eligible_from: effectiveStage(row, req.server.deps.clock.now()) === 'waiting' ? (row.eligible_from ?? null) : null,
     dependency: {
       status: physical ? 'needs_verification' : 'available',
       reasons: physical ? ['Verified physical tracking is pending'] : [],
@@ -354,6 +378,18 @@ export async function writeOwn(
       body = kind === 'edit' ? S.Edit.parse(b) : S.Submit.parse(b);
     assertVersion('relief_intake', current, body.expected_version);
     if (current.stage !== 'draft') throw new AppError(409, 'INTAKE_NOT_DRAFT', 'Only own drafts can be edited or submitted');
+    if (kind === 'submit') {
+      // Relief plan 4.5 (D1): one open request per family (per program when the resident chose one).
+      const open = await tx.repo(C.reliefIntakes).find({ in: { stage: OPEN_STAGES }, where: { family_id: current.family_id }, limit: 501 });
+      limit(open.length);
+      const other = open.find(
+        (r) => r.id !== current.id && (!r.program_key || !current.program_key || r.program_key === current.program_key),
+      );
+      if (other)
+        throw new AppError(409, 'RELIEF_REQUEST_ALREADY_OPEN', 'This family already has a relief request open', {
+          existing_intake_id: other.id,
+        });
+    }
     row = await tx
       .repo(C.reliefIntakes)
       .update(
@@ -464,12 +500,27 @@ export async function staffDetail(req: FastifyRequest, tx: RepositoryFactory, id
 type IntakeStage = z.infer<typeof S.OwnIntake>['stage'];
 const QUEUE_STAGES: Record<NonNullable<z.infer<typeof S.QueueQuery>['stage']>, IntakeStage[]> = {
   requested: ['requested'],
-  under_review: ['under_review'],
-  open: ['requested', 'under_review'],
+  under_review: ['under_review', 'waiting'],
+  // Relief plan 4.5: To review includes waiting requests whose next pack date has come (filtered below).
+  open: ['requested', 'under_review', 'waiting', 'make_up_pending', 'appeal_under_review'],
+  waiting: ['waiting'],
   approved: ['approved', 'reserved'],
   given_out: ['released', 'delivery_recorded', 'received'],
   closed: ['declined', 'cancelled'],
-  all: ['requested', 'under_review', 'approved', 'reserved', 'released', 'delivery_recorded', 'received', 'declined', 'cancelled'],
+  all: [
+    'requested',
+    'under_review',
+    'waiting',
+    'make_up_pending',
+    'appeal_under_review',
+    'approved',
+    'reserved',
+    'released',
+    'delivery_recorded',
+    'received',
+    'declined',
+    'cancelled',
+  ],
 };
 export async function queue(
   req: FastifyRequest,
@@ -501,6 +552,12 @@ export async function queue(
       throw e;
     }
     if (q.q && ![d.family.family_name, row.id, row.need].some((x) => x.toLowerCase().includes(q.q!.trim().toLowerCase()))) continue;
+    // A waiting request belongs to To review (and Under review) only once its date has come, and to Waiting until then.
+    if (row.stage === 'waiting') {
+      const due = effectiveStage(row, req.server.deps.clock.now()) !== 'waiting',
+        f = q.stage ?? 'open';
+      if (f === 'waiting' ? due : ['open', 'under_review'].includes(f) && !due) continue;
+    }
     result.push({ id: row.id, value: d });
   }
   const { cursor, ...filters } = q;
@@ -687,4 +744,64 @@ export async function recoverAssignment(req: FastifyRequest, tx: RepositoryFacto
   assertAssignable(ctx, d.target);
   assertCan(ctx.person, 'access', 'Permissions', original.kind === 'assign' ? 'Grant' : 'Revoke');
   return { original, current: d.value };
+}
+
+/**
+ * Relief plan 4.3 and 6.1 (owner's decisions, 18 Dec 2026): what the resident's family can get from each program that
+ * gives relief now, before it asks ("You can get your next pack from 17 Dec"), and its open request if it has one.
+ * Read only; the same allowance check staff see when they decide.
+ */
+export async function ownEligibility(req: FastifyRequest, tx: RepositoryFactory, q: z.infer<typeof S.EligibilityQuery>) {
+  const who = await owner(req, tx),
+    at = req.server.deps.clock.now(),
+    family = who.identity,
+    aliases = await recipientAliases(
+      tx,
+      family.member_ids.map((id) => family.member_keys[id]!),
+    );
+  const open = (await tx.repo(C.reliefIntakes).find({ in: { stage: OPEN_STAGES }, where: { family_id: family.family_id }, limit: 501 }))
+    .filter((r) => !q.program_key || !r.program_key || r.program_key === q.program_key)
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
+  const out = [];
+  for (const p of await programs(tx)) {
+    if (q.program_key && p.key !== q.program_key) continue;
+    const active = (await tx.repo(C.reliefRuleHeads).findOne({ program_key: p.key }))?.active;
+    if (!active) continue;
+    const policy = active.material,
+      cycle = await tx.repo(C.reliefCycles).findOne({ id: policy.cycle_id }),
+      item = await tx.repo(C.reliefItems).findOne({ id: policy.items[0].item_id });
+    if (!cycle || !item) continue;
+    const a = await allowanceFor(tx, {
+      policy,
+      programKey: p.key,
+      cycle,
+      memberKeys: aliases.keys,
+      familyId: family.family_id,
+      memberCount: family.member_ids.length,
+      itemLabel: item.name,
+      at,
+    });
+    out.push({
+      program: { key: p.key, label: p.label },
+      operation: { id: cycle.id, label: cycle.name },
+      can_get_now: a.can_get_now,
+      next_pack_date: a.next_pack_date,
+      last_pack_date: a.last_pack?.date ?? null,
+      allowance_text: a.allowance_text,
+      reason_code: a.reason_code,
+    });
+  }
+  return S.OwnEligibility.parse({
+    contract: S.ELIGIBILITY,
+    family_label: `${family.display.family_name}`,
+    open_request: open
+      ? {
+          id: open.id,
+          stage: effectiveStage(open, at) === 'make_up_pending' ? 'under_review' : effectiveStage(open, at),
+          eligible_from: open.eligible_from ?? null,
+        }
+      : null,
+    programs: out,
+    server_time: now(req),
+  });
 }

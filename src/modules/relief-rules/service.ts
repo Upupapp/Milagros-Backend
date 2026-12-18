@@ -600,3 +600,35 @@ export async function recover(req: FastifyRequest, tx: RepositoryFactory, uuid: 
   await program(req, tx, op.mapping.program.key, true);
   return { original, current: await operationContext(req, tx, cmd.resource_id) };
 }
+
+/**
+ * Relief plan 4.2 (18 Dec 2026): before "Stop giving relief now" (the revoke), staff see how many of the program's
+ * requests it affects: approved or reserved and not collected, released and not yet received, under review, and waiting.
+ */
+export async function revokeImpact(req: FastifyRequest, tx: RepositoryFactory, key: string) {
+  await program(req, tx, key);
+  // Approvals are the program's claims (indexed by program); requests in review are found by stage, then by the
+  // program staff chose for them (the request itself keeps the resident's choice, usually none).
+  const claims = await tx.repo(C.reliefCoverageClaims).find({ where: { program_key: key }, limit: 501 });
+  assertWithin(claims.length, 500, 'relief claims', { message: 'Too many relief approvals to count here' });
+  const claimed = (...states: string[]) => claims.filter((c) => states.includes(c.claim.state)).length;
+  const reviewing = await tx.repo(C.reliefIntakes).find({ in: { stage: ['under_review', 'waiting'] }, limit: 501 });
+  assertWithin(reviewing.length, 500, 'relief requests', { message: 'Too many relief requests in review to count here' });
+  let under_review = 0,
+    waiting = 0;
+  for (const row of reviewing) {
+    const op = await tx.repo(C.reliefOperations).findOne({ intake_id: row.id });
+    if ((op?.mapping.program.key ?? row.program_key) !== key) continue;
+    if (row.stage === 'waiting') waiting++;
+    else under_review++;
+  }
+  return S.RevokeImpact.parse({
+    contract: S.RULES,
+    program_key: key,
+    approved: claimed('approved', 'reserved'),
+    released: claimed('released'),
+    under_review,
+    waiting,
+    server_time: now(req),
+  });
+}

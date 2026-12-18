@@ -2,6 +2,38 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: relief allowances, the waiting list and approvals that are not stranded (relief plan, owner's decisions D1–D10, 18 Dec 2026)
+
+OpenAPI refrozen. Additive: new optional fields, new stages, two new staff routes and one resident route; nothing
+removed or renamed, no request field made required (`expected_cycle_id` became optional).
+
+- **Approvals are not stranded (plan 4.2).** Publishing a program's rule again (a new relief operation, or a new
+  allowance) no longer blocks the hand-out of earlier approvals, their QR codes or requests under review, while the rule
+  gives the same item in the same unit and its operation is open (or, once closed, while the pack is held). Revoking
+  the rule ("Stop giving relief now") still blocks them. `POST /staff/relief-distribution-references/resolve` takes
+  `expected_cycle_id` optionally. New `GET /staff/relief-programs/{program_key}/rules/revoke-impact` counts the
+  approved (and reserved), released, under-review and waiting requests before a revoke.
+- **Allowance (plan 4.3, D1–D5).** The rule form takes `allowance_period` (`rolling_days`, `calendar_week`,
+  `calendar_month`, `once_per_operation`), `allowance_days_raw`, `allowance_evacuation_days_raw`,
+  `allowance_count_from` (`received`, default, or `approved`), `allowance_cap_raw`, `large_family_min_raw` and
+  `large_family_extra_raw`; published material carries `coverage.allowance`. A rule with an allowance is checked against
+  the family's own clock across every operation of the program: `RELIEF_NOT_YET_ELIGIBLE`, `RELIEF_PENDING_PACK`,
+  `RELIEF_OPERATION_CAP_REACHED` (and `COVERAGE_ALREADY_ALLOCATED` for once per operation) as evaluation reasons. The
+  decision read (`GET /staff/relief-operations/{intake_id}/decision`) adds `allowance` (next pack date, last pack, the
+  allowance in words). Rules without an allowance keep their repeat rule.
+- **Waiting list (plan 4.5).** New `POST /staff/relief-operations/{intake_id}/waiting-list` (Approve relief) puts a
+  request the allowance says "not yet" to on stage `waiting` with `eligible_from` (the next pack date, a Manila day);
+  from that day it reads, lists and is decided as `under_review` by itself. The staff queue takes `stage=waiting`;
+  To review includes waiting requests whose day has come. The resident is told (notice `relief.waiting`, ruling
+  `relief_waiting_notice`).
+- **One open request per family (plan 4.5).** `POST /citizen/relief-intakes/{id}/submit` answers 409
+  `RELIEF_REQUEST_ALREADY_OPEN` with `existing_intake_id` when the family already has an open request.
+- **What the family can get (plan 6.1).** New `GET /citizen/relief-eligibility` (contract `S07-RELIEF-ELIGIBILITY-1`):
+  per relief program, whether the family can get a pack now, the next pack date, the last pack date and the allowance
+  in words, and the family's open request.
+- New request stages `waiting`, `make_up_pending` and `appeal_under_review` (the last two for the make-up pack and
+  appeal steps that follow; a resident reads a make-up pack waiting for approval as `under_review`).
+
 ## Unreleased: a role keeps which emergency contacts it gives (owner, 18 Dec 2026)
 
 OpenAPI refrozen. One optional field added; nothing removed or renamed, no request field made required.

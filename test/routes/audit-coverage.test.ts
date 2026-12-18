@@ -56,7 +56,7 @@ import { reliefFixture } from '../relief-fixtures.ts';
 import { ruleFixture, key as ruleKey } from '../relief-rules-fixtures.ts';
 import { coverageAuditCases } from '../coverage-audit-cases.ts';
 import { normalSourceAuditCases } from '../normal-source-audit-cases.ts';
-import { physicalAuditCases, qrResolveAuditCase } from '../physical-audit-cases.ts';
+import { physicalAuditCases, qrResolveAuditCase, waitingListAuditCase } from '../physical-audit-cases.ts';
 async function rulesAudit(app: FastifyInstance) {
   const n = ++reliefSubjectNumber,
     who = await verifiedCitizen(app, {
@@ -725,6 +725,7 @@ const freshMember = async (c: Ctx) => {
 const CASES: Record<string, Case> = {
   ...physicalAuditCases,
   'POST /staff/relief-distribution-references/resolve': qrResolveAuditCase,
+  'POST /staff/relief-operations/{intake_id}/waiting-list': waitingListAuditCase,
   ...coverageAuditCases,
   ...normalSourceAuditCases,
   'POST /staff/command-incidents/{id}/admission': async ({ app, sa }) => {

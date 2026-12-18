@@ -1,0 +1,198 @@
+import type { z } from 'zod';
+import { C } from '../../data/collections.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
+import { DAY_MS, manilaDate } from '../../lib/time.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
+import type { Allowance, Material } from '../relief-rules/schemas.ts';
+
+type Policy = z.infer<typeof Material>;
+export type AllowanceRule = z.infer<typeof Allowance>;
+export type AllowanceReason =
+  | 'OK'
+  | 'RELIEF_NOT_YET_ELIGIBLE'
+  | 'RELIEF_PENDING_PACK'
+  | 'RELIEF_OPERATION_CAP_REACHED'
+  | 'RELIEF_OPERATION_CLOSED'
+  | 'COVERAGE_ALREADY_ALLOCATED';
+export interface AllowanceResult {
+  can_get_now: boolean;
+  /** The first Manila day the family (or person) can get its next pack; null when it can now, or never in this operation. */
+  next_pack_date: string | null;
+  last_pack: { date: string; quantity: string; unit_code: string; intake_id: string } | null;
+  pending: { intake_id: string; stage: string } | null;
+  used_in_operation: number;
+  cap: number | null;
+  reason_code: AllowanceReason;
+  /** "1 family food pack every 7 days": the same words staff and residents read. */
+  allowance_text: string;
+  period: AllowanceRule['period'];
+  period_days: number | null;
+  in_evacuation_centre: boolean;
+  /** The extra amount a large family gets on top of the rule's amount (D5), or null. */
+  extra_amount: string | null;
+  make_up_this_period: number;
+}
+
+/**
+ * The allowance a rule gives (relief plan 4.3). Rules published before allowances read as "once per operation", which
+ * is what "once per round" meant (the operation is the rule's cycle).
+ */
+export function effectiveAllowance(policy: Policy): AllowanceRule {
+  return (
+    policy.coverage.allowance ?? {
+      period: 'once_per_operation',
+      days: null,
+      evacuation_centre_days: null,
+      count_from: 'received',
+      operation_cap: policy.coverage.repeat === 'once_per_cycle' ? 1 : null,
+      large_family: null,
+    }
+  );
+}
+
+const addDays = (day: string, n: number) => new Date(Date.parse(day + 'T00:00:00Z') + n * DAY_MS).toISOString().slice(0, 10);
+/** Monday of the week after `day` (weeks run Monday to Sunday). */
+const nextMonday = (day: string) => {
+  const dow = new Date(day + 'T00:00:00Z').getUTCDay(); // 0 Sunday … 6 Saturday
+  return addDays(day, dow === 0 ? 1 : 8 - dow);
+};
+const nextMonthStart = (day: string) => {
+  const [y, m] = day.split('-').map(Number) as [number, number];
+  return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`;
+};
+
+/** The first Manila day after a pack on `last` from which the next pack can be given. */
+export function nextPackDay(rule: AllowanceRule, last: string, days: number | null): string | null {
+  switch (rule.period) {
+    case 'rolling_days':
+      return addDays(last, days ?? rule.days ?? 1);
+    case 'calendar_week':
+      return nextMonday(last);
+    case 'calendar_month':
+      return nextMonthStart(last);
+    case 'once_per_operation':
+      return null;
+  }
+}
+
+/** "1 family food pack every 7 days" (or "per family once in this operation"). */
+export function allowanceText(rule: AllowanceRule, policy: Policy, itemLabel: string) {
+  const line = policy.items[0],
+    amount = Number(line.quantity_rule.amount),
+    unit = line.unit.unit_code,
+    who = policy.coverage.unit === 'canonical_person' ? 'person' : 'family',
+    what = `${line.quantity_rule.kind === 'maximum' ? 'up to ' : ''}${Number.isFinite(amount) ? amount : line.quantity_rule.amount} ${unit} of ${itemLabel}`;
+  const often =
+    rule.period === 'rolling_days'
+      ? `every ${rule.days} ${rule.days === 1 ? 'day' : 'days'}`
+      : rule.period === 'calendar_week'
+        ? 'once a week (Monday to Sunday)'
+        : rule.period === 'calendar_month'
+          ? 'once a month'
+          : 'once in this operation';
+  return `Each ${who} gets ${what} ${often}`;
+}
+
+/** True when a member of the family is staying in an evacuation centre now (D3: a shorter period may apply). */
+async function inEvacuationCentre(tx: RepositoryFactory, familyId: string) {
+  const row = await tx.repo(C.evacuationFamilies).findOne({ family_id: familyId });
+  return !!row?.state.stays.some((s) => s.state === 'present' && s.placement !== null);
+}
+
+/**
+ * What a family (or person) can get now under a program's allowance, from its own history (relief plan 4.3).
+ *
+ * - The clock follows the people (member keys and their aliases), across every operation of the program, so a new
+ *   operation never resets a family's clock (R1). The operation cap counts only this operation.
+ * - An approved pack not yet collected is pending and blocks a second one (D2).
+ * - The period counts from the day the pack was received (D2; the request's Collected entry), or approved.
+ * - Make-up packs (D6) sit outside the allowance: they never move the clock.
+ */
+export async function allowanceFor(
+  tx: RepositoryFactory,
+  o: {
+    policy: Policy;
+    programKey: string;
+    cycle: { id: string; active: boolean; opens_at: string; closes_at: string };
+    memberKeys: string[];
+    familyId: string;
+    memberCount: number;
+    itemLabel: string;
+    excludeIntakeId?: string | null;
+    at: Date;
+  },
+): Promise<AllowanceResult> {
+  const rule = effectiveAllowance(o.policy),
+    today = manilaDate(o.at),
+    links = o.memberKeys.length
+      ? await tx
+          .repo(C.reliefCoverageClaimMembers)
+          .find({ where: { program_key: o.programKey }, in: { member_key: o.memberKeys }, limit: 501 })
+      : [];
+  assertWithin(links.length, 500, 'relief claims', { message: 'Too much relief history to check here' });
+  const ids = [...new Set(links.map((l) => l.claim_id))].sort();
+  let pending: AllowanceResult['pending'] = null,
+    last: AllowanceResult['last_pack'] = null,
+    lastDay: string | null = null,
+    used = 0,
+    makeUp: string[] = [];
+  for (const id of ids) {
+    const row = await tx.repo(C.reliefCoverageClaims).findOne({ id });
+    if (!row || row.claim.state === 'cancelled' || row.intake_id === o.excludeIntakeId) continue;
+    const claim = row.claim as typeof row.claim & { make_up?: { reason_code: string } | null };
+    if (['approved', 'reserved', 'released'].includes(claim.state)) {
+      const intake = await tx.repo(C.reliefIntakes).findOne({ id: row.intake_id });
+      if (!pending) pending = { intake_id: row.intake_id, stage: intake?.stage ?? claim.state };
+    }
+    let day = manilaDate(new Date(claim.recorded_at));
+    if (rule.count_from === 'received') {
+      if (claim.state !== 'received') {
+        if (claim.make_up) makeUp.push(day);
+        else if (claim.cycle_id === o.cycle.id) used++;
+        continue;
+      }
+      const history = await tx.repo(C.reliefIntakeHistory).find({ where: { intake_id: row.intake_id }, limit: 501 }),
+        received = history.filter((h) => h.stage === 'received').sort((a, b) => a.recorded_at.localeCompare(b.recorded_at))[0];
+      if (received) day = manilaDate(new Date(received.recorded_at));
+    }
+    if (claim.make_up) {
+      makeUp.push(day);
+      continue;
+    }
+    if (claim.cycle_id === o.cycle.id) used++;
+    if (!lastDay || day > lastDay) {
+      lastDay = day;
+      last = { date: day, quantity: claim.quantity, unit_code: claim.unit.unit_code, intake_id: row.intake_id };
+    }
+  }
+  const evacuation = rule.period === 'rolling_days' && rule.evacuation_centre_days ? await inEvacuationCentre(tx, o.familyId) : false,
+    days = rule.period === 'rolling_days' ? (evacuation ? rule.evacuation_centre_days : rule.days) : null,
+    next = lastDay ? nextPackDay(rule, lastDay, days) : null,
+    cap = rule.period === 'once_per_operation' ? 1 : rule.operation_cap,
+    open = o.cycle.active && o.at.getTime() >= Date.parse(o.cycle.opens_at) && o.at.getTime() <= Date.parse(o.cycle.closes_at),
+    // The make-up packs given in the current period: since the start of the period the last pack opened.
+    periodStart = lastDay ?? '0000-01-01';
+  makeUp = makeUp.filter((d) => d >= periodStart);
+  let reason: AllowanceReason = 'OK';
+  if (!open) reason = 'RELIEF_OPERATION_CLOSED';
+  else if (pending) reason = 'RELIEF_PENDING_PACK';
+  else if (rule.period === 'once_per_operation' && used > 0) reason = 'COVERAGE_ALREADY_ALLOCATED';
+  else if (cap !== null && used >= cap) reason = 'RELIEF_OPERATION_CAP_REACHED';
+  else if (next && today < next) reason = 'RELIEF_NOT_YET_ELIGIBLE';
+  const large = rule.large_family && o.memberCount >= rule.large_family.min_members ? rule.large_family.extra_amount : null;
+  return {
+    can_get_now: reason === 'OK',
+    next_pack_date: reason === 'RELIEF_NOT_YET_ELIGIBLE' ? next : null,
+    last_pack: last,
+    pending,
+    used_in_operation: used,
+    cap,
+    reason_code: reason,
+    allowance_text: allowanceText(rule, o.policy, o.itemLabel),
+    period: rule.period,
+    period_days: days,
+    in_evacuation_centre: evacuation,
+    extra_amount: large,
+    make_up_this_period: makeUp.length,
+  };
+}
