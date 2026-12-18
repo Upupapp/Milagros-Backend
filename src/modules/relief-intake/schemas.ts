@@ -144,7 +144,7 @@ export const OwnContext = z.object({
   contract: z.literal(INTAKE),
   actor: Actor.pick({ user_id: true }),
   availability: z.enum(['available', 'family_unavailable']),
-  family: z.object({ id: uuid, label: text }).nullable(),
+  family: z.object({ id: uuid, label: text, members: z.number().int().nonnegative().optional() }).nullable(),
   can_create: z.boolean(),
   reasons: Capability.shape.reasons,
   server_time: text,

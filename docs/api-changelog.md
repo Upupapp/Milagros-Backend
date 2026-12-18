@@ -23,6 +23,8 @@ OpenAPI refrozen. Additive: four new routes, new optional fields; nothing remove
   `make_up_pending`. New `POST /staff/relief-operations/{intake_id}/make-up-approval` (new action Approve make-up packs;
   403 `RELIEF_MAKEUP_SELF_APPROVAL` for the person who asked) approves it, or refuses it with a reason (the request is
   declined). Ruling `relief_make_up_approver` gives existing MDRRMO head holders the action.
+- **Family size (plan 6.2).** `GET /citizen/relief-intake-context` adds `family.members`, the number of people on the
+  family record, which the app shows above the request form.
 - **Requests waiting (plan 4.10).** The Sakuna summary's `relief.pending_review` counts the families' own requests to
   review in the barangays the person may see, no longer the old staff-draft queue.
 

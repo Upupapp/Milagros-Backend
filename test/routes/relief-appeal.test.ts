@@ -45,6 +45,9 @@ it('a decline can be appealed once; staff approve it on appeal', async () => {
     app = await buildDemoApp({}, { clock });
   try {
     const f = await physicalFixture(app, { stock: '20.000' });
+    // Relief plan 6.2: the app shows the family size above the form.
+    const ctx = await f.okay('GET', '/citizen/relief-intake-context?contract=S07-INTAKE-1', f.citizen);
+    assert.ok(Number.isInteger(ctx.family.members) && ctx.family.members > 0);
     const id = await declined(f);
     let own = await f.okay('GET', '/citizen/relief-intakes/' + id + OWN, f.citizen);
     assert.equal(own.stage, 'declined');

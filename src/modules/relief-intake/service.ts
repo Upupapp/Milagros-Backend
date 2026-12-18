@@ -279,7 +279,8 @@ export async function ownContext(req: FastifyRequest, tx: RepositoryFactory): Pr
       contract: S.INTAKE,
       actor: { user_id: who.user.id },
       availability: 'available',
-      family: { id: f.id, label: `${displayName(head)} family` },
+      // Relief plan 6.2: the family size the app shows above the form ("Your family: 6 members").
+      family: { id: f.id, label: `${displayName(head)} family`, members: o.identity.member_ids.length },
       can_create: true,
       reasons: [],
       server_time: now(req),
