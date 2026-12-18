@@ -67,6 +67,12 @@ export const OPEN_STAGES: z.infer<typeof S.OwnIntake>['stage'][] = [
  * Relief plan 4.5 (D1, 18 Dec 2026): a waiting request goes back to review by itself on its next pack date. It is read
  * that way (no write on a read): from that Manila day it shows, lists and is decided as Under review.
  */
+/** Relief plan 4.8 (D7): the last day to appeal a decline (Manila date, inclusive), 30 days after it, as other appeals. */
+export function reliefAppealLastDay(declinedAt: string) {
+  const day = new Date(Date.parse(declinedAt) + 8 * 3600_000);
+  day.setUTCDate(day.getUTCDate() + 30);
+  return day.toISOString().slice(0, 10);
+}
 export function effectiveStage(row: { stage: z.infer<typeof S.OwnIntake>['stage']; eligible_from?: string | null }, at: Date) {
   return row.stage === 'waiting' && row.eligible_from && manilaDate(at) >= row.eligible_from ? 'under_review' : row.stage;
 }
@@ -202,6 +208,7 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, row: Intake, own
     variance: null,
     decision: manual ? { kind: manual.kind, recorded_at: manual.recorded_at, citizen_reason: manual.citizen_reason } : null,
     eligible_from: effectiveStage(row, req.server.deps.clock.now()) === 'waiting' ? (row.eligible_from ?? null) : null,
+    appeal: appealView(req, row, manual),
     dependency: {
       status: physical ? 'needs_verification' : 'available',
       reasons: physical ? ['Verified physical tracking is pending'] : [],
@@ -211,6 +218,56 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, row: Intake, own
     ...(safePhysical?.v1 ?? {}),
     server_time: now(req),
   });
+}
+function appealView(req: FastifyRequest, row: Intake, manual: { kind: string; recorded_at: string } | null) {
+  if (row.appeal)
+    return {
+      allowed: false,
+      last_day: reliefAppealLastDay(row.appeal.declined_at),
+      sent_at: row.appeal.sent_at,
+      reason: row.appeal.reason,
+    };
+  if (row.stage !== 'declined' || manual?.kind !== 'decline') return null;
+  const last = reliefAppealLastDay(manual.recorded_at);
+  return { allowed: manilaDate(req.server.deps.clock.now()) <= last, last_day: last, sent_at: null, reason: null };
+}
+/**
+ * Relief plan 4.8 (owner's decision D7, 18 Dec 2026): the resident appeals a decline once, within 30 days, with a
+ * reason. The request goes back to staff as Appeal under review; the app shows Under Review, as other appeals do.
+ */
+export async function appealOwn(req: FastifyRequest, tx: RepositoryFactory, id: string, b: z.infer<typeof S.Appeal>) {
+  const who = await owned(req, tx, id),
+    cmd = await replay(req, tx, who.user.id, null, b, S.INTAKE, 'appeal', id);
+  if (cmd.old) return { original: S.IntakeOriginal.parse(cmd.old.result), current: await ownDetail(req, tx, cmd.old.resource_id) };
+  const current = who.row;
+  assertVersion('relief_intake', current, b.expected_version);
+  if (current.appeal) throw new AppError(409, 'RELIEF_APPEAL_ALREADY_USED', 'This decision was already appealed once');
+  const manual = (await tx.repo(C.reliefDecisions).findOne({ intake_id: id }))?.decision ?? null;
+  if (current.stage !== 'declined' || manual?.kind !== 'decline')
+    throw new AppError(409, 'DECISION_STAGE_REQUIRED', 'Only a declined request can be appealed');
+  const last = reliefAppealLastDay(manual.recorded_at);
+  if (manilaDate(req.server.deps.clock.now()) > last)
+    throw new AppError(409, 'RELIEF_APPEAL_WINDOW_CLOSED', 'The 30 days to appeal have ended', { last_day: last });
+  const row = await tx
+    .repo(C.reliefIntakes)
+    .update(
+      id,
+      { stage: 'appeal_under_review', appeal: { reason: b.reason, sent_at: now(req), declined_at: manual.recorded_at } },
+      current.version,
+    );
+  await history(req, tx, row, who.user.id, null);
+  const original = S.IntakeOriginal.parse({
+    namespace: S.INTAKE,
+    client_uuid: b.client_uuid,
+    attempt_id: b.attempt_id,
+    actor_user_id: who.user.id,
+    kind: 'appeal',
+    intake_id: row.id,
+    intake_version: row.version,
+    recorded_at: now(req),
+  });
+  await remember(tx, who.user.id, null, b.client_uuid, S.INTAKE, 'appeal', row.id, cmd.digest, original);
+  return { original, current: await view(req, tx, row) };
 }
 export async function ownContext(req: FastifyRequest, tx: RepositoryFactory): Promise<z.infer<typeof S.OwnContext>> {
   const who = await citizen(req, tx);

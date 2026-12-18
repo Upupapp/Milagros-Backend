@@ -1,0 +1,150 @@
+// Relief plan 4.8 (owner's decision D7, 18 Dec 2026): a declined relief request may be appealed once, within 30 days
+// (Manila, inclusive), and staff decide it again: "Approve on appeal" or "Keep the decline". Sample data only.
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+import { buildDemoApp, bearer, signIn, PERLITA } from '../helpers.ts';
+import { physicalFixture } from '../relief-physical-fixtures.ts';
+import { key } from '../relief-rules-fixtures.ts';
+import { C } from '../../src/data/collections.ts';
+import { ManualClock } from '../../src/ports/clock.ts';
+import { INTAKE } from '../../src/modules/relief-intake/schemas.ts';
+import { reliefAppealLastDay } from '../../src/modules/relief-intake/service.ts';
+
+const OWN = '?contract=S07-OWN-RELIEF-1';
+type Fixture = Awaited<ReturnType<typeof physicalFixture>>;
+
+async function fresh(f: Fixture) {
+  Object.assign(f.citizen, bearer(await signIn(f.app, PERLITA, 'demo')));
+  Object.assign(f.reviewer, bearer(await signIn(f.app, 'viewer@milagros-admin.test')));
+}
+/** A request, reviewed and declined by staff with a reason for the family. */
+async function declined(f: Fixture) {
+  const id = await f.intake(),
+    d = await f.reviewed(id);
+  await f.okay('POST', '/staff/relief-operations/' + id + '/decision', f.reviewer, {
+    ...f.decisionBody(d),
+    decision: 'decline',
+    evaluation_binding: null,
+    lines: [],
+    citizen_reason: 'SYNTHETIC: the family was not found on the list',
+  });
+  return id;
+}
+const appeal = (f: Fixture, id: string, version: number, reason = 'SYNTHETIC: we are on the barangay list, please check again') =>
+  f.call('POST', '/citizen/relief-intakes/' + id + '/appeal', f.citizen, { ...key(INTAKE), expected_version: version, reason });
+
+it('the last day to appeal is 30 days after the decline, in Manila', () => {
+  assert.equal(reliefAppealLastDay('2026-12-01T02:00:00.000Z'), '2026-12-31');
+  // 11 PM on 1 Dec in Manila is still 1 Dec there.
+  assert.equal(reliefAppealLastDay('2026-12-01T15:00:00.000Z'), '2026-12-31');
+  assert.equal(reliefAppealLastDay('2026-12-01T16:30:00.000Z'), '2027-01-01');
+});
+
+it('a decline can be appealed once; staff approve it on appeal', async () => {
+  const clock = new ManualClock('2026-12-01T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { stock: '20.000' });
+    const id = await declined(f);
+    let own = await f.okay('GET', '/citizen/relief-intakes/' + id + OWN, f.citizen);
+    assert.equal(own.stage, 'declined');
+    assert.deepEqual(own.appeal, { allowed: true, last_day: '2026-12-31', sent_at: null, reason: null });
+
+    // The sample cycle and item are checked for one day, so staff decide the same day (day 30 is in the next test).
+    const short = await appeal(f, id, own.version, 'too short');
+    assert.equal(short.statusCode, 400, short.body);
+    const sent = await appeal(f, id, own.version);
+    assert.equal(sent.statusCode, 200, sent.body);
+    own = sent.json().current;
+    assert.equal(own.stage, 'appeal_under_review');
+    assert.equal(own.appeal.allowed, false);
+    assert.match(own.appeal.reason, /barangay list/);
+
+    // Staff see it in To review, with the appeal and the decline it answers.
+    const queue = await f.okay('GET', '/staff/relief-intakes?contract=S07-ASSESSMENT-1', f.reviewer);
+    assert(queue.items.some((i: { intake: { id: string } }) => i.intake.id === id));
+    const d = await f.okay('GET', '/staff/relief-operations/' + id + '/decision?contract=S07-RELIEF-DECISION-1', f.reviewer);
+    assert.equal(d.intake.stage, 'appeal_under_review');
+    assert.equal(d.manual_decision.kind, 'decline');
+    assert.match(d.appeal.reason, /barangay list/);
+    assert.equal(d.capabilities.approve.allowed, true);
+
+    // A second appeal is refused, even after staff decide.
+    const again = await appeal(f, id, own.version);
+    assert.equal(again.statusCode, 409);
+    assert.equal(again.json().error.code, 'RELIEF_APPEAL_ALREADY_USED');
+
+    const approved = await f.okay('POST', '/staff/relief-operations/' + id + '/decision', f.reviewer, f.decisionBody(d));
+    assert.equal(approved.current.intake.stage, 'approved');
+    assert.equal(approved.current.manual_decision.kind, 'approve');
+    const decisions = await app.deps.store.repo(C.reliefDecisions).find({ where: { intake_id: id } });
+    assert.equal(decisions.length, 1);
+    assert.equal(decisions[0]!.earlier![0]!.kind, 'decline');
+    own = await f.okay('GET', '/citizen/relief-intakes/' + id + OWN, f.citizen);
+    assert.equal(own.stage, 'approved');
+    assert.equal(own.appeal.allowed, false);
+    const later = await appeal(f, id, own.version);
+    assert.equal(later.statusCode, 409);
+    assert.equal(later.json().error.code, 'RELIEF_APPEAL_ALREADY_USED');
+  } finally {
+    await app.close();
+  }
+});
+
+it('day 30 is allowed and day 31 refused; staff may keep the decline on appeal, with a reason', async () => {
+  const clock = new ManualClock('2026-12-01T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { stock: '20.000' });
+    const late = await declined(f),
+      lateOwn = await f.okay('GET', '/citizen/relief-intakes/' + late + OWN, f.citizen);
+    const onTime = await declined(f),
+      onTimeOwn = await f.okay('GET', '/citizen/relief-intakes/' + onTime + OWN, f.citizen);
+    const notDeclined = await f.intake(),
+      notDeclinedOwn = await f.okay('GET', '/citizen/relief-intakes/' + notDeclined + OWN, f.citizen);
+    // Relief plan 4.10: the Sakuna summary's requests waiting are the families' requests to review (here, one).
+    const summary = await f.okay('GET', '/staff/sakuna-analytics/summary', f.sa);
+    assert.equal(summary.relief.data.pending_review, 1);
+    const early = await appeal(f, notDeclined, notDeclinedOwn.version);
+    assert.equal(early.statusCode, 409);
+    assert.equal(early.json().error.code, 'DECISION_STAGE_REQUIRED');
+
+    // Day 30: 31 Dec, 11 PM in Manila.
+    clock.set('2026-12-31T15:00:00.000Z');
+    await fresh(f);
+    assert.equal((await appeal(f, onTime, onTimeOwn.version)).statusCode, 200);
+    // Day 31: 1 Jan, 12:30 AM in Manila.
+    clock.set('2026-12-31T16:30:00.000Z');
+    await fresh(f);
+    assert.equal((await f.okay('GET', '/citizen/relief-intakes/' + late + OWN, f.citizen)).appeal.allowed, false);
+    const closed = await appeal(f, late, lateOwn.version);
+    assert.equal(closed.statusCode, 409);
+    assert.equal(closed.json().error.code, 'RELIEF_APPEAL_WINDOW_CLOSED');
+    assert.equal(closed.json().error.details.reason.last_day, '2026-12-31');
+  } finally {
+    await app.close();
+  }
+  const clock2 = new ManualClock('2026-12-01T02:00:00.000Z'),
+    app2 = await buildDemoApp({}, { clock: clock2 });
+  try {
+    const f = await physicalFixture(app2, { stock: '20.000' });
+    const id = await declined(f),
+      own = await f.okay('GET', '/citizen/relief-intakes/' + id + OWN, f.citizen);
+    assert.equal((await appeal(f, id, own.version)).statusCode, 200);
+    const d = await f.okay('GET', '/staff/relief-operations/' + id + '/decision?contract=S07-RELIEF-DECISION-1', f.reviewer);
+    const kept = await f.okay('POST', '/staff/relief-operations/' + id + '/decision', f.reviewer, {
+      ...f.decisionBody(d),
+      decision: 'decline',
+      evaluation_binding: null,
+      lines: [],
+      citizen_reason: 'SYNTHETIC: checked again; the family received a pack this week',
+    });
+    assert.equal(kept.current.intake.stage, 'declined');
+    const now = await f.okay('GET', '/citizen/relief-intakes/' + id + OWN, f.citizen);
+    assert.equal(now.stage, 'declined');
+    assert.equal(now.decision.citizen_reason, 'SYNTHETIC: checked again; the family received a pack this week');
+    assert.equal(now.appeal.allowed, false);
+  } finally {
+    await app2.close();
+  }
+});

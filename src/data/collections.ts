@@ -251,6 +251,8 @@ interface CoverageClaimMemberRow extends Row {
 interface ReliefDecisionRow extends Row {
   intake_id: string;
   decision: z.infer<typeof CoverageSchemas.ManualDecision>;
+  /** Relief plan 4.8: the decline an appeal's decision replaced. */
+  earlier?: z.infer<typeof CoverageSchemas.ManualDecision>[];
 }
 interface RuleCommandRow extends Row {
   actor_user_id: string;

@@ -21,7 +21,7 @@ import { command, remember } from './service.ts';
 import * as S from './schemas.ts';
 
 type Authority = Awaited<ReturnType<typeof authority>>;
-async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority) {
+async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority, makeUp = false) {
   const m = a.op.mapping,
     reasons: { code: string; detail: string }[] = [],
     at = req.server.deps.clock.now(),
@@ -134,12 +134,18 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
       excludeIntakeId: a.d.row.id,
       at,
     });
-    if (allowance.reason_code !== 'OK' && allowance.reason_code !== 'RELIEF_OPERATION_CLOSED')
+    // Relief plan 4.6 (D6): a make-up pack skips the allowance, except a pack not yet collected, and is one per period.
+    if (makeUp) {
+      if (allowance.reason_code === 'RELIEF_PENDING_PACK')
+        reasons.push({ code: allowance.reason_code, detail: 'Hand out the pack already approved first' });
+      if (allowance.make_up_this_period > 0)
+        reasons.push({ code: 'RELIEF_MAKEUP_LIMIT', detail: 'This family already had a make-up pack this period' });
+    } else if (allowance.reason_code !== 'OK' && allowance.reason_code !== 'RELIEF_OPERATION_CLOSED')
       reasons.push({ code: allowance.reason_code, detail: 'The family allowance does not allow another pack yet' });
     const extra = allowance.extra_amount ? atoms(allowance.extra_amount, item.precision) : 0n;
     if (quantity > maximum + extra)
       reasons.push({ code: 'COVERAGE_ALREADY_ALLOCATED', detail: 'The amount is more than the allowance gives this family' });
-  } else if ((a.policy.coverage.repeat === 'once_per_cycle' && consumed > 0n) || consumed + quantity > maximum)
+  } else if (!makeUp && ((a.policy.coverage.repeat === 'once_per_cycle' && consumed > 0n) || consumed + quantity > maximum))
     reasons.push({
       code: 'COVERAGE_ALREADY_ALLOCATED',
       detail: 'Shared canonical recipient coverage would exceed the published repeat or quantity rule',
@@ -179,6 +185,7 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
           cycle,
           item,
           valid_until: validUntil,
+          make_up: makeUp,
         })
       : null;
   return Object.assign(
@@ -203,12 +210,22 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
     { allowance },
   );
 }
+/**
+ * A request can be decided while Under review with no decision yet, and, after the resident appeals a decline (relief
+ * plan 4.8, D7), while Appeal under review: "Approve on appeal" runs the normal checks, "Keep the decline" needs a reason.
+ */
+function decidable(stage: string, saved: { kind: string } | null) {
+  return (stage === 'under_review' && !saved) || (stage === 'appeal_under_review' && saved?.kind === 'decline');
+}
 export async function detail(req: FastifyRequest, tx: RepositoryFactory, id: string, a?: Authority) {
   a ??= await authority(req, tx, id);
   const saved = (await tx.repo(C.reliefDecisions).findOne({ intake_id: id }))?.decision ?? null,
     manual = saved && !can(req.staffCtx!.person, 'sakuna', 'Relief & logistics', 'View relief notes') ? { ...saved, note: null } : saved,
     stage = effectiveStage(a.d.row, req.server.deps.clock.now()),
-    ev = stage === 'under_review' ? await evaluate(req, tx, a) : null;
+    open = decidable(stage, manual),
+    ev = open ? await evaluate(req, tx, a) : null,
+    // A make-up pack is offered when the allowance is what stops the pack (relief plan 4.6).
+    makeUp = ev?.status === 'ineligible' && ev.allowance && !ev.allowance.can_get_now ? await evaluate(req, tx, a, true) : null;
   const cap = (allowed: boolean) => ({
     allowed,
     reasons: allowed
@@ -240,10 +257,14 @@ export async function detail(req: FastifyRequest, tx: RepositoryFactory, id: str
     mapping: a.op.mapping,
     evaluation: ev,
     allowance: ev?.allowance ?? null,
+    make_up_evaluation: makeUp,
     manual_decision: manual,
+    appeal: a.d.row.appeal
+      ? { reason: a.d.row.appeal.reason, sent_at: a.d.row.appeal.sent_at, declined_at: a.d.row.appeal.declined_at }
+      : null,
     capabilities: {
-      approve: cap(!manual && stage === 'under_review' && ev?.status === 'eligible'),
-      decline: cap(!manual && stage === 'under_review' && ev !== null && ev.status !== 'needs_configuration'),
+      approve: cap(open && ev?.status === 'eligible'),
+      decline: cap(open && ev !== null && ev.status !== 'needs_configuration'),
     },
     stock_effect: 'none',
     server_time: a.server_time,
@@ -253,11 +274,9 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
   const a = await authority(req, tx, id),
     cmd = await command(req, tx, a, b, S.DECISION, b.decision);
   if (cmd.prior) return S.DecisionOutcome.parse({ original: cmd.prior.original, current: await detail(req, tx, id, a) });
-  const m = a.op.mapping;
-  if (
-    effectiveStage(a.d.row, req.server.deps.clock.now()) !== 'under_review' ||
-    (await tx.repo(C.reliefDecisions).findOne({ intake_id: id }))
-  )
+  const m = a.op.mapping,
+    earlier = await tx.repo(C.reliefDecisions).findOne({ intake_id: id });
+  if (!decidable(effectiveStage(a.d.row, req.server.deps.clock.now()), earlier?.decision ?? null))
     throw new AppError(409, 'DECISION_STAGE_REQUIRED', 'A single manual decision requires Under review');
   if (b.note && !can(req.staffCtx!.person, 'sakuna', 'Relief & logistics', 'View relief notes'))
     throw new AppError(403, 'RELIEF_NOTE_PERMISSION', 'Current View relief notes permission required for a private decision note');
@@ -273,7 +292,10 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
     b.expected_scope_version !== a.scope.version
   )
     throw new AppError(409, 'DECISION_CHANGED', 'Refresh the exact current decision basis');
-  const evaluation = await evaluate(req, tx, a);
+  const makeUp = b.decision === 'approve' ? (b.make_up ?? null) : null;
+  if (makeUp?.reason_code === 'other' && !makeUp.note)
+    throw new AppError(400, 'VALIDATION_FAILED', 'Say why the family needs a make-up pack', { field: 'make_up.note' });
+  const evaluation = await evaluate(req, tx, a, !!makeUp);
   if (evaluation.status === 'needs_configuration')
     throw new AppError(
       409,
@@ -310,6 +332,7 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
       state: 'approved',
       decision_id: decisionId,
       recorded_at: a.server_time,
+      ...(makeUp ? { make_up: { reason_code: makeUp.reason_code, note: makeUp.note } } : {}),
     });
     await tx.repo(C.reliefCoverageClaims).insert({ id: claimId, scope_id: a.scope.id, intake_id: id, program_key: m.program.key, claim });
     for (const member_key of a.membershipKeys)
@@ -334,9 +357,17 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
     note: b.note,
     supporting_reference: b.supporting_reference,
     recorded_at: a.server_time,
+    ...(makeUp ? { make_up: { reason_code: makeUp.reason_code, note: makeUp.note, approval: null } } : {}),
   });
-  await tx.repo(C.reliefDecisions).insert({ id: decisionId, intake_id: id, decision });
-  const row = await tx.repo(C.reliefIntakes).update(id, { stage: b.decision === 'approve' ? 'approved' : 'declined' }, a.d.row.version),
+  // Relief plan 4.8: an appeal's decision replaces the decline it answers; the decline is kept beside it.
+  if (earlier)
+    await tx
+      .repo(C.reliefDecisions)
+      .update(earlier.id, { decision, earlier: [...(earlier.earlier ?? []), earlier.decision] }, earlier.version);
+  else await tx.repo(C.reliefDecisions).insert({ id: decisionId, intake_id: id, decision });
+  const row = await tx
+      .repo(C.reliefIntakes)
+      .update(id, { stage: makeUp ? 'make_up_pending' : b.decision === 'approve' ? 'approved' : 'declined' }, a.d.row.version),
     op = await tx.repo(C.reliefOperations).update(a.op.id, { mapping: m }, a.op.version);
   await tx.repo(C.reliefIntakeHistory).insert({
     intake_id: id,
@@ -348,16 +379,18 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
   });
   await advancePublicTracking(tx, id, a.d.row.version);
   // Resident case update (P1-MSW-03); on by owner ruling of 18 Nov 2026 (case-notice-rulings.ts). `program` names the request in the notice.
-  await req.server.deps.events.emit(
-    tx,
-    {
-      type: 'relief.tracking_changed',
-      entity: 'relief_intake',
-      entity_id: id,
-      payload: { user_id: row.owner_user_id, intake_id: id, change: b.decision, program: row.program_label ?? '' },
-    },
-    { actor_user_id: a.p.actor.user_id, request_id: req.id },
-  );
+  // A make-up pack is told to the family once the second person approves it.
+  if (!makeUp)
+    await req.server.deps.events.emit(
+      tx,
+      {
+        type: 'relief.tracking_changed',
+        entity: 'relief_intake',
+        entity_id: id,
+        payload: { user_id: row.owner_user_id, intake_id: id, change: b.decision, program: row.program_label ?? '' },
+      },
+      { actor_user_id: a.p.actor.user_id, request_id: req.id },
+    );
   const original = S.DecisionOriginal.parse({
     namespace: S.DECISION,
     kind: b.decision,
@@ -438,4 +471,76 @@ export async function waitingList(req: FastifyRequest, tx: RepositoryFactory, id
     eligible_from: next,
     recorded_at: at,
   });
+}
+
+/**
+ * Relief plan 4.6 (owner's decision D6, 18 Dec 2026): a make-up pack is handed out only after a second person approves
+ * it, with Approve make-up packs; never the person who asked for it. Refusing it declines the request with a reason
+ * the family reads (and may appeal).
+ */
+export async function makeUpApproval(req: FastifyRequest, tx: RepositoryFactory, id: string, b: z.infer<typeof S.MakeUpApproval>) {
+  const a = await authority(req, tx, id);
+  if (!can(req.staffCtx!.person, 'sakuna', 'Relief & logistics', 'Approve make-up packs'))
+    throw new AppError(403, 'MISSING_ACTION', 'Approve make-up packs is needed', { action: 'Approve make-up packs' });
+  const saved = await tx.repo(C.reliefDecisions).findOne({ intake_id: id });
+  if (a.d.row.stage !== 'make_up_pending' || !saved?.decision.make_up || saved.decision.make_up.approval)
+    throw new AppError(409, 'DECISION_STAGE_REQUIRED', 'Only a make-up pack waiting for its second approval can be decided here');
+  if (b.expected_intake_version !== a.d.row.version) throw new AppError(409, 'DECISION_CHANGED', 'Refresh the request first');
+  if (saved.decision.actor.user_id === a.p.actor.user_id)
+    throw new AppError(403, 'RELIEF_MAKEUP_SELF_APPROVAL', 'A second person must approve the make-up pack');
+  if (!b.approve && !b.reason) throw new AppError(400, 'VALIDATION_FAILED', 'Say why the make-up pack is refused', { field: 'reason' });
+  const at = a.server_time,
+    claim = saved.decision.claim ? await tx.repo(C.reliefCoverageClaims).findOne({ intake_id: id }) : null;
+  const approval = { actor: a.p.actor, recorded_at: at };
+  if (b.approve) {
+    await tx
+      .repo(C.reliefDecisions)
+      .update(saved.id, { decision: { ...saved.decision, make_up: { ...saved.decision.make_up, approval } } }, saved.version);
+  } else {
+    if (claim) await tx.repo(C.reliefCoverageClaims).update(claim.id, { claim: { ...claim.claim, state: 'cancelled' } }, claim.version);
+    await tx.repo(C.reliefDecisions).update(
+      saved.id,
+      {
+        decision: {
+          ...saved.decision,
+          kind: 'decline',
+          line: null,
+          claim: null,
+          citizen_reason: b.reason,
+          actor: a.p.actor,
+          recorded_at: at,
+        },
+        earlier: [...(saved.earlier ?? []), { ...saved.decision, make_up: { ...saved.decision.make_up, approval } }],
+      },
+      saved.version,
+    );
+  }
+  const stage = b.approve ? 'approved' : 'declined',
+    row = await tx.repo(C.reliefIntakes).update(id, { stage }, a.d.row.version);
+  await tx.repo(C.reliefIntakeHistory).insert({
+    intake_id: id,
+    intake_version: row.version,
+    stage,
+    recorded_at: at,
+    actor_user_id: a.p.actor.user_id,
+    acting_person_id: a.p.actor.person_id,
+  });
+  await advancePublicTracking(tx, id, a.d.row.version);
+  await appendAudit(tx, req, {
+    action: b.approve ? 'relief_decision.make_up_approved' : 'relief_decision.make_up_refused',
+    entity: 'relief_intake',
+    entity_id: id,
+    after: { stage, intake_version: row.version, reason_code: saved.decision.make_up.reason_code },
+  });
+  await req.server.deps.events.emit(
+    tx,
+    {
+      type: 'relief.tracking_changed',
+      entity: 'relief_intake',
+      entity_id: id,
+      payload: { user_id: row.owner_user_id, intake_id: id, change: b.approve ? 'approve' : 'decline', program: row.program_label ?? '' },
+    },
+    { actor_user_id: a.p.actor.user_id, request_id: req.id },
+  );
+  return detail(req, tx, id);
 }

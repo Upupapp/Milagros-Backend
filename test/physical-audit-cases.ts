@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { C } from '../src/data/collections.ts';
 import { physicalFixture } from './relief-physical-fixtures.ts';
 import { verifiedCitizen } from './request-helpers.ts';
 import { isAdjustable } from '../src/ports/clock.ts';
@@ -135,6 +136,62 @@ export const waitingListAuditCase: Case = async ({ app }: { app: FastifyInstance
       attempt_id: randomUUID(),
       expected_intake_version: d.intake.version,
       note: null,
+    },
+  };
+};
+
+/** Relief plan 4.6: a make-up pack sent by the reviewer; the Super Admin, as the second person, approves it. */
+export const makeUpAuditCase: Case = async ({ app }: { app: FastifyInstance }) => {
+  const n = ++subject,
+    who = await verifiedCitizen(app, {
+      first: 'MakeUpAudit' + n,
+      last: 'Synthetic',
+      mobile: '0998667' + String(n).padStart(4, '0'),
+      barangay: 'Matanglad',
+    }),
+    f = await physicalFixture(app, {
+      email: who.email,
+      stock: '20.000',
+      rule: { allowance_period: 'rolling_days', allowance_days_raw: '1', allowance_count_from: 'received', repeat_rule: '' },
+    }),
+    first = await f.approved();
+  await f.reserve(first.id);
+  await f.release(first.id);
+  await f.okay('POST', first.root + '/receipts', f.reviewer, await f.receiveBody(first.id));
+  const second = await f.intake(),
+    d = await f.reviewed(second),
+    sent = await f.okay('POST', '/staff/relief-operations/' + second + '/decision', f.reviewer, {
+      ...f.decisionBody(d),
+      evaluation_binding: d.make_up_evaluation.binding,
+      make_up: { reason_code: 'missed_handout', note: null },
+    });
+  const discovered = await f.okay('GET', '/staff/relief-access-targets/sa', f.sa);
+  await f.okay('PUT', '/staff/relief-access/' + discovered.target.profile_id, f.sa, {
+    expected_version: discovered.access.version,
+    office_ids: [...new Set([...discovered.access.office_ids, f.office.id])],
+    warehouse_ids: [...new Set([...discovered.access.warehouse_ids, f.warehouse.id])],
+  });
+  const binding = await app.deps.store.repo(C.reliefIntakeAssignments).findOne({ person_id: 'sa', scope_key: 'overall' });
+  if (!binding?.active)
+    await f.okay('PUT', '/staff/relief-intake-assignments/sa', f.sa, {
+      contract: 'S07-INTAKE-ASSIGNMENTS-1',
+      client_uuid: randomUUID(),
+      attempt_id: randomUUID(),
+      expected_version: binding?.version ?? 0,
+      scope: { kind: 'tulong_overall' },
+      active: true,
+    });
+  return {
+    method: 'POST',
+    url: '/staff/relief-operations/' + second + '/make-up-approval',
+    headers: f.sa,
+    payload: {
+      contract: 'S07-RELIEF-DECISION-1',
+      client_uuid: randomUUID(),
+      attempt_id: randomUUID(),
+      expected_intake_version: sent.current.intake.version,
+      approve: true,
+      reason: null,
     },
   };
 };

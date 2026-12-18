@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ fca5d43: itemsOf + the PEOPLE sample admins (role-named, no real people).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/access.ts @ b9f9668: itemsOf + the PEOPLE sample admins (role-named, no real people).
 // VENDORED edits, each undone by the parity test: non-null assertions and .ts import paths for strict TS; the tab list comes from ./defaults.ts
 // VENDORED instead of ./nav.ts, so the sample viewer leaves out the withheld disaster-response sub functions (see defaults.ts). The portal's
 // VENDORED /staff/me client helpers between itemsOf and the samples are not vendored. The access engine (can, visibleBarangays, …) is ported in engine.ts.
@@ -39,6 +39,7 @@ function mdrrmoSakuna(head: boolean): TabGrant {
         'Share centre profiles',
         'Approve centre readiness',
         'Approve relief',
+        'Approve make-up packs',
         'Validate assessment',
         'Consolidate assessments',
         'Manage disasters',
@@ -110,6 +111,7 @@ function mdrrmoSakuna(head: boolean): TabGrant {
         'Manage relief catalogue',
         'Declare opening stock',
         'View relief notes',
+        'Approve make-up packs',
       ]),
       'Damage & needs': keep([
         'View',

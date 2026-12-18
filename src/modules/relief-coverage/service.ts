@@ -24,6 +24,8 @@ const capability = (allowed: boolean) => ({
     ? []
     : [{ code: 'COVERAGE_WRITE_UNAVAILABLE', detail: 'Current Under review stage and complete normal source authority required' }],
 });
+/** Coverage can be checked while a request is reviewed, and again while its appeal is (relief plan 4.8). */
+const REVIEWING: string[] = ['under_review', 'appeal_under_review'];
 const correctable = new Set(['COVERAGE_UNIT_CHANGED', 'COVERAGE_FACT_SOURCE_CHANGED', 'COVERAGE_DUPLICATE_UNRESOLVED']);
 export function page(a: Authority, kind: 'sources' | 'entries', limit = 10, cursor?: string) {
   const rows =
@@ -45,8 +47,8 @@ export function page(a: Authority, kind: 'sources' | 'entries', limit = 10, curs
   };
 }
 export function context(a: Authority) {
-  const available = a.d.row.stage === 'under_review' && !a.gaps.some((g) => g.resolution !== 'review_source'),
-    correction = a.d.row.stage === 'under_review' && !a.gaps.some((g) => g.resolution !== 'review_source' && !correctable.has(g.code));
+  const available = REVIEWING.includes(a.d.row.stage) && !a.gaps.some((g) => g.resolution !== 'review_source'),
+    correction = REVIEWING.includes(a.d.row.stage) && !a.gaps.some((g) => g.resolution !== 'review_source' && !correctable.has(g.code));
   const reconciliation = a.gaps.some((g) => g.code === 'ASSISTANCE_RECONCILIATION_REQUIRED'),
     reviewCapability = reconciliation
       ? {
@@ -231,7 +233,7 @@ export async function writeCoverage(
   const a = await authority(req, tx, id),
     cmd = await command(req, tx, a, b, S.COVERAGE, kind, targetEntryId);
   if (cmd.prior) return S.Outcome.parse({ original: cmd.prior.original, current: context(a) });
-  if (a.d.row.stage !== 'under_review') throw new AppError(409, 'COVERAGE_STAGE_REQUIRED', 'Coverage writes require Under review');
+  if (!REVIEWING.includes(a.d.row.stage)) throw new AppError(409, 'COVERAGE_STAGE_REQUIRED', 'Coverage writes require Under review');
   conflict(
     b.expected_intake_version === a.d.row.version &&
       b.expected_operation_version === a.op.version &&

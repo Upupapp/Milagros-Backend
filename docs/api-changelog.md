@@ -2,6 +2,30 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: relief appeals, closing an operation and make-up packs (relief plan 4.1, 4.6, 4.8, 4.10; 18 Dec 2026)
+
+OpenAPI refrozen. Additive: four new routes, new optional fields; nothing removed or renamed, no field made required.
+
+- **Appeal (plan 4.8, D7).** New `POST /citizen/relief-intakes/{id}/appeal` (`reason`, at least 10 characters): once per
+  decline, within 30 days (Manila, inclusive). The request goes to `appeal_under_review` (the app shows Under Review) and
+  back to staff in To review. Errors `RELIEF_APPEAL_ALREADY_USED`, `RELIEF_APPEAL_WINDOW_CLOSED` (`last_day`),
+  `DECISION_STAGE_REQUIRED`. The resident's intake adds `appeal` (`allowed`, `last_day`, `sent_at`, `reason`); the staff
+  decision read adds `appeal`, and `POST .../decision` decides it again ("Approve on appeal" runs the normal checks,
+  "Keep the decline" needs a reason). The decline it answers is kept.
+- **Closing an operation (plan 4.1).** Cycles take an optional `kind` (`regular`, `disaster`; a disaster needs its
+  `event_id`: 422 `RELIEF_OPERATION_EVENT_REQUIRED`) and read `closed_at`, `closed_by_user_id`, `close_reason`. New
+  `GET /staff/relief-cycles/{id}/close-impact` (programs, approved, under review, waiting) and
+  `POST /staff/relief-cycles/{id}/close` (Manage relief catalogue; a reason; 409 `RELIEF_OPERATION_CLOSED`). A closed
+  operation takes no new requests; packs approved in it stay valid until their hold ends.
+- **Make-up packs (plan 4.6, D6).** The decision read adds `make_up_evaluation` (the same checks without the allowance;
+  one make-up per period: `RELIEF_MAKEUP_LIMIT`). `POST .../decision` with `make_up` (`reason_code`: `missed_handout`,
+  `left_off_list`, `lost_or_damaged`, `large_family`, `other` with a note) and that binding saves the pack as
+  `make_up_pending`. New `POST /staff/relief-operations/{intake_id}/make-up-approval` (new action Approve make-up packs;
+  403 `RELIEF_MAKEUP_SELF_APPROVAL` for the person who asked) approves it, or refuses it with a reason (the request is
+  declined). Ruling `relief_make_up_approver` gives existing MDRRMO head holders the action.
+- **Requests waiting (plan 4.10).** The Sakuna summary's `relief.pending_review` counts the families' own requests to
+  review in the barangays the person may see, no longer the old staff-draft queue.
+
 ## Unreleased: relief allowances, the waiting list and approvals that are not stranded (relief plan, owner's decisions D1–D10, 18 Dec 2026)
 
 OpenAPI refrozen. Additive: new optional fields, new stages, two new staff routes and one resident route; nothing

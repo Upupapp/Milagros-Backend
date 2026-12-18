@@ -32,9 +32,26 @@ export const CycleData = z
     event_id: z.uuid().nullable(),
     active: z.boolean(),
     provenance: Provenance,
+    /** Relief plan 4.1: a regular relief operation, or one for a disaster (which then names its damage event). */
+    kind: z.enum(['regular', 'disaster']).optional(),
   })
   .strict();
-export const Cycle = CycleData.extend(Row);
+export const Cycle = CycleData.extend(Row).extend({
+  /** Relief plan 4.1: when, by whom and why the operation was closed. */
+  closed_at: z.string().nullable().optional(),
+  closed_by_user_id: z.uuid().nullable().optional(),
+  close_reason: z.string().nullable().optional(),
+});
+export const CloseCycle = z.object({ client_uuid: z.uuid(), expected_version: z.number().int().positive(), reason: Text }).strict();
+export const CloseImpact = z.object({
+  cycle_id: z.uuid(),
+  open: z.boolean(),
+  programs: z.array(z.object({ key: z.string(), label: z.string() })),
+  approved: z.number().int().nonnegative(),
+  under_review: z.number().int().nonnegative(),
+  waiting: z.number().int().nonnegative(),
+  server_time: z.string(),
+});
 const LotData = z.object({
   warehouse_id: z.uuid(),
   item_id: z.uuid(),

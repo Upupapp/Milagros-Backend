@@ -1,0 +1,166 @@
+// Relief plan 4.6 (owner's decision D6, 18 Dec 2026): a make-up pack is given outside a family's allowance, with a
+// reason, and a second person approves it (Approve make-up packs) before it is handed out; one per period. Sample data.
+import assert from 'node:assert/strict';
+import { it } from 'node:test';
+import { buildDemoApp, bearer, signIn, PERLITA } from '../helpers.ts';
+import { physicalFixture } from '../relief-physical-fixtures.ts';
+import { key } from '../relief-rules-fixtures.ts';
+import { C } from '../../src/data/collections.ts';
+import { ManualClock } from '../../src/ports/clock.ts';
+import { DECISION } from '../../src/modules/relief-coverage/schemas.ts';
+
+const ROLLING_1 = { allowance_period: 'rolling_days', allowance_days_raw: '1', allowance_count_from: 'received', repeat_rule: '' };
+type Fixture = Awaited<ReturnType<typeof physicalFixture>>;
+
+async function collect(f: Fixture, id: string) {
+  await f.reserve(id);
+  await f.release(id);
+  await f.okay('POST', '/staff/relief-operations/' + id + '/receipts', f.reviewer, await f.receiveBody(id));
+}
+async function grantMakeUp(f: Fixture) {
+  await f.okay('PUT', '/staff/users/viewer/grants', f.sa, {
+    scope: 'lgu',
+    tabs: {
+      sakuna: {
+        subs: ['relief-and-logistics'],
+        items: {
+          'Relief & logistics': [
+            'View',
+            'Approve relief',
+            'Approve make-up packs',
+            'Release relief',
+            'Distribute relief',
+            'Receive relief',
+          ],
+        },
+      },
+      tulong: { subs: ['programs', 'applications'], items: { [f.svc.item]: ['View', 'Approve'] } },
+    },
+  });
+  Object.assign(f.reviewer, bearer(await signIn(f.app, 'viewer@milagros-admin.test')));
+}
+/** The Super Admin as the second person: it reviews relief requests too. */
+async function secondPerson(f: Fixture) {
+  const discovered = await f.okay('GET', '/staff/relief-access-targets/sa', f.sa);
+  await f.okay('PUT', '/staff/relief-access/' + discovered.target.profile_id, f.sa, {
+    expected_version: discovered.access.version,
+    office_ids: [...new Set([...discovered.access.office_ids, f.office.id])],
+    warehouse_ids: [...new Set([...discovered.access.warehouse_ids, f.warehouse.id])],
+  });
+  const binding = await f.app.deps.store.repo(C.reliefIntakeAssignments).findOne({ person_id: 'sa', scope_key: 'overall' });
+  if (!binding?.active)
+    await f.okay('PUT', '/staff/relief-intake-assignments/sa', f.sa, {
+      ...key('S07-INTAKE-ASSIGNMENTS-1'),
+      expected_version: binding?.version ?? 0,
+      scope: { kind: 'tulong_overall' },
+      active: true,
+    });
+}
+const approval = (version: number, approve: boolean, reason: string | null = null) => ({
+  ...key(DECISION),
+  expected_intake_version: version,
+  approve,
+  reason,
+});
+
+it('a make-up pack waits for a second person, then can be handed out; one per period', async () => {
+  const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { rule: ROLLING_1, stock: '20.000' });
+    const first = await f.approved();
+    await collect(f, first.id);
+
+    const second = await f.intake(),
+      root = '/staff/relief-operations/' + second;
+    const d = await f.reviewed(second);
+    assert.equal(d.allowance.reason_code, 'RELIEF_NOT_YET_ELIGIBLE');
+    assert.equal(d.make_up_evaluation.status, 'eligible');
+    assert.notEqual(d.make_up_evaluation.binding, d.evaluation.binding);
+
+    // "other" needs a note; the normal binding is not a make-up's.
+    const noNote = await f.call('POST', root + '/decision', f.reviewer, {
+      ...f.decisionBody(d),
+      evaluation_binding: d.make_up_evaluation.binding,
+      make_up: { reason_code: 'other', note: null },
+    });
+    assert.equal(noNote.statusCode, 400);
+    const sent = await f.okay('POST', root + '/decision', f.reviewer, {
+      ...f.decisionBody(d),
+      evaluation_binding: d.make_up_evaluation.binding,
+      make_up: { reason_code: 'missed_handout', note: null },
+    });
+    assert.equal(sent.current.intake.stage, 'make_up_pending');
+    assert.equal(sent.current.manual_decision.make_up.reason_code, 'missed_handout');
+    assert.equal(sent.current.manual_decision.make_up.approval, null);
+    const own = await f.okay('GET', '/citizen/relief-intakes/' + second + '?contract=S07-OWN-RELIEF-1', f.citizen);
+    assert.equal(own.stage, 'under_review');
+
+    // Not handed out before the second approval.
+    const early = await f.call('POST', root + '/reservations', f.reviewer, await f.reserveBody(second).catch(() => ({})));
+    assert.notEqual(early.statusCode, 200);
+
+    // The action is needed, and the person who asked can't approve it.
+    const noAction = await f.call('POST', root + '/make-up-approval', f.reviewer, approval(sent.current.intake.version, true));
+    assert.equal(noAction.statusCode, 403);
+    assert.equal(noAction.json().error.code, 'MISSING_ACTION');
+    await grantMakeUp(f);
+    await secondPerson(f);
+    const self = await f.call('POST', root + '/make-up-approval', f.reviewer, approval(sent.current.intake.version, true));
+    assert.equal(self.statusCode, 403);
+    assert.equal(self.json().error.code, 'RELIEF_MAKEUP_SELF_APPROVAL');
+    const ok = await f.okay('POST', root + '/make-up-approval', f.sa, approval(sent.current.intake.version, true));
+    assert.equal(ok.intake.stage, 'approved');
+    assert.ok(ok.manual_decision.make_up.approval);
+    await collect(f, second);
+
+    // A make-up pack never moves the family's clock, and a second one in the period is refused.
+    const third = await f.intake();
+    const t = await f.reviewed(third);
+    assert.equal(t.allowance.last_pack.intake_id, first.id);
+    assert.equal(t.allowance.make_up_this_period, 1);
+    assert.equal(t.make_up_evaluation.status, 'ineligible');
+    assert(t.make_up_evaluation.reasons.some((r: { code: string }) => r.code === 'RELIEF_MAKEUP_LIMIT'));
+  } finally {
+    await app.close();
+  }
+});
+
+it('a refused make-up pack declines the request with the reason', async () => {
+  const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { rule: ROLLING_1, stock: '20.000' });
+    await collect(f, (await f.approved()).id);
+    const id = await f.intake(),
+      d = await f.reviewed(id);
+    const sent = await f.okay('POST', '/staff/relief-operations/' + id + '/decision', f.reviewer, {
+      ...f.decisionBody(d),
+      evaluation_binding: d.make_up_evaluation.binding,
+      make_up: { reason_code: 'lost_or_damaged', note: 'SYNTHETIC: the pack got wet' },
+    });
+    await secondPerson(f);
+    const blank = await f.call(
+      'POST',
+      '/staff/relief-operations/' + id + '/make-up-approval',
+      f.sa,
+      approval(sent.current.intake.version, false),
+    );
+    assert.equal(blank.statusCode, 400);
+    const refused = await f.okay(
+      'POST',
+      '/staff/relief-operations/' + id + '/make-up-approval',
+      f.sa,
+      approval(sent.current.intake.version, false, 'SYNTHETIC: a pack was given at the evacuation centre'),
+    );
+    assert.equal(refused.intake.stage, 'declined');
+    assert.equal(refused.manual_decision.kind, 'decline');
+    Object.assign(f.citizen, bearer(await signIn(f.app, PERLITA, 'demo')));
+    const own = await f.okay('GET', '/citizen/relief-intakes/' + id + '?contract=S07-OWN-RELIEF-1', f.citizen);
+    assert.equal(own.stage, 'declined');
+    assert.equal(own.decision.citizen_reason, 'SYNTHETIC: a pack was given at the evacuation centre');
+    assert.equal(own.appeal.allowed, true);
+  } finally {
+    await app.close();
+  }
+});

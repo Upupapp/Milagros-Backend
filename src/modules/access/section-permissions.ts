@@ -166,6 +166,8 @@ export function registerSectionPermissions(): void {
     'Adjust stock',
     'Request relief',
     'Approve relief',
+    // Relief plan 4.6 (owner's decision D6, 18 Dec 2026): the second person who approves a make-up pack.
+    'Approve make-up packs',
     'Release relief',
     'Distribute relief',
     'Receive relief',

@@ -311,6 +311,17 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     ),
     officeToolsStay: false,
   },
+  {
+    id: 'relief_make_up_approver',
+    decided: '2026-12-18',
+    decision:
+      "Owner, 18 Dec 2026 (relief plan decision D6, the recommended default): a make-up pack, given outside a family's allowance, " +
+      'is approved by a second person. Portal roles.ts (b9f9668): the new action Approve make-up packs on Relief & logistics, a ' +
+      'deciding action, so the MDRRMO head holds it and its staff do not. Holders who work Relief & logistics get it; nothing else changes.',
+    adds: { mdrrmo: actionPart('mdrrmo', 'sakuna', 'Approve make-up packs') },
+    officeToolsStay: false,
+    heldItemsOnly: true,
+  },
 ];
 
 /**

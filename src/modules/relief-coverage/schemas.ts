@@ -187,7 +187,12 @@ export const Claim = z.object({
   state: z.enum(['approved', 'reserved', 'released', 'received', 'cancelled']),
   decision_id: id,
   recorded_at: instant,
+  /** Relief plan 4.6 (D6): a make-up pack sits outside the family's allowance. */
+  make_up: z.object({ reason_code: text, note: text.nullable() }).nullable().optional(),
 });
+/** Relief plan 4.6 (owner's decision D6, 18 Dec 2026): why a family gets a pack outside its allowance. */
+export const MAKE_UP_REASONS = ['missed_handout', 'left_off_list', 'lost_or_damaged', 'large_family', 'other'] as const;
+export const MakeUp = z.object({ reason_code: z.enum(MAKE_UP_REASONS), note: text.trim().max(2000).nullable() }).strict();
 export const ManualDecision = z.object({
   id,
   version: v,
@@ -205,6 +210,15 @@ export const ManualDecision = z.object({
   note: text.nullable(),
   supporting_reference: text.nullable(),
   recorded_at: instant,
+  /** Relief plan 4.6: a make-up pack, and the second person who approved it (null while it waits). */
+  make_up: z
+    .object({
+      reason_code: text,
+      note: text.nullable(),
+      approval: z.object({ actor: Actor, recorded_at: instant }).nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 /** A family's allowance in a program now (relief plan 4.3): the same words on the request page and in the app. */
 export const AllowanceView = z.object({
@@ -241,7 +255,11 @@ export const Detail = z.object({
   evaluation: Evaluation.nullable(),
   /** Relief plan 4.3: present when the program's rule has an allowance and the request is being decided. */
   allowance: AllowanceView.nullable().optional(),
+  /** Relief plan 4.6: the same checks for a make-up pack, which skip the allowance (one make-up per period). */
+  make_up_evaluation: Evaluation.nullable().optional(),
   manual_decision: ManualDecision.nullable(),
+  /** Relief plan 4.8: the resident's appeal of the decline in `manual_decision`, while it is decided and after. */
+  appeal: z.object({ reason: text, sent_at: text, declined_at: text }).nullable().optional(),
   capabilities: z.object({ approve: Capability, decline: Capability }),
   stock_effect: z.literal('none'),
   server_time: instant,
@@ -269,6 +287,8 @@ export const Decide = z.discriminatedUnion('decision', [
       evaluation_binding: text.min(1),
       lines: z.tuple([z.object({ item_id: id, unit: StockUnit.strict(), quantity: Decimal }).strict()]),
       citizen_reason: text.max(2000).nullable(),
+      /** Relief plan 4.6: approve as a make-up pack (uses `make_up_evaluation`'s binding); a second person approves it. */
+      make_up: MakeUp.nullable().optional(),
     })
     .strict(),
   decisionKey
@@ -316,6 +336,17 @@ export const MappingOutcome = z.object({ original: MappingOriginal, current: Map
 export const CoverageQuery = Paging.extend({ contract: z.literal(COVERAGE) }).strict();
 
 /** Relief plan 4.5: put a request on the waiting list until its next pack date. */
+export const MakeUpApproval = z
+  .object({
+    contract: z.literal(DECISION),
+    client_uuid: id,
+    attempt_id: id,
+    expected_intake_version: v,
+    approve: z.boolean(),
+    /** Required to refuse: the family reads it. */
+    reason: text.trim().min(1).max(2000).nullable(),
+  })
+  .strict();
 export const WaitingList = z
   .object({
     contract: z.literal(DECISION),

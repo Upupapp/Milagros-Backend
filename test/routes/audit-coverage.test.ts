@@ -56,7 +56,7 @@ import { reliefFixture } from '../relief-fixtures.ts';
 import { ruleFixture, key as ruleKey } from '../relief-rules-fixtures.ts';
 import { coverageAuditCases } from '../coverage-audit-cases.ts';
 import { normalSourceAuditCases } from '../normal-source-audit-cases.ts';
-import { physicalAuditCases, qrResolveAuditCase, waitingListAuditCase } from '../physical-audit-cases.ts';
+import { physicalAuditCases, qrResolveAuditCase, waitingListAuditCase, makeUpAuditCase } from '../physical-audit-cases.ts';
 async function rulesAudit(app: FastifyInstance) {
   const n = ++reliefSubjectNumber,
     who = await verifiedCitizen(app, {
@@ -726,6 +726,7 @@ const CASES: Record<string, Case> = {
   ...physicalAuditCases,
   'POST /staff/relief-distribution-references/resolve': qrResolveAuditCase,
   'POST /staff/relief-operations/{intake_id}/waiting-list': waitingListAuditCase,
+  'POST /staff/relief-operations/{intake_id}/make-up-approval': makeUpAuditCase,
   ...coverageAuditCases,
   ...normalSourceAuditCases,
   'POST /staff/command-incidents/{id}/admission': async ({ app, sa }) => {
@@ -1120,6 +1121,14 @@ const CASES: Record<string, Case> = {
       method: 'POST',
       url: '/staff/relief-cycles',
       payload: { client_uuid: randomUUID(), data: { ...f.cycleData, code: randomUUID() } },
+    };
+  },
+  'POST /staff/relief-cycles/{id}/close': async ({ app }) => {
+    const f = await reliefAudit(app);
+    return {
+      method: 'POST',
+      url: '/staff/relief-cycles/' + f.c.id + '/close',
+      payload: { client_uuid: randomUUID(), expected_version: f.c.version, reason: 'Generated audit close' },
     };
   },
   'PATCH /staff/relief-warehouses/{id}': async ({ app }) => {

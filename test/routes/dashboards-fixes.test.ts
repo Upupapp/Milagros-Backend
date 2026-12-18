@@ -396,7 +396,8 @@ describe('Dashboards fix round', () => {
       assert.equal(inc.summary.length, 1);
       const sum = await get('/staff/sakuna-analytics/summary');
       assert.equal(typeof sum.relief.data.pending_review, 'number');
-      assert.equal(sum.relief.data.pending_review, (await get('/staff/relief-review-queue?limit=20')).items.length);
+      // Relief plan 4.10: the families' own requests to review (none in this sample), never the old staff drafts.
+      assert.equal(sum.relief.data.pending_review, 0);
       const pay = await get('/staff/payment-analytics?method=GCash');
       assert.equal(pay.filters.method, 'GCash');
       assert.equal(pay.reconciliation.status, 'unavailable');

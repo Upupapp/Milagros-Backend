@@ -3,13 +3,13 @@
   "clients": {
     "admin": {
       "repo": "Upupapp/Milagros-Admin-Portal",
-      "commit": "fca5d43136cd6da9ae957c550d2fc54bab0d98af",
-      "branch": "claude/gallant-babbage-x113jz"
+      "commit": "b9f96688c84ba33185a69a4463d50b052cf4f72a",
+      "branch": "main"
     },
     "mobile": {
       "repo": "Upupapp/Milagros-Mobile",
-      "commit": "4473af3a84b9157506446428375fd4f52d92335f",
-      "branch": "claude/gallant-babbage-x113jz"
+      "commit": "7d3d868f14e794b67c019c24fc03d8a0edaed33a",
+      "branch": null
     }
   },
   "checks": {
@@ -21,12 +21,12 @@
     "portal roles.ts": {
       "client": "admin",
       "source": "src/app/core/roles.ts",
-      "sha256": "5fb41a187701079a416ae5bf980df5bcd762f2453c43c92e2c7c8fb558e6bd51"
+      "sha256": "8591b03f69bdfb99be181ba4ae2d6e0a67a89de1872a0ec8214effc92e487de1"
     },
     "portal people.ts (access.ts itemsOf + PEOPLE)": {
       "client": "admin",
       "source": "src/app/core/access.ts",
-      "sha256": "176fd072759ce7a0c9d253612dfa61f0b799ccd82d6bfd4b4d4c94cddcf07a0d"
+      "sha256": "b8565757970a7025a07f0748c27a78b073a71573e7a2791190c811e6ef0229fb"
     },
     "portal service-definition schema": {
       "client": "admin",

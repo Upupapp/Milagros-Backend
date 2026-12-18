@@ -8,7 +8,7 @@ import { requireStaff, scopeIn } from '../access/service.ts';
 import { permissions as damagePermissions } from '../damage/access.ts';
 import { access as reliefAccess } from '../relief/service.ts';
 import { stockContext, stockLot } from '../relief/stock.ts';
-import { reviewQueue } from '../relief/review.ts';
+import { effectiveStage } from '../relief-intake/service.ts';
 import { atoms, decimal } from '../relief/quantity.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import {
@@ -251,17 +251,26 @@ export async function reliefSummary(
   const name = new Map(warehouses.map((w) => [w.id, w.name]));
   const by = new Map<string, number>();
   for (const r of rows) by.set(r.warehouse_id, (by.get(r.warehouse_id) ?? 0) + 1);
-  // Pending relief requests: the review queue's own read, so the total equals the queue page. Now, not range-based.
+  // Relief plan 4.10 (18 Dec 2026): requests waiting are the families' own requests to review (the Requests tab's To
+  // review), in the barangays this person may see; the old staff-draft queue is not counted. Now, not range-based.
   let pending: number | null = null,
     pendingReason: 'ANALYTICS_LOCAL_LIMIT' | 'NOT_BY_BARANGAY' | 'NOT_BY_EVENT' | null = null;
   if (eventId) pendingReason = 'NOT_BY_EVENT';
   else if (!barangay) {
-    try {
-      req.staffCtx = undefined;
-      pending = (await reviewQueue(req, tx, { review_status: 'all', limit: 500 })).items.length;
-    } catch (e) {
-      if (!(e instanceof AppError && [409, 503].includes(e.statusCode))) throw e;
-      pendingReason = 'ANALYTICS_LOCAL_LIMIT';
+    const open = await tx
+      .repo(C.reliefIntakes)
+      .project({ in: { stage: ['requested', 'under_review', 'waiting', 'make_up_pending', 'appeal_under_review'] }, limit: 501 }, [
+        'id',
+        'stage',
+        'eligible_from',
+        'barangay_id',
+      ]);
+    if (open.length > 500) pendingReason = 'ANALYTICS_LOCAL_LIMIT';
+    else {
+      const { person } = await requireStaff(req),
+        names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name])),
+        at = req.server.deps.clock.now();
+      pending = open.filter((r) => effectiveStage(r, at) !== 'waiting' && inScope(person, 'sakuna', names.get(r.barangay_id) ?? '')).length;
     }
   } else pendingReason = 'NOT_BY_BARANGAY';
   return {

@@ -10,7 +10,7 @@ import { program } from '../relief-rules/service.ts';
 import { recoverMapping } from './recovery.ts';
 import { authority } from './authority.ts';
 import { coverageContext, page, writeCoverage, context, assertCommandScope } from './service.ts';
-import { detail, decide, waitingList } from './decision.ts';
+import { detail, decide, waitingList, makeUpApproval } from './decision.ts';
 import * as Own from './own.ts';
 import * as S from './schemas.ts';
 declare module 'fastify' {
@@ -350,6 +350,24 @@ export const coverageRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     (req) =>
       write(req, S.DECISION, 'waiting', { intake_id: req.params.intake_id }, (tx) => waitingList(req, tx, req.params.intake_id, req.body)),
+  );
+  app.post(
+    '/staff/relief-operations/:intake_id/make-up-approval',
+    {
+      schema: {
+        ...base,
+        operationId: 'decideReliefMakeUpPack',
+        summary:
+          'Relief plan 4.6 (owner, 18 Dec 2026): a second person approves or refuses a make-up pack (Approve make-up packs; never the person who asked for it: 403 RELIEF_MAKEUP_SELF_APPROVAL). Refusing needs a reason the family reads',
+        params: intake,
+        body: S.MakeUpApproval,
+        response: { 200: S.Detail, ...errors },
+      },
+    },
+    (req) =>
+      write(req, S.DECISION, 'make_up', { intake_id: req.params.intake_id }, (tx) =>
+        makeUpApproval(req, tx, req.params.intake_id, req.body),
+      ),
   );
   app.get(
     '/staff/relief-decision-commands/:uuid',

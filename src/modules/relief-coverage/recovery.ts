@@ -31,7 +31,7 @@ export async function recoverMapping(req: FastifyRequest, tx: RepositoryFactory,
       'The assistance mapping history must be checked before this can continue. Contact the system administrator.',
     );
   const decision = await tx.repo(C.reliefDecisions).findOne({ intake_id: d.row.id }),
-    allowed = d.row.stage === 'under_review';
+    allowed = d.row.stage === 'under_review' || d.row.stage === 'appeal_under_review';
   return S.MappingOutcome.parse({
     original,
     current: {

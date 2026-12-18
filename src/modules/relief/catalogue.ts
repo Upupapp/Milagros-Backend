@@ -12,6 +12,7 @@ import { assertInScope } from '../access/service.ts';
 import { access, office, warehouseReference, provenance, replay, remember, item as reliefItem } from './service.ts';
 import type { WarehouseData, ItemData, CycleData, WarehouseRow, ItemRow, CycleRow } from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
+import { liveDefinition } from '../catalog/service.ts';
 
 /**
  * Catalogue reference edits (warehouses, items, cycles). Same action and scope as create ("Manage relief catalogue"
@@ -139,6 +140,8 @@ async function validate<K extends Kind>(req: FastifyRequest, tx: RepositoryFacto
     if (Date.parse(d.opens_at) >= Date.parse(d.closes_at))
       throw new AppError(422, 'RELIEF_CYCLE_WINDOW', 'Cycle closing must follow opening');
     if (d.event_id) await tx.repo(C.damageEvents).require(d.event_id);
+    if (d.kind === 'disaster' && !d.event_id)
+      throw new AppError(422, 'RELIEF_OPERATION_EVENT_REQUIRED', 'Choose the disaster this relief operation is for');
   }
   provenance(req, data.provenance);
 }
@@ -222,4 +225,70 @@ export async function listCycles(
     ...(!office_id && ctx.offices ? { in: { office_id: ctx.offices } } : {}),
   });
   return { ...page, server_time: req.server.deps.clock.now().toISOString() };
+}
+
+/**
+ * Relief plan 4.1 (owner's decisions, 18 Dec 2026): who closing a relief operation affects, counted before it is closed.
+ * Approved packs stay valid until their hold ends; requests in review or waiting need another open operation.
+ */
+export async function closeImpact(req: FastifyRequest, tx: RepositoryFactory, id: string) {
+  const ctx = await access(req, tx);
+  const row = await current(tx, ctx, 'cycle', id);
+  const heads = await tx.repo(C.reliefRuleHeads).find({ limit: 201 });
+  assertWithin(heads.length, 200, 'relief programs', { message: 'Too many relief programs to count here' });
+  const programs = [];
+  for (const h of heads.filter((x) => x.active?.material.cycle_id === id)) {
+    const svc = await tx.repo(C.services).findOne({ kind: 'tulong', key: h.program_key }),
+      def = svc ? await liveDefinition(tx, svc) : null;
+    programs.push({ key: h.program_key, label: def?.name ?? h.program_key });
+  }
+  const open = await tx
+    .repo(C.reliefIntakes)
+    .project({ in: { stage: ['under_review', 'waiting', 'make_up_pending', 'appeal_under_review', 'approved', 'reserved'] }, limit: 501 }, [
+      'id',
+      'stage',
+    ]);
+  assertWithin(open.length, 500, 'relief requests', { message: 'Too many open relief requests to count here' });
+  const count = { approved: 0, under_review: 0, waiting: 0 };
+  for (const r of open) {
+    const op = await tx.repo(C.reliefOperations).findOne({ intake_id: r.id });
+    if (op?.mapping.cycle.id !== id) continue;
+    if (r.stage === 'approved' || r.stage === 'reserved') count.approved++;
+    else if (r.stage === 'waiting') count.waiting++;
+    else count.under_review++;
+  }
+  return { cycle_id: id, open: row.active && !row.closed_at, programs, ...count, server_time: req.server.deps.clock.now().toISOString() };
+}
+
+/** Relief plan 4.1: close a relief operation, with a reason. It takes no new requests; approved packs stay valid. */
+export async function closeCycle(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  id: string,
+  body: { client_uuid: string; expected_version: number; reason: string },
+) {
+  const ctx = await access(req, tx, 'Manage relief catalogue');
+  const row = await current(tx, ctx, 'cycle', id);
+  const cmd = await replay(req, tx, ctx.user.id, body.client_uuid, body);
+  if (cmd.prior) {
+    if (cmd.prior.resource_kind !== 'cycle' || cmd.prior.resource_id !== id)
+      throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request was already used for a different action. Start again from the page.');
+    markNoChange(req);
+    return row;
+  }
+  assertVersion('relief_cycle', row, body.expected_version);
+  if (!row.active || row.closed_at) throw new AppError(409, 'RELIEF_OPERATION_CLOSED', 'This relief operation is already closed');
+  const at = req.server.deps.clock.now().toISOString();
+  const saved = await tx
+    .repo(C.reliefCycles)
+    .update(id, { active: false, closed_at: at, closed_by_user_id: ctx.user.id, close_reason: body.reason }, row.version);
+  await appendAudit(tx, req, {
+    action: 'relief.cycle_closed',
+    entity: 'relief_cycle',
+    entity_id: id,
+    before: { version: row.version, active: true },
+    after: { version: saved.version, active: false, closed_at: at },
+  });
+  await remember(req, tx, ctx.user.id, body.client_uuid, cmd.digest, saved, 'cycle');
+  return saved;
 }

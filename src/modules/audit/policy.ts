@@ -186,6 +186,7 @@ export const AUDITED_WRITES: Record<string, WriteRule> = {
   'POST /citizen/relief-intakes': w('relief_intake', 'create', 'current.id'),
   'PATCH /citizen/relief-intakes/:id': w('relief_intake', 'update', ':id'),
   'POST /citizen/relief-intakes/:id/submit': w('relief_intake', 'submit', ':id'),
+  'POST /citizen/relief-intakes/:id/appeal': w('relief_intake', 'appeal', ':id'),
   'POST /citizen/own-relief-intakes/:id/distribution-reference': w('relief_intake', 'distribution_reference', ':id'),
   'POST /citizen/problem-reports': w('problem_report', 'create', 'id'),
   'POST /citizen/privacy-requests': w('privacy_request', 'create', 'id', { detail: (b) => ({ type: str(responseAt(b, 'type')) }) }),

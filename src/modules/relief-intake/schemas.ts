@@ -31,6 +31,8 @@ export const Create = Key.extend({
 }).strict();
 export const Edit = Key.extend({ expected_version: version, need: text.trim().min(1).max(2000) }).strict();
 export const Submit = Key.extend({ expected_version: version }).strict();
+/** Relief plan 4.8 (owner's decision D7, 18 Dec 2026): a declined request may be appealed once, within 30 days. */
+export const Appeal = Key.extend({ expected_version: version, reason: text.trim().min(10).max(2000) }).strict();
 export const Start = Submit.extend({ contract: z.literal(ASSESS) }).strict();
 const Scope = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('tulong_overall') }).strict(),
@@ -93,6 +95,14 @@ export const OwnIntake = z.object({
   decision: z.object({ kind: z.enum(['approve', 'decline']), recorded_at: text, citizen_reason: text.nullable() }).nullable(),
   /** Relief plan 4.5: a waiting request's next pack date (Manila day), else null. */
   eligible_from: z.iso.date().nullable().optional(),
+  /**
+   * Relief plan 4.8 (D7): the appeal of a decline. `allowed` while the request is declined, not yet appealed and the
+   * last day (Manila, inclusive: 30 days after the decline) has not passed; `sent_at` and `reason` once appealed.
+   */
+  appeal: z
+    .object({ allowed: z.boolean(), last_day: z.iso.date().nullable(), sent_at: text.nullable(), reason: text.nullable() })
+    .nullable()
+    .optional(),
   dependency: z.object({ status: z.enum(['available', 'needs_configuration', 'needs_verification']), reasons: z.array(text) }),
   history_complete: z.boolean(),
   history: z.array(
@@ -124,7 +134,7 @@ export const IntakeOriginal = z.object({
   client_uuid: uuid,
   attempt_id: uuid,
   actor_user_id: uuid,
-  kind: z.enum(['create', 'edit', 'submit']),
+  kind: z.enum(['create', 'edit', 'submit', 'appeal']),
   intake_id: uuid,
   intake_version: version,
   recorded_at: text,
@@ -256,6 +266,8 @@ export type IntakeData = {
   assessment: z.infer<typeof Assessment> | null;
   /** Relief plan 4.5: the Manila day a waiting request goes back to review (its next pack date). */
   eligible_from?: string | null;
+  /** Relief plan 4.8: the resident's one appeal of a decline. */
+  appeal?: { reason: string; sent_at: string; declined_at: string } | null;
 };
 export type AssignmentData = {
   person_id: string;

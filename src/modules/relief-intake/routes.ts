@@ -152,6 +152,21 @@ export const intakeRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     (req) => write(req, 'submit', S.INTAKE, (tx) => F.writeOwn(req, tx, 'submit', req.params.id, req.body)),
   );
+  app.post(
+    '/citizen/relief-intakes/:id/appeal',
+    {
+      schema: {
+        ...base,
+        operationId: 'appealOwnReliefDecline',
+        summary:
+          'Relief plan 4.8 (owner, 18 Dec 2026): appeal a declined request once, within 30 days (Manila, inclusive), with a reason; it goes back to staff as Appeal under review',
+        params: id,
+        body: S.Appeal,
+        response: { 200: S.IntakeOutcome, ...errors },
+      },
+    },
+    (req) => write(req, 'appeal', S.INTAKE, (tx) => F.appealOwn(req, tx, req.params.id, req.body)),
+  );
   app.get(
     '/citizen/relief-intakes',
     {

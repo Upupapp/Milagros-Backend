@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ fca5d43 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ b9f9668 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
 // VENDORED edits, each undone by the parity test: OFFICES, OfficeSpec and Line exported for the offices seed; non-null assertions and .ts
 // VENDORED import paths for strict TS; TabGrant from ./types.ts; and the tab list comes from ./defaults.ts instead of ./nav.ts, so the broad
 // VENDORED defaults leave out the withheld disaster-response sub functions (see defaults.ts; P1-PRE-03, Q-01, Q-02, Q-03, Q-15).
@@ -145,7 +145,13 @@ export const SERVER_EVACUEE_WORK: readonly string[] = [
   'Record evacuee assistance',
 ];
 /** Relief & logistics actions the backend registers on top of nav.ts's (the same file). */
-export const SERVER_RELIEF_ACTIONS: readonly string[] = ['Manage relief catalogue', 'Declare opening stock', 'View relief notes'];
+export const SERVER_RELIEF_ACTIONS: readonly string[] = [
+  'Manage relief catalogue',
+  'Declare opening stock',
+  'View relief notes',
+  // Relief plan 4.6 (owner's decision D6, 18 Dec 2026): a make-up pack needs a second person's approval.
+  'Approve make-up packs',
+];
 /**
  * Owner, 15 Dec 2026: "MDRRMO should have full access of sakuna features". The head gets every Sakuna page with every
  * action; the staff get the same pages with every action except the deciding ones (`DECIDING`), which stay the head's
@@ -218,6 +224,7 @@ const DECIDING = [
   // lets consolidating start and close a disaster too), starting or closing a disaster, closing an improvement and deciding
   // or revoking an administrative review are the head's too.
   'Approve relief',
+  'Approve make-up packs',
   'Validate assessment',
   'Consolidate assessments',
   'Manage disasters',

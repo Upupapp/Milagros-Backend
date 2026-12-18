@@ -3,7 +3,7 @@ import { noticeOfficeAccess } from '../staff-notices/service.ts';
 import { stockContext, stockLot } from './stock.ts';
 import { InventoryContext, LotBalance } from './stock-schemas.ts';
 import { reviewRoutes } from './review-routes.ts';
-import { editReference, listCycles, scopedOffices, catalogueWarehouse, resentWarehouse } from './catalogue.ts';
+import { editReference, closeCycle, closeImpact, listCycles, scopedOffices, catalogueWarehouse, resentWarehouse } from './catalogue.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
@@ -47,6 +47,8 @@ import {
   ItemData,
   Cycle,
   CycleData,
+  CloseCycle,
+  CloseImpact,
   Lot,
   LotInput,
   Request,
@@ -369,6 +371,8 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
           throw new AppError(422, 'RELIEF_CYCLE_WINDOW', 'Cycle closing must follow opening');
         provenance(req, req.body.data.provenance);
         if (req.body.data.event_id) await tx.repo(C.damageEvents).require(req.body.data.event_id);
+        if (req.body.data.kind === 'disaster' && !req.body.data.event_id)
+          throw new AppError(422, 'RELIEF_OPERATION_EVENT_REQUIRED', 'Choose the disaster this relief operation is for');
         const row = await tx.repo(C.reliefCycles).insert({ ...req.body.data, id: req.body.client_uuid });
         await appendAudit(tx, req, {
           action: 'relief.cycle_reference',
@@ -411,6 +415,35 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     (req) => store.run((tx) => editReference(req, tx, 'cycle', req.params.id, req.body)),
+  );
+  app.get(
+    '/staff/relief-cycles/:id/close-impact',
+    {
+      schema: {
+        ...base,
+        operationId: 'getReliefOperationCloseImpact',
+        summary:
+          'Relief plan 4.1 (owner, 18 Dec 2026): before closing a relief operation, its programs and the requests it affects: approved (still valid until their hold ends), under review and waiting',
+        params,
+        response: { 200: CloseImpact, ...errors },
+      },
+    },
+    (req) => store.read((tx) => closeImpact(req, tx, req.params.id)),
+  );
+  app.post(
+    '/staff/relief-cycles/:id/close',
+    {
+      schema: {
+        ...base,
+        operationId: 'closeReliefOperation',
+        summary:
+          'Relief plan 4.1 (owner, 18 Dec 2026): close a relief operation with a reason (Manage relief catalogue). It takes no new requests; approved packs stay valid until their hold ends. 409 RELIEF_OPERATION_CLOSED when already closed',
+        params,
+        body: CloseCycle,
+        response: { 200: Cycle, ...errors },
+      },
+    },
+    (req) => store.run((tx) => closeCycle(req, tx, req.params.id, req.body)),
   );
   app.get(
     '/staff/relief-cycles',
