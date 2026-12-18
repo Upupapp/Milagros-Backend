@@ -5,6 +5,10 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: after the end-to-end test (11 Dec 2026)
 
+- **Roles show what giving them does; a new title drops the old role** (owner, 19 Dec 2026, Access control live test).
+  `rulingOffices()` (`src/modules/access/role-rulings.ts`) fills a role's `offices` from the rulings when the role sets
+  none, and `patchStaffUser` clears `role_key` when the title no longer matches the held role. Tested in
+  `test/routes/portal-access-v11.test.ts`; see `docs/api-changelog.md`.
 - **A role keeps which emergency contacts it gives** (owner, 18 Dec 2026: "pag magseset ng role andito na lahat").
   `contacts` on roles (`src/modules/access/admin.ts`), checked against the office and barangay lists, null when not set.
   Tested in `test/routes/portal-access-v11.test.ts`; see `docs/api-changelog.md`.

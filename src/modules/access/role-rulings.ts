@@ -14,7 +14,7 @@ import type { Clock } from '../../ports/clock.ts';
 import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
 import { SERVER_ADVISORY_ACTIONS, roleByKey } from './portal/roles.ts';
 import { TABS, subSlug, tabByKey } from './portal/nav.ts';
-import type { StaffProfileRow } from '../../data/collections.ts';
+import type { RoleOffices, StaffProfileRow } from '../../data/collections.ts';
 import { registerSectionPermissions } from './section-permissions.ts';
 import { withCurrentSubs } from './retired-subs.ts';
 import type { Person, TabGrant } from './portal/types.ts';
@@ -358,6 +358,24 @@ export function lentByRuling(p: Pick<Person, 'roleKey' | 'superAdmin'>, kind: st
 }
 
 export const rulingSetting = (r: Pick<RoleRuling, 'id'>) => `access_ruling_${r.id}`;
+
+/**
+ * Owner, 19 Dec 2026 ("make sure all ... aligns to each other"): the offices the rulings give holders of a role, in the
+ * shape a role's own offices take (RoleRow.offices), so Roles › Offices shows what giving the role really does when
+ * the role sets none: the role's own office for each office-scoped function a ruling names, and every office for damage
+ * assessments. Null when no ruling gives the role offices.
+ */
+export function rulingOffices(roleKey: string): RoleOffices | null {
+  const out: RoleOffices = {};
+  for (const r of ROLE_RULINGS) {
+    if (!r.offices || !r.adds[roleKey]) continue;
+    for (const kind of r.offices.kinds) {
+      if (kind === 'directory') continue;
+      out[kind] = kind === 'damage' ? { mode: 'all', office_ids: [] } : { mode: 'own', office_ids: [] };
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
 
 /** A system audit row: there is no HTTP request at boot, so it is written directly with the system as actor. */
 async function systemAudit(tx: RepositoryFactory, action: string, entity: string, entityId: string, before: unknown, after: unknown) {

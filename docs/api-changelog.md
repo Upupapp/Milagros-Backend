@@ -15,6 +15,11 @@ OpenAPI refrozen. Additive: one new route, one new query parameter and one new o
   with the role.
 - `GET /staff/roles?removed=true` lists the removed built-in roles; new `POST /staff/roles/{key}/restore` (Grant) puts
   one back as it was. Audited (`role.restore`). Creating a role whose key a removed built-in role uses says to restore it.
+- A role that sets no `offices` reads with the offices the role rulings give its people on apply-role (the MDRRMO roles:
+  their own office, and every office for `damage`), so the portal shows what giving the role does. Null when no ruling
+  gives any. Same field, no schema change (owner, 19 Dec 2026, Access control alignment).
+- `PATCH /staff/users/{id}` with a `role_title` that is not the held role's title (or for a removed role) clears `role_key`:
+  they no longer count as one of the role's people. The portal's Put back uses it when the earlier role is not in the list.
 
 ## Unreleased: relief appeals, closing an operation and make-up packs (relief plan 4.1, 4.6, 4.8, 4.10; 18 Dec 2026)
 

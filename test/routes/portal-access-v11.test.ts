@@ -289,6 +289,45 @@ describe('v1.1 portal access APIs', () => {
     assert.equal((await call('GET', '/staff/roles/offices-role', sa)).json().offices.alert.mode, 'none');
   });
 
+  it('owner, 19 Dec 2026: a role that sets no offices shows the offices the rulings give its people', async () => {
+    const roles = (await call('GET', '/staff/roles', sa)).json().items as { key: string; offices: unknown }[];
+    const of = (key: string) => roles.find((r) => r.key === key)!.offices;
+    assert.deepEqual(of('mdrrmo'), {
+      alert: { mode: 'own', office_ids: [] },
+      command: { mode: 'own', office_ids: [] },
+      evacuation: { mode: 'own', office_ids: [] },
+      damage: { mode: 'all', office_ids: [] },
+      report: { mode: 'own', office_ids: [] },
+      relief: { mode: 'own', office_ids: [] },
+    });
+    assert.deepEqual(of('mdrrmo-staff'), of('mdrrmo'), 'what apply-role gives MDRRMO staff (ruling mdrrmo_full_sakuna)');
+    assert.equal(of('mswdo'), null, 'a role no ruling gives offices to sets none');
+    assert.deepEqual((await call('GET', '/staff/roles/mdrrmo', sa)).json().offices, of('mdrrmo'));
+  });
+
+  it("owner, 19 Dec 2026: a title that is not the held role's title means they no longer hold the role", async () => {
+    const made = await call('POST', '/staff/roles', sa, { title: 'Retitle role', scope: 'lgu', grant: {} });
+    assert.equal(made.statusCode, 201, made.body);
+    const person = (await call('GET', '/staff/users', sa)).json().items.find((u: { id: string }) => u.id === 'tawad1') ?? { id: 'tawad1' };
+    const applied = await call('POST', `/staff/users/${person.id}/apply-role`, sa, { role_key: 'retitle-role' });
+    assert.equal(applied.statusCode, 200, applied.body);
+    const held = (await call('GET', `/staff/users/${person.id}`, sa)).json();
+    assert.equal(held.role_key, 'retitle-role');
+    const same = await call('PATCH', `/staff/users/${person.id}`, sa, { role_title: 'Retitle role' });
+    assert.equal(same.statusCode, 200, same.body);
+    assert.equal((await call('GET', `/staff/users/${person.id}`, sa)).json().role_key, 'retitle-role', 'the same title keeps the role');
+    const other = await call('PATCH', `/staff/users/${person.id}`, sa, { role_title: 'Sample acting secretary' });
+    assert.equal(other.statusCode, 200, other.body);
+    const after = (await call('GET', `/staff/users/${person.id}`, sa)).json();
+    assert.equal(after.role_key, null);
+    assert.equal(after.role, 'Sample acting secretary');
+    const role = (await call('GET', '/staff/roles/retitle-role', sa)).json();
+    assert.ok(
+      !(role.holders ?? []).some((h: { id?: string; person_id?: string }) => (h.id ?? h.person_id) === person.id),
+      'no longer listed as a holder',
+    );
+  });
+
   it('read-only staff cannot create, edit or delete roles', async () => {
     const viewer = bearer(await signIn(app, staff('viewer')));
     for (const [m, url, body] of [

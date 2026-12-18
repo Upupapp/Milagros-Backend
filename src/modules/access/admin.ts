@@ -310,9 +310,14 @@ export async function patchStaffUser(
     if (body.name !== undefined || body.role_title !== undefined) {
       const name = body.name?.trim() ?? t.profile.display_name;
       if (body.name !== undefined) await assertNameFree(tx, name, t.profile.id);
+      const title = body.role_title?.trim() || t.profile.role_title;
+      // Owner, 19 Dec 2026: a title that isn't the title of the role they hold means they no longer hold that role (Put
+      // back to a role that isn't in the list sets its title), so they stop counting as one of its people.
+      const held = retitles && t.profile.role_key ? await tx.repo(C.roles).findOne({ key: t.profile.role_key }) : null;
+      const dropsRole = retitles && !!t.profile.role_key && (!held || held.deleted_at || held.title !== title);
       profile = await tx
         .repo(C.staffProfiles)
-        .update(t.profile.id, { display_name: name, role_title: body.role_title?.trim() || t.profile.role_title }, body.expected_version);
+        .update(t.profile.id, { display_name: name, role_title: title, ...(dropsRole ? { role_key: null } : {}) }, body.expected_version);
       user = await tx.repo(C.users).update(t.user.id, { display_name: name });
     } else if (body.expected_version !== undefined && body.expected_version !== t.profile.version) {
       profile = await tx.repo(C.staffProfiles).update(t.profile.id, {}, body.expected_version);

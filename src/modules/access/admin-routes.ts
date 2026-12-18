@@ -22,6 +22,7 @@ import { PersonSchema, ScopeSchema, StaffMe, TabGrantSchema, staffMeDto } from '
 import { loadPeople, requireStaff, staffGuard } from './service.ts';
 import { ACTION_LABELS, SUB_DISPLAY, itemLabel, tabLabel } from './section-permissions.ts';
 import { withCurrentSubs } from './retired-subs.ts';
+import { rulingOffices } from './role-rulings.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['access'];
@@ -176,7 +177,8 @@ function roleDto(r: RoleRow, holders: string[]) {
     built_in: r.built_in !== false,
     customized_at: r.customized_at ?? null,
     contacts: r.contacts ?? null,
-    offices: r.offices ?? null,
+    // A role that sets no offices shows the ones the owner's rulings give its holders (role-rulings.ts rulingOffices).
+    offices: r.offices ?? rulingOffices(r.key),
     deleted_at: r.deleted_at ?? null,
   };
 }
