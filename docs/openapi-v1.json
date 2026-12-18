@@ -1791,8 +1791,15 @@
             "maximum": 9007199254740991
           },
           "built_in": {
-            "description": "v1.1: true for the roles from core/roles.ts (editable, not deletable)",
+            "description": "v1.1: true for the roles from core/roles.ts (editable, and deletable since 19 Dec 2026)",
             "type": "boolean"
+          },
+          "deleted_at": {
+            "description": "Owner, 19 Dec 2026: when a built-in role was removed (only in the removed list; restore puts it back)",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "customized_at": {
             "description": "v1.1: when staff last edited it (null = as shipped)",
@@ -17291,6 +17298,20 @@
         "tags": [
           "access"
         ],
+        "description": "Owner, 19 Dec 2026: `removed=true` lists the built-in roles that were removed instead, to restore one.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            },
+            "in": "query",
+            "name": "removed",
+            "required": false
+          }
+        ],
         "security": [
           {
             "bearerAuth": []
@@ -17581,11 +17602,11 @@
       },
       "delete": {
         "operationId": "deleteRole",
-        "summary": "Delete a role created in the portal (needs Revoke) (v1.1)",
+        "summary": "Delete a role (needs Revoke) (v1.1; built-in roles too since 19 Dec 2026)",
         "tags": [
           "access"
         ],
-        "description": "409 `ROLE_BUILT_IN` for roles from core/roles.ts; 409 `ROLE_IN_USE` (details.holders) while anyone holds it. Audited (`role.delete`).",
+        "description": "409 `ROLE_IN_USE` (details.holders) while anyone holds it. Owner, 19 Dec 2026: a built-in role is kept as removed, so a restart does not add it back, and POST /staff/roles/{key}/restore puts it back. Audited (`role.delete`). `ROLE_BUILT_IN` is no longer returned.",
         "parameters": [
           {
             "schema": {
@@ -17648,6 +17669,74 @@
             }
           },
           "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/roles/{key}/restore": {
+      "post": {
+        "operationId": "restoreRole",
+        "summary": "Put back a removed built-in role, as it was when removed (needs Grant)",
+        "tags": [
+          "access"
+        ],
+        "description": "Owner, 19 Dec 2026. 404 when no removed role has this key. Audited (`role.restore`).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "key",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
             "description": "Default Response",
             "content": {
               "application/json": {

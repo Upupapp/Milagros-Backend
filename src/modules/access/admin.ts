@@ -192,7 +192,7 @@ export async function applyRole(req: FastifyRequest, id: string, roleKey: string
     const t = await findTarget(tx, id);
     assertEditable(ctx, t);
     const role = await tx.repo(C.roles).findOne({ key: roleKey });
-    if (!role) throw new AppError(404, 'NOT_FOUND', `No role "${roleKey}"`);
+    if (!role || role.deleted_at) throw new AppError(404, 'NOT_FOUND', `No role "${roleKey}"`);
     const next = applyRoleTo(t.person, role);
     next.tabs = normaliseGrantTree(next.tabs);
     const profile = await writePerson(tx, t, next, expectedVersion);
@@ -423,7 +423,7 @@ const slug = (s: string) =>
 
 async function roleByKey(tx: RepositoryFactory, key: string): Promise<RoleRow> {
   const role = await tx.repo(C.roles).findOne({ key });
-  if (!role) throw new AppError(404, 'NOT_FOUND', `No role "${key}"`);
+  if (!role || role.deleted_at) throw new AppError(404, 'NOT_FOUND', `No role "${key}"`);
   return role;
 }
 
@@ -437,8 +437,16 @@ export async function createRole(
   return req.server.deps.store.run(async (tx) => {
     const key = slug(body.key ?? body.title);
     if (!key) throw new AppError(400, 'VALIDATION_FAILED', 'The role needs a key or a title with letters or digits', { field: 'key' });
-    if (await tx.repo(C.roles).findOne({ key }))
-      throw new AppError(409, 'DUPLICATE', `A role with key "${key}" already exists`, { field: 'key' });
+    const same = await tx.repo(C.roles).findOne({ key });
+    if (same)
+      throw new AppError(
+        409,
+        'DUPLICATE',
+        same.deleted_at
+          ? `A removed built-in role uses "${key}"; restore it, or choose another name`
+          : `A role with key "${key}" already exists`,
+        { field: 'key' },
+      );
     const row = await tx.repo(C.roles).insert({
       key,
       title: body.title.trim(),
@@ -490,19 +498,41 @@ export async function updateRole(req: FastifyRequest, key: string, body: RoleInp
   });
 }
 
-/** Deletes a role created in the portal. Built-in roles (core/roles.ts) and roles someone holds cannot be deleted. Needs Revoke. */
+/**
+ * Deletes a role. Needs Revoke. A role someone holds cannot be deleted until they have another role (ROLE_IN_USE).
+ * Owner, 19 Dec 2026: built-in roles can be deleted too. A built-in role is kept as removed (deleted_at), so the next
+ * start does not add it back from core/roles.ts, and it can be restored; a role added here is deleted outright.
+ */
 export async function deleteRole(req: FastifyRequest, key: string, expectedVersion?: number) {
   const ctx = await requireStaff(req);
   needRevoke(ctx);
   await req.server.deps.store.run(async (tx) => {
     const role = await roleByKey(tx, key);
-    if (role.built_in !== false) throw new AppError(409, 'ROLE_BUILT_IN', 'Built-in roles cannot be deleted (edit them instead)');
     const holders = await tx.repo(C.staffProfiles).all({ role_key: key });
     if (holders.length)
       throw new AppError(409, 'ROLE_IN_USE', 'Give these people another role first', { holders: holders.map((h) => h.person_id) });
     if (expectedVersion !== undefined && expectedVersion !== role.version)
       throw new VersionConflictError(C.roles.name, role.id, expectedVersion, role.version);
+    if (role.built_in !== false) {
+      const at = req.server.deps.clock.now().toISOString();
+      const after = await tx.repo(C.roles).update(role.id, { deleted_at: at, customized_at: role.customized_at ?? at }, role.version);
+      await appendAudit(tx, req, { action: 'role.delete', entity: 'role', entity_id: key, before: role, after });
+      return;
+    }
     await tx.repo(C.roles).delete(role.id);
     await appendAudit(tx, req, { action: 'role.delete', entity: 'role', entity_id: key, before: role, after: null });
+  });
+}
+
+/** Owner, 19 Dec 2026: a removed built-in role is put back as it was when removed. Needs Grant. */
+export async function restoreRole(req: FastifyRequest, key: string) {
+  const ctx = await requireStaff(req);
+  needGrant(ctx);
+  return req.server.deps.store.run(async (tx) => {
+    const role = await tx.repo(C.roles).findOne({ key });
+    if (!role || !role.deleted_at) throw new AppError(404, 'NOT_FOUND', `No removed role "${key}"`);
+    const after = await tx.repo(C.roles).update(role.id, { deleted_at: null }, role.version);
+    await appendAudit(tx, req, { action: 'role.restore', entity: 'role', entity_id: key, before: role, after });
+    return after;
   });
 }

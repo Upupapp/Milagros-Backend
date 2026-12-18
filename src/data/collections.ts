@@ -1027,6 +1027,8 @@ export interface RoleRow extends Row {
   built_in?: boolean;
   /** v1.1: set when staff edit a role; boot-time reference seeding then leaves it alone. */
   customized_at?: string | null;
+  /** Owner, 19 Dec 2026: a removed built-in role is kept (so a restart does not add it back) and can be restored. */
+  deleted_at?: string | null;
   /**
    * Which emergency contacts (Coordination directory) people given the role see (owner, 18 Dec 2026: everything a
    * role gives is set on the role). The portal copies it to a person's contacts area when it gives them the role and

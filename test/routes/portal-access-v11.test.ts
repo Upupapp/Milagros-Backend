@@ -185,7 +185,6 @@ describe('v1.1 portal access APIs', () => {
     const inUse = await call('DELETE', '/staff/roles/records-clerk-pilot', sa);
     assert.equal(inUse.json().error.code, 'ROLE_IN_USE');
     assert.deepEqual(inUse.json().error.details.holders, ['editor1']);
-    assert.equal((await call('DELETE', `/staff/roles/${someRole.key}`, sa)).json().error.code, 'ROLE_BUILT_IN');
 
     await call('POST', `/staff/users/editor1/apply-role`, sa, { role_key: someRole.key });
     const fresh = (await call('GET', '/staff/roles', sa)).json().items.find((r: { key: string }) => r.key === 'records-clerk-pilot');
@@ -207,6 +206,51 @@ describe('v1.1 portal access APIs', () => {
       (await call('GET', '/staff/roles', sa)).json().items.find((x: { key: string }) => x.key === r.key).note,
       'Edited by the LGU',
     );
+  });
+
+  it('owner, 19 Dec 2026: a built-in role can be deleted once nobody holds it, stays removed after a restart, and can be restored', async () => {
+    const list = async (q = '') =>
+      (await call('GET', '/staff/roles' + q, sa)).json().items as {
+        key: string;
+        holders: string[];
+        built_in: boolean;
+        deleted_at: string | null;
+        version: number;
+      }[];
+    const held = (await list()).find((r) => r.built_in && r.holders.length)!;
+    const inUse = await call('DELETE', `/staff/roles/${held.key}`, sa);
+    assert.equal(inUse.json().error.code, 'ROLE_IN_USE');
+    const free = (await list()).find((r) => r.built_in && !r.holders.length)!;
+    assert.equal((await call('DELETE', `/staff/roles/${free.key}?expected_version=${free.version}`, sa)).statusCode, 204);
+    assert.equal(
+      (await list()).some((r) => r.key === free.key),
+      false,
+    );
+    const removed = (await list('?removed=true')).find((r) => r.key === free.key)!;
+    assert.ok(removed.deleted_at);
+    assert.equal((await call('GET', `/staff/roles/${free.key}`, sa)).statusCode, 404);
+    assert.equal((await call('POST', '/staff/users/editor1/apply-role', sa, { role_key: free.key })).statusCode, 404);
+    const again = await call('POST', '/staff/roles', sa, { key: free.key, title: 'Again', scope: 'lgu', grant: {} });
+    assert.equal(again.statusCode, 409);
+    assert.match(again.json().error.message, /restore it/);
+    // A restart reseeds the built-in roles; a removed one stays removed.
+    await seedReference(app.deps.store);
+    assert.equal(
+      (await list()).some((r) => r.key === free.key),
+      false,
+    );
+    const viewer = bearer(await signIn(app, staff('viewer')));
+    assert.equal((await call('POST', `/staff/roles/${free.key}/restore`, viewer)).statusCode, 403);
+    const back = await call('POST', `/staff/roles/${free.key}/restore`, sa);
+    assert.equal(back.statusCode, 200, back.body);
+    assert.equal(back.json().deleted_at, null);
+    assert.equal(
+      (await list()).some((r) => r.key === free.key),
+      true,
+    );
+    assert.equal((await call('POST', `/staff/roles/${free.key}/restore`, sa)).statusCode, 404);
+    const actions = (await app.deps.store.repo(C.auditLog).all({ entity: 'role', entity_id: free.key })).map((a) => a.action).sort();
+    assert.deepEqual(actions, ['role.delete', 'role.restore']);
   });
 
   it('read-only staff cannot create, edit or delete roles', async () => {

@@ -2,6 +2,16 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: built-in roles can be deleted and restored (owner, 19 Dec 2026)
+
+OpenAPI refrozen. Additive: one new route, one new query parameter and one new optional field.
+
+- `DELETE /staff/roles/{key}` deletes built-in roles too (still 409 `ROLE_IN_USE` while anyone holds it); `ROLE_BUILT_IN`
+  is no longer returned. A built-in role is kept as removed (`deleted_at`), so the next start does not add it back from
+  core/roles.ts. Removed roles are left out of `GET /staff/roles` and `GET /staff/roles/{key}` (404) and can't be given.
+- `GET /staff/roles?removed=true` lists the removed built-in roles; new `POST /staff/roles/{key}/restore` (Grant) puts
+  one back as it was. Audited (`role.restore`). Creating a role whose key a removed built-in role uses says to restore it.
+
 ## Unreleased: relief appeals, closing an operation and make-up packs (relief plan 4.1, 4.6, 4.8, 4.10; 18 Dec 2026)
 
 OpenAPI refrozen. Additive: four new routes, new optional fields; nothing removed or renamed, no field made required.

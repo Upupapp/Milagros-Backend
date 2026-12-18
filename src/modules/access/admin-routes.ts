@@ -10,6 +10,7 @@ import {
   createRole,
   createStaffUser,
   deleteRole,
+  restoreRole,
   findTarget,
   patchStaffUser,
   removeStaffUser,
@@ -87,7 +88,15 @@ const RoleDto = z
     grant: z.record(z.string(), TabGrantSchema),
     holders: z.array(z.string()).meta({ description: 'Person ids holding this role' }),
     version: z.number().int().optional().meta({ description: 'v1.1: send as expected_version when editing or deleting' }),
-    built_in: z.boolean().optional().meta({ description: 'v1.1: true for the roles from core/roles.ts (editable, not deletable)' }),
+    built_in: z
+      .boolean()
+      .optional()
+      .meta({ description: 'v1.1: true for the roles from core/roles.ts (editable, and deletable since 19 Dec 2026)' }),
+    deleted_at: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: 'Owner, 19 Dec 2026: when a built-in role was removed (only in the removed list; restore puts it back)' }),
     customized_at: z.string().nullable().optional().meta({ description: 'v1.1: when staff last edited it (null = as shipped)' }),
     contacts: RoleContactsSchema.nullable()
       .optional()
@@ -145,6 +154,7 @@ function roleDto(r: RoleRow, holders: string[]) {
     built_in: r.built_in !== false,
     customized_at: r.customized_at ?? null,
     contacts: r.contacts ?? null,
+    deleted_at: r.deleted_at ?? null,
   };
 }
 
@@ -430,13 +440,15 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
         tags,
         operationId: 'listRoles',
         summary: 'Roles from core/roles.ts with their default access',
+        description: 'Owner, 19 Dec 2026: `removed=true` lists the built-in roles that were removed instead, to restore one.',
         security: bearer,
+        querystring: z.object({ removed: z.enum(['true']).optional() }),
         response: { 200: z.object({ items: z.array(RoleDto) }), ...errorResponses(401, 403) },
       },
     },
-    async () => {
+    async (req) => {
       const profiles = await store.repo(C.staffProfiles).all();
-      const roles = await store.repo(C.roles).all();
+      const roles = (await store.repo(C.roles).all()).filter((r) => !!r.deleted_at === (req.query.removed === 'true'));
       return {
         items: roles.map((r) =>
           roleDto(
@@ -465,7 +477,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const role = await store.repo(C.roles).findOne({ key: req.params.key });
-      if (!role) throw new AppError(404, 'NOT_FOUND', `No role "${req.params.key}"`);
+      if (!role || role.deleted_at) throw new AppError(404, 'NOT_FOUND', `No role "${req.params.key}"`);
       return roleDto(role, await holdersOf(role.key));
     },
   );
@@ -517,9 +529,9 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'deleteRole',
-        summary: 'Delete a role created in the portal (needs Revoke) (v1.1)',
+        summary: 'Delete a role (needs Revoke) (v1.1; built-in roles too since 19 Dec 2026)',
         description:
-          '409 `ROLE_BUILT_IN` for roles from core/roles.ts; 409 `ROLE_IN_USE` (details.holders) while anyone holds it. Audited (`role.delete`).',
+          '409 `ROLE_IN_USE` (details.holders) while anyone holds it. Owner, 19 Dec 2026: a built-in role is kept as removed, so a restart does not add it back, and POST /staff/roles/{key}/restore puts it back. Audited (`role.delete`). `ROLE_BUILT_IN` is no longer returned.',
         security: bearer,
         params: RoleParams,
         querystring: VersionQuery,
@@ -529,6 +541,26 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       await deleteRole(req, req.params.key, req.query.expected_version);
       return reply.code(204).send(null);
+    },
+  );
+
+  app.post(
+    '/staff/roles/:key/restore',
+    {
+      preHandler: staffGuard({ tab: 'access', sub: 'Roles' }),
+      schema: {
+        tags,
+        operationId: 'restoreRole',
+        summary: 'Put back a removed built-in role, as it was when removed (needs Grant)',
+        description: 'Owner, 19 Dec 2026. 404 when no removed role has this key. Audited (`role.restore`).',
+        security: bearer,
+        params: RoleParams,
+        response: { 200: RoleDto, ...errorResponses(401, 403, 404) },
+      },
+    },
+    async (req) => {
+      const r = await restoreRole(req, req.params.key);
+      return roleDto(r, await holdersOf(r.key));
     },
   );
 

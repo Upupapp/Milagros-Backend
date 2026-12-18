@@ -2378,6 +2378,25 @@ const CASES: Record<string, Case> = {
     payload: { title: 'Audit role create', scope: 'lgu', grant: {} },
   }),
   'PATCH /staff/roles/{key}': async () => ({ method: 'PATCH', url: '/staff/roles/auditor', payload: { note: 'Audit coverage' } }),
+  'POST /staff/roles/{key}/restore': async ({ app }) => {
+    await app.deps.store.run((tx) =>
+      tx.repo(C.roles).insert({
+        key: 'audit-role-restore',
+        title: 'Audit role restore',
+        office: '',
+        group: 'Custom',
+        level: 'Staff',
+        basis: 'test',
+        listed: true,
+        scope: 'lgu',
+        note: null,
+        grant: {},
+        customized_at: '2026-12-19T00:00:00.000Z',
+        deleted_at: '2026-12-19T00:00:00.000Z',
+      }),
+    );
+    return { method: 'POST', url: '/staff/roles/audit-role-restore/restore' };
+  },
   'DELETE /staff/roles/{key}': async ({ app }) => {
     await app.deps.store.run((tx) =>
       tx.repo(C.roles).insert({
