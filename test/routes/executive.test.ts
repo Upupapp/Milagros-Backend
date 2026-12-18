@@ -15,6 +15,7 @@ import { compare, exportBytes } from '../../src/modules/executive/service.ts';
 import { emptyContent } from '../../src/modules/damage/schemas.ts';
 import { LegacyManifest } from '../../src/modules/executive/schemas.ts';
 import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
+import { unzip } from '../../src/lib/zip.ts';
 
 describe('BE-S09 frozen reports, privacy and accountable plans', () => {
   let app: FastifyInstance;
@@ -112,6 +113,23 @@ describe('BE-S09 frozen reports, privacy and accountable plans', () => {
     assert.ok(csv.body.includes('No data'));
     assert.doesNotMatch(csv.body, /\d{4}-\d{2}-\d{2}T|S0\d|atomic|implementation/);
     assert.ok(f.report.manifest.metrics.every((m: { value: string | null }) => m.value === null));
+    // Section 32 (Kim, 18 Dec 2026): the Excel button downloads a real workbook in the portal's greens.
+    const xlsx = await call('GET', `${path}/export?format=xlsx`, sa);
+    assert.equal(xlsx.statusCode, 200, xlsx.body);
+    assert.equal(xlsx.headers['content-type'], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    assert.match(String(xlsx.headers['content-disposition']), /disaster-report.*\.xlsx"/);
+    const book = unzip(xlsx.rawPayload);
+    const workbook = book.get('xl/workbook.xml')!.toString('utf8');
+    assert.match(workbook, /name="Figures"/);
+    assert.match(workbook, /name="About this report"/);
+    const figures = book.get('xl/worksheets/sheet1.xml')!.toString('utf8');
+    for (const id of [...params.office_ids, ...params.barangay_ids]) assert.ok(!figures.includes(id), 'an id on the Figures sheet');
+    assert.ok(figures.includes(office!.name));
+    assert.match(figures, /<c r="C\d+" s="(10|17)" t="inlineStr"><is><t xml:space="preserve">No data</, 'No data is grey');
+    assert.doesNotMatch(figures, /<f>/, 'no formulas');
+    const about = book.get(`xl/worksheets/sheet${(workbook.match(/<sheet /g) ?? []).length}.xml`)!.toString('utf8');
+    assert.ok(about.includes(f.report.manifest_sha256));
+    assert.match(book.get('xl/styles.xml')!.toString('utf8'), /FF347800/);
     const changed = await call('POST', `${f.source.path}/correction`, sa, {
       client_uuid: randomUUID(),
       expected_version: f.source.b.assessment.version,

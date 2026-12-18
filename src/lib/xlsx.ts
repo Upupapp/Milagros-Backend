@@ -6,6 +6,8 @@ import { zip } from './zip.ts';
  * string, so a value such as "=HYPERLINK(...)" is shown as text and never evaluated. Landscape, fit to one page wide.
  */
 export type Cell = string | number | boolean | null | undefined | { datetime: string } | { date: string };
+/** A cell drawn in a status colour (section 32, Kim 18 Dec 2026): good is bold dark green, soft is green, muted is grey italic. */
+export type Toned = { value: Cell; tone: 'good' | 'soft' | 'muted' };
 export interface Column {
   header: string;
   width: number;
@@ -16,9 +18,11 @@ export interface Table {
   title: string;
   meta: string[];
   columns: Column[];
-  rows: Cell[][];
+  rows: Array<Array<Cell | Toned>>;
   footer?: string;
   plain?: boolean;
+  /** Which data rows get the light green band; by default every other row. */
+  band?: boolean[];
 }
 
 /** Characters XML 1.0 forbids (C0 controls other than tab, LF and CR; lone surrogates; U+FFFE/FFFF) are dropped. */
@@ -45,21 +49,28 @@ const serialOf = (iso: string) => (Date.parse(iso) + MANILA_MS) / 86_400_000 + 2
 /** Excel serial of a calendar date (YYYY-MM-DD). */
 export const dateSerial = (day: string) => Date.parse(`${day}T00:00:00Z`) / 86_400_000 + 25569;
 
-// Styles: 0 default · 1 title · 2 meta · 3 header · 4 text · 5 number · 6 date-time · 7 date.
+// Styles: 0 default · 1 title · 2 meta · 3 header · 4 text · 5 number · 6 date-time · 7 date · 8 good · 9 soft · 10 muted; 11–17 are 4–10 on the light green band.
 const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd hh:mm"/><numFmt numFmtId="165" formatCode="yyyy\\-mm\\-dd"/></numFmts><fonts count="4"><font><sz val="10"/><name val="Arial"/><family val="2"/></font><font><b/><sz val="13"/><name val="Arial"/><family val="2"/></font><font><i/><sz val="9"/><color rgb="FF555555"/><name val="Arial"/><family val="2"/></font><font><b/><sz val="10"/><name val="Arial"/><family val="2"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE7ECF2"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFBFC7D1"/></left><right style="thin"><color rgb="FFBFC7D1"/></right><top style="thin"><color rgb="FFBFC7D1"/></top><bottom style="thin"><color rgb="FFBFC7D1"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="3" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd hh:mm"/><numFmt numFmtId="165" formatCode="yyyy\\-mm\\-dd"/></numFmts><fonts count="7"><font><sz val="10"/><color rgb="FF1A2336"/><name val="Arial"/><family val="2"/></font><font><b/><sz val="14"/><color rgb="FF245500"/><name val="Arial"/><family val="2"/></font><font><i/><sz val="9"/><color rgb="FF475569"/><name val="Arial"/><family val="2"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Arial"/><family val="2"/></font><font><b/><sz val="10"/><color rgb="FF245500"/><name val="Arial"/><family val="2"/></font><font><sz val="10"/><color rgb="FF347800"/><name val="Arial"/><family val="2"/></font><font><i/><sz val="10"/><color rgb="FF475569"/><name val="Arial"/><family val="2"/></font></fonts><fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF347800"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEFF5E9"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color rgb="FFC2DDA8"/></left><right style="thin"><color rgb="FFC2DDA8"/></right><top style="thin"><color rgb="FFC2DDA8"/></top><bottom style="thin"><color rgb="FFC2DDA8"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="18"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="3" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="0" fontId="4" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="5" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="6" fillId="0" borderId="1" xfId="0" applyFont="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="164" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="165" fontId="0" fillId="3" borderId="1" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top"/></xf><xf numFmtId="0" fontId="4" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="5" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="6" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 
-function cell(ref: string, v: Cell, style = 4): string {
-  if (v === null || v === undefined || v === '') return `<c r="${ref}" s="${style}"/>`;
-  if (typeof v === 'number') return Number.isFinite(v) ? `<c r="${ref}" s="5"><v>${v}</v></c>` : `<c r="${ref}" s="${style}"/>`;
-  if (typeof v === 'boolean') return `<c r="${ref}" s="5" t="b"><v>${v ? 1 : 0}</v></c>`;
+function cell(ref: string, v0: Cell | Toned, style = 4, band = false): string {
+  const tone = v0 && typeof v0 === 'object' && 'tone' in v0 ? v0.tone : null;
+  const v: Cell = v0 && typeof v0 === 'object' && 'tone' in v0 ? v0.value : v0;
+  const k = (base: number) => (style < 4 ? style : base + (band ? 7 : 0));
+  const t = k(tone === 'good' ? 8 : tone === 'soft' ? 9 : tone === 'muted' ? 10 : 4);
+  if (v === null || v === undefined || v === '') return `<c r="${ref}" s="${k(4)}"/>`;
+  if (typeof v === 'number')
+    return Number.isFinite(v) ? `<c r="${ref}" s="${tone ? t : k(5)}"><v>${v}</v></c>` : `<c r="${ref}" s="${k(4)}"/>`;
+  if (typeof v === 'boolean') return `<c r="${ref}" s="${k(5)}" t="b"><v>${v ? 1 : 0}</v></c>`;
   if (typeof v === 'object' && 'datetime' in v)
     return Number.isFinite(Date.parse(v.datetime))
-      ? `<c r="${ref}" s="6"><v>${serialOf(v.datetime)}</v></c>`
-      : `<c r="${ref}" s="${style}"/>`;
+      ? `<c r="${ref}" s="${k(6)}"><v>${serialOf(v.datetime)}</v></c>`
+      : `<c r="${ref}" s="${k(4)}"/>`;
   if (typeof v === 'object' && 'date' in v)
-    return /^\d{4}-\d{2}-\d{2}$/.test(v.date) ? `<c r="${ref}" s="7"><v>${dateSerial(v.date)}</v></c>` : `<c r="${ref}" s="${style}"/>`;
-  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xmlText(String(v))}</t></is></c>`;
+    return /^\d{4}-\d{2}-\d{2}$/.test(v.date)
+      ? `<c r="${ref}" s="${k(7)}"><v>${dateSerial(v.date)}</v></c>`
+      : `<c r="${ref}" s="${k(4)}"/>`;
+  return `<c r="${ref}" s="${t}" t="inlineStr"><is><t xml:space="preserve">${xmlText(String(v))}</t></is></c>`;
 }
 
 /** One worksheet part and its defined names (the header row is frozen, filtered and printed on every page). */
@@ -79,8 +90,10 @@ function sheetPart(t: Table, index: number) {
   const headerRow = r;
   rows.push(`<row r="${r}" ht="28" customHeight="1">${t.columns.map((c, i) => cell(`${colName(i)}${r}`, c.header, 3)).join('')}</row>`);
   r++;
-  for (const row of t.rows) {
-    rows.push(`<row r="${r}">${t.columns.map((_, i) => cell(`${colName(i)}${r}`, row[i])).join('')}</row>`);
+  for (const [n, row] of t.rows.entries()) {
+    rows.push(
+      `<row r="${r}">${t.columns.map((_, i) => cell(`${colName(i)}${r}`, row[i], 4, t.band ? !!t.band[n] : n % 2 === 1)).join('')}</row>`,
+    );
     r++;
   }
   const lastRow = Math.max(headerRow, r - 1);

@@ -259,7 +259,7 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'exportDisasterReport',
         summary: 'Authenticated immutable allowlisted JSON or formula-safe CSV bytes',
         params,
-        querystring: z.object({ format: z.enum(['json', 'csv']) }),
+        querystring: z.object({ format: z.enum(['json', 'csv', 'xlsx']) }),
         response: { 200: z.any(), ...responseErrors },
       },
     },
@@ -281,7 +281,14 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
         return bytes;
       });
       return reply
-        .header('content-type', req.query.format === 'json' ? 'application/json; charset=utf-8' : 'text/csv; charset=utf-8')
+        .header(
+          'content-type',
+          req.query.format === 'json'
+            ? 'application/json; charset=utf-8'
+            : req.query.format === 'xlsx'
+              ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+              : 'text/csv; charset=utf-8',
+        )
         .header(
           'content-disposition',
           `attachment; filename="${exportFileName('disaster-report', req.query.format, { date: req.server.deps.clock.now() })}"`,

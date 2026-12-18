@@ -6,6 +6,7 @@ import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { bundle, hash } from '../damage/service.ts';
 import { toCsv } from '../reports/service.ts';
+import { xlsxBook, type Cell, type Table, type Toned } from '../../lib/xlsx.ts';
 import { reportDto, scopeKey, sourceAccess } from './access.ts';
 import { LegacyManifest, type LegacyParams, type ParamsType } from './schemas.ts';
 import type { z } from 'zod';
@@ -346,7 +347,8 @@ const formulaLike = (value: string) => {
  * A saved report's download. JSON is the locked report as stored. The spreadsheet is for people (owner, 16 Dec 2026): office
  * and barangay names, Philippine time and plain notes, with the report's id and check code at the end.
  */
-export function exportBytes(row: DisasterReportRow, format: 'json' | 'csv', names?: ReportNames) {
+export function exportBytes(row: DisasterReportRow, format: 'json' | 'csv' | 'xlsx', names?: ReportNames) {
+  if (format === 'xlsx') return exportWorkbook(row, names);
   const safe = reportDto(row);
   if (format === 'json') return Buffer.from(JSON.stringify(safe, null, 2) + '\n');
   const m = safe.manifest;
@@ -481,4 +483,184 @@ export function compare(a: DisasterReportRow, b: DisasterReportRow) {
       return { metric: now.metric, unit: now.unit, validation: now.validation, current: now.value, previous: old?.value ?? null, delta };
     }),
   };
+}
+
+/** The same report as a workbook (owner, 18 Dec 2026): Figures, Sources, No data yet and About, in the portal's greens. */
+export function exportWorkbook(row: DisasterReportRow, names?: ReportNames) {
+  const m = reportDto(row).manifest;
+  const office = (id: string) => names?.offices.get(id) ?? 'Office no longer listed';
+  const barangay = (id: string) => names?.barangays.get(id) ?? 'Barangay no longer listed';
+  const list = (ids: readonly string[] | null | undefined, name: (id: string) => string) => (ids ?? []).map(name).sort().join('; ');
+  const muted = (value: string): Toned => ({ value, tone: 'muted' });
+  const at = (v: string | null | undefined): Cell | Toned => (v ? { datetime: v } : muted('Not recorded'));
+  const TONE: Record<string, 'good' | 'soft' | 'muted'> = {
+    Validated: 'good',
+    Preliminary: 'soft',
+    Submitted: 'soft',
+    'No data': 'muted',
+    Draft: 'muted',
+  };
+  const toned = (v: string | number): Cell | Toned => (typeof v === 'string' && TONE[v] ? { value: v, tone: TONE[v] } : v);
+  const safeText = (v: Cell | Toned): Cell | Toned => (typeof v === 'string' && formulaLike(v) ? `'${v}` : v);
+  const kind = KIND_WORDS[m.kind] ?? plain(m.kind);
+  const title = `${kind}: ${m.event_name}`;
+  const all = (m.params.barangay_ids ?? []).length;
+  const meta = [
+    `Period ${when(m.params.from)} to ${when(m.params.through)}, Philippine time. Figures as of ${when(m.effective_cutoff)}.`,
+    `${(m.params.office_ids ?? []).length === 1 ? 'Office' : 'Offices'}: ${list(m.params.office_ids, office)}. Barangays: ${all === 27 ? 'all 27' : list(m.params.barangay_ids, barangay)}.`,
+  ];
+  const footer = `${title} · Report ID ${row.id}`;
+  const metrics = m.metrics.filter((v) => !(v.metric.endsWith('_source') && v.unit === 'unavailable'));
+  let g = -1,
+    last = '';
+  const sheets: Table[] = [
+    {
+      sheet: 'Figures',
+      title,
+      meta,
+      footer,
+      columns: [
+        { header: 'Figure', width: 28 },
+        { header: 'Status', width: 13 },
+        { header: 'Value', width: 12 },
+        { header: 'Unit', width: 10 },
+        { header: 'Barangays with data', width: 22 },
+        { header: 'Records with no data', width: 12 },
+        { header: 'Note', width: 62 },
+      ],
+      band: metrics.map((v) => (v.label !== last ? ((last = v.label), ++g) : g) % 2 === 1),
+      rows: metrics.map((v) =>
+        [
+          plain(v.label),
+          toned(v.validation === 'Unknown' ? 'No data' : v.validation),
+          v.value === null || v.value === undefined
+            ? muted('No data')
+            : Number.isFinite(Number(v.value))
+              ? Number(v.value)
+              : String(v.value),
+          v.unit === 'persons' ? 'people' : v.unit,
+          list(v.coverage, barangay) || muted('None'),
+          v.unknown,
+          reportNote(v.qualification),
+        ].map(safeText),
+      ),
+    },
+  ];
+  if (m.schema_version === 'S09-2') {
+    if (m.current_sources.length)
+      sheets.push({
+        sheet: 'Sources',
+        title,
+        meta,
+        footer,
+        columns: [
+          { header: 'Source', width: 20 },
+          { header: 'Status', width: 12 },
+          { header: 'Checked', width: 17 },
+          { header: 'Offices', width: 36 },
+          { header: 'Barangays', width: 30 },
+          { header: 'Records with data', width: 12 },
+          { header: 'Records with no data', width: 12 },
+          { header: 'Notes', width: 50 },
+        ],
+        rows: m.current_sources.map((v) =>
+          [
+            SOURCE_WORDS[v.source] ?? plain(v.source),
+            toned(plain(v.status)),
+            at(v.checked_at),
+            list(v.office_ids, office),
+            list(v.barangay_ids, barangay),
+            v.known_records,
+            v.unknown_records,
+            v.reasons.map(reportNote).join('; '),
+          ].map(safeText),
+        ),
+      });
+  } else {
+    if (m.provenance.length)
+      sheets.push({
+        sheet: 'Sources',
+        title,
+        meta,
+        footer,
+        columns: [
+          { header: 'Source', width: 20 },
+          { header: 'Barangay', width: 16 },
+          { header: 'Office', width: 44 },
+          { header: 'Status', width: 12 },
+          { header: 'Observed', width: 17 },
+          { header: 'Recorded', width: 17 },
+        ],
+        rows: m.provenance.map((v) =>
+          [
+            SOURCE_WORDS[v.source] ?? plain(v.source),
+            barangay(v.barangay_id),
+            office(v.office_id),
+            toned(plain(v.recorded_status)),
+            at(v.observed_at),
+            at(v.recorded_at),
+          ].map(safeText),
+        ),
+      });
+    if (m.improvements.length)
+      sheets.push({
+        sheet: 'Improvements',
+        title,
+        meta,
+        footer,
+        columns: [
+          { header: 'Improvement in', width: 18 },
+          { header: 'Office', width: 40 },
+          { header: 'Stage', width: 14 },
+          { header: 'Due', width: 12 },
+          { header: 'Evidence recorded', width: 12 },
+          { header: 'Owner recorded', width: 12 },
+          { header: 'Measure recorded', width: 12 },
+        ],
+        rows: m.improvements.map((v) => [
+          barangay(v.barangay_id),
+          office(v.office_id),
+          plain(v.stage),
+          v.due ? { date: v.due } : '',
+          v.evidence_recorded ? 'Yes' : 'No',
+          v.owner_recorded ? 'Yes' : 'No',
+          v.measure_recorded ? 'Yes' : 'No',
+        ]),
+      });
+  }
+  if (m.dependencies.length)
+    sheets.push({
+      sheet: 'No data yet',
+      title,
+      meta,
+      footer,
+      columns: [
+        { header: 'Part', width: 22 },
+        { header: 'Why', width: 90 },
+      ],
+      rows: m.dependencies.map((v) => [DOMAIN_WORDS[v.domain] ?? plain(v.domain), reportNote(v.reason)]),
+    });
+  sheets.push({
+    sheet: 'About this report',
+    title,
+    meta: [],
+    footer,
+    columns: [
+      { header: 'Item', width: 20 },
+      { header: 'Value', width: 100 },
+    ],
+    rows: [
+      ['Report', kind],
+      ['Disaster', m.event_name],
+      ['Period starts', at(m.params.from)],
+      ['Period ends', at(m.params.through)],
+      ['Figures as of', at(m.effective_cutoff)],
+      ['Offices', list(m.params.office_ids, office)],
+      ['Barangays', list(m.params.barangay_ids, barangay)],
+      ['Times', 'Philippine time'],
+      ['Report ID', row.id],
+      ['Report check code', row.manifest_sha256],
+    ].map((r) => r.map(safeText)),
+  });
+  return xlsxBook(sheets);
 }
