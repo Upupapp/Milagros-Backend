@@ -64,6 +64,181 @@
         ],
         "description": "'lgu' or barangay names"
       },
+      "RoleOfficesInput": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "all",
+                  "list",
+                  "none"
+                ]
+              },
+              "office_ids": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "office_ids"
+            ],
+            "additionalProperties": false
+          },
+          "alert": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "all",
+                  "list",
+                  "none"
+                ]
+              },
+              "office_ids": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "office_ids"
+            ],
+            "additionalProperties": false
+          },
+          "damage": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "all",
+                  "list",
+                  "none"
+                ]
+              },
+              "office_ids": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "office_ids"
+            ],
+            "additionalProperties": false
+          },
+          "report": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "all",
+                  "list",
+                  "none"
+                ]
+              },
+              "office_ids": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "office_ids"
+            ],
+            "additionalProperties": false
+          },
+          "evacuation": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "all",
+                  "list",
+                  "none"
+                ]
+              },
+              "office_ids": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "office_ids"
+            ],
+            "additionalProperties": false
+          },
+          "relief": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "all",
+                  "list",
+                  "none"
+                ]
+              },
+              "office_ids": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "office_ids"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Owner, 19 Dec 2026 (option A): whose records the role's people see in each Sakuna section (own: the role's office; all; list; none). The portal gives it to a person with the role."
+      },
       "RoleContactsInput": {
         "type": "object",
         "properties": {
@@ -174,6 +349,17 @@
                 "type": "null"
               }
             ]
+          },
+          "offices": {
+            "description": "Whose records its people see, per Sakuna section; null clears it. Listed offices must exist.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoleOfficesInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -246,6 +432,17 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RoleContactsInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offices": {
+            "description": "Whose records its people see, per Sakuna section; null clears it. Listed offices must exist.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoleOfficesInput"
               },
               {
                 "type": "null"
@@ -1691,6 +1888,181 @@
         ],
         "additionalProperties": false
       },
+      "RoleOffices": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "all",
+                  "list",
+                  "none"
+                ]
+              },
+              "office_ids": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "office_ids"
+            ],
+            "additionalProperties": false
+          },
+          "alert": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "all",
+                  "list",
+                  "none"
+                ]
+              },
+              "office_ids": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "office_ids"
+            ],
+            "additionalProperties": false
+          },
+          "damage": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "all",
+                  "list",
+                  "none"
+                ]
+              },
+              "office_ids": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "office_ids"
+            ],
+            "additionalProperties": false
+          },
+          "report": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "all",
+                  "list",
+                  "none"
+                ]
+              },
+              "office_ids": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "office_ids"
+            ],
+            "additionalProperties": false
+          },
+          "evacuation": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "all",
+                  "list",
+                  "none"
+                ]
+              },
+              "office_ids": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "office_ids"
+            ],
+            "additionalProperties": false
+          },
+          "relief": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "all",
+                  "list",
+                  "none"
+                ]
+              },
+              "office_ids": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              }
+            },
+            "required": [
+              "mode",
+              "office_ids"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false,
+        "description": "Owner, 19 Dec 2026 (option A): whose records the role's people see in each Sakuna section (own: the role's office; all; list; none). The portal gives it to a person with the role."
+      },
       "RoleContacts": {
         "type": "object",
         "properties": {
@@ -1813,6 +2185,17 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RoleContacts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "offices": {
+            "description": "Whose records its people see, per Sakuna section (null = not set)",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoleOffices"
               },
               {
                 "type": "null"

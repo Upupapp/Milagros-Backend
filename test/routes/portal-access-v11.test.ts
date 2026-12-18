@@ -253,6 +253,42 @@ describe('v1.1 portal access APIs', () => {
     assert.deepEqual(actions, ['role.delete', 'role.restore']);
   });
 
+  it('owner, 19 Dec 2026 (option A): a role keeps whose records its people see, per Sakuna section', async () => {
+    const office = (await app.deps.store.repo(C.offices).find({ limit: 1 }))[0]!;
+    const bad = await call('POST', '/staff/roles', sa, {
+      title: 'Offices role bad',
+      scope: 'lgu',
+      grant: {},
+      offices: { relief: { mode: 'list', office_ids: [] } },
+    });
+    assert.equal(bad.statusCode, 400);
+    const made = await call('POST', '/staff/roles', sa, {
+      title: 'Offices role',
+      scope: 'lgu',
+      grant: {},
+      offices: {
+        command: { mode: 'own', office_ids: [office.id] },
+        damage: { mode: 'all', office_ids: [] },
+        relief: { mode: 'list', office_ids: [office.id, office.id] },
+      },
+    });
+    assert.equal(made.statusCode, 201, made.body);
+    assert.deepEqual(made.json().offices, {
+      command: { mode: 'own', office_ids: [] },
+      damage: { mode: 'all', office_ids: [] },
+      relief: { mode: 'list', office_ids: [office.id] },
+    });
+    const edited = await call('PATCH', '/staff/roles/offices-role', sa, {
+      offices: { alert: { mode: 'none', office_ids: [] } },
+      expected_version: made.json().version,
+    });
+    assert.equal(edited.statusCode, 200, edited.body);
+    assert.deepEqual(edited.json().offices, { alert: { mode: 'none', office_ids: [] } });
+    const viewer = bearer(await signIn(app, staff('viewer')));
+    assert.equal((await call('PATCH', '/staff/roles/offices-role', viewer, { offices: null })).statusCode, 403);
+    assert.equal((await call('GET', '/staff/roles/offices-role', sa)).json().offices.alert.mode, 'none');
+  });
+
   it('read-only staff cannot create, edit or delete roles', async () => {
     const viewer = bearer(await signIn(app, staff('viewer')));
     for (const [m, url, body] of [

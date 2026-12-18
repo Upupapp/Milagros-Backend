@@ -62,6 +62,22 @@ function adminUserDto(profile: StaffProfileRow, user: UserRow, person: Person) {
   };
 }
 
+const OfficeChoice = z.object({ mode: z.enum(['own', 'all', 'list', 'none']), office_ids: z.array(z.uuid()).max(100) }).strict();
+const RoleOfficesSchema = z
+  .object({
+    command: OfficeChoice.optional(),
+    alert: OfficeChoice.optional(),
+    damage: OfficeChoice.optional(),
+    report: OfficeChoice.optional(),
+    evacuation: OfficeChoice.optional(),
+    relief: OfficeChoice.optional(),
+  })
+  .strict()
+  .meta({
+    id: 'RoleOffices',
+    description:
+      "Owner, 19 Dec 2026 (option A): whose records the role's people see in each Sakuna section (own: the role's office; all; list; none). The portal gives it to a person with the role.",
+  });
 const RoleContactsSchema = z
   .object({
     lgu: z.boolean().meta({ description: 'true: every emergency contact' }),
@@ -101,6 +117,9 @@ const RoleDto = z
     contacts: RoleContactsSchema.nullable()
       .optional()
       .meta({ description: 'Which emergency contacts people given the role see (null = not set)' }),
+    offices: RoleOfficesSchema.nullable()
+      .optional()
+      .meta({ description: 'Whose records its people see, per Sakuna section (null = not set)' }),
   })
   .meta({ id: 'Role' });
 
@@ -121,6 +140,9 @@ const RoleBody = z
     contacts: RoleContactsSchema.nullable()
       .optional()
       .meta({ description: 'Which emergency contacts people given the role see; null clears it. Offices and barangays must exist.' }),
+    offices: RoleOfficesSchema.nullable()
+      .optional()
+      .meta({ description: 'Whose records its people see, per Sakuna section; null clears it. Listed offices must exist.' }),
   })
   .meta({ id: 'RoleRequest' });
 const RolePatch = RoleBody.omit({ key: true })
@@ -154,6 +176,7 @@ function roleDto(r: RoleRow, holders: string[]) {
     built_in: r.built_in !== false,
     customized_at: r.customized_at ?? null,
     contacts: r.contacts ?? null,
+    offices: r.offices ?? null,
     deleted_at: r.deleted_at ?? null,
   };
 }

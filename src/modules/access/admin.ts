@@ -1,7 +1,7 @@
 import { revokeAllSessions } from '../identity/sessions.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
-import { C, type RoleContacts, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
+import { C, type RoleContacts, type RoleOffices, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { AuthError } from '../../ports/auth.ts';
 import { VersionConflictError, type RepositoryFactory } from '../../ports/repository.ts';
@@ -398,6 +398,22 @@ interface RoleInput {
   note?: string | null | undefined;
   grant?: Record<string, TabGrant> | undefined;
   contacts?: RoleContacts | null | undefined;
+  offices?: RoleOffices | null | undefined;
+}
+
+/** A role's offices: each listed office exists and is listed once (a choice other than "list" keeps none). */
+async function roleOffices(tx: RepositoryFactory, o: RoleOffices | null): Promise<RoleOffices | null> {
+  if (!o) return null;
+  const out: RoleOffices = {};
+  for (const [k, v] of Object.entries(o) as [keyof RoleOffices, NonNullable<RoleOffices[keyof RoleOffices]>][]) {
+    const ids = v.mode === 'list' ? [...new Set(v.office_ids)].sort() : [];
+    for (const id of ids)
+      if (!(await tx.repo(C.offices).get(id))) throw new AppError(400, 'VALIDATION_FAILED', `No office "${id}"`, { field: 'offices' });
+    if (v.mode === 'list' && !ids.length)
+      throw new AppError(400, 'VALIDATION_FAILED', 'Choose at least one office, or another choice', { field: 'offices' });
+    out[k] = { mode: v.mode, office_ids: ids };
+  }
+  return out;
 }
 
 /** A role's contacts: offices and barangays that exist, each once, in a stable order (null stays null). */
@@ -459,6 +475,7 @@ export async function createRole(
       note: body.note ?? null,
       grant: normaliseGrantTree(body.grant),
       contacts: await roleContacts(tx, body.contacts ?? null),
+      offices: await roleOffices(tx, body.offices ?? null),
       built_in: false,
       customized_at: req.server.deps.clock.now().toISOString(),
     });
@@ -483,9 +500,16 @@ export async function updateRole(req: FastifyRequest, key: string, body: RoleInp
       (k) => body[k] !== undefined && body[k] !== role[k],
     );
     const contacts = body.contacts === undefined ? undefined : await roleContacts(tx, body.contacts);
-    if (metaChanged || (contacts !== undefined && !isDeepStrictEqual(contacts, role.contacts ?? null))) needGrant(ctx);
+    const offices = body.offices === undefined ? undefined : await roleOffices(tx, body.offices);
+    if (
+      metaChanged ||
+      (contacts !== undefined && !isDeepStrictEqual(contacts, role.contacts ?? null)) ||
+      (offices !== undefined && !isDeepStrictEqual(offices, role.offices ?? null))
+    )
+      needGrant(ctx);
     const patch: Partial<RoleRow> = { grant };
     if (contacts !== undefined) patch.contacts = contacts;
+    if (offices !== undefined) patch.offices = offices;
     for (const k of ['office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const)
       if (body[k] !== undefined) (patch as Record<string, unknown>)[k] = body[k];
     if (body.title !== undefined) patch.title = body.title.trim();

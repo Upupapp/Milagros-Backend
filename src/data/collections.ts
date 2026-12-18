@@ -1029,6 +1029,8 @@ export interface RoleRow extends Row {
   customized_at?: string | null;
   /** Owner, 19 Dec 2026: a removed built-in role is kept (so a restart does not add it back) and can be restored. */
   deleted_at?: string | null;
+  /** Owner, 19 Dec 2026 (option A): whose records its people see in each Sakuna section. Absent or null: not set. */
+  offices?: RoleOffices | null;
   /**
    * Which emergency contacts (Coordination directory) people given the role see (owner, 18 Dec 2026: everything a
    * role gives is set on the role). The portal copies it to a person's contacts area when it gives them the role and
@@ -1037,6 +1039,15 @@ export interface RoleRow extends Row {
    */
   contacts?: RoleContacts | null;
 }
+/**
+ * Owner, 19 Dec 2026 (option A): whose records a role's people see in each Sakuna section, set on the role. The portal
+ * gives it to a person with the role (replacing their offices there; warehouses, centres and events stay theirs).
+ * own: the role's own office; all: every office; list: the offices listed; none: no office.
+ */
+export type RoleOfficeMode = 'own' | 'all' | 'list' | 'none';
+export type RoleOffices = Partial<
+  Record<'command' | 'alert' | 'damage' | 'report' | 'evacuation' | 'relief', { mode: RoleOfficeMode; office_ids: string[] }>
+>;
 export interface RoleContacts {
   lgu: boolean;
   office_ids: string[];
