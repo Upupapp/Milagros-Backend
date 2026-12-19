@@ -3,6 +3,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C, type AuditLogRow, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { TABS, TAB_ITEMS, can, type Person } from './engine.ts';
 import {
@@ -200,8 +201,34 @@ const AuditEntry = z
     after: z.unknown(),
     request_id: z.string().nullable(),
     ip: z.string().nullable(),
+    entity_deleted: z.boolean().optional().meta({
+      description:
+        "Only on entries for a role or a staff account (`entity` 'role' or 'staff_user' with an entity_id): true when it no longer exists (a deleted role, a removed built-in role, a removed staff account), so it has no page to link to.",
+    }),
   })
   .meta({ id: 'AuditEntry' });
+
+/**
+ * Portal (19 Dec 2026): which roles and staff accounts a page of the audit log names that are gone. One read per kind
+ * for the whole page, by the keys on it (people without the Roles page cannot read the role list to find out).
+ */
+async function deletedEntities(store: RepositoryFactory, rows: readonly AuditLogRow[]) {
+  const ids = (entity: string) => [...new Set(rows.flatMap((r) => (r.entity === entity && r.entity_id ? [r.entity_id] : [])))];
+  const roleKeys = ids('role'),
+    personIds = ids('staff_user');
+  const liveRoles = new Set(
+    roleKeys.length ? (await store.repo(C.roles).find({ in: { key: roleKeys } })).filter((r) => !r.deleted_at).map((r) => r.key) : [],
+  );
+  const liveStaff = new Set(
+    personIds.length ? (await store.repo(C.staffProfiles).find({ in: { person_id: personIds } })).map((p) => p.person_id) : [],
+  );
+  return (r: AuditLogRow): { entity_deleted?: boolean } => {
+    if (!r.entity_id) return {};
+    if (r.entity === 'role') return { entity_deleted: !liveRoles.has(r.entity_id) };
+    if (r.entity === 'staff_user') return { entity_deleted: !liveStaff.has(r.entity_id) };
+    return {};
+  };
+}
 
 function auditDto(r: AuditLogRow) {
   return {
@@ -596,16 +623,28 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'applyRole',
-        summary: 'Give a person a role (replaces their access; needs Grant and Revoke)',
-        description: 'A barangay role keeps the barangays the person already had, otherwise starts with none chosen.',
+        summary: 'Give a person a role, and a barangay role its barangays (replaces their access; needs Grant and Revoke)',
+        description:
+          'Without `barangays`, a barangay role keeps the barangays the person already had, otherwise starts with none chosen. ' +
+          'With `barangays` (portal, 19 Dec 2026), a barangay role sets exactly those barangays in the same write and the same ' +
+          'audit entry (`staff_user.role.apply`), so the person is never left half set up; they are checked like `scope` on ' +
+          'PUT /staff/users/{id}/grants (each must exist; a repeat counts once; stored as names) and also need the Permissions ' +
+          'page, as that route does. `barangays` with a whole-LGU role → 400 VALIDATION_FAILED on `/barangays`.',
         security: bearer,
         params: IdParams,
-        body: z.object({ role_key: z.string().min(1).meta({ example: 'mswdo-staff' }), expected_version: ExpectedVersion }),
+        body: z.object({
+          role_key: z.string().min(1).meta({ example: 'mswdo-staff' }),
+          barangays: z.array(z.string().trim().min(1)).max(100).optional().meta({
+            description:
+              "Barangay ids (GET /staff/access/catalog `barangays`; names are accepted too). Only for a role whose scope is 'barangay': the person's barangays become exactly these ([] = none chosen).",
+          }),
+          expected_version: ExpectedVersion,
+        }),
         response: { 200: AdminUserDetail, ...errorResponses(400, 401, 403, 404, 409) },
       },
     },
     async (req) => {
-      const r = await applyRole(req, req.params.id, req.body.role_key, req.body.expected_version);
+      const r = await applyRole(req, req.params.id, req.body.role_key, req.body.expected_version, req.body.barangays);
       const t = await findTarget(store, req.params.id);
       return { ...adminUserDto(r.profile, t.user, r.person), person: r.person };
     },
@@ -703,7 +742,8 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
         a.created_at === b.created_at ? (a.id < b.id ? 1 : -1) : a.created_at < b.created_at ? 1 : -1,
       );
       const page = pageAfterId(rows, q.cursor, q.limit ?? 50, 'a:');
-      return { items: page.items.map(auditDto), next_cursor: page.next_cursor };
+      const deleted = await deletedEntities(store, page.items);
+      return { items: page.items.map((r) => ({ ...auditDto(r), ...deleted(r) })), next_cursor: page.next_cursor };
     },
   );
 };

@@ -156,6 +156,69 @@ describe('access control API (Sprint 5)', () => {
     assert.equal((await call('POST', '/staff/users/mswdo2/apply-role', sa, { role_key: 'nope' })).statusCode, 404);
   });
 
+  it('apply-role with barangays (portal, 19 Dec 2026): role and barangays in one write and one audit entry; checked like scope', async () => {
+    const bara = (await call('GET', '/barangays', {})).json().items.find((x: { name: string }) => x.name === 'Bara');
+    const entries = async () => (await app.deps.store.repo(C.auditLog).all({ entity: 'staff_user', entity_id: 'mswdo2' })).length;
+    const before = (await call('GET', '/staff/users/mswdo2', sa)).json();
+    assert.deepEqual(before.scope, ['Tawad', 'Bacolod']);
+    const n = await entries();
+    const res = await call('POST', '/staff/users/mswdo2/apply-role', sa, {
+      role_key: 'barangay-secretary',
+      barangays: [bara.id, 'Tawad', bara.id],
+      expected_version: before.version,
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    assert.deepEqual(res.json().scope, ['Bara', 'Tawad'], 'exactly the list, stored as names, each once');
+    assert.deepEqual(res.json().person.scope, ['Bara', 'Tawad']);
+    assert.equal(res.json().person.roleKey, 'barangay-secretary');
+    assert.equal(res.json().version, before.version + 1, 'one write');
+    assert.equal(await entries(), n + 1, 'one audit entry');
+    const [row] = (await call('GET', '/staff/audit-log?entity_id=mswdo2&limit=1', sa)).json().items;
+    assert.equal(row.action, 'staff_user.role.apply');
+    assert.deepEqual(row.before.scope, ['Tawad', 'Bacolod']);
+    assert.deepEqual(row.after.scope, ['Bara', 'Tawad']);
+    assert.equal(row.after.roleKey, 'barangay-secretary');
+
+    // Without barangays nothing changes: a barangay role keeps the barangays the person had. [] chooses none.
+    assert.deepEqual((await call('POST', '/staff/users/mswdo2/apply-role', sa, { role_key: 'barangay-secretary' })).json().scope, [
+      'Bara',
+      'Tawad',
+    ]);
+    assert.deepEqual(
+      (await call('POST', '/staff/users/mswdo2/apply-role', sa, { role_key: 'barangay-secretary', barangays: [] })).json().scope,
+      [],
+    );
+
+    // Refused before anything is written: a whole-LGU role, an unknown barangay. The field is named for the form.
+    const version = (await call('GET', '/staff/users/mswdo2', sa)).json().version;
+    const m = await entries();
+    for (const body of [
+      { role_key: 'auditor', barangays: [bara.id] },
+      { role_key: 'auditor', barangays: [] },
+      { role_key: 'barangay-secretary', barangays: ['Atlantis'] },
+      { role_key: 'barangay-secretary', barangays: ['00000000-0000-5000-8000-000000000000'] },
+    ]) {
+      const bad = await call('POST', '/staff/users/mswdo2/apply-role', sa, body);
+      assert.equal(bad.statusCode, 400, JSON.stringify(body));
+      assert.equal(bad.json().error.code, 'VALIDATION_FAILED');
+      assert.equal(bad.json().error.details[0].path, '/barangays');
+    }
+    assert.equal((await call('GET', '/staff/users/mswdo2', sa)).json().version, version);
+    assert.equal(await entries(), m);
+  });
+
+  it('apply-role with barangays also needs the Permissions page, as setting barangays on PUT grants does', async () => {
+    const ed = await giveEditorAccess(['View', 'Grant', 'Revoke']);
+    // Grant and Revoke on Permissions without the Permissions page (stored as is; the editor never saves this shape).
+    const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'editor1' }))!;
+    const row = (await app.deps.store.repo(C.staffGrants).findOne({ staff_id: profile.id, tab: 'access' }))!;
+    await app.deps.store.repo(C.staffGrants).update(row.id, { subs: row.subs.filter((s) => s !== 'permissions') });
+    const res = await call('POST', '/staff/users/mswdo2/apply-role', ed, { role_key: 'barangay-secretary', barangays: ['Tawad'] });
+    assert.equal(res.statusCode, 403, res.body);
+    assert.equal(res.json().error.code, 'NO_ACCESS');
+    assert.equal((await call('POST', '/staff/users/mswdo2/apply-role', ed, { role_key: 'barangay-secretary' })).statusCode, 200);
+  });
+
   it('scope accepts barangay names or barangay ids and stores names', async () => {
     const b = (await call('GET', '/barangays', {})).json().items.find((x: { name: string }) => x.name === 'Bara');
     const res = await call('PUT', '/staff/users/mswdo2/grants', sa, {
@@ -326,6 +389,81 @@ describe('access control API (Sprint 5)', () => {
     const page2 = (await call('GET', `/staff/audit-log?entity_id=mswdo2&limit=1&cursor=${page1.next_cursor}`, sa)).json();
     assert.notEqual(page2.items[0].id, page1.items[0].id);
     assert.equal((await call('GET', '/staff/audit-log?cursor=bogus', sa)).statusCode, 400);
+  });
+
+  it('audit log entries for a role or a staff account say whether it is gone (entity_deleted); one read per kind per page', async () => {
+    type Entry = { action: string; entity: string; entity_id: string | null; entity_deleted?: boolean };
+    const log = async (q: string) => (await call('GET', `/staff/audit-log?limit=500&${q}`, sa)).json().items as Entry[];
+    const flags = async (q: string) => [...new Set((await log(q)).map((e) => e.entity_deleted))];
+
+    // A role added here and deleted: gone.
+    assert.equal(
+      (await call('POST', '/staff/roles', sa, { key: 'gone-audit', title: 'Gone Audit', scope: 'lgu', grant: {} })).statusCode,
+      201,
+    );
+    assert.deepEqual(await flags('entity=role&entity_id=gone-audit'), [false]);
+    assert.equal((await call('DELETE', '/staff/roles/gone-audit', sa)).statusCode, 204);
+    assert.deepEqual(await flags('entity=role&entity_id=gone-audit'), [true]);
+
+    // A built-in role is kept as removed (deleted_at): gone until it is restored.
+    const roles = (await call('GET', '/staff/roles', sa)).json().items as { key: string; built_in: boolean; holders: string[] }[];
+    const free = roles.find((r) => r.built_in && !r.holders.length && !['auditor', 'barangay-secretary'].includes(r.key))!;
+    assert.equal((await call('DELETE', `/staff/roles/${free.key}`, sa)).statusCode, 204);
+    assert.deepEqual(await flags(`entity=role&entity_id=${free.key}`), [true]);
+    assert.equal((await call('POST', `/staff/roles/${free.key}/restore`, sa)).statusCode, 200);
+    assert.deepEqual(await flags(`entity=role&entity_id=${free.key}`), [false]);
+
+    // A removed staff account: gone. One that exists: not.
+    const temp = (await call('POST', '/staff/users', sa, { name: 'Gone admin', email: 'gone.admin@milagros-admin.test' })).json();
+    assert.deepEqual(await flags(`entity_id=${temp.person_id}`), [false]);
+    assert.equal((await call('DELETE', `/staff/users/${temp.person_id}`, sa)).statusCode, 204);
+    assert.deepEqual(await flags(`entity_id=${temp.person_id}`), [true]);
+    await call('PUT', '/staff/users/mswdo2/grants', sa, { tabs: {} });
+    assert.deepEqual(await flags('entity=staff_user&entity_id=mswdo2'), [false]);
+
+    // No entity id, or any other entity: the field is left out.
+    assert.ok((await log('action=access.reset')).length > 0);
+    assert.ok((await log('action=access.reset')).every((e) => !('entity_deleted' in e)));
+    await app.deps.store.repo(C.auditLog).insert({
+      actor_user_id: null,
+      actor_person_id: null,
+      actor_name: 'system',
+      viewing_as_person_id: null,
+      viewing_as_name: null,
+      action: 'office.update',
+      entity: 'office',
+      entity_id: 'gone-audit',
+      before: null,
+      after: null,
+      request_id: null,
+      ip: null,
+    });
+    const other = await log('entity=office&entity_id=gone-audit');
+    assert.equal(other.length, 1);
+    assert.ok(!('entity_deleted' in other[0]!));
+
+    // One roles read and one staff profiles read for the whole page, however many entries it has.
+    const store = app.deps.store;
+    const finds: Record<string, number> = {};
+    const orig = store.repo.bind(store);
+    (store as { repo: typeof store.repo }).repo = ((spec: Parameters<typeof store.repo>[0]) => {
+      const r = orig(spec);
+      if (spec.name !== C.roles.name && spec.name !== C.staffProfiles.name) return r;
+      return new Proxy(r, {
+        get: (t, k) => {
+          if (k === 'find' || k === 'all') finds[`${spec.name}.${k}`] = (finds[`${spec.name}.${k}`] ?? 0) + 1;
+          const v = (t as never)[k];
+          return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(t) : v;
+        },
+      });
+    }) as typeof store.repo;
+    try {
+      const page = await log('');
+      assert.ok(page.filter((e) => e.entity === 'role' || e.entity === 'staff_user').length > 5);
+      assert.deepEqual(finds, { [`${C.roles.name}.find`]: 1, [`${C.staffProfiles.name}.find`]: 1 });
+    } finally {
+      (store as { repo: typeof store.repo }).repo = orig;
+    }
   });
 
   it('a failed write leaves no audit row (same unit of work)', async () => {

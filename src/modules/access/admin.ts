@@ -17,7 +17,7 @@ import { assignRoleRulingOffices } from './role-rulings.ts';
 import { withCurrentSubs } from './retired-subs.ts';
 import { itemLabel } from './section-permissions.ts';
 import { subSlug } from './portal/nav.ts';
-import { denyMissingAction, loadPerson, requireStaff, type StaffContext } from './service.ts';
+import { assertSub, denyMissingAction, loadPerson, requireStaff, type StaffContext } from './service.ts';
 import type { Scope } from './portal/types.ts';
 
 /** Access-control rules from the portal's docs/ACCESS_MODEL.md, enforced on the server. */
@@ -72,14 +72,32 @@ function grantsSentence(diff: { added: string[]; removed: string[] }, scope: Sco
 async function normaliseScope(tx: RepositoryFactory, scope: Scope | undefined, fallback: Scope = 'lgu'): Promise<Scope> {
   if (scope === undefined) return fallback;
   if (scope === 'lgu') return 'lgu';
+  return barangayNames(tx, scope);
+}
+
+/** Barangay names or barangay ids (the stable alias) are both accepted; stored as names, like the portal, each once. */
+async function barangayNames(tx: RepositoryFactory, refs: readonly string[]): Promise<string[]> {
   const names: string[] = [];
-  for (const ref of scope) {
-    // Barangay names or barangay ids (the stable alias) are both accepted; stored as names, like the portal.
+  for (const ref of refs) {
     const isId = /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(ref);
     const b = await resolveBarangayRef(tx, isId ? { barangay_id: ref } : { barangay: ref }, 'scope');
     if (!names.includes(b.name)) names.push(b.name);
   }
   return names;
+}
+
+/** A problem with apply-role's `barangays`, named as a form field (`details[]` with its path) so the portal can label it. */
+const barangaysInvalid = (message: string) =>
+  new AppError(400, 'VALIDATION_FAILED', message, [{ path: '/barangays', message, field: 'barangays' }]);
+
+/** apply-role's `barangays`: checked exactly as PUT grants checks `scope`; an unknown barangay names the `barangays` field. */
+async function roleBarangays(tx: RepositoryFactory, refs: readonly string[]): Promise<string[]> {
+  try {
+    return await barangayNames(tx, refs);
+  } catch (err) {
+    if (err instanceof AppError && err.code === 'VALIDATION_FAILED') throw barangaysInvalid(err.message);
+    throw err;
+  }
 }
 
 async function writePerson(tx: RepositoryFactory, t: Target, next: Person, expectedVersion?: number): Promise<StaffProfileRow> {
@@ -183,17 +201,24 @@ export async function giveView(
   return { person_id: t.profile.person_id, added: diff.added };
 }
 
-export async function applyRole(req: FastifyRequest, id: string, roleKey: string, expectedVersion?: number) {
+/**
+ * `barangays` (portal, 19 Dec 2026): a barangay role's barangays, set in the same write and audit entry as the role, so
+ * Create staff account and Change role never leave a person half set up. Setting barangays on their own (PUT grants)
+ * also needs the Permissions page, so sending them here does too; Grant and Revoke are needed anyway.
+ */
+export async function applyRole(req: FastifyRequest, id: string, roleKey: string, expectedVersion?: number, barangays?: string[]) {
   const ctx = await requireStaff(req);
   // Giving a role replaces a person's access, so it needs both Grant and Revoke (portal role-page.ts).
   needGrant(ctx);
   needRevoke(ctx);
+  if (barangays) assertSub(ctx.person, 'access', 'Permissions');
   return req.server.deps.store.run(async (tx) => {
     const t = await findTarget(tx, id);
     assertEditable(ctx, t);
     const role = await tx.repo(C.roles).findOne({ key: roleKey });
     if (!role || role.deleted_at) throw new AppError(404, 'NOT_FOUND', `No role "${roleKey}"`);
-    const next = applyRoleTo(t.person, role);
+    if (barangays && role.scope === 'lgu') throw barangaysInvalid(`${role.title} covers the whole LGU, so it takes no barangays.`);
+    const next = applyRoleTo(t.person, role, barangays && (await roleBarangays(tx, barangays)));
     next.tabs = normaliseGrantTree(next.tabs);
     const profile = await writePerson(tx, t, next, expectedVersion);
     // BE-14 (approved by the owner, 19 Nov 2026): a role a ruling gives its own office (the MDRRMO's) assigns that office
@@ -211,7 +236,7 @@ export async function applyRole(req: FastifyRequest, id: string, roleKey: string
     await noticeAccessChanged(tx, {
       user_id: t.user.id,
       by: changedBy(ctx),
-      what: `Role set to ${role.title}; its permissions replace the ones you had.`,
+      what: `Role set to ${role.title}; its permissions replace the ones you had.${barangays ? ` Barangays: ${scopeWords(next.scope)}.` : ''}`,
       key: `role:${profile.id}:${profile.version}`,
     });
     return { profile, person: next };

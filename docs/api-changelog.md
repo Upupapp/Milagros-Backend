@@ -2,6 +2,19 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: apply-role sets a barangay role's barangays; audit entries say when their role or account is gone (19 Dec 2026)
+
+OpenAPI refrozen. Additive: one new optional request field and one new optional response field. Approved by Paul.
+
+- `POST /staff/users/{id}/apply-role` takes optional `barangays` (barangay ids from GET /staff/access/catalog; names are
+  accepted too). With a barangay role the person's barangays become exactly that list (each once, stored as names), in
+  the same write and the same `staff_user.role.apply` audit entry (before/after show it). With a whole-LGU role: 400
+  `VALIDATION_FAILED`, `details[0].path` `/barangays`; an unknown barangay the same. Sending it also needs the
+  Permissions page (403 `NO_ACCESS`), as PUT /staff/users/{id}/grants does. Without it nothing changes.
+- `GET /staff/audit-log` entries for a role or a staff account (`entity` `role` / `staff_user` with an `entity_id`)
+  carry `entity_deleted`: true when the role was deleted or removed (built-in, `deleted_at`) or the staff account was
+  removed. Left out on other entries. One roles read and one staff profiles read per page.
+
 ## Unreleased: roles carry their offices; built-in roles can be deleted and restored (owner, 19 Dec 2026)
 
 OpenAPI refrozen. Additive: one new route, one new query parameter and one new optional field.

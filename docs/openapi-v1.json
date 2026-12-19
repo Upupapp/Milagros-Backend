@@ -2283,6 +2283,10 @@
               "string",
               "null"
             ]
+          },
+          "entity_deleted": {
+            "description": "Only on entries for a role or a staff account (`entity` 'role' or 'staff_user' with an entity_id): true when it no longer exists (a deleted role, a removed built-in role, a removed staff account), so it has no page to link to.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -18135,11 +18139,11 @@
     "/api/v1/staff/users/{id}/apply-role": {
       "post": {
         "operationId": "applyRole",
-        "summary": "Give a person a role (replaces their access; needs Grant and Revoke)",
+        "summary": "Give a person a role, and a barangay role its barangays (replaces their access; needs Grant and Revoke)",
         "tags": [
           "access"
         ],
-        "description": "A barangay role keeps the barangays the person already had, otherwise starts with none chosen.",
+        "description": "Without `barangays`, a barangay role keeps the barangays the person already had, otherwise starts with none chosen. With `barangays` (portal, 19 Dec 2026), a barangay role sets exactly those barangays in the same write and the same audit entry (`staff_user.role.apply`), so the person is never left half set up; they are checked like `scope` on PUT /staff/users/{id}/grants (each must exist; a repeat counts once; stored as names) and also need the Permissions page, as that route does. `barangays` with a whole-LGU role → 400 VALIDATION_FAILED on `/barangays`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -18151,6 +18155,15 @@
                     "type": "string",
                     "minLength": 1,
                     "example": "mswdo-staff"
+                  },
+                  "barangays": {
+                    "description": "Barangay ids (GET /staff/access/catalog `barangays`; names are accepted too). Only for a role whose scope is 'barangay': the person's barangays become exactly these ([] = none chosen).",
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
                   },
                   "expected_version": {
                     "description": "Optimistic concurrency: 409 VERSION_CONFLICT if the profile moved on",

@@ -88,16 +88,20 @@ export function accessDiff(
   return { added, removed };
 }
 
-/** The portal's applyRole: the role's title and access replace what the person had. A barangay role keeps the barangays they already had. */
+/**
+ * The portal's applyRole: the role's title and access replace what the person had. A barangay role takes `barangays`
+ * when given (barangay names, already checked), otherwise keeps the barangays they already had.
+ */
 export function applyRoleTo(
   p: Person,
   role: { key: string; title: string; scope: 'lgu' | 'barangay'; grant: Record<string, TabGrant> },
+  barangays?: readonly string[],
 ): Person {
   return {
     ...p,
     role: role.title,
     roleKey: role.key,
     tabs: structuredClone(role.grant),
-    scope: role.scope === 'lgu' ? 'lgu' : p.scope === 'lgu' ? [] : [...p.scope],
+    scope: role.scope === 'lgu' ? 'lgu' : barangays ? [...barangays] : p.scope === 'lgu' ? [] : [...p.scope],
   };
 }

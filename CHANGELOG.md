@@ -5,6 +5,11 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: after the end-to-end test (11 Dec 2026)
 
+- **Role and barangays in one save; gone roles and accounts marked in the audit log** (approved by Paul, 19 Dec 2026).
+  `applyRole` (`src/modules/access/admin.ts`) takes `barangays` and writes them with the role, so the portal's Create
+  staff account and Change role no longer save in two requests; `GET /staff/audit-log` adds `entity_deleted` to role and
+  staff account entries (`src/modules/access/admin-routes.ts`). Tested in `test/routes/access-admin.test.ts`; see
+  `docs/api-changelog.md`.
 - **Roles show what giving them does; a new title drops the old role** (owner, 19 Dec 2026, Access control live test).
   `rulingOffices()` (`src/modules/access/role-rulings.ts`) fills a role's `offices` from the rulings when the role sets
   none, and `patchStaffUser` clears `role_key` when the title no longer matches the held role. Tested in
