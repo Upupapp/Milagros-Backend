@@ -196,3 +196,54 @@ export async function allowanceFor(
     make_up_this_period: makeUp.length,
   };
 }
+
+/** One pack a family (or person) got, or was approved for, from a program: for staff to see before they choose. */
+export interface FamilyPack {
+  cycle_id: string;
+  /** Manila day: the day it was received, or approved when not received yet. */
+  date: string;
+  quantity: string;
+  unit_code: string;
+  stage: 'approved' | 'received';
+  make_up: boolean;
+  intake_id: string;
+}
+
+/**
+ * Ella (20 Dec 2026): step 2 says when the family last got relief, in each relief operation, before staff choose one.
+ * The same history the allowance reads (relief plan 4.3), across every operation of the program: cancelled claims and
+ * the request being decided are left out. Newest first.
+ */
+export async function familyPacks(
+  tx: RepositoryFactory,
+  o: { programKey: string; memberKeys: string[]; excludeIntakeId?: string | null },
+): Promise<FamilyPack[]> {
+  const links = o.memberKeys.length
+    ? await tx
+        .repo(C.reliefCoverageClaimMembers)
+        .find({ where: { program_key: o.programKey }, in: { member_key: o.memberKeys }, limit: 501 })
+    : [];
+  assertWithin(links.length, 500, 'relief claims', { message: 'Too much relief history to check here' });
+  const out: FamilyPack[] = [];
+  for (const id of [...new Set(links.map((l) => l.claim_id))].sort()) {
+    const row = await tx.repo(C.reliefCoverageClaims).findOne({ id });
+    if (!row || row.claim.state === 'cancelled' || row.intake_id === o.excludeIntakeId) continue;
+    const claim = row.claim as typeof row.claim & { make_up?: { reason_code: string } | null };
+    let day = manilaDate(new Date(claim.recorded_at));
+    if (claim.state === 'received') {
+      const history = await tx.repo(C.reliefIntakeHistory).find({ where: { intake_id: row.intake_id }, limit: 501 }),
+        received = history.filter((h) => h.stage === 'received').sort((a, b) => a.recorded_at.localeCompare(b.recorded_at))[0];
+      if (received) day = manilaDate(new Date(received.recorded_at));
+    }
+    out.push({
+      cycle_id: claim.cycle_id,
+      date: day,
+      quantity: claim.quantity,
+      unit_code: claim.unit.unit_code,
+      stage: claim.state === 'received' ? 'received' : 'approved',
+      make_up: !!claim.make_up,
+      intake_id: row.intake_id,
+    });
+  }
+  return out.sort((a, b) => b.date.localeCompare(a.date) || b.intake_id.localeCompare(a.intake_id));
+}

@@ -18,6 +18,9 @@ import { preview } from './preview.ts';
 import * as S from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 import { displayName } from '../../lib/format-name.ts';
+import { operationOpen, publicationHolds } from './holds.ts';
+import { familyPacks, type FamilyPack } from '../relief-coverage/allowance.ts';
+import { recipientAliases } from '../residents/identity-aliases.ts';
 const now = (r: FastifyRequest) => r.server.deps.clock.now().toISOString();
 const bound = (n: number) => {
   assertWithin(n, 500, 'rule references', { message: 'Complete scoped references unavailable; narrow scope' });
@@ -99,6 +102,36 @@ async function options(tx: RepositoryFactory, p: Awaited<ReturnType<typeof progr
   };
 }
 const head = (tx: RepositoryFactory, key: string) => tx.repo(C.reliefRuleHeads).findOne({ program_key: key });
+type Pub = z.infer<typeof S.Publication>;
+type Options = Awaited<ReturnType<typeof options>>;
+/**
+ * Ella (20 Dec 2026): staff choose which open relief operation a request goes into; the newest is picked for them.
+ * An earlier operation can be chosen while it is open, through the program's last rule for it, when that rule still
+ * holds next to the active one (relief plan 4.2: same item, same unit) and was made for the program as it is now.
+ * The newest first; the active rule's own operation is not repeated.
+ */
+async function earlierOperations(tx: RepositoryFactory, p: Awaited<ReturnType<typeof program>>, o: Options, active: Pub, at: string) {
+  const rows = await tx.repo(C.reliefRulePublications).find({ where: { program_key: p.svc.key }, limit: 501 });
+  bound(rows.length);
+  const last = new Map<string, Pub>();
+  for (const r of rows) {
+    const pub = S.Publication.parse(r.material),
+      cycle = pub.material.cycle_id;
+    if (cycle === active.material.cycle_id) continue;
+    if ((last.get(cycle)?.revision ?? 0) < pub.revision) last.set(cycle, pub);
+  }
+  const out: { publication: Pub; cycle: Options['cycles'][number]; item: Options['items'][number] }[] = [];
+  for (const pub of last.values()) {
+    const m = pub.material,
+      cycle = o.cycles.find((c) => c.id === m.cycle_id && c.active),
+      item = o.items.find((i) => i.id === m.items[0].item_id && i.active);
+    if (!cycle || !item || cycle.office.id !== item.office.id || !operationOpen(cycle, at)) continue;
+    if (!publicationHolds(active, pub, m)) continue;
+    if (m.eligibility.service_version !== p.svc.published_version || m.eligibility.window_version !== (p.window?.version ?? 0)) continue;
+    out.push({ publication: pub, cycle, item });
+  }
+  return out.sort((a, b) => b.cycle.opens_at.localeCompare(a.cycle.opens_at) || a.cycle.id.localeCompare(b.cycle.id));
+}
 async function currentPreview(
   req: FastifyRequest,
   tx: RepositoryFactory,
@@ -419,8 +452,19 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
   const d = await operational(req, tx, id),
     who = await staff(req, tx),
     op = await tx.repo(C.reliefOperations).findOne({ intake_id: id }),
-    all = await tx.repo(C.services).find({ where: { kind: 'tulong' }, limit: 501 });
+    all = await tx.repo(C.services).find({ where: { kind: 'tulong' }, limit: 501 }),
+    nowIso = now(req);
   bound(all.length);
+  const memberKeys = (
+    await recipientAliases(
+      tx,
+      d.identity.member_ids.map((m) => d.identity.member_keys[m]!),
+    )
+  ).keys;
+  const lastIn = (packs: FamilyPack[], cycle: string) => {
+    const pack = packs.find((x) => x.cycle_id === cycle);
+    return pack ? { ...pack } : null;
+  };
   const programs = [];
   for (const svc of all) {
     const h = await head(tx, svc.key);
@@ -430,7 +474,30 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
         o = await options(tx, p),
         cycle = o.cycles.find((c) => c.id === h.active!.material.cycle_id && c.active),
         item = o.items.find((i) => i.id === h.active!.material.items[0].item_id && i.active);
-      if (cycle && item) programs.push({ program: p.label, publication: h.active, cycle, items: [item], eligibility: o.eligibility[0]! });
+      if (!cycle || !item) continue;
+      const packs = await familyPacks(tx, { programKey: svc.key, memberKeys, excludeIntakeId: id }),
+        earlier = await earlierOperations(tx, p, o, h.active, nowIso),
+        any = packs[0];
+      programs.push({
+        program: p.label,
+        publication: h.active,
+        cycle,
+        items: [item],
+        eligibility: o.eligibility[0]!,
+        operations: [
+          { publication: h.active, cycle, items: [item], latest: true, family_last_pack: lastIn(packs, cycle.id) },
+          ...earlier.map((e) => ({
+            publication: e.publication,
+            cycle: e.cycle,
+            items: [e.item],
+            latest: false,
+            family_last_pack: lastIn(packs, e.cycle.id),
+          })),
+        ],
+        family_last_pack: any
+          ? { ...any, operation_label: (await tx.repo(C.reliefCycles).findOne({ id: any.cycle_id }))?.name ?? null }
+          : null,
+      });
     } catch (e) {
       if (e instanceof AppError && [403, 404].includes(e.statusCode)) continue;
       throw e;
@@ -440,11 +507,14 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
     match = m
       ? programs.find(
           (p) =>
-            p.publication.id === m.publication.id &&
-            p.publication.material_hash === m.publication.material_hash &&
-            p.cycle.version === m.cycle.version &&
-            p.items[0]!.version === m.line.item.version &&
-            p.eligibility.source_hash === m.eligibility.source_hash,
+            p.operations.some(
+              (x) =>
+                x.publication.id === m.publication.id &&
+                x.publication.material_hash === m.publication.material_hash &&
+                x.cycle.id === m.cycle.id &&
+                x.cycle.version === m.cycle.version &&
+                x.items[0]!.version === m.line.item.version,
+            ) && p.eligibility.source_hash === m.eligibility.source_hash,
         )
       : null;
   if (m) await program(req, tx, m.program.key, true);
@@ -517,14 +587,15 @@ export async function map(req: FastifyRequest, tx: RepositoryFactory, id: string
       b.expected_coverage_generation === null,
   );
   if (!active) throw new AppError(409, 'RULE_PUBLICATION_REQUIRED', 'Publish a complete program rule first');
-  conflict(
-    active.id === b.expected_publication_id &&
-      active.revision === b.expected_rule_revision &&
-      active.material_hash === b.expected_material_hash,
-  );
+  // The newest operation (the active rule), or an earlier one still open (Ella, 20 Dec 2026).
+  const chosen =
+    active.id === b.expected_publication_id
+      ? active
+      : (await earlierOperations(tx, p, o, active, now(req))).find((e) => e.publication.id === b.expected_publication_id)?.publication;
+  conflict(!!chosen && chosen.revision === b.expected_rule_revision && chosen.material_hash === b.expected_material_hash);
   const cycle = o.cycles.find((c) => c.id === b.cycle_id && c.active),
     item = o.items.find((i) => i.id === b.line.item_id && i.active),
-    material = active.material,
+    material = chosen!.material,
     line = material.items[0];
   if (!cycle || !item || cycle.office.id !== item.office.id || cycle.id !== material.cycle_id || item.id !== line.item_id)
     throw new AppError(422, 'MAPPING_REFERENCE_REQUIRED', 'Use the publication cycle/item and current scoped references');
@@ -544,7 +615,7 @@ export async function map(req: FastifyRequest, tx: RepositoryFactory, id: string
   const mapping = S.Mapping.parse({
     version: (op?.mapping.version ?? 0) + 1,
     program: p.label,
-    publication: { id: active.id, revision: active.revision, material_hash: active.material_hash },
+    publication: { id: chosen!.id, revision: chosen!.revision, material_hash: chosen!.material_hash },
     eligibility: o.eligibility[0],
     cycle,
     line: { item, quantity: b.line.quantity },
@@ -571,8 +642,8 @@ export async function map(req: FastifyRequest, tx: RepositoryFactory, id: string
     before_version: op?.version ?? 0,
     operation_version: row.version,
     mapping_version: mapping.version,
-    publication_id: active.id,
-    publication_revision: active.revision,
+    publication_id: chosen!.id,
+    publication_revision: chosen!.revision,
     assignment_id: p.assignment.id,
     assignment_version: p.assignment.version,
     recorded_at: now(req),

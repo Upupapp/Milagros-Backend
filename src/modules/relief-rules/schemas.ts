@@ -236,6 +236,15 @@ export const Evaluation = z.object({
   manual_approval_recorded: z.literal(false),
   stock_effect: z.literal('none'),
 });
+/** A pack the family got (received) or was approved for, on a Manila day (Ella, 20 Dec 2026). */
+const FamilyPack = z.object({
+  cycle_id: id,
+  date: z.iso.date(),
+  quantity: Decimal,
+  unit_code: text,
+  stage: z.enum(['approved', 'received']),
+  make_up: z.boolean(),
+});
 export const OperationContext = z.object({
   contract: z.literal(ASSESS),
   actor: Actor,
@@ -249,7 +258,29 @@ export const OperationContext = z.object({
   }),
   operation: z.object({ id: id.nullable(), version: zero }),
   applicable_assignment: Assignment.nullable(),
-  programs: z.array(z.object({ program: Program, publication: Publication, cycle: Cycle, items: z.array(Item) })),
+  /**
+   * publication, cycle and items are the program's newest relief operation. operations (Ella, 20 Dec 2026) are every
+   * relief operation still open that a request can go into, the newest first, each with the family's last pack in it;
+   * family_last_pack is the family's last pack from any operation of the program.
+   */
+  programs: z.array(
+    z.object({
+      program: Program,
+      publication: Publication,
+      cycle: Cycle,
+      items: z.array(Item),
+      operations: z.array(
+        z.object({
+          publication: Publication,
+          cycle: Cycle,
+          items: z.array(Item),
+          latest: z.boolean(),
+          family_last_pack: FamilyPack.nullable(),
+        }),
+      ),
+      family_last_pack: FamilyPack.extend({ operation_label: text.nullable() }).nullable(),
+    }),
+  ),
   identity: z.object({
     status: z.enum(['current', 'needs_verification']),
     source_label: text.nullable(),
