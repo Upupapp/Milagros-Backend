@@ -2,6 +2,56 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: relief warehouses, items and operations carry more; set aside and transfer stock (relief redesign stage B, 21 Dec 2026)
+
+OpenAPI refrozen. Additive: two new routes, new optional request fields, new response fields and movement kinds; nothing
+removed or renamed, no request field made required, no error code changed. No migration (the new fields live in the
+records' data).
+
+- **Warehouses (B1).** `POST /staff/relief-warehouses` and `PATCH /staff/relief-warehouses/{id}` take optional `address`
+  (up to 300 characters) and `description` (up to 1000), trimmed; `null` clears one, and an edit that leaves one out
+  keeps it. Warehouse answers (and `inventory.warehouses` in `GET /staff/relief-context`) always carry both, `null` when
+  not set; the context list also carries `active`. Archive stays `active: false`. Opening and receiving into an archived
+  warehouse were already refused and still are, with the same 422 `RELIEF_STOCK_RECEIVE_UNSUPPORTED`
+  (`details.reason` `REFERENCE_INACTIVE`); `details.inactive` (`warehouse` or `item`) now says which.
+- **Item category (B2).** Items take optional `category`: `food`, `water`, `hygiene`, `shelter`, `medical`, `clothing`,
+  `other` (`null` clears it). Item answers and `inventory.items` always carry it, `null` when not set.
+- **Receipt reference (B3).** `POST /staff/relief-lots/{id}/receive` takes optional `fields.reference` (up to 120
+  characters): a delivery receipt or PO number. It is kept on the movement and the original (`original.reference`).
+  Ledger rows (`GET /staff/relief-items/{id}/ledger`) always carry `reference`, `null` when none.
+- **Set aside and release (B4).** New `POST /staff/relief-lots/{id}/quarantine` with `client_uuid`, `expected_version`
+  (the lot's), `quantity`, `reason` (required, up to 500) and `direction` (`set_aside` or `release`). Setting aside moves
+  up to the available stock into quarantined; release moves up to the quarantined stock back; on hand never changes.
+  The count-correction rules: Adjust stock, the actual staff identity, an explicit office and warehouse assignment
+  (Super Admin too), a counted batch (`RELIEF_OPENING_UNKNOWN`), `client_uuid` replay with the same details (else 409
+  `IDEMPOTENCY_CONFLICT`). Movement kinds `stock_quarantine` and `stock_unquarantine` with before and after; one audit
+  row (`relief.stock_quarantine` / `relief.stock_unquarantine`). Answer: `{ original, current, server_time }` (the
+  original adds `direction`, `source`, `reason`). Errors: 409 `RELIEF_QUANTITY` (`details.available` or
+  `details.quarantined`), 422 `RELIEF_STOCK_QUARANTINE_UNSUPPORTED` (`REFERENCE_INACTIVE`), 409 `RELIEF_STOCK_UNIT_CHANGED`.
+- **Transfer (B5).** New `POST /staff/relief-lots/{id}/transfer` with `client_uuid`, `expected_version` (the source lot's),
+  `to_warehouse_id`, `quantity`, optional `reference` (up to 120) and `reason` (up to 500). Up to the available stock of
+  a counted, unexpired batch whose expiry is known (or not applicable) moves to another active warehouse of the same
+  office in the caller's relief scope, in one transaction: the source loses it on hand and the batch with the same item,
+  code and expiry there gains it. A missing destination batch is made (as `POST /staff/relief-lots` makes one) and
+  opened at zero. Movements `stock_transfer_out` and `stock_transfer_in` share `transfer_id` and `reference` and name
+  `counterpart_warehouse_id` and `counterpart_lot_id`; one audit row (`relief.stock_transfer`). Adjust stock and an
+  explicit assignment to the source warehouse, as for a count correction; stock may leave an archived warehouse. Answer:
+  `{ original, current, destination, server_time }`; `original` (kind `stock_transfer`) has `transfer_id`, `quantity`,
+  `reference`, `reason`, and `from` / `to` (lot, warehouse, movement, versions, before and after; `to.lot_created`).
+  Errors: 422 `RELIEF_TRANSFER_SAME_WAREHOUSE`, 409 `RELIEF_TRANSFER_OTHER_OFFICE`, 422 `RELIEF_WAREHOUSE_INACTIVE`,
+  422 `RELIEF_TRANSFER_EXPIRY_UNKNOWN`, 422 `RELIEF_TRANSFER_EXPIRED`, 409 `RELIEF_QUANTITY` (`details.available`),
+  409 `RELIEF_TRANSFER_LOT_MISMATCH` (same code, other expiry there; `details.lot_id`), 409 `RELIEF_OPENING_UNKNOWN`
+  (either batch uncounted; `details.lot_id` for the destination), 422 `RELIEF_STOCK_TRANSFER_UNSUPPORTED` (item inactive).
+- **Stock reads.** `GET /staff/relief-stock-commands/{id}` also recovers set-aside, release and transfer commands (a
+  transfer adds `destination`). Lots (`StockLot`) add `transfer` (`allowed`, `reasons`: the adjust reasons except an
+  archived warehouse, plus `EXPIRY_UNKNOWN`, `EXPIRED`, `NOTHING_AVAILABLE`); setting aside follows `adjust`. The
+  inventory context's `capabilities` add `quarantine_stock` and `transfer_stock`.
+- **Operations (B6).** Cycle answers add `status`, worked out on every read and never stored: `closed` when closed
+  (`closed_at`), inactive, or past `closes_at` (no requests are taken then either); `scheduled` while `opens_at` is
+  ahead; `open` otherwise. Create and edit take optional `barangay_ids` (barangay ids, each once, at most 61; 400
+  `VALIDATION_FAILED` with field `barangay_ids` for a repeat or unknown barangay); answers always carry it, `[]` when not
+  set. A `status` sent back on create or edit is ignored, so a client may return every field it read.
+
 ## Unreleased: apply-role sets a barangay role's barangays; audit entries say when their role or account is gone (19 Dec 2026)
 
 OpenAPI refrozen. Additive: one new optional request field and one new optional response field. Approved by Paul.

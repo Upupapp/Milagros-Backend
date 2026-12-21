@@ -84,6 +84,37 @@ type Data = { warehouse: z.infer<typeof WarehouseData>; item: z.infer<typeof Ite
 const COLLECTIONS = { warehouse: C.reliefWarehouses, item: C.reliefItems, cycle: C.reliefCycles };
 const repoOf = <K extends Kind>(tx: RepositoryFactory, kind: K) => tx.repo(COLLECTIONS[kind] as unknown as CollectionSpec<Rows[K]>);
 
+/** A warehouse as the API answers it: address and description null when not set (21 Dec 2026). */
+export const presentWarehouse = (row: WarehouseRow) => ({ ...row, address: row.address ?? null, description: row.description ?? null });
+/** An item as the API answers it: category null when not set (21 Dec 2026). */
+export const presentItem = (row: ItemRow) => ({ ...row, category: row.category ?? null });
+/**
+ * A relief operation as the API answers it (21 Dec 2026). `status` is worked out on every read, never stored:
+ * closed when it was closed, made inactive or its closing time has passed (relief-rules/holds.ts takes no requests
+ * after `closes_at` either); scheduled while `opens_at` is ahead; open otherwise.
+ */
+export function presentCycle(row: CycleRow, at: string) {
+  const t = Date.parse(at),
+    status =
+      !row.active || row.closed_at || Date.parse(row.closes_at) < t
+        ? ('closed' as const)
+        : Date.parse(row.opens_at) > t
+          ? ('scheduled' as const)
+          : ('open' as const);
+  return { ...row, barangay_ids: row.barangay_ids ?? [], status };
+}
+/** The barangays an operation serves: each once, and each one a barangay on record. */
+export async function servedBarangays(tx: RepositoryFactory, ids: readonly string[] | undefined) {
+  if (!ids) return;
+  const invalid = (message: string) =>
+    new AppError(400, 'VALIDATION_FAILED', message, [{ path: '/data/barangay_ids', message, field: 'barangay_ids' }]);
+  if (new Set(ids).size !== ids.length) throw invalid('Choose each barangay once');
+  for (const id of ids) if (!(await tx.repo(C.barangays).get(id))) throw invalid(`No barangay "${id}"`);
+}
+/** Optional fields where null, an empty list and "not set" mean the same, so sending one of them for another is no change. */
+const UNSET_ALIKE = ['address', 'description', 'category', 'barangay_ids'];
+const unset = (v: unknown) => v === undefined || v === null || (Array.isArray(v) && v.length === 0);
+
 /**
  * Catalogue read of one warehouse. Stock use still needs the explicit warehouse assignment (`warehouse()` in
  * service.ts); a caller with Manage relief catalogue may also read, and edit the catalogue fields of, an unassigned
@@ -113,7 +144,7 @@ export async function resentWarehouse(req: FastifyRequest, tx: RepositoryFactory
     409,
     'RELIEF_REFERENCE_EXISTS',
     'Reference already exists with different data or a later version; compare with current',
-    { current: row },
+    { current: presentWarehouse(row) },
   );
 }
 /** Current-row scope: the caller must be able to read the record it edits. */
@@ -142,6 +173,7 @@ async function validate<K extends Kind>(req: FastifyRequest, tx: RepositoryFacto
     if (d.event_id) await tx.repo(C.damageEvents).require(d.event_id);
     if (d.kind === 'disaster' && !d.event_id)
       throw new AppError(422, 'RELIEF_OPERATION_EVENT_REQUIRED', 'Choose the disaster this relief operation is for');
+    await servedBarangays(tx, d.barangay_ids);
   }
   provenance(req, data.provenance);
 }
@@ -168,6 +200,7 @@ export async function editReference<K extends Kind>(
   }
   assertVersion(spec.entity, row, body.expected_version);
   const diff = changedOnly(row as Record<string, unknown>, body.data as Record<string, unknown>);
+  for (const k of UNSET_ALIKE) if (k in diff && unset(diff[k]) && unset((row as Record<string, unknown>)[k])) delete diff[k];
   if (!Object.keys(diff).length) {
     markNoChange(req);
     await remember(req, tx, ctx.user.id, body.client_uuid, cmd.digest, row, kind);
@@ -224,7 +257,8 @@ export async function listCycles(
     ...(office_id ? { where: { office_id } } : {}),
     ...(!office_id && ctx.offices ? { in: { office_id: ctx.offices } } : {}),
   });
-  return { ...page, server_time: req.server.deps.clock.now().toISOString() };
+  const at = req.server.deps.clock.now().toISOString();
+  return { ...page, items: page.items.map((c) => presentCycle(c, at)), server_time: at };
 }
 
 /**

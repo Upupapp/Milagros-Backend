@@ -330,6 +330,31 @@ async function stockAudit(app: FastifyInstance, receive = false) {
   }
   return { path, payload: body };
 }
+/** A counted batch with no expiry date and 2 on hand, the Super Admin assigned to its office and warehouse: set aside and transfer. */
+async function inventoryAudit(app: FastifyInstance) {
+  const f = await reliefAudit(app);
+  const lot = await f.call('POST', '/staff/relief-lots', f.sa, {
+    client_uuid: randomUUID(),
+    data: { ...f.lotData, lot_code: randomUUID(), expiry_kind: 'not_applicable' },
+  });
+  assert.equal(lot.statusCode, 200, lot.body);
+  const path = '/staff/relief-lots/' + lot.json().id;
+  const opening = await f.call('POST', path + '/opening', f.sa, {
+    client_uuid: randomUUID(),
+    expected_version: 1,
+    expected_item_version: f.i.version,
+    fields: { quantity: '2', source: 'Generated count', reason: 'Generated opening', occurred_at: app.deps.clock.now().toISOString() },
+  });
+  assert.equal(opening.statusCode, 200, opening.body);
+  const target = await f.call('GET', '/staff/relief-access-targets/sa', f.sa);
+  const assigned = await f.call('PUT', '/staff/relief-access/' + target.json().target.profile_id, f.sa, {
+    expected_version: target.json().access.version,
+    office_ids: [f.office.id],
+    warehouse_ids: [f.w.id],
+  });
+  assert.equal(assigned.statusCode, 200, assigned.body);
+  return { ...f, path };
+}
 
 /** Walk-ins the Super Admin files for a resident verified here (Perlita is revoked by an earlier case), for the request write cases. */
 const WALK_IN = { service_key: 'dokyu_indigency', form_fields: { purpose: 'Medical Assistance' } };
@@ -1249,6 +1274,27 @@ const CASES: Record<string, Case> = {
           occurred_at: app.deps.clock.now().toISOString(),
         },
       },
+    };
+  },
+  'POST /staff/relief-lots/{id}/quarantine': async ({ app }) => {
+    const f = await inventoryAudit(app);
+    return {
+      method: 'POST',
+      url: f.path + '/quarantine',
+      payload: { client_uuid: randomUUID(), expected_version: 2, quantity: '1', reason: 'Generated damaged sacks', direction: 'set_aside' },
+    };
+  },
+  'POST /staff/relief-lots/{id}/transfer': async ({ app }) => {
+    const f = await inventoryAudit(app);
+    const other = await f.call('POST', '/staff/relief-warehouses', f.sa, {
+      client_uuid: randomUUID(),
+      data: { ...f.warehouseData, name: 'Generated second warehouse' },
+    });
+    assert.equal(other.statusCode, 200, other.body);
+    return {
+      method: 'POST',
+      url: f.path + '/transfer',
+      payload: { client_uuid: randomUUID(), expected_version: 2, to_warehouse_id: other.json().id, quantity: '1', reference: 'DR-0001' },
     };
   },
   'PUT /staff/evacuation-office-access/{id}': async ({ app }) => {
@@ -3158,6 +3204,8 @@ const READ_NOT_AUDITED: Record<string, string> = {
   'GET /staff/normal-checkout/commands/:uuid': "The actor's own command receipt; the command was audited when made",
   'GET /staff/normal-transfer/commands/:uuid': "The actor's own command receipt; the command was audited when made",
   'GET /staff/relief-assessment-commands/:uuid': "The actor's own command receipt; the command was audited when made",
+  'GET /staff/relief-warehouses/:id': "A relief warehouse's address (LGU facility)",
+  'GET /staff/relief-context': "Relief warehouses' addresses (LGU facilities)",
 };
 
 /** Writes outside /staff that are not audited, and why (the rest are in AUDITED_WRITES). */

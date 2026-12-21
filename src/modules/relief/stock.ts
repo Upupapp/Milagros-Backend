@@ -13,10 +13,15 @@ import {
   StockAdjustment,
   StockOriginal,
   StockMovement,
+  StockQuarantine,
+  StockTransfer,
   type AdjustBodyType,
+  type QuarantineBodyType,
+  type TransferBodyType,
   type StockBody,
   type StockLotType,
 } from './stock-schemas.ts';
+import type { LotRow } from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 
 type Context = Awaited<ReturnType<typeof access>>;
@@ -35,6 +40,18 @@ async function refs(req: FastifyRequest, tx: RepositoryFactory, id: string, acti
   return { ctx, lot, w, i };
 }
 const opening = (tx: RepositoryFactory, id: string) => tx.repo(C.reliefStockMovements).findOne({ lot_id: id, kind: 'stock_opening' });
+/** A sourced opening for this very lot, item, warehouse and unit: the stock in it has been counted. */
+async function compatibleOpening(tx: RepositoryFactory, lot: LotRow) {
+  const op = StockReceipt.safeParse(await opening(tx, lot.id));
+  return (
+    op.success &&
+    op.data.item_id === lot.item_id &&
+    op.data.warehouse_id === lot.warehouse_id &&
+    op.data.unit.unit_code === lot.unit_code &&
+    op.data.unit.precision === lot.precision
+  );
+}
+const expired = (req: FastifyRequest, lot: LotRow) => lot.expiry_kind === 'known' && lot.expires_on! < now(req).slice(0, 10);
 async function explicitlyAssigned(tx: RepositoryFactory, ctx: Context, warehouseId: string, officeId: string) {
   const acl = await tx.repo(C.reliefAccess).findOne({ person_id: ctx.person.id });
   return !!acl?.office_ids.includes(officeId) && acl.warehouse_ids.includes(warehouseId);
@@ -78,6 +95,12 @@ export async function stockLot(req: FastifyRequest, tx: RepositoryFactory, id: s
       'RELIEF_EXECUTION_NOT_AVAILABLE',
       'The recorded stock figures do not add up, so stock actions are paused. Contact the system administrator.',
     );
+  // A transfer follows the count-correction rules, except that stock may leave an archived warehouse.
+  const transferReasons: NonNullable<StockLotType['transfer']>['reasons'] = adjustReasons.filter((r) => r !== 'REFERENCE_INACTIVE');
+  if (!i.active) transferReasons.push('REFERENCE_INACTIVE');
+  if (lot.expiry_kind === 'unknown') transferReasons.push('EXPIRY_UNKNOWN');
+  if (expired(req, lot)) transferReasons.push('EXPIRED');
+  if (known && available <= 0n) transferReasons.push('NOTHING_AVAILABLE');
   return {
     lot_id: lot.id,
     lot_version: lot.version,
@@ -111,6 +134,7 @@ export async function stockLot(req: FastifyRequest, tx: RepositoryFactory, id: s
       low_stock: known && i.unit_code === lot.unit_code && i.precision === lot.precision ? available <= atoms(i.low_buffer, p) : null,
     },
     adjust: { allowed: adjustReasons.length === 0, reasons: adjustReasons },
+    transfer: { allowed: transferReasons.length === 0, reasons: transferReasons },
     receive: { allowed: reasons.length === 0, reasons },
     server_time: now(req),
   };
@@ -128,7 +152,16 @@ export async function stockContext(req: FastifyRequest, tx: RepositoryFactory) {
   for (const candidate of candidates) {
     try {
       const w = await warehouse(tx, ctx, candidate.id);
-      warehouses.push({ id: w.id, version: w.version, office_id: w.office_id, name: w.name, barangay_id: w.barangay_id });
+      warehouses.push({
+        id: w.id,
+        version: w.version,
+        office_id: w.office_id,
+        name: w.name,
+        barangay_id: w.barangay_id,
+        active: w.active,
+        address: w.address ?? null,
+        description: w.description ?? null,
+      });
     } catch (e) {
       if (e instanceof AppError && e.statusCode === 403) continue;
       throw e;
@@ -145,6 +178,8 @@ export async function stockContext(req: FastifyRequest, tx: RepositoryFactory) {
     contract: 'S07-STOCK-1' as const,
     capabilities: {
       adjust_stock: mayAdjust,
+      quarantine_stock: mayAdjust,
+      transfer_stock: mayAdjust,
       view_inventory: true,
       receive_stock: !ctx.viewingAs && permitted(ctx, 'Receive stock'),
       declare_opening: !ctx.viewingAs && permitted(ctx, 'Declare opening stock'),
@@ -161,6 +196,7 @@ export async function stockContext(req: FastifyRequest, tx: RepositoryFactory) {
       unit_code: i.unit_code,
       precision: i.precision,
       active: i.active,
+      category: i.category ?? null,
     })),
   };
 }
@@ -192,8 +228,17 @@ export async function stockCommand(
   assertVersion('relief_lot', lot, body.expected_version);
   if (i.version !== body.expected_item_version || i.unit_code !== lot.unit_code || i.precision !== lot.precision)
     throw new AppError(409, 'RELIEF_STOCK_UNIT_CHANGED', 'Reload the current lot and item unit revision');
-  if (!i.active || !w.active)
-    throw new AppError(422, 'RELIEF_STOCK_RECEIVE_UNSUPPORTED', 'Item or warehouse is inactive', { reason: 'REFERENCE_INACTIVE' });
+  // Nothing is received or opened into an archived (inactive) warehouse, or for an inactive item. `inactive` says which.
+  if (!w.active)
+    throw new AppError(422, 'RELIEF_STOCK_RECEIVE_UNSUPPORTED', 'This warehouse is archived, so no stock can be received into it', {
+      reason: 'REFERENCE_INACTIVE',
+      inactive: 'warehouse',
+    });
+  if (!i.active)
+    throw new AppError(422, 'RELIEF_STOCK_RECEIVE_UNSUPPORTED', 'This item is no longer in use, so no stock can be received for it', {
+      reason: 'REFERENCE_INACTIVE',
+      inactive: 'item',
+    });
   if (Date.parse(body.fields.occurred_at) > Date.parse(now(req)))
     throw new AppError(422, 'RELIEF_STOCK_RECEIVE_UNSUPPORTED', 'Occurred time must not be in the future', { reason: 'OCCURRED_AT' });
   const existing = await opening(tx, id),
@@ -252,6 +297,7 @@ export async function stockCommand(
     after: { on_hand: decimal(on, lot.precision), reserved: decimal(r, lot.precision), quarantined: decimal(qu, lot.precision) },
     occurred_at: body.fields.occurred_at,
     recorded_at: now(req),
+    ...(kind === 'stock_receive' ? { reference: ('reference' in body.fields ? body.fields.reference : null) ?? null } : {}),
   });
   await tx.repo(C.reliefStockMovements).insert({
     ...result,
@@ -271,32 +317,65 @@ export async function stockCommand(
   });
   return { original: result, current: await stockLot(req, tx, id), server_time: now(req) };
 }
-export async function adjustStock(req: FastifyRequest, tx: RepositoryFactory, id: string, body: AdjustBodyType) {
-  const { ctx, lot, w, i } = await refs(req, tx, id, 'Adjust stock');
-  actual(ctx);
-  if (!(await explicitlyAssigned(tx, ctx, w.id, w.office_id)))
-    throw new AppError(
-      403,
-      'RELIEF_WAREHOUSE_OUT_OF_SCOPE',
-      'Explicit inventory office and warehouse assignment required, including administrators',
-    );
+const outOfScope = () =>
+  new AppError(
+    403,
+    'RELIEF_WAREHOUSE_OUT_OF_SCOPE',
+    'Explicit inventory office and warehouse assignment required, including administrators',
+  );
+/**
+ * What every inventory command (count correction, set aside or release, transfer) checks first: Adjust stock, the
+ * actual staff identity (never view-as), an explicit office and warehouse assignment for the lot's warehouse (Super
+ * Admin included), and a client_uuid that no other relief command used. Then the digest and any earlier command with it.
+ */
+async function inventoryCommand(req: FastifyRequest, tx: RepositoryFactory, id: string, body: { client_uuid: string }) {
+  const s = await refs(req, tx, id, 'Adjust stock');
+  actual(s.ctx);
+  if (!(await explicitlyAssigned(tx, s.ctx, s.w.id, s.w.office_id))) throw outOfScope();
+  const own = { actor_user_id: s.ctx.user.id, client_uuid: body.client_uuid };
   if (
-    (await tx.repo(C.reliefPhysicalCommands).findOne({ actor_user_id: ctx.user.id, client_uuid: body.client_uuid })) ||
-    (await tx.repo(C.reliefCoverageCommands).findOne({ actor_user_id: ctx.user.id, client_uuid: body.client_uuid })) ||
-    (await tx.repo(C.reliefRuleCommands).findOne({ actor_user_id: ctx.user.id, client_uuid: body.client_uuid })) ||
-    (await tx.repo(C.reliefIntakeCommands).findOne({ actor_user_id: ctx.user.id, client_uuid: body.client_uuid }))
+    (await tx.repo(C.reliefPhysicalCommands).findOne(own)) ||
+    (await tx.repo(C.reliefCoverageCommands).findOne(own)) ||
+    (await tx.repo(C.reliefRuleCommands).findOne(own)) ||
+    (await tx.repo(C.reliefIntakeCommands).findOne(own))
   )
     throw new AppError(
       409,
       'IDEMPOTENCY_CONFLICT',
       'This request was already used for a different relief action. Start again from the page.',
     );
-  const digest = hash({ path: req.routeOptions.url, params: req.params, acting_person: ctx.person.id, body }),
-    prior = await tx.repo(C.reliefCommands).findOne({ actor_user_id: ctx.user.id, client_uuid: body.client_uuid });
+  const digest = hash({ path: req.routeOptions.url, params: req.params, acting_person: s.ctx.person.id, body }),
+    prior = await tx.repo(C.reliefCommands).findOne(own);
+  return { ...s, digest, prior };
+}
+/** An earlier command with this client_uuid: the same request again answers it; anything else is a conflict. */
+function replayed(req: FastifyRequest, prior: { digest: string; resource_kind: string }, digest: string, kinds: readonly string[]) {
+  if (prior.digest !== digest || !kinds.includes(prior.resource_kind))
+    throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request was already sent with different details. Start again from the page.');
+  markNoChange(req);
+}
+/** The stored figures of a lot; 503 when they do not add up, as for every stock action. */
+function figures(lot: LotRow) {
+  const on = BigInt(lot.on_hand_atoms),
+    r = BigInt(lot.reserved_atoms),
+    qu = BigInt(lot.quarantined_atoms);
+  if (on < 0n || r < 0n || qu < 0n || on - r - qu < 0n)
+    throw new AppError(
+      503,
+      'RELIEF_EXECUTION_NOT_AVAILABLE',
+      'The recorded stock figures do not add up, so stock actions are paused. Contact the system administrator.',
+    );
+  return { on, r, qu, available: on - r - qu };
+}
+const shown = (lot: LotRow, on: bigint, r: bigint, qu: bigint) => ({
+  on_hand: decimal(on, lot.precision),
+  reserved: decimal(r, lot.precision),
+  quarantined: decimal(qu, lot.precision),
+});
+export async function adjustStock(req: FastifyRequest, tx: RepositoryFactory, id: string, body: AdjustBodyType) {
+  const { ctx, lot, w, i, digest, prior } = await inventoryCommand(req, tx, id, body);
   if (prior) {
-    if (prior.digest !== digest || prior.resource_kind !== 'stock_adjustment')
-      throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request was already sent with different details. Start again from the page.');
-    markNoChange(req);
+    replayed(req, prior, digest, ['stock_adjustment']);
     return { original: StockAdjustment.parse(prior.result), current: await stockLot(req, tx, id), server_time: now(req) };
   }
   assertVersion('relief_lot', lot, body.expected_version);
@@ -306,14 +385,7 @@ export async function adjustStock(req: FastifyRequest, tx: RepositoryFactory, id
     throw new AppError(422, 'RELIEF_STOCK_ADJUST_UNSUPPORTED', 'Item or warehouse is inactive', { reason: 'REFERENCE_INACTIVE' });
   if (Date.parse(body.fields.occurred_at) > Date.parse(now(req)))
     throw new AppError(422, 'RELIEF_STOCK_ADJUST_UNSUPPORTED', 'Occurred time must not be in the future', { reason: 'OCCURRED_AT' });
-  const op = StockReceipt.safeParse(await opening(tx, id));
-  if (
-    !op.success ||
-    op.data.item_id !== lot.item_id ||
-    op.data.warehouse_id !== lot.warehouse_id ||
-    op.data.unit.unit_code !== lot.unit_code ||
-    op.data.unit.precision !== lot.precision
-  )
+  if (!(await compatibleOpening(tx, lot)))
     throw new AppError(409, 'RELIEF_OPENING_UNKNOWN', 'A compatible sourced opening is required before correction');
   const on = BigInt(lot.on_hand_atoms),
     r = BigInt(lot.reserved_atoms),
@@ -377,27 +449,304 @@ export async function adjustStock(req: FastifyRequest, tx: RepositoryFactory, id
   });
   return { original, current: await stockLot(req, tx, id), server_time: now(req) };
 }
+const QUARANTINE_KINDS = ['stock_quarantine', 'stock_unquarantine'] as const;
+/**
+ * Set aside (quarantine) or release from quarantine (21 Dec 2026), with the count-correction rules (inventoryCommand).
+ * On hand never changes: setting aside takes from what is available, releasing gives back up to what is set aside.
+ * Expired stock may be set aside; the batch must have been counted (a sourced opening).
+ */
+export async function quarantineStock(req: FastifyRequest, tx: RepositoryFactory, id: string, body: QuarantineBodyType) {
+  const { ctx, lot, w, i, digest, prior } = await inventoryCommand(req, tx, id, body);
+  if (prior) {
+    replayed(req, prior, digest, QUARANTINE_KINDS);
+    return { original: StockQuarantine.parse(prior.result), current: await stockLot(req, tx, id), server_time: now(req) };
+  }
+  assertVersion('relief_lot', lot, body.expected_version);
+  if (i.unit_code !== lot.unit_code || i.precision !== lot.precision)
+    throw new AppError(409, 'RELIEF_STOCK_UNIT_CHANGED', 'Reload the current lot and item unit revision');
+  if (!i.active || !w.active)
+    throw new AppError(422, 'RELIEF_STOCK_QUARANTINE_UNSUPPORTED', 'Item or warehouse is inactive', { reason: 'REFERENCE_INACTIVE' });
+  if (!(await compatibleOpening(tx, lot)))
+    throw new AppError(409, 'RELIEF_OPENING_UNKNOWN', 'Count this batch (its opening stock) before setting any of it aside');
+  const { on, r, qu, available } = figures(lot),
+    q = positive(atoms(body.quantity, lot.precision)),
+    setAside = body.direction === 'set_aside';
+  if (setAside && q > available)
+    throw new AppError(409, 'RELIEF_QUANTITY', 'Only the available stock can be set aside', {
+      available: decimal(available, lot.precision),
+    });
+  if (!setAside && q > qu)
+    throw new AppError(409, 'RELIEF_QUANTITY', 'Only the stock that is set aside can be released', {
+      quarantined: decimal(qu, lot.precision),
+    });
+  const next = setAside ? qu + q : qu - q,
+    kind = setAside ? QUARANTINE_KINDS[0] : QUARANTINE_KINDS[1],
+    before = shown(lot, on, r, qu),
+    at = now(req),
+    updated = await tx.repo(C.reliefLots).update(id, { quarantined_atoms: next.toString() }, lot.version),
+    movement_id = req.server.deps.ids.uuid();
+  const original = StockQuarantine.parse({
+    command_uuid: body.client_uuid,
+    kind,
+    direction: body.direction,
+    movement_id,
+    lot_id: id,
+    warehouse_id: w.id,
+    item_id: i.id,
+    actor_user_id: ctx.user.id,
+    acting_person_id: ctx.person.id,
+    quantity: decimal(q, lot.precision),
+    unit: { unit_code: lot.unit_code, precision: lot.precision, item_version: i.version },
+    lot_before_version: lot.version,
+    lot_after_version: updated.version,
+    before,
+    after: shown(lot, on, r, next),
+    source: setAside ? 'Set aside' : 'Released from set aside',
+    reason: body.reason,
+    occurred_at: at,
+    recorded_at: at,
+  });
+  await tx.repo(C.reliefStockMovements).insert({ ...StockMovement.parse({ ...original, provider: null }), id: movement_id });
+  await tx.repo(C.reliefCommands).insert({
+    actor_user_id: ctx.user.id,
+    client_uuid: body.client_uuid,
+    digest,
+    resource_kind: kind,
+    resource_id: id,
+    result: original,
+  });
+  await appendAudit(tx, req, { action: 'relief.' + kind, entity: 'relief_lot', entity_id: id, before, after: original });
+  return { original, current: await stockLot(req, tx, id), server_time: at };
+}
+/**
+ * Transfer between two warehouses of one office (21 Dec 2026). The source batch follows the count-correction rules
+ * (inventoryCommand); the destination is another active warehouse of the same office in the caller's relief scope.
+ * Stock may leave an archived warehouse but never enter one; expired stock and stock whose expiry is unknown stay put.
+ * In one transaction the source loses `quantity` on hand and the destination batch with the same item, code and expiry
+ * gains it (made, and opened at zero, when missing); the two movements share one transfer id and the reference.
+ */
+export async function transferStock(req: FastifyRequest, tx: RepositoryFactory, id: string, body: TransferBodyType) {
+  const { ctx, lot, w, i, digest, prior } = await inventoryCommand(req, tx, id, body);
+  if (prior) {
+    replayed(req, prior, digest, ['stock_transfer']);
+    const original = StockTransfer.parse(prior.result);
+    return {
+      original,
+      current: await stockLot(req, tx, id),
+      destination: await stockLot(req, tx, original.to.lot_id),
+      server_time: now(req),
+    };
+  }
+  assertVersion('relief_lot', lot, body.expected_version);
+  if (i.unit_code !== lot.unit_code || i.precision !== lot.precision)
+    throw new AppError(409, 'RELIEF_STOCK_UNIT_CHANGED', 'Reload the current lot and item unit revision');
+  if (!i.active)
+    throw new AppError(422, 'RELIEF_STOCK_TRANSFER_UNSUPPORTED', 'This item is no longer in use, so its stock cannot be moved', {
+      reason: 'REFERENCE_INACTIVE',
+    });
+  if (body.to_warehouse_id === w.id)
+    throw new AppError(422, 'RELIEF_TRANSFER_SAME_WAREHOUSE', 'Choose another warehouse: the stock is already in this one');
+  const to = await warehouse(tx, ctx, body.to_warehouse_id);
+  if (to.office_id !== w.office_id)
+    throw new AppError(
+      409,
+      'RELIEF_TRANSFER_OTHER_OFFICE',
+      'That warehouse belongs to another office. Stock moves only between warehouses of the same office, because each office keeps its own items.',
+    );
+  if (!to.active) throw new AppError(422, 'RELIEF_WAREHOUSE_INACTIVE', 'That warehouse is archived, so no stock can be moved into it');
+  if (lot.expiry_kind === 'unknown')
+    throw new AppError(422, 'RELIEF_TRANSFER_EXPIRY_UNKNOWN', 'Record when this batch expires before moving it');
+  if (expired(req, lot))
+    throw new AppError(422, 'RELIEF_TRANSFER_EXPIRED', 'This batch has expired, so it cannot be moved. Set it aside instead.');
+  if (!(await compatibleOpening(tx, lot)))
+    throw new AppError(409, 'RELIEF_OPENING_UNKNOWN', 'Count this batch (its opening stock) before moving any of it');
+  const src = figures(lot),
+    q = positive(atoms(body.quantity, lot.precision));
+  if (q > src.available)
+    throw new AppError(409, 'RELIEF_QUANTITY', 'Only the available stock can be moved', {
+      available: decimal(src.available, lot.precision),
+    });
+  const ids = req.server.deps.ids,
+    at = now(req),
+    transfer_id = ids.uuid(),
+    unit = { unit_code: lot.unit_code, precision: lot.precision, item_version: i.version },
+    actor = { actor_user_id: ctx.user.id, acting_person_id: ctx.person.id },
+    reference = body.reference ?? null,
+    reason = body.reason ?? null;
+  let dest = await tx.repo(C.reliefLots).findOne({ warehouse_id: to.id, item_id: i.id, lot_code: lot.lot_code });
+  const created = !dest;
+  if (dest) {
+    if (dest.expiry_kind !== lot.expiry_kind || dest.expires_on !== lot.expires_on)
+      throw new AppError(
+        409,
+        'RELIEF_TRANSFER_LOT_MISMATCH',
+        'That warehouse has a batch with this code but another expiry date. Correct one of the two batches first.',
+        { lot_id: dest.id },
+      );
+    if (dest.unit_code !== lot.unit_code || dest.precision !== lot.precision)
+      throw new AppError(409, 'RELIEF_STOCK_UNIT_CHANGED', 'The batch in that warehouse counts in another unit', { lot_id: dest.id });
+    if (!(await compatibleOpening(tx, dest)))
+      throw new AppError(
+        409,
+        'RELIEF_OPENING_UNKNOWN',
+        'Count the batch in that warehouse (its opening stock) before moving stock into it',
+        {
+          lot_id: dest.id,
+        },
+      );
+  } else {
+    // The same shape POST /staff/relief-lots makes, then a zero opening so the new batch counts as counted.
+    const made = await tx.repo(C.reliefLots).insert({
+      id: ids.uuid(),
+      warehouse_id: to.id,
+      item_id: i.id,
+      lot_code: lot.lot_code,
+      expiry_kind: lot.expiry_kind,
+      expires_on: lot.expires_on,
+      unit_code: lot.unit_code,
+      precision: lot.precision,
+      on_hand_atoms: '0',
+      reserved_atoms: '0',
+      quarantined_atoms: '0',
+    });
+    const opened = await tx.repo(C.reliefLots).update(made.id, { on_hand_atoms: '0' }, made.version),
+      opening_id = ids.uuid();
+    await tx.repo(C.reliefStockMovements).insert({
+      ...StockMovement.parse({
+        ...actor,
+        command_uuid: ids.uuid(),
+        kind: 'stock_opening',
+        movement_id: opening_id,
+        lot_id: made.id,
+        warehouse_id: to.id,
+        item_id: i.id,
+        quantity: decimal(0n, lot.precision),
+        unit,
+        lot_before_version: made.version,
+        lot_after_version: opened.version,
+        before: { on_hand: null, reserved: null, quarantined: null },
+        after: shown(lot, 0n, 0n, 0n),
+        occurred_at: at,
+        recorded_at: at,
+        source: `Transfer from ${w.name}`,
+        reason: 'New batch in this warehouse, opened empty for a transfer',
+        provider: null,
+      }),
+      id: opening_id,
+    });
+    dest = opened;
+  }
+  const dst = figures(dest),
+    out = await tx.repo(C.reliefLots).update(id, { on_hand_atoms: (src.on - q).toString() }, lot.version),
+    into = await tx.repo(C.reliefLots).update(dest.id, { on_hand_atoms: (dst.on + q).toString() }, dest.version),
+    out_id = ids.uuid(),
+    in_id = ids.uuid();
+  const original = StockTransfer.parse({
+    ...actor,
+    command_uuid: body.client_uuid,
+    kind: 'stock_transfer',
+    transfer_id,
+    lot_id: id,
+    warehouse_id: w.id,
+    item_id: i.id,
+    quantity: decimal(q, lot.precision),
+    unit,
+    reference,
+    reason,
+    from: {
+      lot_id: id,
+      warehouse_id: w.id,
+      movement_id: out_id,
+      lot_before_version: lot.version,
+      lot_after_version: out.version,
+      before: shown(lot, src.on, src.r, src.qu),
+      after: shown(lot, src.on - q, src.r, src.qu),
+    },
+    to: {
+      lot_id: dest.id,
+      warehouse_id: to.id,
+      movement_id: in_id,
+      lot_before_version: dest.version,
+      lot_after_version: into.version,
+      before: shown(dest, dst.on, dst.r, dst.qu),
+      after: shown(dest, dst.on + q, dst.r, dst.qu),
+      lot_created: created,
+    },
+    occurred_at: at,
+    recorded_at: at,
+  });
+  const common = { ...actor, item_id: i.id, quantity: original.quantity, unit, occurred_at: at, recorded_at: at, transfer_id, reference };
+  // Each movement needs its own command_uuid (one per actor): the source row carries the request's, the destination row the transfer id.
+  await tx.repo(C.reliefStockMovements).insert({
+    ...StockMovement.parse({
+      ...common,
+      ...original.from,
+      command_uuid: body.client_uuid,
+      kind: 'stock_transfer_out',
+      source: `Transfer to ${to.name}`,
+      reason: reason ?? '',
+      provider: null,
+      counterpart_warehouse_id: to.id,
+      counterpart_lot_id: dest.id,
+    }),
+    id: out_id,
+  });
+  await tx.repo(C.reliefStockMovements).insert({
+    ...StockMovement.parse({
+      ...common,
+      ...original.to,
+      command_uuid: transfer_id,
+      kind: 'stock_transfer_in',
+      source: `Transfer from ${w.name}`,
+      reason: reason ?? '',
+      provider: null,
+      counterpart_warehouse_id: w.id,
+      counterpart_lot_id: id,
+    }),
+    id: in_id,
+  });
+  await tx.repo(C.reliefCommands).insert({
+    actor_user_id: ctx.user.id,
+    client_uuid: body.client_uuid,
+    digest,
+    resource_kind: 'stock_transfer',
+    resource_id: id,
+    result: original,
+  });
+  await appendAudit(tx, req, {
+    action: 'relief.stock_transfer',
+    entity: 'relief_lot',
+    entity_id: id,
+    before: { from: original.from.before, to: original.to.before },
+    after: original,
+  });
+  return { original, current: await stockLot(req, tx, id), destination: await stockLot(req, tx, dest.id), server_time: at };
+}
+/** The action each own stock command is recovered with; the inventory commands also need the explicit assignment. */
+const RECOVERABLE = new Map<string, string>([
+  ['stock_opening', 'Declare opening stock'],
+  ['stock_receive', 'Receive stock'],
+  ['stock_adjustment', 'Adjust stock'],
+  ['stock_quarantine', 'Adjust stock'],
+  ['stock_unquarantine', 'Adjust stock'],
+  ['stock_transfer', 'Adjust stock'],
+]);
 export async function recoverStock(req: FastifyRequest, tx: RepositoryFactory, uuid: string) {
   const ctx = await access(req, tx);
   actual(ctx);
   const cmd = await tx.repo(C.reliefCommands).findOne({ actor_user_id: ctx.user.id, client_uuid: uuid });
-  if (!cmd || !['stock_opening', 'stock_receive', 'stock_adjustment'].includes(cmd.resource_kind))
-    throw new AppError(404, 'NOT_FOUND', 'No own stock command');
+  if (!cmd || !RECOVERABLE.has(cmd.resource_kind)) throw new AppError(404, 'NOT_FOUND', 'No own stock command');
   const original = StockOriginal.parse(cmd.result);
   if (original.acting_person_id !== ctx.person.id) throw new AppError(404, 'NOT_FOUND', 'No own acting-person command');
-  const scoped = await refs(
-    req,
-    tx,
-    original.lot_id,
-    original.kind === 'stock_opening' ? 'Declare opening stock' : original.kind === 'stock_adjustment' ? 'Adjust stock' : 'Receive stock',
-  );
-  if (original.kind === 'stock_adjustment' && !(await explicitlyAssigned(tx, scoped.ctx, scoped.w.id, scoped.w.office_id)))
-    throw new AppError(
-      403,
-      'RELIEF_WAREHOUSE_OUT_OF_SCOPE',
-      'Explicit inventory office and warehouse assignment required, including administrators',
-    );
-  return { original, current: await stockLot(req, tx, original.lot_id), server_time: now(req) };
+  const action = RECOVERABLE.get(original.kind)!,
+    scoped = await refs(req, tx, original.lot_id, action);
+  if (action === 'Adjust stock' && !(await explicitlyAssigned(tx, scoped.ctx, scoped.w.id, scoped.w.office_id))) throw outOfScope();
+  return {
+    original,
+    current: await stockLot(req, tx, original.lot_id),
+    ...(original.kind === 'stock_transfer' ? { destination: await stockLot(req, tx, original.to.lot_id) } : {}),
+    server_time: now(req),
+  };
 }
 export async function inventory(
   req: FastifyRequest,
@@ -434,5 +783,5 @@ export async function ledger(
   const page = await tx
     .repo(C.reliefStockMovements)
     .list({ where: { warehouse_id: w.id, item_id, ...(q.lot_id ? { lot_id: q.lot_id } : {}) }, limit: q.limit, cursor: q.cursor });
-  return { ...page, server_time: now(req) };
+  return { ...page, items: page.items.map((m) => ({ ...m, reference: m.reference ?? null })), server_time: now(req) };
 }

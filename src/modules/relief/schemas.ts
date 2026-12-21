@@ -6,10 +6,24 @@ const Row = { id: z.uuid(), version: z.number().int().positive(), created_at: z.
 const Provenance = z
   .object({ source: Text, checked_at: z.iso.datetime({ offset: true }), expires_at: z.iso.datetime({ offset: true }) })
   .strict();
+/** Optional catalogue text (21 Dec 2026): null clears it; left out of an edit, it stays as it was. */
+const Note = (max: number) => z.string().trim().min(1).max(max).nullable().optional();
 export const WarehouseData = z
-  .object({ office_id: z.uuid(), barangay_id: z.uuid(), name: Text, active: z.boolean(), provenance: Provenance })
+  .object({
+    office_id: z.uuid(),
+    barangay_id: z.uuid(),
+    name: Text,
+    /** Archive is `active: false`: no stock is received into an archived warehouse. */
+    active: z.boolean(),
+    provenance: Provenance,
+    address: Note(300),
+    description: Note(1000),
+  })
   .strict();
 export const Warehouse = WarehouseData.extend(Row);
+/** A warehouse as the API answers it: `address` and `description` always present, null when not set. */
+export const WarehouseView = Warehouse.extend({ address: z.string().nullable(), description: z.string().nullable() });
+export const ItemCategory = z.enum(['food', 'water', 'hygiene', 'shelter', 'medical', 'clothing', 'other']);
 export const ItemData = z
   .object({
     office_id: z.uuid(),
@@ -19,9 +33,12 @@ export const ItemData = z
     low_buffer: Decimal,
     active: z.boolean(),
     provenance: Provenance,
+    category: ItemCategory.nullable().optional(),
   })
   .strict();
 export const Item = ItemData.extend(Row);
+/** An item as the API answers it: `category` always present, null when not set. */
+export const ItemView = Item.extend({ category: ItemCategory.nullable() });
 export const CycleData = z
   .object({
     office_id: z.uuid(),
@@ -34,6 +51,8 @@ export const CycleData = z
     provenance: Provenance,
     /** Relief plan 4.1: a regular relief operation, or one for a disaster (which then names its damage event). */
     kind: z.enum(['regular', 'disaster']).optional(),
+    /** The barangays the operation serves (21 Dec 2026), each once. Left out of an edit, it stays as it was. */
+    barangay_ids: z.array(z.uuid()).max(61).optional(),
   })
   .strict();
 export const Cycle = CycleData.extend(Row).extend({
@@ -42,6 +61,22 @@ export const Cycle = CycleData.extend(Row).extend({
   closed_by_user_id: z.uuid().nullable().optional(),
   close_reason: z.string().nullable().optional(),
 });
+/**
+ * A relief operation as the API answers it (21 Dec 2026): `barangay_ids` always present (empty when not set) and
+ * `status`, worked out on every read and never stored.
+ */
+const CycleStatus = z.enum(['scheduled', 'open', 'closed']);
+export const CycleView = Cycle.extend({
+  barangay_ids: z.array(z.uuid()),
+  status: CycleStatus.meta({
+    description:
+      'closed: closed (closed_at), inactive, or past closes_at; scheduled: opens_at still ahead; open: otherwise. Worked out on read, never stored.',
+  }),
+});
+/** Create and edit body. `status` is read-only and ignored, so a client may send back every field it read. */
+export const CycleInput = CycleData.extend({
+  status: CycleStatus.optional().meta({ description: 'Read-only: ignored when sent back; worked out on every read' }),
+}).strict();
 export const CloseCycle = z.object({ client_uuid: z.uuid(), expected_version: z.number().int().positive(), reason: Text }).strict();
 export const CloseImpact = z.object({
   cycle_id: z.uuid(),

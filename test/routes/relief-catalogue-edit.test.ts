@@ -281,4 +281,95 @@ describe('relief catalogue edits, scoped office names and cycle list', () => {
     assert.equal(noAction.statusCode, 403);
     assert.equal(noAction.json().error.code, 'RELIEF_WAREHOUSE_OUT_OF_SCOPE');
   });
+  // 21 Dec 2026 (relief redesign, stage B): optional warehouse address and description, item category.
+  it('warehouse address and description and item category: null when not set, set, kept when left out, cleared with null', async () => {
+    assert.deepEqual([f.w.address, f.w.description, f.i.category], [null, null, null]);
+    const made = await f.call('POST', '/staff/relief-warehouses', f.sa, {
+      client_uuid: randomUUID(),
+      data: { ...f.warehouseData, name: 'Synthetic store room', address: '  Synthetic Purok 3  ', description: 'Two rooms, raised floor' },
+    });
+    assert.equal(made.statusCode, 200, made.body);
+    assert.equal(made.json().address, 'Synthetic Purok 3');
+    const path = '/staff/relief-warehouses/' + made.json().id;
+    assert.deepEqual((await f.call('GET', path, f.sa)).json(), made.json());
+    const { address: _a, description: _d, ...legacy } = strip(made.json());
+    const renamed = await f.call('PATCH', path, f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: 1,
+      data: { ...legacy, name: 'Synthetic store room A' },
+    });
+    assert.equal(renamed.statusCode, 200, renamed.body);
+    assert.deepEqual([renamed.json().address, renamed.json().description], ['Synthetic Purok 3', 'Two rooms, raised floor']);
+    const cleared = await edit(path, renamed.json(), { address: null });
+    assert.equal(cleared.statusCode, 200, cleared.body);
+    assert.equal(cleared.json().address, null);
+    assert.equal(cleared.json().description, 'Two rooms, raised floor');
+    const audits = await app.deps.store.repo(C.auditLog).count();
+    const unset = await edit('/staff/relief-warehouses/' + f.w.id, f.w, { address: null, description: null });
+    assert.equal(unset.json().version, f.w.version, 'null on a warehouse without them is no change');
+    assert.equal(await app.deps.store.repo(C.auditLog).count(), audits);
+    for (const bad of [{ address: 'x'.repeat(301) }, { description: 'x'.repeat(1001) }, { address: '   ' }])
+      assert.equal((await edit(path, cleared.json(), bad)).statusCode, 400, JSON.stringify(bad).slice(0, 40));
+    const item = await f.call('POST', '/staff/relief-items', f.sa, {
+      client_uuid: randomUUID(),
+      data: { ...f.itemData, name: 'Synthetic rice', category: 'food' },
+    });
+    assert.equal(item.statusCode, 200, item.body);
+    assert.equal(item.json().category, 'food');
+    const water = await edit('/staff/relief-items/' + item.json().id, item.json(), { category: 'water' });
+    assert.equal(water.json().category, 'water');
+    assert.equal((await edit('/staff/relief-items/' + item.json().id, water.json(), { category: 'toys' })).statusCode, 400);
+    const context = (await f.call('GET', '/staff/relief-context', f.sa)).json().inventory;
+    const listed = context.warehouses.find((w: { id: string }) => w.id === made.json().id);
+    assert.deepEqual([listed.active, listed.address, listed.description], [true, null, 'Two rooms, raised floor']);
+    assert.equal(context.items.find((i: { id: string }) => i.id === item.json().id).category, 'water');
+  });
+  it('relief operations read a status worked out on read, and take the barangays they serve', async () => {
+    const clock = app.deps.clock as ManualClock;
+    assert.equal(f.c.status, 'open');
+    assert.deepEqual(f.c.barangay_ids, []);
+    const barangays = (await app.deps.store.repo(C.barangays).find({ limit: 3 })).map((b) => b.id);
+    const create = (data: Record<string, unknown>) =>
+      f.call('POST', '/staff/relief-cycles', f.sa, { client_uuid: randomUUID(), data: { ...f.cycleData, code: randomUUID(), ...data } });
+    const later = await create({
+      opens_at: new Date(clock.now().getTime() + 600000).toISOString(),
+      barangay_ids: [barangays[0], barangays[1]],
+    });
+    assert.equal(later.statusCode, 200, later.body);
+    assert.equal(later.json().status, 'scheduled');
+    assert.deepEqual(later.json().barangay_ids, [barangays[0], barangays[1]]);
+    const stored = await app.deps.store.repo(C.reliefCycles).require(later.json().id);
+    assert.equal('status' in stored, false, 'status is never stored');
+    for (const ids of [[barangays[0], barangays[0]], [randomUUID()], Array.from({ length: 62 }, () => randomUUID()), ['nope']]) {
+      const r = await create({ barangay_ids: ids });
+      assert.equal(r.statusCode, 400, r.body);
+      assert.equal(r.json().error.code, 'VALIDATION_FAILED');
+    }
+    const path = '/staff/relief-cycles/' + later.json().id;
+    const renamed = await edit(path, later.json(), { name: 'Synthetic renamed operation' });
+    assert.equal(renamed.statusCode, 200, renamed.body);
+    assert.deepEqual(renamed.json().barangay_ids, [barangays[0], barangays[1]], 'sending back what was read keeps it');
+    const { barangay_ids: _b, status: _s, ...legacy } = strip(renamed.json());
+    const kept = await f.call('PATCH', path, f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: renamed.json().version,
+      data: { ...legacy, name: 'Synthetic legacy edit' },
+    });
+    assert.deepEqual(kept.json().barangay_ids, [barangays[0], barangays[1]], 'left out, it stays');
+    const narrowed = await edit(path, kept.json(), { barangay_ids: [barangays[2]] });
+    assert.deepEqual(narrowed.json().barangay_ids, [barangays[2]]);
+    assert.equal((await edit(path, narrowed.json(), { barangay_ids: [barangays[2], barangays[2]] })).statusCode, 400);
+    const closed = await f.call('POST', `/staff/relief-cycles/${f.c.id}/close`, f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.c.version,
+      reason: 'Synthetic operation finished',
+    });
+    assert.equal(closed.statusCode, 200, closed.body);
+    assert.equal(closed.json().status, 'closed');
+    clock.advance(3600000 + 1000);
+    const list = (await f.call('GET', '/staff/relief-cycles?limit=50', f.sa)).json().items as { status: string; barangay_ids: string[] }[];
+    assert(list.length && list.every((c) => ['scheduled', 'open', 'closed'].includes(c.status) && Array.isArray(c.barangay_ids)));
+    assert.equal((await f.call('GET', path, f.sa)).json().status, 'closed', 'past its closing time');
+    assert.equal((await f.call('GET', '/staff/relief-cycles/' + f.c.id, f.sa)).json().status, 'closed');
+  });
 });

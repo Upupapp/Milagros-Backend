@@ -3,7 +3,19 @@ import { noticeOfficeAccess } from '../staff-notices/service.ts';
 import { stockContext, stockLot } from './stock.ts';
 import { InventoryContext, LotBalance } from './stock-schemas.ts';
 import { reviewRoutes } from './review-routes.ts';
-import { editReference, closeCycle, closeImpact, listCycles, scopedOffices, catalogueWarehouse, resentWarehouse } from './catalogue.ts';
+import {
+  editReference,
+  closeCycle,
+  closeImpact,
+  listCycles,
+  scopedOffices,
+  catalogueWarehouse,
+  resentWarehouse,
+  presentWarehouse,
+  presentItem,
+  presentCycle,
+  servedBarangays,
+} from './catalogue.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
@@ -41,12 +53,12 @@ import {
   reliefAccessTarget,
 } from './service.ts';
 import {
-  Warehouse,
+  WarehouseView,
   WarehouseData,
-  Item,
+  ItemView,
   ItemData,
-  Cycle,
-  CycleData,
+  CycleView,
+  CycleInput,
   CloseCycle,
   CloseImpact,
   Lot,
@@ -76,6 +88,7 @@ const OfficeName = z.object({ id: z.uuid(), name: z.string() });
 
 export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store } = app.deps;
+  const now = () => app.deps.clock.now().toISOString();
   await app.register(stockRoutes);
   await app.register(reviewRoutes);
   app.addHook('onSend', async (_req, reply, payload) => {
@@ -241,7 +254,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         summary:
           'Proposed local warehouse reference; not operational custody approval. Same client_uuid and data again answers the stored record; otherwise 409 RELIEF_REFERENCE_EXISTS with the current record',
         body: referenceBody(WarehouseData),
-        response: { 200: Warehouse, ...errors },
+        response: { 200: WarehouseView, ...errors },
       },
     },
     (req) =>
@@ -250,7 +263,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         await warehouseReference(req, tx, ctx, req.body.data);
         // Caller-generated reference IDs make retries deterministic without private response snapshots.
         const old = await resentWarehouse(req, tx, ctx, req.body.client_uuid, req.body.data);
-        if (old) return old;
+        if (old) return presentWarehouse(old);
         const row = await tx.repo(C.reliefWarehouses).insert({ ...req.body.data, id: req.body.client_uuid });
         await appendAudit(tx, req, {
           action: 'relief.warehouse_reference',
@@ -258,7 +271,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
           entity_id: row.id,
           after: { version: row.version },
         });
-        return row;
+        return presentWarehouse(row);
       }),
   );
   app.get(
@@ -270,10 +283,10 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         summary:
           'Current office, warehouse and barangay scope; Manage relief catalog also reads unassigned warehouses in own relief offices',
         params,
-        response: { 200: Warehouse, ...errors },
+        response: { 200: WarehouseView, ...errors },
       },
     },
-    (req) => store.read(async (tx) => catalogueWarehouse(tx, await access(req, tx), req.params.id)),
+    (req) => store.read(async (tx) => presentWarehouse(await catalogueWarehouse(tx, await access(req, tx), req.params.id))),
   );
   app.patch(
     '/staff/relief-warehouses/:id',
@@ -284,10 +297,10 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'Edit a proposed warehouse reference; office fixed while stock, drafts or staff assignments use it',
         params,
         body: referenceEdit(WarehouseData),
-        response: { 200: Warehouse, ...errors },
+        response: { 200: WarehouseView, ...errors },
       },
     },
-    (req) => store.run((tx) => editReference(req, tx, 'warehouse', req.params.id, req.body)),
+    (req) => store.run(async (tx) => presentWarehouse(await editReference(req, tx, 'warehouse', req.params.id, req.body))),
   );
   app.post(
     '/staff/relief-items',
@@ -297,7 +310,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'createReliefItemReference',
         summary: 'Proposed unit and precision metadata; never accepted stock policy',
         body: referenceBody(ItemData),
-        response: { 200: Item, ...errors },
+        response: { 200: ItemView, ...errors },
       },
     },
     (req) =>
@@ -315,7 +328,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
           entity_id: row.id,
           after: { version: row.version },
         });
-        return row;
+        return presentItem(row);
       }),
   );
   app.get(
@@ -326,7 +339,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getReliefItemReference',
         summary: 'Current explicit office scope; precision is proposed only',
         params,
-        response: { 200: Item, ...errors },
+        response: { 200: ItemView, ...errors },
       },
     },
     (req) =>
@@ -334,7 +347,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         const ctx = await access(req, tx);
         const row = await tx.repo(C.reliefItems).require(req.params.id);
         office(ctx, row.office_id);
-        return row;
+        return presentItem(row);
       }),
   );
   app.patch(
@@ -346,10 +359,10 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'Edit a proposed item reference; unit, decimal places and office fixed once stock batches or other records use it',
         params,
         body: referenceEdit(ItemData),
-        response: { 200: Item, ...errors },
+        response: { 200: ItemView, ...errors },
       },
     },
-    (req) => store.run((tx) => editReference(req, tx, 'item', req.params.id, req.body)),
+    (req) => store.run(async (tx) => presentItem(await editReference(req, tx, 'item', req.params.id, req.body))),
   );
   app.post(
     '/staff/relief-cycles',
@@ -358,8 +371,8 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'createReliefCycleReference',
         summary: 'Proposed cycle metadata; no eligibility or exception approval',
-        body: referenceBody(CycleData),
-        response: { 200: Cycle, ...errors },
+        body: referenceBody(CycleInput),
+        response: { 200: CycleView, ...errors },
       },
     },
     (req) =>
@@ -373,14 +386,16 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         if (req.body.data.event_id) await tx.repo(C.damageEvents).require(req.body.data.event_id);
         if (req.body.data.kind === 'disaster' && !req.body.data.event_id)
           throw new AppError(422, 'RELIEF_OPERATION_EVENT_REQUIRED', 'Choose the disaster this relief operation is for');
-        const row = await tx.repo(C.reliefCycles).insert({ ...req.body.data, id: req.body.client_uuid });
+        await servedBarangays(tx, req.body.data.barangay_ids);
+        const { status: _status, ...data } = req.body.data;
+        const row = await tx.repo(C.reliefCycles).insert({ ...data, id: req.body.client_uuid });
         await appendAudit(tx, req, {
           action: 'relief.cycle_reference',
           entity: 'relief_cycle',
           entity_id: row.id,
           after: { version: row.version },
         });
-        return row;
+        return presentCycle(row, now());
       }),
   );
   app.get(
@@ -391,7 +406,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getReliefCycleReference',
         summary: 'Current explicit office scope; cycle is proposed only',
         params,
-        response: { 200: Cycle, ...errors },
+        response: { 200: CycleView, ...errors },
       },
     },
     (req) =>
@@ -399,7 +414,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         const ctx = await access(req, tx);
         const row = await tx.repo(C.reliefCycles).require(req.params.id);
         office(ctx, row.office_id);
-        return row;
+        return presentCycle(row, now());
       }),
   );
   app.patch(
@@ -410,11 +425,15 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'editReliefCycleReference',
         summary: 'Edit a proposed cycle reference; office and code fixed once drafts, coverage or published rules use it',
         params,
-        body: referenceEdit(CycleData),
-        response: { 200: Cycle, ...errors },
+        body: referenceEdit(CycleInput),
+        response: { 200: CycleView, ...errors },
       },
     },
-    (req) => store.run((tx) => editReference(req, tx, 'cycle', req.params.id, req.body)),
+    (req) =>
+      store.run(async (tx) => {
+        const { status: _status, ...data } = req.body.data;
+        return presentCycle(await editReference(req, tx, 'cycle', req.params.id, { ...req.body, data }), now());
+      }),
   );
   app.get(
     '/staff/relief-cycles/:id/close-impact',
@@ -440,10 +459,10 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
           'Relief plan 4.1 (owner, 18 Dec 2026): close a relief operation with a reason (Manage relief catalogue). It takes no new requests; approved packs stay valid until their hold ends. 409 RELIEF_OPERATION_CLOSED when already closed',
         params,
         body: CloseCycle,
-        response: { 200: Cycle, ...errors },
+        response: { 200: CycleView, ...errors },
       },
     },
-    (req) => store.run((tx) => closeCycle(req, tx, req.params.id, req.body)),
+    (req) => store.run(async (tx) => presentCycle(await closeCycle(req, tx, req.params.id, req.body), now())),
   );
   app.get(
     '/staff/relief-cycles',
@@ -453,7 +472,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'listReliefCycleReferences',
         summary: 'Cycles in the caller relief offices, optionally one office; cursor paged',
         querystring: paging.extend({ office_id: z.uuid().optional() }),
-        response: { 200: z.object({ items: z.array(Cycle), next_cursor: z.string().nullable(), server_time: z.string() }), ...errors },
+        response: { 200: z.object({ items: z.array(CycleView), next_cursor: z.string().nullable(), server_time: z.string() }), ...errors },
       },
     },
     (req) => store.read((tx) => listCycles(req, tx, req.query)),

@@ -1,8 +1,17 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
-import { AdjustBody, OpeningBody, ReceiveBody, StockOutcome, StockLot, StockMovement } from './stock-schemas.ts';
-import { adjustStock, stockCommand, recoverStock, inventory, ledger } from './stock.ts';
+import {
+  AdjustBody,
+  OpeningBody,
+  ReceiveBody,
+  QuarantineBody,
+  TransferBody,
+  StockOutcome,
+  StockLot,
+  StockMovement,
+} from './stock-schemas.ts';
+import { adjustStock, quarantineStock, transferStock, stockCommand, recoverStock, inventory, ledger } from './stock.ts';
 const base = { tags: ['sakuna'], security: [{ bearerAuth: [] }] },
   errors = errorResponses(400, 401, 403, 404, 409, 422, 429, 503),
   params = z.object({ id: z.uuid() });
@@ -23,6 +32,36 @@ export const stockRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     (req) => store.run((tx) => adjustStock(req, tx, req.params.id, req.body)),
+  );
+  app.post(
+    '/staff/relief-lots/:id/quarantine',
+    {
+      schema: {
+        ...base,
+        operationId: 'quarantineReliefStock',
+        summary:
+          '21 Dec 2026: set stock aside (quarantine) or release it, with a reason. On hand stays; set_aside takes up to the available stock, release gives back up to what is set aside. Same action (Adjust stock), explicit office and warehouse assignment and client_uuid replay as a count correction. Movement stock_quarantine or stock_unquarantine; 409 RELIEF_QUANTITY, 422 RELIEF_STOCK_QUARANTINE_UNSUPPORTED',
+        params,
+        body: QuarantineBody,
+        response: { 200: StockOutcome, ...errors },
+      },
+    },
+    (req) => store.run((tx) => quarantineStock(req, tx, req.params.id, req.body)),
+  );
+  app.post(
+    '/staff/relief-lots/:id/transfer',
+    {
+      schema: {
+        ...base,
+        operationId: 'transferReliefStock',
+        summary:
+          '21 Dec 2026: move available stock of a counted, unexpired batch to another active warehouse of the same office in your relief scope, in one transaction. The batch with the same item, code and expiry there gains it (made, opened at zero, when missing). Adjust stock and an explicit assignment to the source warehouse; client_uuid replay. Movements stock_transfer_out and stock_transfer_in share transfer_id and reference; the answer adds destination. 409 RELIEF_TRANSFER_OTHER_OFFICE, RELIEF_TRANSFER_LOT_MISMATCH, RELIEF_QUANTITY; 422 RELIEF_TRANSFER_SAME_WAREHOUSE, RELIEF_WAREHOUSE_INACTIVE, RELIEF_TRANSFER_EXPIRED, RELIEF_TRANSFER_EXPIRY_UNKNOWN, RELIEF_STOCK_TRANSFER_UNSUPPORTED',
+        params,
+        body: TransferBody,
+        response: { 200: StockOutcome, ...errors },
+      },
+    },
+    (req) => store.run((tx) => transferStock(req, tx, req.params.id, req.body)),
   );
   app.post(
     '/staff/relief-lots/:id/opening',
@@ -84,7 +123,8 @@ export const stockRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listReliefStockLedger',
-        summary: 'Scoped immutable opening and receive rows with exact quantities and times',
+        summary:
+          'Scoped immutable stock movements (opening, receive, hold and release, count correction, set aside and release, transfer out and in) with exact quantities, times and the receipt reference',
         params,
         querystring: z.object({ warehouse_id: z.uuid(), lot_id: z.uuid().optional(), ...paging }),
         response: {
