@@ -227,18 +227,22 @@ export async function reliefSummary(
   const { person } = await requireStaff(req);
   const names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
   const byBarangay = new Map<string, { barangay_id: string; barangay: string; releases: number; families: Set<string> }>();
+  // The releases this person may see by barangay; "by item" counts the same ones, so the two tables agree (21 Dec 2026:
+  // by item also counted releases outside the caller's scope or the barangay filter, and ones whose request is gone).
+  const seen: typeof rows = [];
   for (const r of rows) {
     const l = link(r);
     const n = l && names.get(l.barangay_id);
     // Only barangays in the caller's Sakuna scope (and the barangay filter, when given) are named.
     if (!l || !n || !inScope(person, 'sakuna', n) || (barangay && n !== barangay)) continue;
+    seen.push(r);
     const b = byBarangay.get(l.barangay_id) ?? { barangay_id: l.barangay_id, barangay: n, releases: 0, families: new Set<string>() };
     b.releases++;
     if (l.family_id) b.families.add(l.family_id);
     byBarangay.set(l.barangay_id, b);
   }
   const byItem = new Map<string, { item_id: string; unit: string; values: Array<{ quantity: string; precision: number }> }>();
-  for (const r of rows) {
+  for (const r of seen) {
     const k = `${r.item_id}:${r.unit.unit_code}`;
     const i = byItem.get(k) ?? { item_id: r.item_id, unit: r.unit.unit_code, values: [] };
     i.values.push({ quantity: r.quantity, precision: r.unit.precision });

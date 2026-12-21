@@ -452,6 +452,8 @@ describe('Sakuna dashboard additions (owner, 30 Nov 2026)', () => {
     const scoped = await get('/staff/sakuna-analytics/summary', await viewer());
     assert.equal(scoped.relief.data.releases_in_range, 4);
     assert.deepEqual(scoped.relief.data.relief_by_barangay, [{ barangay_id: home.id, barangay: home.name, releases: 3, families: 2 }]);
+    // By item counts the same releases as by barangay (21 Dec 2026): not the away barangay's 1.000.
+    assert.deepEqual(scoped.relief.data.relief_by_item[0].quantity, add(movement.quantity, '2.500', '0.125'));
     // Scoped to the other barangay: the warehouse is out of scope, so there is nothing to count.
     await grant([away.name], ['relief-and-logistics'], { 'Relief & logistics': ['View'] });
     const outside = await get('/staff/sakuna-analytics/summary', await viewer());
