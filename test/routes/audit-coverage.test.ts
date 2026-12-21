@@ -1156,6 +1156,38 @@ const CASES: Record<string, Case> = {
       payload: { client_uuid: randomUUID(), expected_version: f.c.version, reason: 'Generated audit close' },
     };
   },
+  'POST /staff/relief-cycles/{id}/archive': async ({ app }) => {
+    const f = await reliefAudit(app);
+    const closed = await f.call('POST', '/staff/relief-cycles/' + f.c.id + '/close', f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.c.version,
+      reason: 'Generated audit close',
+    });
+    assert.equal(closed.statusCode, 200, closed.body);
+    return {
+      method: 'POST',
+      url: '/staff/relief-cycles/' + f.c.id + '/archive',
+      payload: { client_uuid: randomUUID(), expected_version: closed.json().version },
+    };
+  },
+  'POST /staff/relief-cycles/{id}/unarchive': async ({ app }) => {
+    const f = await reliefAudit(app);
+    const closed = await f.call('POST', '/staff/relief-cycles/' + f.c.id + '/close', f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.c.version,
+      reason: 'Generated audit close',
+    });
+    const archived = await f.call('POST', '/staff/relief-cycles/' + f.c.id + '/archive', f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: closed.json().version,
+    });
+    assert.equal(archived.statusCode, 200, archived.body);
+    return {
+      method: 'POST',
+      url: '/staff/relief-cycles/' + f.c.id + '/unarchive',
+      payload: { client_uuid: randomUUID(), expected_version: archived.json().version },
+    };
+  },
   'PATCH /staff/relief-warehouses/{id}': async ({ app }) => {
     const f = await reliefAudit(app);
     return {

@@ -143,7 +143,23 @@ const DRAFT_ISSUE = { field: 'cycle_id' as const, code: 'RELIEF_OPERATION_DRAFT'
  * of the family's eligibility) until the operation started. So it is refused (409 RELIEF_OPERATION_DRAFT) instead.
  */
 async function draftOperation(tx: RepositoryFactory, cycleId: string) {
-  return /^[0-9a-f-]{36}$/i.test(cycleId) && !!(await tx.repo(C.reliefCycles).get(cycleId))?.draft;
+  return !!(await namedOperation(tx, cycleId))?.draft;
+}
+/** The operation a rule form names, when its cycle_id is an id at all (anything else is the preview's own issue). */
+async function namedOperation(tx: RepositoryFactory, cycleId: string) {
+  return /^[0-9a-f-]{36}$/i.test(cycleId) ? await tx.repo(C.reliefCycles).get(cycleId) : null;
+}
+/** Archive (22 Dec 2026): no rule is saved or published for an archived operation (409 RELIEF_OPERATION_ARCHIVED). */
+const ARCHIVED_DETAIL = 'This relief operation is archived. Unarchive it first.';
+const ARCHIVED_ISSUE = {
+  field: 'cycle_id' as const,
+  code: 'RELIEF_OPERATION_ARCHIVED',
+  detail: ARCHIVED_DETAIL,
+  severity: 'error' as const,
+};
+async function assertOperationNotArchived(tx: RepositoryFactory, cycleId: string) {
+  if ((await namedOperation(tx, cycleId))?.archived_at)
+    throw new AppError(409, 'RELIEF_OPERATION_ARCHIVED', ARCHIVED_DETAIL, { cycle_id: cycleId });
 }
 async function currentPreview(
   req: FastifyRequest,
@@ -153,9 +169,11 @@ async function currentPreview(
   o: Awaited<ReturnType<typeof options>>,
 ) {
   const result = preview(key, form, o);
-  // Stage C: name a draft operation plainly instead of "select an active cycle".
-  if (await draftOperation(tx, form.cycle_id)) {
-    result.issues = [...result.issues.filter((i) => i.field !== 'cycle_id'), DRAFT_ISSUE];
+  // Stage C: name a draft operation plainly instead of "select an active cycle"; an archived one (archived first) too.
+  const named = await namedOperation(tx, form.cycle_id),
+    flag = named?.archived_at ? ARCHIVED_ISSUE : named?.draft ? DRAFT_ISSUE : null;
+  if (flag) {
+    result.issues = [...result.issues.filter((i) => i.field !== 'cycle_id'), flag];
     result.material = null;
     result.material_hash = null;
   }
@@ -329,6 +347,7 @@ export async function writeRule(
     revocation = before?.last_revocation ?? null;
   if (kind === 'save_draft') {
     const form = S.Save.parse(b).draft_form;
+    await assertOperationNotArchived(tx, form.cycle_id);
     draft = {
       id: draft?.id ?? req.server.deps.ids.uuid(),
       version: (draft?.version ?? 0) + 1,
@@ -340,6 +359,7 @@ export async function writeRule(
   } else if (kind === 'publish') {
     const body = S.Publish.parse(b);
     if (!draft) throw new AppError(422, 'RULE_DRAFT_REQUIRED', 'Save a complete draft before publication');
+    await assertOperationNotArchived(tx, draft.form.cycle_id);
     if (await draftOperation(tx, draft.form.cycle_id))
       throw new AppError(409, 'RELIEF_OPERATION_DRAFT', DRAFT_DETAIL, { cycle_id: draft.form.cycle_id });
     const review = await currentPreview(req, tx, key, draft.form, await options(tx, p));

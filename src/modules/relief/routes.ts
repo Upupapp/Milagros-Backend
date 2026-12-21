@@ -6,6 +6,7 @@ import { reviewRoutes } from './review-routes.ts';
 import {
   editReference,
   closeCycle,
+  archiveCycle,
   closeImpact,
   listCycles,
   scopedOffices,
@@ -61,6 +62,8 @@ import {
   CycleView,
   CycleInput,
   CloseCycle,
+  ArchiveCycle,
+  ArchivedFilter,
   CloseImpact,
   CyclePlan,
   Lot,
@@ -389,7 +392,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         if (req.body.data.kind === 'disaster' && !req.body.data.event_id)
           throw new AppError(422, 'RELIEF_OPERATION_EVENT_REQUIRED', 'Choose the disaster this relief operation is for');
         await servedBarangays(tx, req.body.data.barangay_ids);
-        const { status: _status, ...data } = req.body.data;
+        const { status: _status, archived_at: _archived, ...data } = req.body.data;
         const row = await tx.repo(C.reliefCycles).insert({ ...(await planOnCreate(req, tx, data)), id: req.body.client_uuid });
         await appendAudit(tx, req, {
           action: 'relief.cycle_reference',
@@ -425,7 +428,8 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'editReliefCycleReference',
-        summary: 'Edit a proposed cycle reference; office and code fixed once drafts, coverage or published rules use it',
+        summary:
+          'Edit a proposed cycle reference; office and code fixed once drafts, coverage or published rules use it. 409 RELIEF_OPERATION_ARCHIVED while archived',
         params,
         body: referenceEdit(CycleInput),
         response: { 200: CycleView, ...errors },
@@ -433,7 +437,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     (req) =>
       store.run(async (tx) => {
-        const { status: _status, ...data } = req.body.data;
+        const { status: _status, archived_at: _archived, ...data } = req.body.data;
         return presentCycle(await editReference(req, tx, 'cycle', req.params.id, { ...req.body, data }), now());
       }),
   );
@@ -472,7 +476,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'closeReliefOperation',
         summary:
-          'Relief plan 4.1 (owner, 18 Dec 2026): close a relief operation with a reason (Manage relief catalogue). It takes no new requests; approved packs stay valid until their hold ends. 409 RELIEF_OPERATION_CLOSED when already closed',
+          'Relief plan 4.1 (owner, 18 Dec 2026): close a relief operation with a reason (Manage relief catalogue). It takes no new requests; approved packs stay valid until their hold ends. 409 RELIEF_OPERATION_CLOSED when already closed, RELIEF_OPERATION_ARCHIVED while archived',
         params,
         body: CloseCycle,
         response: { 200: CycleView, ...errors },
@@ -480,14 +484,45 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     (req) => store.run(async (tx) => presentCycle(await closeCycle(req, tx, req.params.id, req.body), now())),
   );
+  app.post(
+    '/staff/relief-cycles/:id/archive',
+    {
+      schema: {
+        ...base,
+        operationId: 'archiveReliefOperation',
+        summary:
+          'Archive (22 Dec 2026): put a closed relief operation away (Manage relief catalogue); status reads archived. While archived it is not edited or closed and no rule is saved or published for it. 409 RELIEF_OPERATION_NOT_CLOSED when not closed (closed_at, or inactive once started), RELIEF_OPERATION_ARCHIVED when already archived',
+        params,
+        body: ArchiveCycle,
+        response: { 200: CycleView, ...errors },
+      },
+    },
+    (req) => store.run(async (tx) => presentCycle(await archiveCycle(req, tx, req.params.id, req.body, true), now())),
+  );
+  app.post(
+    '/staff/relief-cycles/:id/unarchive',
+    {
+      schema: {
+        ...base,
+        operationId: 'unarchiveReliefOperation',
+        summary:
+          'Archive (22 Dec 2026): bring an archived relief operation back (Manage relief catalogue); archived_at is cleared and it reads closed again. 409 RELIEF_OPERATION_NOT_ARCHIVED when not archived',
+        params,
+        body: ArchiveCycle,
+        response: { 200: CycleView, ...errors },
+      },
+    },
+    (req) => store.run(async (tx) => presentCycle(await archiveCycle(req, tx, req.params.id, req.body, false), now())),
+  );
   app.get(
     '/staff/relief-cycles',
     {
       schema: {
         ...base,
         operationId: 'listReliefCycleReferences',
-        summary: 'Cycles in the caller relief offices, optionally one office; cursor paged',
-        querystring: paging.extend({ office_id: z.uuid().optional() }),
+        summary:
+          'Cycles in the caller relief offices, optionally one office; cursor paged. archived: include (default), exclude or only archived operations',
+        querystring: paging.extend({ office_id: z.uuid().optional(), archived: ArchivedFilter.optional() }),
         response: { 200: z.object({ items: z.array(CycleView), next_cursor: z.string().nullable(), server_time: z.string() }), ...errors },
       },
     },

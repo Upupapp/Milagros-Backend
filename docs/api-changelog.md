@@ -2,6 +2,36 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: archive relief operations; the operation each relief request is in (22 Dec 2026)
+
+OpenAPI refrozen. Additive: two new routes, two new optional query parameters, new response fields and one new status
+value; nothing removed or renamed, no request field made required. No migration (the new field lives in the
+operation's data; an operation without it reads as not archived).
+
+- **Archive an operation.** New `POST /staff/relief-cycles/{id}/archive` and `POST /staff/relief-cycles/{id}/unarchive`,
+  body `{ client_uuid, expected_version }` (strict), answer the operation (`CycleView`). Same action (Manage relief
+  catalogue), scope, exact retry and `VERSION_CONFLICT` as close; one audit row (`relief.cycle_archived`,
+  `relief.cycle_unarchived`). Only a closed operation is archived: `closed_at` set (a closed draft counts) or made
+  inactive once started, the close route's own "already closed"; one that reads closed only because `closes_at` has
+  passed is closed first. Else 409 `RELIEF_OPERATION_NOT_CLOSED`; already archived 409 `RELIEF_OPERATION_ARCHIVED`.
+  Unarchive clears `archived_at` (it reads closed again); not archived 409 `RELIEF_OPERATION_NOT_ARCHIVED`.
+- **Answers.** Operations always carry `archived_at` (null when not archived). `status` adds `archived`, worked out
+  first. Create and edit take `archived_at` as read-only and ignore it, like `status`, so a client may send back what it
+  read; it changes only through archive and unarchive.
+- **While archived** the operation is not edited (`PATCH /staff/relief-cycles/{id}`) or closed, and no rule is saved
+  (`PUT /staff/relief-programs/{program_key}/rules/draft`) or published for it: 409 `RELIEF_OPERATION_ARCHIVED`
+  (`details.cycle_id`). A rule draft that already names it shows the preview issue `RELIEF_OPERATION_ARCHIVED` on
+  `cycle_id`. The rule form's `options.cycles` still lists it (inactive, as a closed one).
+- **List filter.** `GET /staff/relief-cycles` takes optional `archived`: `include` (the default, as before), `exclude` or
+  `only`. The filter is part of the query, so `next_cursor` pages over the filtered operations only. The data port's
+  `list` takes the same optional `range` as `find` (memory, file and Postgres adapters; repository contract test).
+- **The operation of a relief request.** `GET /staff/relief-intakes` items and `GET /staff/relief-intakes/{id}` (and the
+  `current` of a start-assessment answer) carry `operation: { id, code, name } | null`, always present: the operation
+  named by the request's current step-2 mapping (the operation of the rule it is mapped to), null before it is mapped.
+  Read for the page only: two reads per page. The queue takes optional `cycle_id` (uuid): only requests whose current
+  mapping names that operation, filtered before paging (one read for the whole list, which stays bounded at 500);
+  a cursor from another filter is refused (400) as before.
+
 ## Unreleased: draft relief operations and the distribution plan (relief redesign stage C, 21 Dec 2026)
 
 OpenAPI refrozen. Additive: one new route, new optional request fields, new response fields and one new status value;

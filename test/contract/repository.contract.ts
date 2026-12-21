@@ -194,6 +194,39 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       assert.equal(filtered.next_cursor, null);
     });
 
+    it('list takes a range before pagination: only string values in it, cursor-paged without gaps or repeats', async () => {
+      for (const spec of [Widgets, IndexedWidgets]) {
+        const repo = store.repo(spec);
+        for (let i = 0; i < 6; i++) {
+          // Owners: a string on S0, S2, S4; null on S1, S5; no field on S3.
+          const owner = i % 2 === 0 ? `o${i}` : i === 3 ? (undefined as unknown as null) : null;
+          await repo.insert(w(`${spec.name}-S${i}`, { owner }));
+          clock.advance(1000);
+        }
+        const seen: string[] = [];
+        let cursor: string | null = null;
+        do {
+          const page = await repo.list({ range: { field: 'owner', gte: '' }, limit: 2, cursor });
+          seen.push(...page.items.map((r) => r.sku.slice(spec.name.length + 1)));
+          cursor = page.next_cursor;
+        } while (cursor);
+        assert.deepEqual(seen, ['S0', 'S2', 'S4'], spec.name);
+        const bounded = await repo.list({ range: { field: 'owner', gte: 'o2', lt: 'o4' } });
+        assert.deepEqual(
+          bounded.items.map((r) => r.owner),
+          ['o2'],
+          spec.name,
+        );
+        const unset = await repo.list({ in: { owner: [null, undefined as unknown as null] }, limit: 2 });
+        const rest = await repo.list({ in: { owner: [null, undefined as unknown as null] }, cursor: unset.next_cursor });
+        assert.deepEqual(
+          [...unset.items, ...rest.items].map((r) => r.sku.slice(spec.name.length + 1)),
+          ['S1', 'S3', 'S5'],
+          spec.name,
+        );
+      }
+    });
+
     it('list rejects a garbage cursor', async () => {
       await assert.rejects(store.repo(Widgets).list({ cursor: 'not-a-cursor' }), /cursor/);
     });

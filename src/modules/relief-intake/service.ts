@@ -499,7 +499,24 @@ export async function staffContext(req: FastifyRequest, tx: RepositoryFactory): 
     server_time: now(req),
   };
 }
-async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, approve = false) {
+/**
+ * 22 Dec 2026: each request's current step-2 mapping (one per request, replaced on a remap), by request id. The
+ * mapping names the operation of the rule it was made from. One read for any number of requests.
+ */
+async function mappings(tx: RepositoryFactory, ids: readonly string[]) {
+  const rows = ids.length ? await tx.repo(C.reliefOperations).project({ in: { intake_id: [...ids] } }, ['intake_id', 'mapping']) : [];
+  return new Map(rows.flatMap((r) => (r.mapping ? [[r.intake_id, r.mapping.cycle.id] as const] : [])));
+}
+/** The relief operation each request is mapped into, `{ id, code, name }`: two reads for a page, whatever its size. */
+async function mappedOperations(tx: RepositoryFactory, ids: readonly string[]) {
+  const cycleOf = await mappings(tx, ids),
+    cycleIds = [...new Set(cycleOf.values())],
+    cycles = cycleIds.length ? await tx.repo(C.reliefCycles).project({ in: { id: cycleIds } }, ['id', 'code', 'name']) : [],
+    byId = new Map(cycles.map((c) => [c.id, { id: c.id, code: c.code, name: c.name }]));
+  return new Map([...cycleOf].flatMap(([intake, cycle]) => (byId.has(cycle) ? [[intake, byId.get(cycle)!] as const] : [])));
+}
+/** `operation: false` leaves `operation` null for the caller to fill in (the queue reads it for its page only). */
+async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, approve = false, operation = true) {
   const ctx = await staff(req, tx);
   assertSub(ctx.person, 'sakuna', 'Relief & logistics');
   assertCan(ctx.person, 'sakuna', 'Relief & logistics', 'View');
@@ -536,6 +553,7 @@ async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, ap
       intake: await view(req, tx, row, false),
       family,
       program: await programLabel(tx, row.program_key, row.program_label),
+      operation: operation ? ((await mappedOperations(tx, [row.id])).get(row.id) ?? null) : null,
       applicable_assignment: await bindingDto(tx, binding),
       assessment: row.assessment,
       capabilities: {
@@ -600,11 +618,19 @@ export async function queue(
     limit: 501,
   });
   limit(rows.length);
+  // 22 Dec 2026: by relief operation, through each request's current mapping (one read for the whole list, at most 500).
+  const mapped = q.cycle_id
+    ? await mappings(
+        tx,
+        rows.map((r) => r.id),
+      )
+    : null;
   const result = [];
   for (const row of rows) {
+    if (mapped && mapped.get(row.id) !== q.cycle_id) continue;
     let d;
     try {
-      d = (await scoped(req, tx, row.id)).value;
+      d = (await scoped(req, tx, row.id, false, false)).value;
     } catch (e) {
       if (e instanceof AppError && e.statusCode === 403) continue;
       throw e;
@@ -621,11 +647,15 @@ export async function queue(
   const { cursor, ...filters } = q;
   void cursor;
   const page = pageAfterId(result, q.cursor, q.limit, bodyHash({ actor: actor(ctx), person: ctx.person, assignments, filters }) + ':');
+  const operations = await mappedOperations(
+    tx,
+    page.items.map((r) => r.id),
+  );
   return {
     contract: S.ASSESS,
     actor: actor(ctx),
     ...page,
-    items: page.items.map((r) => r.value),
+    items: page.items.map((r) => ({ ...r.value, operation: operations.get(r.id) ?? null })),
     complete_page: true,
     server_time: now(req),
   };

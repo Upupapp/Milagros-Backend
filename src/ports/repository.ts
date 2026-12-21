@@ -47,6 +47,8 @@ export interface ListQuery<T extends Row> {
   in?: { [K in keyof T & string]?: ReadonlyArray<T[K]> };
   /** Equality filter on top-level fields (portable to SQL `WHERE a = $1 AND b = $2`). */
   where?: Partial<T>;
+  /** Half-open range on one text field, as in `find`, applied before pagination (`gte: ''` means "is a string"). */
+  range?: FindQuery<T>['range'];
   /** Page size, 1–500 (default 50). */
   limit?: number;
   /** Opaque cursor from a previous page's `next_cursor`. */

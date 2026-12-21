@@ -22,6 +22,8 @@ export const QueueQuery = Paging.extend({
     .transform(() => true as const)
     .optional(),
   q: text.max(100).optional(),
+  /** 22 Dec 2026: only requests whose current step-2 mapping names this relief operation. */
+  cycle_id: uuid.optional(),
 }).refine((q) => !(q.program_key && q.unassigned_only), { message: 'Choose program_key or unassigned_only' });
 const Key = z.object({ contract: z.literal(INTAKE), client_uuid: uuid, attempt_id: uuid });
 export const Create = Key.extend({
@@ -193,6 +195,11 @@ const StaffItem = z.object({
     members: z.array(z.object({ member_id: uuid, name: text, is_head: z.boolean() })),
   }),
   program: Program.nullable(),
+  /**
+   * 22 Dec 2026: the relief operation the request's current step-2 mapping names (the operation of the rule it is
+   * mapped to); null while it has none. Always present.
+   */
+  operation: z.object({ id: uuid, code: text, name: text }).nullable(),
   applicable_assignment: Assignment,
   assessment: Assessment.nullable(),
   capabilities: z.object({ start_assessment: Capability }),

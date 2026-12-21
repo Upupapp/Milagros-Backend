@@ -91,22 +91,36 @@ export const presentWarehouse = (row: WarehouseRow) => ({ ...row, address: row.a
 export const presentItem = (row: ItemRow) => ({ ...row, category: row.category ?? null });
 /**
  * A relief operation as the API answers it (21 Dec 2026). `status` is worked out on every read, never stored:
- * closed when it was closed, made inactive or its closing time has passed (relief-rules/holds.ts takes no requests
- * after `closes_at` either); scheduled while `opens_at` is ahead; open otherwise.
+ * archived when it was archived (22 Dec 2026); closed when it was closed, made inactive or its closing time has passed
+ * (relief-rules/holds.ts takes no requests after `closes_at` either); scheduled while `opens_at` is ahead; open otherwise.
  */
 export function presentCycle(row: CycleRow, at: string) {
   const t = Date.parse(at),
     // Stage C (21 Dec 2026): a draft reads draft first, unless it was closed (closing a draft puts it away).
-    status = row.closed_at
-      ? ('closed' as const)
-      : row.draft
-        ? ('draft' as const)
-        : !row.active || Date.parse(row.closes_at) < t
-          ? ('closed' as const)
-          : Date.parse(row.opens_at) > t
-            ? ('scheduled' as const)
-            : ('open' as const);
-  return { ...row, barangay_ids: row.barangay_ids ?? [], draft: row.draft ?? false, sites: (row.sites ?? []).map(presentSite), status };
+    status = row.archived_at
+      ? ('archived' as const)
+      : row.closed_at
+        ? ('closed' as const)
+        : row.draft
+          ? ('draft' as const)
+          : !row.active || Date.parse(row.closes_at) < t
+            ? ('closed' as const)
+            : Date.parse(row.opens_at) > t
+              ? ('scheduled' as const)
+              : ('open' as const);
+  return {
+    ...row,
+    barangay_ids: row.barangay_ids ?? [],
+    draft: row.draft ?? false,
+    sites: (row.sites ?? []).map(presentSite),
+    archived_at: row.archived_at ?? null,
+    status,
+  };
+}
+/** Archive (22 Dec 2026): an archived operation is not edited or closed, and no rule is saved or published for it. */
+function assertNotArchived(row: Pick<CycleRow, 'id' | 'archived_at'>) {
+  if (row.archived_at)
+    throw new AppError(409, 'RELIEF_OPERATION_ARCHIVED', 'This relief operation is archived. Unarchive it first.', { cycle_id: row.id });
 }
 /** The barangays an operation serves: each once, and each one a barangay on record. */
 export async function servedBarangays(tx: RepositoryFactory, ids: readonly string[] | undefined) {
@@ -204,6 +218,7 @@ export async function editReference<K extends Kind>(
     return row;
   }
   assertVersion(spec.entity, row, body.expected_version);
+  if (kind === 'cycle') assertNotArchived(row as CycleRow);
   const diff = changedOnly(row as Record<string, unknown>, body.data as Record<string, unknown>);
   for (const k of UNSET_ALIKE) if (k in diff && unset(diff[k]) && unset((row as Record<string, unknown>)[k])) delete diff[k];
   if (kind === 'cycle') await planOnEdit(req, tx, row as CycleRow, body.data as Data['cycle'], diff as Record<string, unknown>);
@@ -250,18 +265,28 @@ export async function scopedOffices(tx: RepositoryFactory, ctx: Context) {
 export async function listCycles(
   req: FastifyRequest,
   tx: RepositoryFactory,
-  query: { office_id?: string | undefined; limit: number; cursor?: string | undefined },
+  query: {
+    office_id?: string | undefined;
+    archived?: 'include' | 'exclude' | 'only' | undefined;
+    limit: number;
+    cursor?: string | undefined;
+  },
 ) {
   const ctx = await access(req, tx);
-  const { office_id, ...paging } = query;
+  const { office_id, archived = 'include', ...paging } = query;
   if (office_id) {
     office(ctx, office_id);
     await tx.repo(C.offices).require(office_id);
   }
+  // Archive (22 Dec 2026): the filter is part of the query, so the cursor pages over the filtered rows only.
+  const scope = !office_id && ctx.offices ? { office_id: ctx.offices } : {},
+    unarchived = archived === 'exclude' ? { archived_at: [null, undefined] } : {},
+    filters = { ...scope, ...unarchived };
   const page = await tx.repo(C.reliefCycles).list({
     ...paging,
     ...(office_id ? { where: { office_id } } : {}),
-    ...(!office_id && ctx.offices ? { in: { office_id: ctx.offices } } : {}),
+    ...(Object.keys(filters).length ? { in: filters } : {}),
+    ...(archived === 'only' ? { range: { field: 'archived_at' as const, gte: '' } } : {}),
   });
   const at = req.server.deps.clock.now().toISOString();
   return { ...page, items: page.items.map((c) => presentCycle(c, at)), server_time: at };
@@ -323,6 +348,7 @@ export async function closeCycle(
     return row;
   }
   assertVersion('relief_cycle', row, body.expected_version);
+  assertNotArchived(row);
   if (!row.active || row.closed_at) throw new AppError(409, 'RELIEF_OPERATION_CLOSED', 'This relief operation is already closed');
   const at = req.server.deps.clock.now().toISOString();
   const saved = await tx
@@ -334,6 +360,47 @@ export async function closeCycle(
     entity_id: id,
     before: { version: row.version, active: true },
     after: { version: saved.version, active: false, closed_at: at },
+  });
+  await remember(req, tx, ctx.user.id, body.client_uuid, cmd.digest, saved, 'cycle');
+  return saved;
+}
+
+/**
+ * Archive (22 Dec 2026): put a closed relief operation away from the working lists, or bring it back (unarchive clears
+ * `archived_at`, and it reads closed again). Same action and conventions as close. Closed means what close calls
+ * already closed: `closed_at` set (a closed draft counts), or made inactive once started. One that reads closed only
+ * because `closes_at` has passed is closed first.
+ */
+export async function archiveCycle(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  id: string,
+  body: { client_uuid: string; expected_version: number },
+  archive: boolean,
+) {
+  const ctx = await access(req, tx, 'Manage relief catalogue');
+  const row = await current(tx, ctx, 'cycle', id);
+  const cmd = await replay(req, tx, ctx.user.id, body.client_uuid, body);
+  if (cmd.prior) {
+    if (cmd.prior.resource_kind !== 'cycle' || cmd.prior.resource_id !== id)
+      throw new AppError(409, 'IDEMPOTENCY_CONFLICT', 'This request was already used for a different action. Start again from the page.');
+    markNoChange(req);
+    return row;
+  }
+  assertVersion('relief_cycle', row, body.expected_version);
+  if (archive) {
+    assertNotArchived(row);
+    if (!row.closed_at && (row.active || row.draft))
+      throw new AppError(409, 'RELIEF_OPERATION_NOT_CLOSED', 'Close this relief operation before archiving it');
+  } else if (!row.archived_at) throw new AppError(409, 'RELIEF_OPERATION_NOT_ARCHIVED', 'This relief operation is not archived');
+  const at = archive ? req.server.deps.clock.now().toISOString() : null;
+  const saved = await tx.repo(C.reliefCycles).update(id, { archived_at: at }, row.version);
+  await appendAudit(tx, req, {
+    action: archive ? 'relief.cycle_archived' : 'relief.cycle_unarchived',
+    entity: 'relief_cycle',
+    entity_id: id,
+    before: { version: row.version, archived_at: row.archived_at ?? null },
+    after: { version: saved.version, archived_at: at },
   });
   await remember(req, tx, ctx.user.id, body.client_uuid, cmd.digest, saved, 'cycle');
   return saved;

@@ -471,7 +471,7 @@ class PgRepository<T extends Row> implements Repository<T> {
     const limit = Math.min(Math.max(Math.trunc(query.limit ?? 50), 1), MAX_LIMIT);
     const after = query.cursor ? decodeCursor(query.cursor) : null;
     return this.read({ items: [], next_cursor: null }, async (db) => {
-      const q = buildWhere({ where: query.where, in: query.in }, this.keyed);
+      const q = buildWhere({ where: query.where, in: query.in, range: query.range }, this.keyed);
       const params = [...q.params];
       let sql = q.sql;
       if (after) {

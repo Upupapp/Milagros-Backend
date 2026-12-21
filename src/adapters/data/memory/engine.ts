@@ -550,7 +550,8 @@ class EngineRepository<T extends Row> implements Repository<T> {
     const limit = Math.min(Math.max(Math.trunc(query.limit ?? 50), 1), MAX_LIMIT);
     const after = query.cursor ? decodeCursor(query.cursor) : null;
     const d = this.delta();
-    const plain = !query.in && Object.values(query.where ?? {}).every((v) => v === undefined) && (!d || d.changes.size === 0);
+    const plain =
+      !query.in && !query.range && Object.values(query.where ?? {}).every((v) => v === undefined) && (!d || d.changes.size === 0);
     let rows: Row[];
     if (plain) {
       // Fast path: walk the committed order from the cursor.
@@ -563,7 +564,7 @@ class EngineRepository<T extends Row> implements Repository<T> {
       }
       rows = order.slice(from, from + limit + 1).map((k) => this.base.rows.get(k.i)!);
     } else {
-      rows = this.ordered({ where: query.where ?? {}, in: query.in });
+      rows = this.ordered({ where: query.where ?? {}, in: query.in, range: query.range });
       if (after) rows = rows.filter((r) => cmpKey(keyOfRow(r), after) > 0);
     }
     const items = rows.slice(0, limit);

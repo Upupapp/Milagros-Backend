@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { buildDemoApp, bearer, signIn, PERLITA, NICANOR } from '../helpers.ts';
 import { caller } from '../request-helpers.ts';
+import { ruleFixture } from '../relief-rules-fixtures.ts';
 import { C } from '../../src/data/collections.ts';
 import type { FastifyInstance } from 'fastify';
 /** Staff assessment audit rows of one intake (item 16 also audits the resident's own writes and staff reads of it). */
@@ -421,6 +422,90 @@ it('missing family stays actionable, malformed/guest writes fail safely and disa
     assert.equal(activation.statusCode, 409);
     assert.equal(activation.json().error.code, 'ASSIGNMENT_TARGET_DISABLED');
     await x.assign(false, 1);
+  } finally {
+    await app.close();
+  }
+});
+
+// 22 Dec 2026: each staff request names the relief operation its current step-2 mapping puts it in (null before it is
+// mapped), and the queue can be narrowed to one operation. Sample data only.
+it('the queue and the request name the operation of the current mapping, and filter by it with whole pages', async () => {
+  const app = await buildDemoApp();
+  try {
+    const f = await ruleFixture(app);
+    await f.save();
+    await f.publish();
+    const a = await f.intake(),
+      b = await f.intake();
+    const queue = async (extra = '') => f.okay('GET', '/staff/relief-intakes?contract=' + ASSESS + '&stage=all' + extra, f.reviewer);
+    const operationOf = async (id: string) =>
+      (await f.okay('GET', '/staff/relief-intakes/' + id + '?contract=' + ASSESS, f.reviewer)).operation;
+    const listed = (await queue()).items as { intake: { id: string }; operation: unknown }[];
+    assert.ok(listed.length >= 2);
+    assert.ok(
+      listed.every((i) => 'operation' in i),
+      'always present',
+    );
+    assert.equal(listed.find((i) => i.intake.id === a)?.operation, null);
+    assert.equal(await operationOf(a), null);
+
+    // a into the fixture's operation; b into a second one, through that operation's own rule.
+    await f.okay('POST', '/staff/relief-operations/' + a + '/mapping', f.reviewer, f.mapBody(await f.operation(a)));
+    const now = app.deps.clock.now();
+    const second = await f.okay('POST', '/staff/relief-cycles', f.sa, {
+      client_uuid: randomUUID(),
+      data: {
+        office_id: f.office.id,
+        code: randomUUID(),
+        name: 'Generated second operation',
+        opens_at: now.toISOString(),
+        closes_at: new Date(now.getTime() + 86400000).toISOString(),
+        event_id: null,
+        active: true,
+        provenance: {
+          source: 'Generated reference',
+          checked_at: now.toISOString(),
+          expires_at: new Date(now.getTime() + 86400000).toISOString(),
+        },
+      },
+    });
+    await f.save({ ...f.form, cycle_id: second.id });
+    await f.publish();
+    await f.okay('POST', '/staff/relief-operations/' + b + '/mapping', f.reviewer, {
+      ...f.mapBody(await f.operation(b)),
+      cycle_id: second.id,
+      expected_cycle_version: second.version,
+    });
+
+    const named = (c: { id: string; code: string; name: string }) => ({ id: c.id, code: c.code, name: c.name });
+    assert.deepEqual(await operationOf(a), named(f.cycle));
+    assert.deepEqual(await operationOf(b), named(second));
+    const items = (await queue()).items as { intake: { id: string }; operation: unknown }[];
+    assert.deepEqual(items.find((i) => i.intake.id === a)?.operation, named(f.cycle));
+    assert.deepEqual(items.find((i) => i.intake.id === b)?.operation, named(second));
+
+    // By operation: only its requests, paged without gaps; a cursor from another filter is refused.
+    const ids = async (cycle: string) =>
+      ((await queue('&cycle_id=' + cycle)).items as { intake: { id: string } }[]).map((i) => i.intake.id);
+    assert.deepEqual(await ids(f.cycle.id), [a]);
+    assert.deepEqual(await ids(second.id), [b]);
+    assert.deepEqual(await ids(randomUUID()), []);
+    assert.equal((await f.call('GET', '/staff/relief-intakes?contract=' + ASSESS + '&cycle_id=nope', f.reviewer)).statusCode, 400);
+    const first = await queue('&limit=1');
+    assert.ok(first.next_cursor);
+    const crossed = await f.call(
+      'GET',
+      '/staff/relief-intakes?contract=' +
+        ASSESS +
+        '&stage=all&limit=1&cycle_id=' +
+        f.cycle.id +
+        '&cursor=' +
+        encodeURIComponent(first.next_cursor),
+      f.reviewer,
+    );
+    assert.equal(crossed.statusCode, 400, crossed.body);
+    const one = await queue('&limit=1&cycle_id=' + f.cycle.id);
+    assert.deepEqual([one.items.length, one.next_cursor], [1, null]);
   } finally {
     await app.close();
   }

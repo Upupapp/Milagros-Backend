@@ -90,19 +90,23 @@ export const Cycle = CycleData.extend(Row).extend({
   closed_at: z.string().nullable().optional(),
   closed_by_user_id: z.uuid().nullable().optional(),
   close_reason: z.string().nullable().optional(),
+  /** Archive (22 Dec 2026): when a closed operation was put away; null or absent when it is not archived. */
+  archived_at: z.string().nullable().optional(),
 });
 /**
  * A relief operation as the API answers it (21 Dec 2026): `barangay_ids`, `draft` and `sites` always present (empty or
- * false when not set) and `status`, worked out on every read and never stored.
+ * false when not set), `archived_at` always present (null when not archived) and `status`, worked out on every read and
+ * never stored.
  */
-const CycleStatus = z.enum(['draft', 'scheduled', 'open', 'closed']);
+const CycleStatus = z.enum(['draft', 'scheduled', 'open', 'closed', 'archived']);
 export const CycleView = Cycle.extend({
   barangay_ids: z.array(z.uuid()),
   draft: z.boolean(),
   sites: z.array(SiteView),
+  archived_at: z.string().nullable(),
   status: CycleStatus.meta({
     description:
-      'draft: still being planned (draft), unless it was closed; closed: closed (closed_at), inactive, or past closes_at; scheduled: opens_at still ahead; open: otherwise. Worked out on read, never stored.',
+      'archived: archived (archived_at), first; draft: still being planned (draft), unless it was closed; closed: closed (closed_at), inactive, or past closes_at; scheduled: opens_at still ahead; open: otherwise. Worked out on read, never stored.',
   }),
 });
 /** Stage C (21 Dec 2026): an operation's plan read against stock now. Nothing is reserved by a plan. */
@@ -131,11 +135,23 @@ export const CyclePlan = z.object({
   ),
   server_time: z.string(),
 });
-/** Create and edit body. `status` is read-only and ignored, so a client may send back every field it read. */
+/**
+ * Create and edit body. `status` and `archived_at` are read-only and ignored, so a client may send back every field it
+ * read; `archived_at` changes only through archive and unarchive.
+ */
 export const CycleInput = CycleData.extend({
   status: CycleStatus.optional().meta({ description: 'Read-only: ignored when sent back; worked out on every read' }),
+  archived_at: z
+    .string()
+    .nullable()
+    .optional()
+    .meta({ description: 'Read-only: ignored when sent back; set by archive and cleared by unarchive' }),
 }).strict();
 export const CloseCycle = z.object({ client_uuid: z.uuid(), expected_version: z.number().int().positive(), reason: Text }).strict();
+/** Archive and unarchive body (22 Dec 2026). */
+export const ArchiveCycle = z.object({ client_uuid: z.uuid(), expected_version: z.number().int().positive() }).strict();
+/** `archived` on the operation list (22 Dec 2026): include (the default, as before), exclude or only archived ones. */
+export const ArchivedFilter = z.enum(['include', 'exclude', 'only']);
 export const CloseImpact = z.object({
   cycle_id: z.uuid(),
   open: z.boolean(),
