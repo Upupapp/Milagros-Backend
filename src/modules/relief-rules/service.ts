@@ -70,6 +70,8 @@ async function options(tx: RepositoryFactory, p: Awaited<ReturnType<typeof progr
   bound(cycles.length);
   bound(items.length);
   const office = { id: p.officeRow.id, label: p.officeRow.name };
+  // Stage C (21 Dec 2026): a draft operation is not offered: no rule is published for it and step 2 never lists it.
+  const started = cycles.filter((c) => !c.draft);
   return {
     eligibility: [
       {
@@ -81,7 +83,7 @@ async function options(tx: RepositoryFactory, p: Awaited<ReturnType<typeof progr
         source_hash: bodyHash({ definition: p.def, window: p.window }),
       },
     ],
-    cycles: cycles.map((c) => ({
+    cycles: started.map((c) => ({
       id: c.id,
       version: c.version,
       label: c.name,
@@ -132,6 +134,17 @@ async function earlierOperations(tx: RepositoryFactory, p: Awaited<ReturnType<ty
   }
   return out.sort((a, b) => b.cycle.opens_at.localeCompare(a.cycle.opens_at) || a.cycle.id.localeCompare(b.cycle.id));
 }
+/** Stage C (21 Dec 2026): a rule can not be published for a draft operation (the safer option: see draftOperation). */
+const DRAFT_DETAIL = 'This relief operation is still a draft. Start it before publishing a rule for it.';
+const DRAFT_ISSUE = { field: 'cycle_id' as const, code: 'RELIEF_OPERATION_DRAFT', detail: DRAFT_DETAIL, severity: 'error' as const };
+/**
+ * Whether the rule form names a draft operation. Publishing a rule replaces the program's active rule, and step 2 lists
+ * a program only through its active rule's operation: a rule for a draft would take the program out of step 2 (and out
+ * of the family's eligibility) until the operation started. So it is refused (409 RELIEF_OPERATION_DRAFT) instead.
+ */
+async function draftOperation(tx: RepositoryFactory, cycleId: string) {
+  return /^[0-9a-f-]{36}$/i.test(cycleId) && !!(await tx.repo(C.reliefCycles).get(cycleId))?.draft;
+}
 async function currentPreview(
   req: FastifyRequest,
   tx: RepositoryFactory,
@@ -140,6 +153,12 @@ async function currentPreview(
   o: Awaited<ReturnType<typeof options>>,
 ) {
   const result = preview(key, form, o);
+  // Stage C: name a draft operation plainly instead of "select an active cycle".
+  if (await draftOperation(tx, form.cycle_id)) {
+    result.issues = [...result.issues.filter((i) => i.field !== 'cycle_id'), DRAFT_ISSUE];
+    result.material = null;
+    result.material_hash = null;
+  }
   if (result.material) {
     const refs = [
       { field: 'cycle_id' as const, row: await tx.repo(C.reliefCycles).require(result.material.cycle_id) },
@@ -321,6 +340,8 @@ export async function writeRule(
   } else if (kind === 'publish') {
     const body = S.Publish.parse(b);
     if (!draft) throw new AppError(422, 'RULE_DRAFT_REQUIRED', 'Save a complete draft before publication');
+    if (await draftOperation(tx, draft.form.cycle_id))
+      throw new AppError(409, 'RELIEF_OPERATION_DRAFT', DRAFT_DETAIL, { cycle_id: draft.form.cycle_id });
     const review = await currentPreview(req, tx, key, draft.form, await options(tx, p));
     if (!review.material)
       throw new AppError(422, 'RULE_CONFIGURATION_INCOMPLETE', 'Complete the explicit policy settings', { issues: review.issues });

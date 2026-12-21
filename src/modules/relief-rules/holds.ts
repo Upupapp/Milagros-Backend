@@ -9,6 +9,8 @@ interface CycleLike {
   opens_at: string;
   closes_at: string;
   closed_at?: string | null;
+  /** Stage C (21 Dec 2026): a draft operation is never open and holds nothing. */
+  draft?: boolean | undefined;
 }
 
 /**
@@ -29,10 +31,10 @@ export function publicationHolds(
   return now.item_id === then.item_id && bodyHash(now.unit) === bodyHash(then.unit);
 }
 
-/** A relief operation (cycle) takes new work while it is open: active, started, and not past its end. */
+/** A relief operation (cycle) takes new work while it is open: not a draft, active, started, and not past its end. */
 export function operationOpen(cycle: CycleLike, at: string) {
   const t = Date.parse(at);
-  return cycle.active && t >= Date.parse(cycle.opens_at) && t <= Date.parse(cycle.closes_at);
+  return !cycle.draft && cycle.active && t >= Date.parse(cycle.opens_at) && t <= Date.parse(cycle.closes_at);
 }
 
 /**
@@ -46,6 +48,7 @@ export function closedButHeld(
   policy: Mat,
   reservation: { state: string; expires_at: string | null } | null | undefined,
 ) {
+  if (cycle.draft) return false;
   if (operationOpen(cycle, at)) return true;
   if (Date.parse(at) < Date.parse(cycle.opens_at)) return false;
   if (reservation && reservation.state === 'active')

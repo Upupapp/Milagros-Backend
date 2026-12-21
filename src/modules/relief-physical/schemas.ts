@@ -287,6 +287,10 @@ export const StockOptions = z.object({
   actor: Actor,
   binding: text,
   valid_until: time,
+  site_warehouse_id: id.nullable().optional().meta({
+    description:
+      "Stage C (21 Dec 2026): the warehouse the operation's plan names for this request's barangay and item, null when none. A suggestion only: every listed batch stays a choice",
+  }),
 });
 export type StateType = z.infer<typeof State>;
 export type OriginalType = z.infer<typeof Original>;

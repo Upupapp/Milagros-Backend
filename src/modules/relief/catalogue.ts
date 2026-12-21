@@ -13,6 +13,7 @@ import { access, office, warehouseReference, provenance, replay, remember, item 
 import type { WarehouseData, ItemData, CycleData, WarehouseRow, ItemRow, CycleRow } from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 import { liveDefinition } from '../catalog/service.ts';
+import { planOnEdit, presentSite } from './plan.ts';
 
 /**
  * Catalogue reference edits (warehouses, items, cycles). Same action and scope as create ("Manage relief catalogue"
@@ -95,13 +96,17 @@ export const presentItem = (row: ItemRow) => ({ ...row, category: row.category ?
  */
 export function presentCycle(row: CycleRow, at: string) {
   const t = Date.parse(at),
-    status =
-      !row.active || row.closed_at || Date.parse(row.closes_at) < t
-        ? ('closed' as const)
-        : Date.parse(row.opens_at) > t
-          ? ('scheduled' as const)
-          : ('open' as const);
-  return { ...row, barangay_ids: row.barangay_ids ?? [], status };
+    // Stage C (21 Dec 2026): a draft reads draft first, unless it was closed (closing a draft puts it away).
+    status = row.closed_at
+      ? ('closed' as const)
+      : row.draft
+        ? ('draft' as const)
+        : !row.active || Date.parse(row.closes_at) < t
+          ? ('closed' as const)
+          : Date.parse(row.opens_at) > t
+            ? ('scheduled' as const)
+            : ('open' as const);
+  return { ...row, barangay_ids: row.barangay_ids ?? [], draft: row.draft ?? false, sites: (row.sites ?? []).map(presentSite), status };
 }
 /** The barangays an operation serves: each once, and each one a barangay on record. */
 export async function servedBarangays(tx: RepositoryFactory, ids: readonly string[] | undefined) {
@@ -201,6 +206,7 @@ export async function editReference<K extends Kind>(
   assertVersion(spec.entity, row, body.expected_version);
   const diff = changedOnly(row as Record<string, unknown>, body.data as Record<string, unknown>);
   for (const k of UNSET_ALIKE) if (k in diff && unset(diff[k]) && unset((row as Record<string, unknown>)[k])) delete diff[k];
+  if (kind === 'cycle') await planOnEdit(req, tx, row as CycleRow, body.data as Data['cycle'], diff as Record<string, unknown>);
   if (!Object.keys(diff).length) {
     markNoChange(req);
     await remember(req, tx, ctx.user.id, body.client_uuid, cmd.digest, row, kind);
@@ -291,7 +297,13 @@ export async function closeImpact(req: FastifyRequest, tx: RepositoryFactory, id
     else if (r.stage === 'waiting') count.waiting++;
     else count.under_review++;
   }
-  return { cycle_id: id, open: row.active && !row.closed_at, programs, ...count, server_time: req.server.deps.clock.now().toISOString() };
+  return {
+    cycle_id: id,
+    open: row.active && !row.closed_at && !row.draft,
+    programs,
+    ...count,
+    server_time: req.server.deps.clock.now().toISOString(),
+  };
 }
 
 /** Relief plan 4.1: close a relief operation, with a reason. It takes no new requests; approved packs stay valid. */

@@ -16,6 +16,7 @@ import {
   presentCycle,
   servedBarangays,
 } from './catalogue.ts';
+import { cyclePlan, planOnCreate } from './plan.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { isDeepStrictEqual } from 'node:util';
@@ -61,6 +62,7 @@ import {
   CycleInput,
   CloseCycle,
   CloseImpact,
+  CyclePlan,
   Lot,
   LotInput,
   Request,
@@ -388,7 +390,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
           throw new AppError(422, 'RELIEF_OPERATION_EVENT_REQUIRED', 'Choose the disaster this relief operation is for');
         await servedBarangays(tx, req.body.data.barangay_ids);
         const { status: _status, ...data } = req.body.data;
-        const row = await tx.repo(C.reliefCycles).insert({ ...data, id: req.body.client_uuid });
+        const row = await tx.repo(C.reliefCycles).insert({ ...(await planOnCreate(req, tx, data)), id: req.body.client_uuid });
         await appendAudit(tx, req, {
           action: 'relief.cycle_reference',
           entity: 'relief_cycle',
@@ -448,6 +450,20 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     (req) => store.read((tx) => closeImpact(req, tx, req.params.id)),
+  );
+  app.get(
+    '/staff/relief-cycles/:id/plan',
+    {
+      schema: {
+        ...base,
+        operationId: 'getReliefOperationPlan',
+        summary:
+          "Relief redesign stage C (21 Dec 2026): the operation's distribution sites against stock now (giveable_now), with the operation's requests from each site's barangay for its item approved or reserved (approved_waiting) and handed out (handed_out, handed_out_quantity). A plan reserves nothing. Bounded: 409 TOO_MANY_RECORDS over 2000 requests",
+        params,
+        response: { 200: CyclePlan, ...errors },
+      },
+    },
+    (req) => store.read((tx) => cyclePlan(req, tx, req.params.id)),
   );
   app.post(
     '/staff/relief-cycles/:id/close',

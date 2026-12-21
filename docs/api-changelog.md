@@ -2,6 +2,51 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: draft relief operations and the distribution plan (relief redesign stage C, 21 Dec 2026)
+
+OpenAPI refrozen. Additive: one new route, new optional request fields, new response fields and one new status value;
+nothing removed or renamed, no request field made required. No migration (the new fields live in the operation's data).
+Owner's decisions (21 Dec 2026): stock is held for a family on hand-out day, so a plan reserves nothing; it is checked
+against stock when saved and shown against stock when read.
+
+- **Draft operations (C1).** `POST /staff/relief-cycles` and `PATCH /staff/relief-cycles/{id}` take optional `draft`
+  (absent means false; left out of an edit it stays as it was, and `draft: false` on a started operation is no change).
+  Answers always carry `draft`. `status` adds `draft`, worked out first, except that a closed operation (`closed_at`)
+  reads `closed`, so closing a draft puts it away. A draft is never open: it is not offered in step 2
+  (`GET /staff/relief-operations/{intake_id}`, mapping refuses it as before with `MAPPING_REFERENCE_REQUIRED`), the rule
+  form's `options.cycles` leaves it out, the allowance and hand-out holds treat it as not open, `close-impact` reads
+  `open: false`, and the older staff and resident relief requests refuse it (409 `RELIEF_OPERATION_DRAFT`). A rule is
+  not published for a draft: the rule draft's preview carries the issue `RELIEF_OPERATION_DRAFT` on `cycle_id`, and
+  `POST /staff/relief-programs/{program_key}/rules/publish` answers 409 `RELIEF_OPERATION_DRAFT` (`details.cycle_id`).
+  Started with an edit `draft: false` (normal `expected_version`); `draft: true` on a started operation is 409
+  `RELIEF_OPERATION_NOT_DRAFT`.
+- **Distribution sites (C2).** Create and edit take optional `sites` (at most 61; left out of an edit they stay):
+  `{ id (uuid, made by the client), barangay_id, warehouse_id, item_id, planned_quantity, starts_at?, ends_at?, note? }`
+  (`note` up to 500; the optional ones also take null). Answers always carry `sites` (`[]` when none); each site carries
+  `starts_at`, `ends_at` and `note` (null when not set) and `planned_quantity` at the item's decimal places. Checks:
+  400 `VALIDATION_FAILED` (`details[0]`: `path` such as `/data/sites/0/planned_quantity`, `field`, `site_id`) for a
+  repeated id, a second site for the same barangay and item, an end not after the start, or a quantity that is not above
+  zero or has more decimal places than the item; 422 `RELIEF_SITE_BARANGAY` (no such barangay, or not one of the
+  operation's `barangay_ids` when set), `RELIEF_SITE_WAREHOUSE` (no such warehouse, archived, another office),
+  `RELIEF_SITE_ITEM` (no such item, archived, another office), each with `details` `{ site_id, field, <field>, reason }`
+  (`NOT_FOUND`, `NOT_SERVED`, `INACTIVE`, `OTHER_OFFICE`). **Stock check:** for each warehouse and item, the planned
+  quantities of the operation's sites together must not be more than the warehouse can give now: the available stock
+  (on hand less reserved and set aside) of its counted batches (opening declared) of the item in the item's unit whose
+  expiry is known and not past today (Manila) or does not apply. Else 409 `RELIEF_SITE_SHORT` with `details`
+  `{ warehouse_id, item_id, planned, giveable, site_ids }`. The stock is checked only when the sites change (sending
+  back the sites as read is no change) or a draft is started; the other site checks also run when the barangays served
+  or the office change. An unrelated edit of an operation never fails because stock has moved.
+- **Plan read (C3).** New `GET /staff/relief-cycles/{id}/plan` (the same read access as the operation): `{ cycle_id,
+  sites: [{ id, barangay_id, warehouse_id, item_id, planned_quantity, giveable_now, approved_waiting, handed_out,
+  handed_out_quantity, unit_code }], server_time }`. `giveable_now` is the stock check's figure now. A request counts for
+  a site when step 2 mapped it to this operation, its barangay is the site's and its item the site's: approved or
+  reserved (`approved_waiting`), or released, delivered or received (`handed_out`, and `handed_out_quantity` the
+  quantity released). Bounded: it reads the requests in those stages in the plan's barangays touched since the
+  operation was made, and over 2000 is 409 `TOO_MANY_RECORDS`, never a partial count.
+- **Hand-out warehouse (C4).** `GET /staff/relief-operations/{intake_id}/stock-options` adds `site_warehouse_id`: the
+  warehouse the request's operation plans for its barangay and item, null when none. A suggestion for the portal to
+  preselect; the choices are not narrowed.
+
 ## Unreleased: relief warehouses, items and operations carry more; set aside and transfer stock (relief redesign stage B, 21 Dec 2026)
 
 OpenAPI refrozen. Additive: two new routes, new optional request fields, new response fields and movement kinds; nothing

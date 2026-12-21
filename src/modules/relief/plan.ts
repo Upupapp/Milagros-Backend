@@ -1,0 +1,258 @@
+import type { FastifyRequest } from 'fastify';
+import { isDeepStrictEqual } from 'node:util';
+import type { z } from 'zod';
+import { C } from '../../data/collections.ts';
+import { AppError } from '../../lib/errors.ts';
+import { assertWithin } from '../../lib/row-limits.ts';
+import { manilaDate } from '../../lib/time.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
+import { atoms, decimal, positive } from './quantity.ts';
+import { access, office } from './service.ts';
+import { giveableAtoms } from './stock.ts';
+import type { CycleData, CycleRow, ItemRow, Site, SiteView } from './schemas.ts';
+
+/**
+ * Relief redesign stage C (owner's decisions, 21 Dec 2026): draft operations and the distribution plan.
+ *
+ * A plan is a list of sites (one item handed out in one barangay, from one warehouse, with a planned quantity). It
+ * reserves nothing: stock is held for a family on hand-out day. It is checked against stock when its sites change or
+ * when a draft operation is started, so an unrelated edit of an old operation never fails because stock has moved, and
+ * it is shown against stock when read.
+ */
+type SiteInput = z.infer<typeof Site>;
+type StoredSite = z.infer<typeof SiteView>;
+type Data = z.infer<typeof CycleData>;
+
+/** A site as stored and answered: the optional fields present, null when not set. */
+export const presentSite = (s: SiteInput): StoredSite => ({
+  ...s,
+  starts_at: s.starts_at ?? null,
+  ends_at: s.ends_at ?? null,
+  note: s.note ?? null,
+});
+
+const invalid = (i: number, field: string, siteId: string, message: string) =>
+  new AppError(400, 'VALIDATION_FAILED', message, [{ path: `/data/sites/${i}/${field}`, message, field, site_id: siteId }]);
+
+/** The sites as they will be stored: optional fields null and the quantity at the item's decimal places when it reads. */
+async function storedSites(tx: RepositoryFactory, sites: readonly SiteInput[]) {
+  const items = new Map<string, ItemRow | null>();
+  for (const s of sites) if (!items.has(s.item_id)) items.set(s.item_id, await tx.repo(C.reliefItems).get(s.item_id));
+  return sites.map((s) => {
+    const item = items.get(s.item_id);
+    let planned = s.planned_quantity;
+    if (item)
+      try {
+        planned = decimal(atoms(planned, item.precision), item.precision);
+      } catch (e) {
+        // Reported with the site's path by checkSites.
+        if (!(e instanceof AppError)) throw e;
+      }
+    return { ...presentSite(s), planned_quantity: planned };
+  });
+}
+
+/**
+ * The plan's checks. Every site: its own id, one per barangay and item, an end after its start, a barangay on record
+ * (and one the operation serves when it names its barangays), an active warehouse and item of the operation's office,
+ * and a positive quantity exact for the item. With `stock`, for each warehouse and item the planned total must not be
+ * more than the warehouse can give now (giveableAtoms): else 409 RELIEF_SITE_SHORT.
+ */
+async function checkSites(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  cycle: { office_id: string; barangay_ids?: readonly string[] | undefined; sites: readonly StoredSite[] },
+  stock: boolean,
+) {
+  const ids = new Set<string>(),
+    pairs = new Set<string>();
+  cycle.sites.forEach((s, i) => {
+    if (ids.has(s.id)) throw invalid(i, 'id', s.id, 'Each site needs its own id');
+    ids.add(s.id);
+    const pair = `${s.barangay_id}:${s.item_id}`;
+    if (pairs.has(pair)) throw invalid(i, 'item_id', s.id, 'This barangay already has a site for this item');
+    pairs.add(pair);
+    if (s.starts_at && s.ends_at && Date.parse(s.ends_at) <= Date.parse(s.starts_at))
+      throw invalid(i, 'ends_at', s.id, 'The end must come after the start');
+  });
+  const served = cycle.barangay_ids?.length ? new Set(cycle.barangay_ids) : null;
+  const refused = (code: string, s: StoredSite, field: string, reason: string, message: string) =>
+    new AppError(422, code, message, { site_id: s.id, field, [field]: (s as Record<string, unknown>)[field], reason });
+  const items = new Map<string, ItemRow>();
+  for (const [i, s] of cycle.sites.entries()) {
+    if (!(await tx.repo(C.barangays).get(s.barangay_id)))
+      throw refused('RELIEF_SITE_BARANGAY', s, 'barangay_id', 'NOT_FOUND', 'No such barangay');
+    if (served && !served.has(s.barangay_id))
+      throw refused('RELIEF_SITE_BARANGAY', s, 'barangay_id', 'NOT_SERVED', 'This barangay is not one the operation serves');
+    const w = await tx.repo(C.reliefWarehouses).get(s.warehouse_id);
+    if (!w) throw refused('RELIEF_SITE_WAREHOUSE', s, 'warehouse_id', 'NOT_FOUND', 'No such warehouse');
+    if (!w.active) throw refused('RELIEF_SITE_WAREHOUSE', s, 'warehouse_id', 'INACTIVE', 'This warehouse is archived');
+    if (w.office_id !== cycle.office_id)
+      throw refused(
+        'RELIEF_SITE_WAREHOUSE',
+        s,
+        'warehouse_id',
+        'OTHER_OFFICE',
+        "This warehouse belongs to another office than the operation's",
+      );
+    const item = await tx.repo(C.reliefItems).get(s.item_id);
+    if (!item) throw refused('RELIEF_SITE_ITEM', s, 'item_id', 'NOT_FOUND', 'No such item');
+    if (!item.active) throw refused('RELIEF_SITE_ITEM', s, 'item_id', 'INACTIVE', 'This item is archived');
+    if (item.office_id !== cycle.office_id)
+      throw refused('RELIEF_SITE_ITEM', s, 'item_id', 'OTHER_OFFICE', "This item belongs to another office than the operation's");
+    try {
+      positive(atoms(s.planned_quantity, item.precision));
+    } catch (e) {
+      if (!(e instanceof AppError)) throw e;
+      throw invalid(i, 'planned_quantity', s.id, `Enter a quantity above zero with at most ${item.precision} decimal places`);
+    }
+    items.set(item.id, item);
+  }
+  if (!stock) return;
+  const planned = new Map<string, { warehouse_id: string; item: ItemRow; atoms: bigint; site_ids: string[] }>();
+  for (const s of cycle.sites) {
+    const key = `${s.warehouse_id}:${s.item_id}`,
+      item = items.get(s.item_id)!,
+      p = planned.get(key) ?? { warehouse_id: s.warehouse_id, item, atoms: 0n, site_ids: [] };
+    p.atoms += atoms(s.planned_quantity, item.precision);
+    p.site_ids.push(s.id);
+    planned.set(key, p);
+  }
+  const today = manilaDate(req.server.deps.clock.now());
+  for (const p of planned.values()) {
+    const giveable = await giveableAtoms(tx, p.warehouse_id, p.item, today);
+    if (p.atoms > giveable)
+      throw new AppError(409, 'RELIEF_SITE_SHORT', 'The plan needs more of this item than the warehouse can give now', {
+        warehouse_id: p.warehouse_id,
+        item_id: p.item.id,
+        planned: decimal(p.atoms, p.item.precision),
+        giveable: decimal(giveable, p.item.precision),
+        site_ids: p.site_ids,
+      });
+  }
+}
+
+/** A new operation's draft flag and sites as stored (a draft only when true; sites checked, against stock too). */
+export async function planOnCreate(req: FastifyRequest, tx: RepositoryFactory, data: Data) {
+  const { draft, sites, ...rest } = data;
+  const out: Data = { ...rest, ...(draft ? { draft: true } : {}) };
+  if (!sites?.length) return out;
+  const stored = await storedSites(tx, sites);
+  await checkSites(req, tx, { office_id: data.office_id, barangay_ids: data.barangay_ids, sites: stored }, true);
+  return { ...out, sites: stored };
+}
+
+/**
+ * An edit's draft flag and sites (`diff` is the edit's change list, changed in place). Left out, both stay as they
+ * were; `draft: false` on an operation that is not a draft is no change. A started operation never goes back to draft
+ * (409 RELIEF_OPERATION_NOT_DRAFT). The sites are checked when they change, when the barangays served or the office
+ * change, or when the draft is started; the stock only when the sites change or the draft is started.
+ */
+export async function planOnEdit(req: FastifyRequest, tx: RepositoryFactory, row: CycleRow, data: Data, diff: Record<string, unknown>) {
+  if ('draft' in diff) {
+    if (!!diff.draft === !!row.draft) delete diff.draft;
+    else if (diff.draft)
+      throw new AppError(409, 'RELIEF_OPERATION_NOT_DRAFT', 'This relief operation has started, so it cannot go back to draft');
+  }
+  const starting = !!row.draft && diff.draft === false;
+  delete diff.sites;
+  let sites = (row.sites ?? []).map(presentSite),
+    changed = false;
+  if (data.sites) {
+    const next = await storedSites(tx, data.sites);
+    if (!isDeepStrictEqual(next, sites)) {
+      diff.sites = next;
+      sites = next;
+      changed = true;
+    }
+  }
+  if (changed || starting || 'barangay_ids' in diff || 'office_id' in diff)
+    await checkSites(
+      req,
+      tx,
+      { office_id: data.office_id, barangay_ids: data.barangay_ids ?? row.barangay_ids, sites },
+      changed || starting,
+    );
+}
+
+const WAITING = ['approved', 'reserved'] as const,
+  HANDED_OUT = ['released', 'delivery_recorded', 'received'] as const,
+  MAX_REQUESTS = 2000;
+
+/**
+ * GET /staff/relief-cycles/{id}/plan: each site against stock now, with the requests of this operation from its
+ * barangay for its item, approved or reserved (waiting to be handed out) and handed out (released, delivered or
+ * received, with the quantity released). A request is the operation's when step 2 mapped it to it; its barangay is the
+ * request's. Bounded: more than 2000 such requests in the plan's barangays since the operation was made is 409
+ * TOO_MANY_RECORDS, never a partial count.
+ */
+export async function cyclePlan(req: FastifyRequest, tx: RepositoryFactory, id: string) {
+  const ctx = await access(req, tx);
+  const row = await tx.repo(C.reliefCycles).require(id);
+  office(ctx, row.office_id);
+  const at = req.server.deps.clock.now(),
+    sites = (row.sites ?? []).map(presentSite);
+  const tally = new Map<string, { waiting: number; out: number; released: bigint }>(),
+    items = new Map<string, ItemRow>();
+  for (const s of sites) if (!items.has(s.item_id)) items.set(s.item_id, await tx.repo(C.reliefItems).require(s.item_id));
+  if (sites.length) {
+    // Only requests touched since the operation was made can have been mapped to it (and moved on since).
+    const rows = await tx.repo(C.reliefIntakes).project(
+      {
+        in: { barangay_id: [...new Set(sites.map((s) => s.barangay_id))], stage: [...WAITING, ...HANDED_OUT] },
+        range: { field: 'updated_at', gte: row.created_at },
+        limit: MAX_REQUESTS + 1,
+      },
+      ['id', 'stage', 'barangay_id'],
+    );
+    assertWithin(rows.length, MAX_REQUESTS, 'relief requests', { message: 'Too many relief requests in these barangays to count here' });
+    const ops = rows.length
+      ? await tx.repo(C.reliefOperations).project({ in: { intake_id: rows.map((r) => r.id) } }, ['intake_id', 'mapping'])
+      : [];
+    const mapped = new Map(ops.filter((o) => o.mapping?.cycle.id === id).map((o) => [o.intake_id, o.mapping]));
+    const out = rows.filter((r) => mapped.has(r.id) && (HANDED_OUT as readonly string[]).includes(r.stage)).map((r) => r.id);
+    const states = new Map(
+      (out.length ? await tx.repo(C.reliefPhysicalStates).project({ in: { intake_id: out } }, ['intake_id', 'data']) : []).map((s) => [
+        s.intake_id,
+        s.data,
+      ]),
+    );
+    for (const r of rows) {
+      const m = mapped.get(r.id);
+      if (!m) continue;
+      const key = `${r.barangay_id}:${m.line.item.id}`,
+        t = tally.get(key) ?? { waiting: 0, out: 0, released: 0n };
+      if ((WAITING as readonly string[]).includes(r.stage)) t.waiting++;
+      else {
+        t.out++;
+        const release = states.get(r.id)?.release,
+          item = items.get(m.line.item.id);
+        if (release && item && release.unit.unit_code === item.unit_code && release.unit.precision === item.precision)
+          t.released += atoms(release.quantity, item.precision);
+      }
+      tally.set(key, t);
+    }
+  }
+  const today = manilaDate(at),
+    giveable = new Map<string, bigint>();
+  const result = [];
+  for (const s of sites) {
+    const item = items.get(s.item_id)!,
+      stockKey = `${s.warehouse_id}:${s.item_id}`;
+    if (!giveable.has(stockKey)) giveable.set(stockKey, await giveableAtoms(tx, s.warehouse_id, item, today));
+    const t = tally.get(`${s.barangay_id}:${s.item_id}`);
+    result.push({
+      id: s.id,
+      barangay_id: s.barangay_id,
+      warehouse_id: s.warehouse_id,
+      item_id: s.item_id,
+      planned_quantity: s.planned_quantity,
+      giveable_now: decimal(giveable.get(stockKey)!, item.precision),
+      approved_waiting: t?.waiting ?? 0,
+      handed_out: t?.out ?? 0,
+      handed_out_quantity: decimal(t?.released ?? 0n, item.precision),
+      unit_code: item.unit_code,
+    });
+  }
+  return { cycle_id: id, sites: result, server_time: at.toISOString() };
+}

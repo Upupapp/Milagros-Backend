@@ -39,6 +39,28 @@ export const ItemData = z
 export const Item = ItemData.extend(Row);
 /** An item as the API answers it: `category` always present, null when not set. */
 export const ItemView = Item.extend({ category: ItemCategory.nullable() });
+const When = z.iso.datetime({ offset: true });
+/**
+ * A distribution site of a relief operation's plan (relief redesign stage C, 21 Dec 2026): where one item is handed
+ * out in one barangay, from which warehouse and how much is planned. A plan reserves nothing (owner, 21 Dec 2026:
+ * stock is held for a family on hand-out day); it is checked against stock when saved and shown against it when read.
+ */
+export const Site = z
+  .object({
+    /** Made by the client; unique within the operation. */
+    id: z.uuid(),
+    barangay_id: z.uuid(),
+    warehouse_id: z.uuid(),
+    item_id: z.uuid(),
+    /** Exact for the item's decimal places; stored at them ("10" is kept as "10.000" for a 3-place item). */
+    planned_quantity: Decimal,
+    starts_at: When.nullable().optional(),
+    ends_at: When.nullable().optional(),
+    note: z.string().trim().min(1).max(500).nullable().optional(),
+  })
+  .strict();
+/** A site as stored and answered: the optional fields always present, null when not set. */
+export const SiteView = Site.extend({ starts_at: When.nullable(), ends_at: When.nullable(), note: z.string().nullable() });
 export const CycleData = z
   .object({
     office_id: z.uuid(),
@@ -53,6 +75,14 @@ export const CycleData = z
     kind: z.enum(['regular', 'disaster']).optional(),
     /** The barangays the operation serves (21 Dec 2026), each once. Left out of an edit, it stays as it was. */
     barangay_ids: z.array(z.uuid()).max(61).optional(),
+    /**
+     * Stage C (21 Dec 2026): a draft operation is being planned. It is never offered in step 2, takes no requests and
+     * no rule can be published for it. Started by an edit with `draft: false`; it can never go back to draft. Left out
+     * of an edit, it stays as it was.
+     */
+    draft: z.boolean().optional(),
+    /** Stage C: the distribution plan, at most one site per barangay and item. Left out of an edit, it stays as it was. */
+    sites: z.array(Site).max(61).optional(),
   })
   .strict();
 export const Cycle = CycleData.extend(Row).extend({
@@ -62,16 +92,44 @@ export const Cycle = CycleData.extend(Row).extend({
   close_reason: z.string().nullable().optional(),
 });
 /**
- * A relief operation as the API answers it (21 Dec 2026): `barangay_ids` always present (empty when not set) and
- * `status`, worked out on every read and never stored.
+ * A relief operation as the API answers it (21 Dec 2026): `barangay_ids`, `draft` and `sites` always present (empty or
+ * false when not set) and `status`, worked out on every read and never stored.
  */
-const CycleStatus = z.enum(['scheduled', 'open', 'closed']);
+const CycleStatus = z.enum(['draft', 'scheduled', 'open', 'closed']);
 export const CycleView = Cycle.extend({
   barangay_ids: z.array(z.uuid()),
+  draft: z.boolean(),
+  sites: z.array(SiteView),
   status: CycleStatus.meta({
     description:
-      'closed: closed (closed_at), inactive, or past closes_at; scheduled: opens_at still ahead; open: otherwise. Worked out on read, never stored.',
+      'draft: still being planned (draft), unless it was closed; closed: closed (closed_at), inactive, or past closes_at; scheduled: opens_at still ahead; open: otherwise. Worked out on read, never stored.',
   }),
+});
+/** Stage C (21 Dec 2026): an operation's plan read against stock now. Nothing is reserved by a plan. */
+export const CyclePlan = z.object({
+  cycle_id: z.uuid(),
+  sites: z.array(
+    z.object({
+      id: z.uuid(),
+      barangay_id: z.uuid(),
+      warehouse_id: z.uuid(),
+      item_id: z.uuid(),
+      planned_quantity: z.string(),
+      giveable_now: z.string().meta({
+        description:
+          'Available stock of the item in the warehouse now: counted batches, expiry known (not past, Manila) or not applicable; set-aside stock is not available',
+      }),
+      approved_waiting: z.number().int().nonnegative().meta({
+        description: "Requests in this operation from the site's barangay for the item, approved or reserved and not yet handed out",
+      }),
+      handed_out: z.number().int().nonnegative().meta({
+        description: "Requests in this operation from the site's barangay for the item that were released, delivered or received",
+      }),
+      handed_out_quantity: z.string().meta({ description: 'The quantity released for those requests' }),
+      unit_code: z.string(),
+    }),
+  ),
+  server_time: z.string(),
 });
 /** Create and edit body. `status` is read-only and ignored, so a client may send back every field it read. */
 export const CycleInput = CycleData.extend({

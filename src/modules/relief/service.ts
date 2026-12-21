@@ -59,6 +59,11 @@ export async function access(req: FastifyRequest, tx: RepositoryFactory, action 
   };
 }
 type Context = Awaited<ReturnType<typeof access>>;
+/** Stage C (21 Dec 2026): a draft relief operation takes no requests. */
+function draftOperation(c: { draft?: boolean | undefined }) {
+  if (c.draft)
+    throw new AppError(409, 'RELIEF_OPERATION_DRAFT', 'This relief operation is still a draft; it takes no requests until it is started');
+}
 export function office(ctx: Context, id: string) {
   if (ctx.offices && !ctx.offices.includes(id))
     throw new AppError(403, 'RELIEF_OFFICE_OUT_OF_SCOPE', 'Explicit relief office assignment required');
@@ -86,6 +91,7 @@ async function references(
   const c = await tx.repo(C.reliefCycles).require(row.cycle_id);
   office(ctx, i.office_id);
   office(ctx, c.office_id);
+  draftOperation(c);
   if (w.office_id !== i.office_id || w.office_id !== c.office_id)
     throw new AppError(409, 'RELIEF_REFERENCE_OFFICE', 'Warehouse, item and cycle must belong to the same office');
   if (row.target.kind === 'family') await familyScope(tx, ctx, row.target.family_id);
@@ -285,6 +291,7 @@ export async function createOwn(req: FastifyRequest, tx: RepositoryFactory, body
   const w = await tx.repo(C.reliefWarehouses).require(body.fields.warehouse_id);
   const i = await tx.repo(C.reliefItems).require(body.fields.item_id);
   const c = await tx.repo(C.reliefCycles).require(body.fields.cycle_id);
+  draftOperation(c);
   if (w.office_id !== i.office_id || w.office_id !== c.office_id || w.barangay_id !== who.identity.barangay_id)
     throw new AppError(403, 'RELIEF_REFERENCE_SCOPE', 'Own barangay reference required');
   const cmd = await replay(req, tx, who.user.id, body.client_uuid, body);

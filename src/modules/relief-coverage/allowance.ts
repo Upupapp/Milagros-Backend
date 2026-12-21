@@ -113,7 +113,7 @@ export async function allowanceFor(
   o: {
     policy: Policy;
     programKey: string;
-    cycle: { id: string; active: boolean; opens_at: string; closes_at: string };
+    cycle: { id: string; active: boolean; opens_at: string; closes_at: string; draft?: boolean | undefined };
     memberKeys: string[];
     familyId: string;
     memberCount: number;
@@ -169,7 +169,8 @@ export async function allowanceFor(
     days = rule.period === 'rolling_days' ? (evacuation ? rule.evacuation_centre_days : rule.days) : null,
     next = lastDay ? nextPackDay(rule, lastDay, days) : null,
     cap = rule.period === 'once_per_operation' ? 1 : rule.operation_cap,
-    open = o.cycle.active && o.at.getTime() >= Date.parse(o.cycle.opens_at) && o.at.getTime() <= Date.parse(o.cycle.closes_at),
+    open =
+      !o.cycle.draft && o.cycle.active && o.at.getTime() >= Date.parse(o.cycle.opens_at) && o.at.getTime() <= Date.parse(o.cycle.closes_at),
     // The make-up packs given in the current period: since the start of the period the last pack opened.
     periodStart = lastDay ?? '0000-01-01';
   makeUp = makeUp.filter((d) => d >= periodStart);

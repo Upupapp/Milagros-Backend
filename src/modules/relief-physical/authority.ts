@@ -392,8 +392,12 @@ export async function stockOptions(req: FastifyRequest, tx: RepositoryFactory, i
       };
     });
   const page = scopedPage(items, q.limit, q.cursor, binding);
+  // Stage C (21 Dec 2026): the warehouse the operation's plan names for this request's barangay and item, for the
+  // portal to preselect. Every scoped warehouse stays a choice.
+  const site = (a.cycle.sites ?? []).find((x) => x.barangay_id === a.intake.barangay_id && x.item_id === a.item.id);
   return S.StockOptions.parse({
     ...page,
+    site_warehouse_id: site?.warehouse_id ?? null,
     contract: S.STOCK,
     actor: a.staff.actor,
     binding,

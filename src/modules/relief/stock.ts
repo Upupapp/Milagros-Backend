@@ -21,7 +21,7 @@ import {
   type StockBody,
   type StockLotType,
 } from './stock-schemas.ts';
-import type { LotRow } from './schemas.ts';
+import type { ItemRow, LotRow } from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 
 type Context = Awaited<ReturnType<typeof access>>;
@@ -52,6 +52,24 @@ async function compatibleOpening(tx: RepositoryFactory, lot: LotRow) {
   );
 }
 const expired = (req: FastifyRequest, lot: LotRow) => lot.expiry_kind === 'known' && lot.expires_on! < now(req).slice(0, 10);
+/**
+ * Stage C (21 Dec 2026): how much of an item a warehouse can give now, in the item's atoms. The available stock (on
+ * hand less reserved and set aside) of its counted batches in the item's unit whose expiry is known and not past
+ * `today` (a Manila day), or does not apply. A plan is checked against it and shown against it; it reserves nothing.
+ */
+export async function giveableAtoms(tx: RepositoryFactory, warehouseId: string, item: ItemRow, today: string) {
+  const lots = await tx.repo(C.reliefLots).find({ where: { warehouse_id: warehouseId, item_id: item.id }, limit: 501 });
+  assertWithin(lots.length, 500, 'stock batches', { message: 'Too many stock batches of this item in this warehouse to add up here' });
+  let total = 0n;
+  for (const lot of lots) {
+    if (lot.unit_code !== item.unit_code || lot.precision !== item.precision) continue;
+    if (lot.expiry_kind === 'unknown' || (lot.expiry_kind === 'known' && (lot.expires_on ?? '') < today)) continue;
+    if (!(await compatibleOpening(tx, lot))) continue;
+    const available = BigInt(lot.on_hand_atoms) - BigInt(lot.reserved_atoms) - BigInt(lot.quarantined_atoms);
+    if (available > 0n) total += available;
+  }
+  return total;
+}
 async function explicitlyAssigned(tx: RepositoryFactory, ctx: Context, warehouseId: string, officeId: string) {
   const acl = await tx.repo(C.reliefAccess).findOne({ person_id: ctx.person.id });
   return !!acl?.office_ids.includes(officeId) && acl.warehouse_ids.includes(warehouseId);
