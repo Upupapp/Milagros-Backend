@@ -11,6 +11,6 @@ export interface MailMessage {
  * Rejects when the email could not be handed over.
  */
 export interface MailSender {
-  readonly kind: 'none' | 'log' | 'firebase-trigger-email';
+  readonly kind: 'none' | 'log' | 'firebase-trigger-email' | 'brevo';
   send(id: string, message: MailMessage): Promise<void>;
 }

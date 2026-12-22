@@ -356,9 +356,16 @@ export const ConfigSchema = z
      * How sign-up email codes are sent. `none` (default): POST /citizen/register/email-code answers 501.
      * `firebase-trigger-email`: one Firestore document per email in MAIL_FIRESTORE_COLLECTION, which the Firebase
      * "Trigger Email from Firestore" extension sends (needs FIREBASE_PROJECT_ID). `log`: nothing is sent and the code is
-     * returned as `dev_code` (local and test only; refused with NODE_ENV=production).
+     * returned as `dev_code` (local and test only; refused with NODE_ENV=production). `brevo` (Kim, 22 Dec 2026): the
+     * server sends through Brevo's transactional API (needs BREVO_API_KEY and MAIL_FROM_EMAIL).
      */
-    MAIL_PROVIDER: z.enum(['none', 'log', 'firebase-trigger-email']).default('none'),
+    MAIL_PROVIDER: z.enum(['none', 'log', 'firebase-trigger-email', 'brevo']).default('none'),
+    /** Brevo API key (SMTP & API › API keys). A secret: set it on the host, never in the repo; it is never logged. */
+    BREVO_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().min(16, 'BREVO_API_KEY looks too short').optional()),
+    /** `brevo`: the sender address, verified in Brevo (or on a domain authenticated there). */
+    MAIL_FROM_EMAIL: z.preprocess((v) => (v === '' ? undefined : v), z.email('MAIL_FROM_EMAIL must be an email address').optional()),
+    /** `brevo`: the sender name residents see. */
+    MAIL_FROM_NAME: z.string().trim().min(1).max(70).default('Milagros, Masbate'),
     /** `firebase-trigger-email`: the collection chosen when the extension was installed. */
     MAIL_FIRESTORE_COLLECTION: z
       .string()
@@ -668,6 +675,18 @@ export const ConfigSchema = z
         code: 'custom',
         path: ['FIREBASE_PROJECT_ID'],
         message: 'MAIL_PROVIDER=firebase-trigger-email needs FIREBASE_PROJECT_ID (the project where the extension is installed)',
+      });
+    if (c.MAIL_PROVIDER === 'brevo' && !c.BREVO_API_KEY)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BREVO_API_KEY'],
+        message: 'MAIL_PROVIDER=brevo needs BREVO_API_KEY (set it as a secret on the host)',
+      });
+    if (c.MAIL_PROVIDER === 'brevo' && !c.MAIL_FROM_EMAIL)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MAIL_FROM_EMAIL'],
+        message: 'MAIL_PROVIDER=brevo needs MAIL_FROM_EMAIL (a sender verified in Brevo)',
       });
     if (c.MAIL_PROVIDER === 'log' && c.NODE_ENV === 'production')
       ctx.addIssue({

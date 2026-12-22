@@ -29,15 +29,26 @@ still made and the number stays unverified, to verify later from Profile.
 ## Settings
 
 - `SIGNUP_CONTACT_VERIFICATION=required` makes the pass mandatory. Default `off`: a pass is checked only when sent.
+- `MAIL_PROVIDER=brevo` (Kim, 22 Dec 2026), with `BREVO_API_KEY` and `MAIL_FROM_EMAIL` (and `MAIL_FROM_NAME`, default
+  `Milagros, Masbate`): the server sends each email itself through Brevo's transactional API. The sender must be verified
+  in Brevo, or be on a domain authenticated there; Brevo rewrites a free address such as Gmail to one of its own domains,
+  so codes from a Gmail sender may land in spam. If Brevo restricts the API key to known addresses, add the server's
+  address under Security › Authorised IPs. Brevo's Transactional › Logs show each email's delivery.
 - `MAIL_PROVIDER=firebase-trigger-email` with `MAIL_FIRESTORE_COLLECTION` (default `milagros_mail`): one Firestore
   document `{to, message: {subject, text, html}}` per email, which the Firebase **Trigger Email from Firestore**
   extension sends through its SMTP account and marks with `delivery.state`. The server's Firebase Admin identity needs
   Firestore write access. `log` (local and tests only) sends nothing and returns the code as `dev_code`.
 
+## Brevo setup
+
+1. A Brevo account; the free plan sends 300 emails a day.
+2. **Senders, Domains & Dedicated IPs › Senders:** add and verify the sender address.
+3. **SMTP & API › API keys:** generate a key and put it only in the host's settings as `BREVO_API_KEY`.
+
 ## Firebase setup (project `milagros-mdrrmo`)
 
 1. **Phone:** Authentication › Sign-in method › Phone is on, SMS region policy allows only the Philippines, and the
    Android apps need the SHA-1 and SHA-256 of every signing key (docs/verified-mobile.md, step 4).
-2. **Email:** Extensions › **Trigger Email from Firestore**, with the SMTP URI and password of the sending account
+2. **Email** (only with `MAIL_PROVIDER=firebase-trigger-email`): Extensions › **Trigger Email from Firestore**, with the SMTP URI and password of the sending account
    (`milagros.masbate.noreply@gmail.com`, a Gmail app password stored by Firebase as a secret), collection
    `milagros_mail`, default FROM `Milagros, Masbate <milagros.masbate.noreply@gmail.com>`.

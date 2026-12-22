@@ -181,6 +181,22 @@ stopped. Also check the refusals: a wrong token gets `Hook rules were not satisf
 as not a SHA, and a SHA from another branch is refused as not on `origin/main`. `tail -f /var/log/milagros-deploy.log`
 on the VM shows every run.
 
+## Adding or changing a setting (22 Dec 2026)
+
+`deploy.sh` copies the live container's environment, so a new setting goes in `/opt/milagros/staging-settings.env`
+(mode 600, `NAME=value` lines), which every deploy applies on top of the copied settings. Install the helper once
+(`sudo install -m 750 scripts/staging/set-setting.sh /opt/milagros/set-setting.sh`), then set a secret without it
+appearing on screen, in the shell history or in a log:
+
+```sh
+ssh -t root@<staging> /opt/milagros/set-setting.sh BREVO_API_KEY      # paste the value at the prompt; it is not shown
+echo brevo | ssh root@<staging> /opt/milagros/set-setting.sh MAIL_PROVIDER
+```
+
+The change takes effect at the next deploy of a new commit; the deploy log lists the setting names it applied, never
+the values. A setting the new code rejects (say `MAIL_PROVIDER=brevo` without `BREVO_API_KEY`) fails the health
+check, and the previous container comes back with its old settings.
+
 ## Rolling back by hand
 
 The previous container is kept, stopped, after every deploy:

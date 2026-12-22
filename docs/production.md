@@ -332,7 +332,10 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `FIREBASE_ONBOARDING_EMAIL_ALLOWLIST` | | empty | | Synthetic test emails |
 | `FIREBASE_ONBOARDING_OPEN` | (refused) | `false` | | Staging only: any email may sign up; the allowlist is not read |
 | `SIGNUP_CONTACT_VERIFICATION` | | `off` | | `required`: sign-up needs a verified email or mobile (docs/signup-codes.md) |
-| `MAIL_PROVIDER` | | `none` | | Sign-up email codes: `firebase-trigger-email` (`log` refused) |
+| `MAIL_PROVIDER` | | `none` | | Sign-up email codes: `brevo` or `firebase-trigger-email` (`log` refused) |
+| `BREVO_API_KEY` | with `MAIL_PROVIDER=brevo` | | yes | Never logged |
+| `MAIL_FROM_EMAIL` | with `MAIL_PROVIDER=brevo` | | | A sender verified in Brevo |
+| `MAIL_FROM_NAME` | | `Milagros, Masbate` | | The sender name residents see |
 | `MAIL_FIRESTORE_COLLECTION` | | `milagros_mail` | | The Trigger Email extension's collection |
 | `FILES_URL_SECRET` | yes | generated outside production | yes | Section 1 |
 | `WALLET_ENC_KEY` | yes | generated outside production | yes | Section 1 |

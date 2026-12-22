@@ -35,7 +35,7 @@ import { UnavailableAlertTransport } from './adapters/alerts/unavailable.ts';
 import { SemaphoreSmsTransport } from './adapters/alerts/semaphore.ts';
 import { createFirebaseTwilioTransport } from './adapters/alerts/firebase-twilio.ts';
 import type { MailSender } from './ports/mail.ts';
-import { createFirebaseTriggerEmail, LogMail, UnavailableMail } from './adapters/mail/index.ts';
+import { BrevoMail, createFirebaseTriggerEmail, LogMail, UnavailableMail } from './adapters/mail/index.ts';
 import { type EvacuationAuthority } from './ports/evacuation-authority.ts';
 import { NormalRecordedScope } from './modules/normal-arrival/authority.ts';
 import { UnavailableReliefAuthority, type ReliefAuthority } from './ports/relief.ts';
@@ -222,6 +222,8 @@ function referenceFormats(config: Config) {
 function createMail(config: Config): MailSender {
   if (config.MAIL_PROVIDER === 'firebase-trigger-email')
     return createFirebaseTriggerEmail(config.FIREBASE_PROJECT_ID!, config.MAIL_FIRESTORE_COLLECTION);
+  if (config.MAIL_PROVIDER === 'brevo')
+    return new BrevoMail({ apiKey: config.BREVO_API_KEY!, fromEmail: config.MAIL_FROM_EMAIL!, fromName: config.MAIL_FROM_NAME });
   if (config.MAIL_PROVIDER === 'log') return new LogMail();
   return new UnavailableMail();
 }

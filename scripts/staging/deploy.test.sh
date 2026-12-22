@@ -73,7 +73,7 @@ printf '#!/bin/sh\nexit 0\n' >"$T/bin/sleep"
 chmod +x "$T/bin/"*
 
 run() { PATH="$T/bin:$PATH" BASE="$T/srv" REPO_DIR="$T/repo" BACKUP_DIR="$T/srv/backups" LOG="$T/log" LOCK="$T/lock" \
-  TMPDIR="$T" HEALTH_TRIES=2 bash "$DEPLOY" "$@" >"$T/out" 2>&1; }
+  SETTINGS_FILE="$T/settings.env" TMPDIR="$T" HEALTH_TRIES=2 bash "$DEPLOY" "$@" >"$T/out" 2>&1; }
 SHORT="${MAIN:0:7}"
 
 echo "deploy.sh"
@@ -107,6 +107,22 @@ if run "$SHORT"; then no "rolls back when the new container never reports its co
   check "logs the rollback" 'grep -q "rolling back" "$T/log" && grep -q "answers /health/live again" "$T/log"'
 fi
 rm -f "$T/never-healthy"
+
+setup; printf 'MAIL_PROVIDER=brevo\n# a comment\n\nFIREBASE_WEB_API_KEY=new-value\n' >"$T/settings.env"
+if run "$SHORT"; then ok "deploys with a settings file"; else no "deploys with a settings file: $(tail -3 "$T/out")"; fi
+check "the settings file adds and replaces settings" 'grep -qx "MAIL_PROVIDER=brevo" "$T/envfile.seen" && grep -qx "FIREBASE_WEB_API_KEY=new-value" "$T/envfile.seen" && ! grep -q "secret-value" "$T/envfile.seen" && grep -qx "PORT=3401" "$T/envfile.seen"'
+check "logs setting names, never values" 'grep -q "MAIL_PROVIDER FIREBASE_WEB_API_KEY (names only)" "$T/log" && ! grep -q "new-value" "$T/log" "$T/out"'
+setup; printf 'not a setting\n' >"$T/settings.env"
+if run "$SHORT"; then no "refuses a settings file with a stray line"; else check "refuses a settings file with a stray line" 'grep -q "not NAME=value" "$T/out" && [[ "$(cat "$T/state/milagros-staging-bbebb24")" == running ]]'; fi
+rm -f "$T/settings.env"
+
+echo "set-setting.sh"
+printf 'OTHER=1\nBREVO_API_KEY=old\n' >"$T/s2.env"
+printf 'xkeysib-abc\r\n' | SETTINGS_FILE="$T/s2.env" bash "$HERE/set-setting.sh" BREVO_API_KEY >"$T/out" 2>&1
+check "saves the value, replacing the old one, and keeps others" 'grep -qx "BREVO_API_KEY=xkeysib-abc" "$T/s2.env" && grep -qx "OTHER=1" "$T/s2.env" && [[ $(grep -c "^BREVO_API_KEY=" "$T/s2.env") == 1 ]]'
+check "never prints the value" '! grep -q "xkeysib" "$T/out" && grep -q "BREVO_API_KEY saved" "$T/out"'
+if printf '' | SETTINGS_FILE="$T/s2.env" bash "$HERE/set-setting.sh" BREVO_API_KEY >"$T/out" 2>&1; then no "refuses an empty value"; else check "refuses an empty value" 'grep -qx "BREVO_API_KEY=xkeysib-abc" "$T/s2.env"'; fi
+if SETTINGS_FILE="$T/s2.env" bash "$HERE/set-setting.sh" "bad name" </dev/null >"$T/out" 2>&1; then no "refuses a bad name"; else ok "refuses a bad name"; fi
 
 setup; echo running >"$T/state/milagros-staging-aaaaaaa"
 if run "$SHORT"; then no "refuses when two Milagros containers run"; else check "refuses when two Milagros containers run" 'grep -q "expected one running" "$T/out"'; fi

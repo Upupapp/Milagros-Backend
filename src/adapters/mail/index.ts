@@ -2,6 +2,8 @@ import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import type { MailMessage, MailSender } from '../../ports/mail.ts';
 
+export { BrevoMail } from './brevo.ts';
+
 /** MAIL_PROVIDER=none: nothing can be sent. */
 export class UnavailableMail implements MailSender {
   readonly kind = 'none' as const;

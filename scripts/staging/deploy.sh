@@ -17,6 +17,8 @@
 #   3. stops the live container (kept, not removed: it is the rollback), and backs up the data and uploads to
 #      $BACKUP_DIR (the last $BACKUP_KEEP kept: Linode backups are off, so these are the only backups);
 #   4. starts milagros-staging-<commit> with the live container's image, environment and mounts (only /app changes),
+#      where the optional $SETTINGS_FILE adds or replaces settings (22 Dec 2026: how a new secret such as BREVO_API_KEY
+#      reaches the container without being typed on a command line; values are never logged),
 #      the same network alias and port, and BUILD_COMMIT/BUILT_AT (BE-07);
 #   5. waits for GET /api/v1/health/live to report that commit; if it does not, removes the new container and starts
 #      the previous one again.
@@ -42,6 +44,7 @@ BACKUP_DIR="${BACKUP_DIR:-$BASE/backups}"
 BACKUP_KEEP="${BACKUP_KEEP:-5}"
 LOG="${LOG:-/var/log/milagros-deploy.log}"
 LOCK="${LOCK:-/run/lock/milagros-deploy.lock}"
+SETTINGS_FILE="${SETTINGS_FILE:-/opt/milagros/staging-settings.env}" # optional, mode 600: NAME=value lines (set-setting.sh)
 DOCKER="${DOCKER:-docker}"                                  # overridable for the script's own test (deploy.test.sh)
 # -----------------------------------------------------------------------------------------------------------------------
 
@@ -95,7 +98,7 @@ umask 077
 ENV_TMP="$(mktemp "${TMPDIR:-/run}/milagros-deploy-env.XXXXXX")"
 SWAPPING=0
 on_exit() {
-  rm -f "$ENV_TMP"
+  rm -f "$ENV_TMP" "$ENV_TMP.next"
   if [[ "$SWAPPING" == 1 ]]; then # an unexpected error between stopping the old container and the verdict
     SWAPPING=0; log "unexpected error during the swap; putting $OLD back"
     d rm -f "$NEW" >/dev/null 2>&1 || true
@@ -107,6 +110,18 @@ d inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$OLD" | sed '/^$/d' \
   | grep -v -E '^(PATH|NODE_VERSION|YARN_VERSION|BUILD_COMMIT|BUILT_AT)=' >"$ENV_TMP" || true
 if grep -q -v -E '^[A-Za-z_][A-Za-z0-9_]*=' "$ENV_TMP"; then fail "refused: a setting of $OLD spans lines; copy it by hand"; fi
 [[ -s "$ENV_TMP" ]] || fail "refused: $OLD has no settings to copy"
+if [[ -f "$SETTINGS_FILE" ]]; then
+  if grep -q -v -E '^([A-Za-z_][A-Za-z0-9_]*=.*|#.*|)$' "$SETTINGS_FILE"; then fail "refused: $SETTINGS_FILE has a line that is not NAME=value"; fi
+  applied=()
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ -z "$line" || "$line" == \#* ]] && continue
+    name="${line%%=*}"
+    { grep -v -E "^${name}=" "$ENV_TMP" || true; printf '%s\n' "$line"; } >"$ENV_TMP.next"
+    mv "$ENV_TMP.next" "$ENV_TMP"
+    applied+=("$name")
+  done <"$SETTINGS_FILE"
+  log "settings from $SETTINGS_FILE: ${applied[*]:-none} (names only)"
+fi
 umask 022
 
 # ---- The release folder ------------------------------------------------------------------------------------------
