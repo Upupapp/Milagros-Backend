@@ -122,3 +122,54 @@ it('step 2 lists the open operations newest first, with the family last pack in 
     await app.close();
   }
 });
+
+it('the family last pack is the newest one, even when two packs fall on the same day (22 Dec 2026)', async () => {
+  const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { stock: '20.000' });
+    const collect = async () => {
+      const r = await f.approved();
+      await f.reserve(r.id);
+      await f.release(r.id);
+      await f.okay('POST', '/staff/relief-operations/' + r.id + '/receipts', f.reviewer, await f.receiveBody(r.id));
+    };
+    // A pack in the fixture's operation in the morning…
+    await collect();
+    clock.advance(3 * 3600000);
+    const provenance = {
+      source: 'Sample operation',
+      checked_at: clock.now().toISOString(),
+      expires_at: new Date(clock.now().getTime() + 86400000).toISOString(),
+    };
+    const next = await f.okay('POST', '/staff/relief-cycles', f.sa, {
+      client_uuid: randomUUID(),
+      data: {
+        office_id: f.office.id,
+        code: randomUUID(),
+        name: 'Sample typhoon relief',
+        opens_at: clock.now().toISOString(),
+        closes_at: provenance.expires_at,
+        event_id: null,
+        active: true,
+        provenance,
+      },
+    });
+    await f.save({ ...f.form, cycle_id: next.id });
+    await f.publish();
+    // …and one in the new operation the same afternoon (Manila day 2026-12-10 for both). The fixture maps a request to
+    // its own cycle object, so point that at the new operation for the second request.
+    Object.assign(f.cycle, { id: next.id, version: next.version });
+    clock.advance(3600000);
+    await collect();
+
+    const id = await f.intake();
+    const c = await f.operation(id),
+      p = c.programs.find((x: { program: { key: string } }) => x.program.key === f.svc.key);
+    assert.equal(p.family_last_pack.date, '2026-12-10');
+    assert.equal(p.family_last_pack.cycle_id, next.id, 'the afternoon pack is the last one, whatever the request ids');
+    assert.equal(p.family_last_pack.operation_label, 'Sample typhoon relief');
+  } finally {
+    await app.close();
+  }
+});

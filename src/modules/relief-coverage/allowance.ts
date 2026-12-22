@@ -225,26 +225,31 @@ export async function familyPacks(
         .find({ where: { program_key: o.programKey }, in: { member_key: o.memberKeys }, limit: 501 })
     : [];
   assertWithin(links.length, 500, 'relief claims', { message: 'Too much relief history to check here' });
-  const out: FamilyPack[] = [];
+  // Each pack with the exact moment it happened, so two packs on the same Manila day come out in the order they were
+  // given (22 Dec 2026: the day and then the request id put an older pack first).
+  const out: { pack: FamilyPack; at: string }[] = [];
   for (const id of [...new Set(links.map((l) => l.claim_id))].sort()) {
     const row = await tx.repo(C.reliefCoverageClaims).findOne({ id });
     if (!row || row.claim.state === 'cancelled' || row.intake_id === o.excludeIntakeId) continue;
     const claim = row.claim as typeof row.claim & { make_up?: { reason_code: string } | null };
-    let day = manilaDate(new Date(claim.recorded_at));
+    let at = claim.recorded_at;
     if (claim.state === 'received') {
       const history = await tx.repo(C.reliefIntakeHistory).find({ where: { intake_id: row.intake_id }, limit: 501 }),
         received = history.filter((h) => h.stage === 'received').sort((a, b) => a.recorded_at.localeCompare(b.recorded_at))[0];
-      if (received) day = manilaDate(new Date(received.recorded_at));
+      if (received) at = received.recorded_at;
     }
     out.push({
-      cycle_id: claim.cycle_id,
-      date: day,
-      quantity: claim.quantity,
-      unit_code: claim.unit.unit_code,
-      stage: claim.state === 'received' ? 'received' : 'approved',
-      make_up: !!claim.make_up,
-      intake_id: row.intake_id,
+      at: new Date(at).toISOString(),
+      pack: {
+        cycle_id: claim.cycle_id,
+        date: manilaDate(new Date(at)),
+        quantity: claim.quantity,
+        unit_code: claim.unit.unit_code,
+        stage: claim.state === 'received' ? 'received' : 'approved',
+        make_up: !!claim.make_up,
+        intake_id: row.intake_id,
+      },
     });
   }
-  return out.sort((a, b) => b.date.localeCompare(a.date) || b.intake_id.localeCompare(a.intake_id));
+  return out.sort((a, b) => b.at.localeCompare(a.at) || b.pack.intake_id.localeCompare(a.pack.intake_id)).map((o) => o.pack);
 }
