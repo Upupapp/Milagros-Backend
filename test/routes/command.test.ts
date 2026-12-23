@@ -428,7 +428,7 @@ describe('BE-S03 command and citizen lifecycle', () => {
     let mine = await own(f.own.id, f.citizen);
     assert.equal(mine.phase, 'received');
     assert.equal(mine.review_outcome, 'not_actionable');
-    assert.equal(mine.tracking.at(-1)!.message, 'Staff reviewed the report: not actionable');
+    assert.equal(mine.tracking.at(-1)!.message, 'Staff reviewed your report. The office will not send a team for it.');
     assert.ok(!mine.tracking.some((t) => t.message === 'Staff review pending'));
     // Validated afterwards: that finding no longer stands.
     await verify(f.path, b.incident.version, f.triage);
@@ -439,7 +439,12 @@ describe('BE-S03 command and citizen lifecycle', () => {
     await verify(g.path, g.bundle.incident.version, { ...g.triage, decision: 'duplicate', duplicate_of: f.own.id });
     mine = await own(g.own.id, g.citizen);
     assert.equal(mine.review_outcome, 'duplicate');
-    assert.equal(mine.tracking.at(-1)!.message, 'Staff reviewed the report: a duplicate of another report');
+    assert.equal(mine.tracking.at(-1)!.message, 'Staff reviewed your report. It is the same as another report, which the office is handling.');
+    // Needs more information: the resident is told to look at the office's messages, not "Staff review pending".
+    const n = await commandFixture(app, sa);
+    await verify(n.path, n.bundle.incident.version, { ...n.triage, decision: 'needs_information' });
+    mine = await own(n.own.id, n.citizen);
+    assert.equal(mine.tracking.at(-1)!.message, 'Staff need more details about your report. Please check your messages from the office.');
     // Responder updates carry their kind; the resident's other updates do not.
     const h = await commandFixture(app, sa, 'responding');
     const r = await call('POST', `${h.path}/response`, sa, {

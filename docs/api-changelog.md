@@ -2,6 +2,16 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: the resident's tracking lines in plain words (23 Dec 2026)
+
+No contract change; only the default tracking messages, used when staff write none:
+- A review that finds the report not actionable: "Staff reviewed your report. The office will not send a team for it."
+  (was "Staff reviewed the report: not actionable"). A duplicate: "Staff reviewed your report. It is the same as another
+  report, which the office is handling."
+- A review that needs more information: "Staff need more details about your report. Please check your messages from the
+  office." (was "Staff review pending").
+- A closure sent back: "The office is still working on your report." (was "Response update recorded").
+
 ## Unreleased: archive relief operations; the operation each relief request is in (22 Dec 2026)
 
 OpenAPI refrozen. Additive: two new routes, two new optional query parameters, new response fields and one new status

@@ -234,8 +234,9 @@ export async function createCase(
  * none (the triage has no message for the resident). It replaces the stock "Staff review pending".
  */
 const REVIEW_OUTCOME_LINE: Record<NonNullable<ReturnType<typeof reviewOutcome>>, string> = {
-  not_actionable: 'Staff reviewed the report: not actionable',
-  duplicate: 'Staff reviewed the report: a duplicate of another report',
+  // Sakuna test matrix (23 Dec 2026): in the resident's words, not the office's ("not actionable").
+  not_actionable: 'Staff reviewed your report. The office will not send a team for it.',
+  duplicate: 'Staff reviewed your report. It is the same as another report, which the office is handling.',
 };
 /** Whether responders were already recorded as arrived for the current dispatch (any update since the last one at Assigned). */
 function arrivedSinceDispatch(row: CommandCaseRow): boolean {
@@ -519,6 +520,12 @@ export async function mutate(
   if (action !== 'link') {
     // What the review found, not the stock "Staff review pending", which read as if nobody had looked at it.
     if (!publicMessage && outcome) publicMessage = REVIEW_OUTCOME_LINE[outcome];
+    // Sakuna test matrix (23 Dec 2026): "needs more information" told the resident only "Staff review pending", and a
+    // closure sent back read as a responder update; each now says what it means.
+    if (!publicMessage && action === 'verify' && next.triage?.decision === 'needs_information')
+      publicMessage = 'Staff need more details about your report. Please check your messages from the office.';
+    if (!publicMessage && action === 'review' && 'decision' in body && body.decision === 'return')
+      publicMessage = 'The office is still working on your report.';
     if (!publicMessage)
       publicMessage = {
         received: 'Staff review pending',
