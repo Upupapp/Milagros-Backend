@@ -34670,6 +34670,30 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "hazard": {
+                    "type": "string",
+                    "enum": [
+                      "typhoon",
+                      "flood",
+                      "storm_surge",
+                      "earthquake",
+                      "landslide",
+                      "fire",
+                      "drought",
+                      "other"
+                    ]
+                  },
+                  "level": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "signal_1",
+                      "signal_2",
+                      "signal_3",
+                      "signal_4",
+                      "signal_5"
+                    ]
                   }
                 },
                 "required": [
@@ -41438,7 +41462,7 @@
       },
       "patch": {
         "operationId": "updateDisaster",
-        "summary": "Change a disaster’s signal level or state; completing it records the end date (today if none is given)",
+        "summary": "Change a disaster’s type, signal level or state; completing it records the end date (today if none is given)",
         "tags": [
           "Sakuna"
         ],
@@ -41453,6 +41477,19 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 9007199254740991
+                  },
+                  "hazard": {
+                    "type": "string",
+                    "enum": [
+                      "typhoon",
+                      "flood",
+                      "storm_surge",
+                      "earthquake",
+                      "landslide",
+                      "fire",
+                      "drought",
+                      "other"
+                    ]
                   },
                   "level": {
                     "type": "string",
@@ -240039,7 +240076,7 @@
       },
       "get": {
         "operationId": "listReliefCycleReferences",
-        "summary": "Cycles in the caller relief offices, optionally one office; cursor paged. archived: include (default), exclude or only archived operations",
+        "summary": "Cycles in the caller relief offices, optionally one office or one disaster; cursor paged. archived: include (default), exclude or only archived operations",
         "tags": [
           "sakuna"
         ],
@@ -240085,6 +240122,27 @@
             "in": "query",
             "name": "archived",
             "required": false
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "none"
+                  ]
+                }
+              ]
+            },
+            "in": "query",
+            "name": "event_id",
+            "required": false,
+            "description": "Sakuna review (23 Dec 2026): only operations for this disaster; \"none\": operations for no disaster"
           }
         ],
         "security": [
@@ -346015,6 +346073,18 @@
           {
             "schema": {
               "type": "string",
+              "enum": [
+                "true"
+              ]
+            },
+            "in": "query",
+            "name": "open_only",
+            "required": false,
+            "description": "Sakuna review (23 Dec 2026): leave out closed reports (Command & response closed or closed before adoption; older reports Closed). Combines with phase and legacy_status"
+          },
+          {
+            "schema": {
+              "type": "string",
               "maxLength": 40
             },
             "in": "query",
@@ -346385,6 +346455,18 @@
             "in": "query",
             "name": "legacy_status",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            },
+            "in": "query",
+            "name": "open_only",
+            "required": false,
+            "description": "Sakuna review (23 Dec 2026): leave out closed reports (Command & response closed or closed before adoption; older reports Closed). Combines with phase and legacy_status"
           },
           {
             "schema": {
@@ -346914,7 +346996,7 @@
             "in": "query",
             "name": "event_id",
             "required": false,
-            "description": "Owner, 30 Nov 2026: the `relief` block only: releases whose relief intake is mapped to a relief cycle linked to this disaster (\"none\": to no disaster); the review queue is then not counted (NOT_BY_EVENT). The other blocks are not filtered"
+            "description": "Owner, 30 Nov 2026: the `relief` block: releases whose relief intake is mapped to a relief cycle linked to this disaster (\"none\": to no disaster); the review queue is then not counted (NOT_BY_EVENT). Sakuna review, 23 Dec 2026: `damage` counts only this disaster’s assessments and `situation_reports` only its saved reports. `stock` and `preparedness` belong to no disaster and are not filtered"
           },
           {
             "schema": {
@@ -352037,6 +352119,18 @@
             "in": "query",
             "name": "legacy_status",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true"
+              ]
+            },
+            "in": "query",
+            "name": "open_only",
+            "required": false,
+            "description": "Sakuna review (23 Dec 2026): leave out closed reports (Command & response closed or closed before adoption; older reports Closed). Combines with phase and legacy_status"
           },
           {
             "schema": {

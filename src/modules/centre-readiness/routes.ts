@@ -67,7 +67,7 @@ export const centreReadinessRoutes: FastifyPluginAsyncZod = async (app) => {
         },
       },
     },
-    (req) => store.read((tx) => centres(req, tx, req.query)),
+    (req) => store.read((tx) => centres(req, tx, req.query, true)),
   );
   app.get(
     '/staff/centre-readiness/:id',

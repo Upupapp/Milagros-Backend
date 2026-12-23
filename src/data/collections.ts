@@ -2603,7 +2603,7 @@ export const C = {
   ),
   reliefWarehouses: defineCollection<ReliefWarehouse>('relief_warehouses', [], { indexes: [['office_id'], ['barangay_id']] }),
   reliefItems: defineCollection<ReliefItem>('relief_items', [], { indexes: [['office_id']] }),
-  reliefCycles: defineCollection<ReliefCycle>('relief_cycles', [['office_id', 'code']], { indexes: [['office_id']] }),
+  reliefCycles: defineCollection<ReliefCycle>('relief_cycles', [['office_id', 'code']], { indexes: [['office_id'], ['event_id']] }),
   reliefLots: defineCollection<ReliefLot>('relief_lots', [['warehouse_id', 'item_id', 'lot_code']], {
     indexes: [['warehouse_id'], ['item_id']],
   }),

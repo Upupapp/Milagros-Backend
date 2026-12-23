@@ -268,12 +268,13 @@ export async function listCycles(
   query: {
     office_id?: string | undefined;
     archived?: 'include' | 'exclude' | 'only' | undefined;
+    event_id?: string | undefined;
     limit: number;
     cursor?: string | undefined;
   },
 ) {
   const ctx = await access(req, tx);
-  const { office_id, archived = 'include', ...paging } = query;
+  const { office_id, archived = 'include', event_id, ...paging } = query;
   if (office_id) {
     office(ctx, office_id);
     await tx.repo(C.offices).require(office_id);
@@ -281,7 +282,9 @@ export async function listCycles(
   // Archive (22 Dec 2026): the filter is part of the query, so the cursor pages over the filtered rows only.
   const scope = !office_id && ctx.offices ? { office_id: ctx.offices } : {},
     unarchived = archived === 'exclude' ? { archived_at: [null, undefined] } : {},
-    filters = { ...scope, ...unarchived };
+    // Sakuna review (23 Dec 2026): one disaster's operations, or ("none") those linked to no disaster.
+    disaster = event_id ? { event_id: event_id === 'none' ? [null] : [event_id] } : {},
+    filters = { ...scope, ...unarchived, ...disaster };
   const page = await tx.repo(C.reliefCycles).list({
     ...paging,
     ...(office_id ? { where: { office_id } } : {}),

@@ -202,6 +202,27 @@ describe('incident register (Sakuna v2 §2)', () => {
     assert.deepEqual(ids(q), [legacy.id]);
   });
 
+  it('Sakuna review (23 Dec 2026): open_only leaves out closed reports from both stores', async () => {
+    const f = await commandFixture(app, sa);
+    const openLegacy = await legacyReport(f.citizen);
+    const closedLegacy = await legacyReport(f.citizen);
+    const closedIntake = await staffIntake(f.bundle.incident.barangay_id, f.office.id);
+    const store = app.deps.store;
+    const legacyRow = await store.repo(C.incidents).require(closedLegacy.id);
+    await store.repo(C.incidents).update(legacyRow.id, { status: 'Closed' }, legacyRow.version);
+    const caseRow = await store.repo(C.commandCases).require(closedIntake.id);
+    await store.repo(C.commandCases).update(caseRow.id, { phase: 'closed' }, caseRow.version);
+    const ids = (b: Body) => b.items.map((i) => i.id);
+    const all = ids(await list(sa));
+    assert.ok([f.own.id, openLegacy.id, closedLegacy.id, closedIntake.id].every((id) => all.includes(id)));
+    const open = await list(sa, '?open_only=true');
+    assert.ok(ids(open).includes(f.own.id) && ids(open).includes(openLegacy.id));
+    assert.ok(!ids(open).includes(closedLegacy.id) && !ids(open).includes(closedIntake.id));
+    assert.ok(open.items.every((i) => i.phase !== 'closed' && i.phase !== 'legacy_closed' && i.legacy_status !== 'Closed'));
+    assert.equal((await list(sa, '?open_only=true&phase=closed')).items.length, 0);
+    assert.equal((await call('GET', '/staff/incident-register?open_only=yes', sa)).statusCode, 400);
+  });
+
   it('dates and pages by the server receipt time, from the clock, inclusive in Manila days', async () => {
     const clock = app.deps.clock as unknown as { set(iso: string): void };
     clock.set('2026-10-01T15:30:00Z'); // 2026-10-01 23:30 Manila

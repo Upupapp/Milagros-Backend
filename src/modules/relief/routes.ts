@@ -521,8 +521,15 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'listReliefCycleReferences',
         summary:
-          'Cycles in the caller relief offices, optionally one office; cursor paged. archived: include (default), exclude or only archived operations',
-        querystring: paging.extend({ office_id: z.uuid().optional(), archived: ArchivedFilter.optional() }),
+          'Cycles in the caller relief offices, optionally one office or one disaster; cursor paged. archived: include (default), exclude or only archived operations',
+        querystring: paging.extend({
+          office_id: z.uuid().optional(),
+          archived: ArchivedFilter.optional(),
+          event_id: z
+            .union([z.uuid(), z.literal('none')])
+            .optional()
+            .meta({ description: 'Sakuna review (23 Dec 2026): only operations for this disaster; "none": operations for no disaster' }),
+        }),
         response: { 200: z.object({ items: z.array(CycleView), next_cursor: z.string().nullable(), server_time: z.string() }), ...errors },
       },
     },

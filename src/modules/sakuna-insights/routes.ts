@@ -19,6 +19,10 @@ export const RegisterFilters = {
   source: z.enum(SOURCES).optional(),
   phase: z.enum(COMMAND_PHASES).optional(),
   legacy_status: z.enum(LEGACY_STATUSES).optional(),
+  open_only: z.enum(['true']).optional().meta({
+    description:
+      'Sakuna review (23 Dec 2026): leave out closed reports (Command & response closed or closed before adoption; older reports Closed). Combines with phase and legacy_status',
+  }),
   type: z.string().max(40).optional(),
   barangay_id: z.string().min(1).max(64).optional(),
   // Sakuna step 6 (Kim, 20 Nov 2026): "none" lists reports not linked to a disaster (older-app reports never are).

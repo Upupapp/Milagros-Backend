@@ -152,6 +152,29 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
     await f.decide('approved', f.mdrrmo);
     assert.equal((await f.read()).applicability.available, true);
   });
+
+  it('Sakuna review (23 Dec 2026): LGU-wide staff see every managed center to open; others see only their assigned ones', async () => {
+    const list = async (headers: Record<string, string>) => {
+      const r = await f.call('GET', '/staff/centre-readiness-centres', headers);
+      assert.equal(r.statusCode, 200, r.body);
+      return (r.json().items as { id: string }[]).map((c) => c.id);
+    };
+    assert.deepEqual(await list(f.sa), [f.id]);
+    assert.deepEqual(await list(f.manager), [f.id]);
+    const centre = await app.deps.store.repo(C.evacuationCentres).require(f.id);
+    await f.grant('mdrrmo1', actions, [centre.barangay]);
+    const scoped = bearer(await signIn(app, 'mdrrmo1@milagros-admin.test'));
+    assert.deepEqual(await list(scoped), []);
+    await f.grant('mdrrmo1', actions, 'lgu');
+    const wide = bearer(await signIn(app, 'mdrrmo1@milagros-admin.test'));
+    assert.deepEqual(await list(wide), [f.id]);
+    // Listed is not assigned: the center opens, but nothing can be prepared or approved from it.
+    const view = await f.call('GET', f.root, wide);
+    assert.equal(view.statusCode, 200, view.body);
+    assert.equal(view.json().assignment, null);
+    assert.equal(view.json().capabilities.prepare, false);
+    assert.equal(view.json().capabilities.approve, false);
+  });
   it('role text and SA have no assignment fallback; manager cannot approve, self-assignment and view-as writes fail', async () => {
     const b = await f.saveBody();
     assert.equal((await f.call('POST', f.root + '/material', f.sa, b)).statusCode, 403);

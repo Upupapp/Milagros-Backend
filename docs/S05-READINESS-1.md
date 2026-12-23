@@ -11,7 +11,7 @@ All routes require authenticated staff, the `sakuna` / `centre-readiness` subfun
 | Method and path | Additional requirement | Result |
 |---|---|---|
 | GET `/staff/centre-readiness/context` | Current authenticated staff | Actual/viewed identity, permitted fine actions, canonical MDRRMO office reference |
-| GET `/staff/centre-readiness-centres?limit=20&query=...&cursor=...` | Current explicit centre assignment | Bounded assigned-centre page under current/historical scope |
+| GET `/staff/centre-readiness-centres?limit=20&query=...&cursor=...` | Current explicit centre assignment, or LGU-wide Sakuna scope (Sakuna review, 23 Dec 2026: every managed centre, to open; acting still needs an assignment) | Bounded centre page under current/historical scope |
 | GET `/staff/centre-readiness/{centre_id}` | Current/historical centre scope | Current assignment/capabilities, declaration and applicability; private fields withheld independently |
 | POST `.../{centre_id}/material` | `Prepare centre readiness`, `View readiness private`, actual actor, explicit manager OR MDRRMO assignment | Exact new material revision, immutable history/receipt, draft |
 | POST `.../{centre_id}/submit` | `Submit centre readiness`, private action, actual assigned manager OR MDRRMO | Exact draft submission; unresolved facts cannot be submitted |

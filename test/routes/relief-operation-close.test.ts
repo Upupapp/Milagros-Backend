@@ -247,3 +247,57 @@ it('archives only a closed operation, refuses edits, close and rules while archi
     await app.close();
   }
 });
+
+it('Sakuna review (23 Dec 2026): lists one disaster’s operations, or those for no disaster', async () => {
+  const app = await buildDemoApp();
+  try {
+    const f = await physicalFixture(app, { stock: '20.000' });
+    const now = app.deps.clock.now();
+    const provenance = {
+      source: 'SYNTHETIC operation',
+      checked_at: now.toISOString(),
+      expires_at: new Date(now.getTime() + 86400000).toISOString(),
+    };
+    const event = async (name: string) =>
+      (
+        await f.call('POST', '/staff/damage-events', f.sa, {
+          client_uuid: randomUUID(),
+          name,
+          started_on: now.toISOString().slice(0, 10),
+          hazard: 'typhoon',
+        })
+      ).json().id as string;
+    const ben = await event('SYNTHETIC typhoon Ben'),
+      ada = await event('SYNTHETIC typhoon Ada');
+    const start = async (event_id: string | null) =>
+      (
+        await f.okay('POST', '/staff/relief-cycles', f.sa, {
+          client_uuid: randomUUID(),
+          data: {
+            office_id: f.office.id,
+            code: randomUUID(),
+            name: 'SYNTHETIC relief',
+            opens_at: now.toISOString(),
+            closes_at: provenance.expires_at,
+            event_id,
+            active: true,
+            provenance,
+            kind: event_id ? 'disaster' : 'regular',
+          },
+        })
+      ).id as string;
+    const forBen = await start(ben),
+      forAda = await start(ada),
+      regular = await start(null);
+    const ids = async (q: string) => ((await f.okay('GET', '/staff/relief-cycles?limit=50' + q, f.sa)).items as Json[]).map((c) => c.id);
+    assert.deepEqual(await ids('&event_id=' + ben), [forBen]);
+    assert.deepEqual(await ids('&event_id=' + ada), [forAda]);
+    const none = await ids('&event_id=none');
+    assert.ok(none.includes(regular) && !none.includes(forBen) && !none.includes(forAda));
+    const all = await ids('');
+    assert.ok([forBen, forAda, regular].every((id) => all.includes(id)));
+    assert.equal((await f.call('GET', '/staff/relief-cycles?event_id=ben', f.sa)).statusCode, 400);
+  } finally {
+    await app.close();
+  }
+});

@@ -97,6 +97,8 @@ const Create = z
 const Update = z
   .object({
     expected_version: z.number().int().min(1),
+    /** Sakuna review (23 Dec 2026): a disaster saved with the wrong type (or as "Other") can be corrected. */
+    hazard: Hazard.optional(),
     level: Level.optional(),
     state: DisasterState.optional(),
     ended_on: z.iso.date().nullable().optional(),
@@ -313,7 +315,7 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'updateDisaster',
-        summary: 'Change a disaster’s signal level or state; completing it records the end date (today if none is given)',
+        summary: 'Change a disaster’s type, signal level or state; completing it records the end date (today if none is given)',
         params,
         body: Update,
         response: { 200: Disaster, ...errors },
@@ -327,16 +329,17 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
         const was = asDisaster(old);
         const state = req.body.state ?? was.state;
         const level = req.body.level ?? was.level;
+        const hazard = req.body.hazard ?? was.hazard;
         let ended = req.body.ended_on !== undefined ? req.body.ended_on : was.ended_on;
         if (state === 'completed') ended ??= manilaDate(clock.now());
         else ended = null;
         if (ended && ended < was.started_on) throw new AppError(400, 'INVALID_END_DATE', 'A disaster can’t end before it started');
         if (ended && ended > manilaDate(clock.now())) throw new AppError(400, 'INVALID_END_DATE', 'A disaster can’t end in the future');
-        if (state === was.state && level === was.level && ended === was.ended_on && old.state !== undefined) {
+        if (state === was.state && level === was.level && hazard === was.hazard && ended === was.ended_on && old.state !== undefined) {
           markNoChange(req);
           return was;
         }
-        const saved = await tx.repo(C.damageEvents).update(old.id, { hazard: was.hazard, level, state, ended_on: ended }, old.version);
+        const saved = await tx.repo(C.damageEvents).update(old.id, { hazard, level, state, ended_on: ended }, old.version);
         await appendAudit(tx, req, { action: 'disaster.update', entity: 'damage_event', entity_id: saved.id, before: old, after: saved });
         return asDisaster(saved);
       }),

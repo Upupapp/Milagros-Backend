@@ -25,6 +25,9 @@ const REGISTER_LIMIT = 5000;
 export const COMMAND_TYPES = ['sos', 'rescue', 'flood', 'fire', 'landslide', 'medical', 'road', 'other'] as const;
 export const COMMAND_PHASES = ['received', 'validated', 'dispatched', 'responding', 'closure_review', 'closed', 'legacy_closed'] as const;
 export const LEGACY_STATUSES = ['New', 'Acknowledged', 'Closed'] as const;
+/** `open_only` (Sakuna review, 23 Dec 2026): the steps and older statuses of a report that is not closed. */
+const OPEN_PHASES = COMMAND_PHASES.filter((p) => p !== 'closed' && p !== 'legacy_closed');
+const OPEN_STATUSES = LEGACY_STATUSES.filter((s) => s !== 'Closed');
 export const SOURCES = ['resident', 'staff', 'legacy', 'imported'] as const;
 export type RegisterSource = (typeof SOURCES)[number];
 /** `imported`: a past report brought in from a file (Sakuna history imports, Kim, 20 Nov 2026); the portal labels it "Imported". */
@@ -36,6 +39,7 @@ export interface RegisterFilters {
   source?: RegisterSource | undefined;
   phase?: (typeof COMMAND_PHASES)[number] | undefined;
   legacy_status?: IncidentStatus | undefined;
+  open_only?: 'true' | undefined;
   type?: string | undefined;
   barangay_id?: string | undefined;
   event_id?: string | undefined;
@@ -206,9 +210,10 @@ export async function loadCommand(
   const where: Partial<CommandCaseRow> = {};
   if (f.phase) where.phase = f.phase;
   if (f.event_id) where.event_id = f.event_id === 'none' ? null : f.event_id;
-  const cases = (mirrors.length ? await tx.repo(C.commandCases).find({ in: { ...filters, id: [...received.keys()] }, where }) : []).filter(
-    (c) => (!f.type || c.assessment.type === f.type) && sourceMatches(f.source, channelOf(c).channel),
-  );
+  const open = f.open_only ? { phase: [...OPEN_PHASES] } : {};
+  const cases = (
+    mirrors.length ? await tx.repo(C.commandCases).find({ in: { ...filters, ...open, id: [...received.keys()] }, where }) : []
+  ).filter((c) => (!f.type || c.assessment.type === f.type) && sourceMatches(f.source, channelOf(c).channel));
   return { cases, received };
 }
 
@@ -223,7 +228,12 @@ export async function loadLegacy(
   if (f.phase || (f.event_id && f.event_id !== 'none') || f.source === 'resident' || f.source === 'staff' || f.source === 'imported')
     return null;
   const rows = await tx.repo(C.incidents).find({
-    in: { command_managed: [false, undefined], ...scopeIn<IncidentRow>(person, 'sakuna'), ...(barangay ? { barangay: [barangay] } : {}) },
+    in: {
+      command_managed: [false, undefined],
+      ...scopeIn<IncidentRow>(person, 'sakuna'),
+      ...(barangay ? { barangay: [barangay] } : {}),
+      ...(f.open_only ? { status: [...OPEN_STATUSES] } : {}),
+    },
     where: { ...(f.legacy_status ? { status: f.legacy_status } : {}), ...(f.type ? { type_key: f.type } : {}) },
     range: { field: 'created_at', ...manilaDays(f.from, f.to) },
     limit: limit + 1,

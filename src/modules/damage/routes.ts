@@ -22,7 +22,7 @@ import {
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { filters, guard, permissions, scoped } from './access.ts';
-import { Assessment, Bundle, Category, Command, Create, Event, History, Save } from './schemas.ts';
+import { Assessment, Bundle, Category, Command, Create, Event, Hazard, History, Level, Save } from './schemas.ts';
 import { bundle, fileBytes, hash, history, identity, validateContent } from './service.ts';
 import { evidenceBundle } from './service.ts';
 import type { ContentType } from './schemas.ts';
@@ -39,6 +39,9 @@ const EventWrite = z
     name: z.string().trim().min(1).max(200),
     started_on: z.iso.date(),
     source: z.string().trim().max(1000).nullable().optional(),
+    /** Sakuna review (23 Dec 2026): the type and signal level chosen on the Relief and Damage pages; left out, "other" and none. */
+    hazard: Hazard.optional(),
+    level: Level.optional(),
   })
   .strict();
 const Sum = z.object({ known_sum: z.number().nullable(), unknown_record_count: z.number().int() });

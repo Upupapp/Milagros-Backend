@@ -40,7 +40,16 @@ const tooMany = (what: string) =>
   tooManyRecords(ANALYTICS_LIMIT, what, { legacy: ANALYTICS_BOUND, message: `Too many ${what}; narrow the range` });
 
 /** Barangays with a submitted (or since validated) assessment whose latest submission falls in the range. */
-export async function damageSummary(req: FastifyRequest, tx: RepositoryFactory, barangay: string | undefined, range: Range) {
+/** `event_id` for a filter on the disaster: one disaster's rows, or ("none") rows linked to none (null never matches a uuid). */
+const byDisaster = (eventId: string | undefined) => (eventId ? { event_id: eventId === 'none' ? [null, undefined] : [eventId] } : {});
+
+export async function damageSummary(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  barangay: string | undefined,
+  range: Range,
+  eventId?: string,
+) {
   req.staffCtx = undefined;
   const ctx = await damagePermissions(req, tx);
   if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'DAMAGE_OFFICE_UNASSIGNED', 'No damage office is assigned to you');
@@ -51,6 +60,7 @@ export async function damageSummary(req: FastifyRequest, tx: RepositoryFactory, 
       ...scopeIn<DamageRow>(ctx.person, 'sakuna'),
       ...(barangay ? { barangay: [barangay] } : {}),
       ...(ctx.offices ? { office_id: ctx.offices } : {}),
+      ...byDisaster(eventId),
     } as never,
     limit: ANALYTICS_LIMIT + 1,
   });
@@ -321,10 +331,13 @@ async function preparednessSummary(req: FastifyRequest, tx: RepositoryFactory, b
  * GF-26 (S-s8): saved situation reports per day of the range, of the reports this person may open (the Reports &
  * executive library's own access check, report by report).
  */
-async function situationReports(req: FastifyRequest, tx: RepositoryFactory, range: Range) {
-  const rows = await tx
-    .repo(C.disasterReports)
-    .find({ range: { field: 'created_at', ...manilaDays(range.from, range.to) }, limit: ANALYTICS_LIMIT + 1 });
+async function situationReports(req: FastifyRequest, tx: RepositoryFactory, range: Range, eventId?: string) {
+  const disaster = byDisaster(eventId);
+  const rows = await tx.repo(C.disasterReports).find({
+    ...(Object.keys(disaster).length ? { in: disaster as never } : {}),
+    range: { field: 'created_at', ...manilaDays(range.from, range.to) },
+    limit: ANALYTICS_LIMIT + 1,
+  });
   assertWithin(rows.length, ANALYTICS_LIMIT, 'records', {
     message: 'Too many saved reports in range; narrow it',
     legacy: { code: 'ANALYTICS_LOCAL_LIMIT', status: 409 },
@@ -381,7 +394,7 @@ export async function sakunaSummary(
   const barangay = await filterBarangay(store, person, q.barangay_id);
   const blocks = async (r: Range) => {
     const damage = may.damage
-      ? await guarded(at, async () => available(at, await damageSummary(req, store, barangay, r)))
+      ? await guarded(at, async () => available(at, await damageSummary(req, store, barangay, r, q.event_id)))
       : denied<Awaited<ReturnType<typeof damageSummary>>>(at);
     req.staffCtx = undefined;
     const relief = may.relief
@@ -429,7 +442,7 @@ export async function sakunaSummary(
       : denied<Awaited<ReturnType<typeof preparednessSummary>>>(at),
     situation_reports:
       canOpenSub(person, 'sakuna', subSlug(REPORTS_ITEM)) && can(person, 'sakuna', REPORTS_ITEM, 'View')
-        ? await guarded(at, async () => available(at, await situationReports(req, store, range)))
+        ? await guarded(at, async () => available(at, await situationReports(req, store, range, q.event_id)))
         : denied<Awaited<ReturnType<typeof situationReports>>>(at),
     not_available: [
       { metric: 'stock_authority', reason: 'Relief stock is test data until the LGU confirms the stock records' },

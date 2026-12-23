@@ -52,6 +52,22 @@ describe('Dashboards: Sakuna summary counts (DB-12)', () => {
     assert.equal(old.damage.data.assessments_submitted, 0);
   });
 
+  it('Sakuna review (23 Dec 2026): with a disaster, damage counts only its assessments', async () => {
+    const one = await damageFixture(app, sa, 'submitted');
+    const two = await damageFixture(app, sa, 'submitted');
+    const today = manilaDate(app.deps.clock.now());
+    const count = async (q: string) =>
+      (await get(`/staff/sakuna-analytics/summary?from=${today}&to=${today}${q}`, sa)).damage.data.assessments_submitted;
+    assert.equal(await count(''), 2);
+    assert.equal(await count('&event_id=' + one.event.id), 1);
+    assert.equal(await count('&event_id=' + two.event.id), 1);
+    assert.equal(await count('&event_id=none'), 0, 'every assessment belongs to a disaster');
+    const body = await get(`/staff/sakuna-analytics/summary?from=${today}&to=${today}&event_id=${one.event.id}`, sa);
+    assert.equal(body.filters.event_id, one.event.id);
+    assert.equal(body.situation_reports.status, 'available');
+    assert.equal(body.situation_reports.data.total, 0);
+  });
+
   it('stock and relief: low-stock lots equal the inventory list, releases are counted, both test_only; per-sub denial', async () => {
     const f = await physicalFixture(app);
     const a = await f.approved();

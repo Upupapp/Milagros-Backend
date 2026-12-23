@@ -169,6 +169,27 @@ describe('Sakuna step 2: disasters', () => {
     assert.ok(audit.every((a) => a.before && a.after));
   });
 
+  it('Sakuna review (23 Dec 2026): a disaster started from Relief or Damage keeps its type, and a type can be corrected', async () => {
+    const event = (extra: object) =>
+      call('POST', '/staff/damage-events', sa, { client_uuid: randomUUID(), started_on: '2026-09-24', source: 'Sample', ...extra });
+    const typed = await event({ name: 'Typed sample typhoon', hazard: 'typhoon', level: 'signal_2' });
+    assert.equal(typed.statusCode, 201, typed.body);
+    const read = async (id: string) => (await call('GET', `/staff/disasters/${id}`, sa)).json().disaster;
+    assert.equal((await read(typed.json().id)).hazard, 'typhoon');
+    assert.equal((await read(typed.json().id)).level, 'signal_2');
+    const plain = (await event({ name: 'Untyped sample storm' })).json();
+    assert.equal((await read(plain.id)).hazard, 'other');
+    assert.equal((await event({ name: 'Bad type', hazard: 'meteor' })).statusCode, 400);
+    const fixed = await call('PATCH', `/staff/disasters/${plain.id}`, sa, { expected_version: plain.version, hazard: 'flood' });
+    assert.equal(fixed.statusCode, 200, fixed.body);
+    assert.equal(fixed.json().hazard, 'flood');
+    assert.equal((await read(plain.id)).hazard, 'flood');
+    const same = await call('PATCH', `/staff/disasters/${plain.id}`, sa, { expected_version: fixed.json().version, hazard: 'flood' });
+    assert.equal(same.json().version, fixed.json().version);
+    const audit = await app.deps.store.repo(C.auditLog).find({ where: { action: 'disaster.update' } });
+    assert.equal(audit.length, 1);
+  });
+
   it('lists active before monitoring before completed, and reads an older event as an active one', async () => {
     const old = (
       await call('POST', '/staff/damage-events', sa, {

@@ -470,7 +470,7 @@ const summaryRoutes: FastifyPluginAsyncZod = async (app) => {
           barangay_id: z.string().min(1).max(64).optional(),
           event_id: RegisterFilters.event_id.meta({
             description:
-              'Owner, 30 Nov 2026: the `relief` block only: releases whose relief intake is mapped to a relief cycle linked to this disaster ("none": to no disaster); the review queue is then not counted (NOT_BY_EVENT). The other blocks are not filtered',
+              'Owner, 30 Nov 2026: the `relief` block: releases whose relief intake is mapped to a relief cycle linked to this disaster ("none": to no disaster); the review queue is then not counted (NOT_BY_EVENT). Sakuna review, 23 Dec 2026: `damage` counts only this disaster’s assessments and `situation_reports` only its saved reports. `stock` and `preparedness` belong to no disaster and are not filtered',
           }),
           compare: CompareQuery,
         }),

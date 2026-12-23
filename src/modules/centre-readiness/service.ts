@@ -183,16 +183,32 @@ export async function view(req: FastifyRequest, tx: RepositoryFactory, id: strin
     server_time: time(req),
   };
 }
-export async function centres(req: FastifyRequest, tx: RepositoryFactory, q: { limit: number; cursor?: string; query?: string }) {
+/**
+ * The managed centers assigned to the caller. Other modules read this as "assigned" (overview, executive, analytics);
+ * only the readiness list passes `everyForLgu`.
+ */
+export async function centres(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  q: { limit: number; cursor?: string; query?: string },
+  everyForLgu = false,
+) {
   const ctx = await access(req, tx),
     rows = await tx.repo(C.readinessAssignments).find({ where: { person_id: ctx.person.id }, limit: 501 });
   bounded(rows.length);
+  const ids = new Set(rows.filter((a) => a.manager || a.mdrrmo).map((a) => a.centre_id));
+  // Sakuna review (23 Dec 2026): on the readiness list, staff with LGU-wide Sakuna scope (inScope with no barangay is
+  // true only for them) see every managed center, so they can open its readiness. Acting still needs an assignment.
+  if (everyForLgu && inScope(ctx.person, 'sakuna', null)) {
+    const all = await tx.repo(C.evacuationCentres).find({ where: { managed_profile: true }, limit: 501 });
+    bounded(all.length);
+    for (const c of all) ids.add(c.id);
+  }
   const items = [];
-  for (const a of rows) {
-    if (!a.manager && !a.mdrrmo) continue;
+  for (const id of ids) {
     let c;
     try {
-      c = await centreScope(tx, ctx, a.centre_id);
+      c = await centreScope(tx, ctx, id);
     } catch (e) {
       if (e instanceof AppError && e.statusCode === 403) continue;
       throw e;
