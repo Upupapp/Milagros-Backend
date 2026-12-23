@@ -439,7 +439,10 @@ describe('BE-S03 command and citizen lifecycle', () => {
     await verify(g.path, g.bundle.incident.version, { ...g.triage, decision: 'duplicate', duplicate_of: f.own.id });
     mine = await own(g.own.id, g.citizen);
     assert.equal(mine.review_outcome, 'duplicate');
-    assert.equal(mine.tracking.at(-1)!.message, 'Staff reviewed your report. It is the same as another report, which the office is handling.');
+    assert.equal(
+      mine.tracking.at(-1)!.message,
+      'Staff reviewed your report. It is the same as another report, which the office is handling.',
+    );
     // Needs more information: the resident is told to look at the office's messages, not "Staff review pending".
     const n = await commandFixture(app, sa);
     await verify(n.path, n.bundle.incident.version, { ...n.triage, decision: 'needs_information' });
