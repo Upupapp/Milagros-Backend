@@ -62,6 +62,10 @@ export class InProcessJobQueue implements JobQueue {
     }
   }
 
+  unfinished(name: string): Promise<JobRow[]> {
+    return this.store.repo(C.jobs).find({ where: { name }, in: { status: ['pending', 'running'] } });
+  }
+
   every(name: string, intervalMs: number, payload: Record<string, unknown> = {}): void {
     this.recurring.push({ name, intervalMs, payload, next: this.clock.now().getTime() + intervalMs });
   }

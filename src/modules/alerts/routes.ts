@@ -43,7 +43,7 @@ import {
   publicDto,
   publicRead,
 } from './service.ts';
-import { receipt, send } from './delivery.ts';
+import { receipt, send, smsNeeds } from './delivery.ts';
 import { writeCommunity, writeMembership } from './targeting.ts';
 import { listMembers, memberCounts, searchCandidates } from './members.ts';
 import {
@@ -581,12 +581,15 @@ export const alertRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'getAlertAudience',
-        summary: 'Known registered eligibility, unresolved membership and channel gaps; no delivery assertion',
+        summary: 'Known registered eligibility, unresolved membership, channel gaps and the texts a send needs; no delivery assertion',
         params,
         response: { 200: Audience, ...errors },
       },
     },
-    async (req) => (await bundle(req, store, (await scoped(req, store, req.params.id)).advisory)).audience,
+    async (req) => {
+      const { advisory } = await scoped(req, store, req.params.id);
+      return { ...(await bundle(req, store, advisory)).audience, sms: await smsNeeds(app.deps, store, advisory) };
+    },
   );
   app.patch(
     '/staff/alert-advisories/:id',
@@ -737,7 +740,12 @@ export const alertRoutes: FastifyPluginAsyncZod = async (app) => {
   );
   const deliveryResult = z.object({
     advisory_version: z.number().int(),
-    deliveries: z.array(Delivery),
+    queued_count: z.number().int().meta({ description: 'How many messages this send queued (`deliveries` names the first 200 at most)' }),
+    over_daily_limit_count: z.number().int().meta({
+      description:
+        'How many of them the daily SMS limit is expected to stop today. They fail with SMS_DAILY_CAP_REACHED, and sending the advisory again another day takes them all up',
+    }),
+    deliveries: z.array(Delivery).meta({ description: 'The first messages queued, 200 at most. Read GET …/deliveries for all of them' }),
     skipped: z.record(z.string(), z.number().int()),
   });
   app.post(

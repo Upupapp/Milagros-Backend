@@ -19,6 +19,8 @@ export interface EnqueueOptions {
 export interface JobQueue {
   register(name: string, handler: JobHandler): void;
   enqueue(name: string, payload: Record<string, unknown>, opts?: EnqueueOptions): Promise<JobRow | null>;
+  /** The jobs of this name that are still to run, or running (not the done or dead ones). */
+  unfinished(name: string): Promise<JobRow[]>;
   /** Runs `name` every `intervalMs` (by the injected clock, so /dev/clock moves it too). */
   every(name: string, intervalMs: number, payload?: Record<string, unknown>): void;
   /**
