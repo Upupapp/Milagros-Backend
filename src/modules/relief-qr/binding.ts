@@ -1,13 +1,14 @@
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { resolveOfficeLabel } from '../reference/offices.ts';
-import { C } from '../../data/collections.ts';
+import { C, type ProgramWindowRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
 import { bodyHash } from '../relief-intake/service.ts';
 import { ManualDecision, Claim } from '../relief-coverage/schemas.ts';
 import { Material } from '../relief-rules/schemas.ts';
-import { closedButHeld, publicationHolds } from '../relief-rules/holds.ts';
+import { closedButHeld, programHolds, publicationHolds } from '../relief-rules/holds.ts';
+import { termsVersion } from '../tulong/windows.ts';
 import { liveDefinition } from '../catalog/service.ts';
 
 /** Internal canonical approved-owner binding. Caller establishes exact own/staff scope first.
@@ -30,7 +31,8 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
     headAliases = await recipientAliases(tx, [identity.member_keys[family.head_individual_id]!]);
   let claim = null,
     sourceCurrent = false,
-    sourceFacts: unknown = null,
+    sourceFacts: Record<string, unknown> | null = null,
+    windowRow: ProgramWindowRow | null = null,
     recipientOkay = false;
   if (op && decision?.kind === 'approve' && decision.line && decision.claim) {
     const stored = await tx.repo(C.reliefCoverageClaims).findOne({ intake_id: id });
@@ -74,9 +76,7 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
       !!def &&
       office?.id === op.mapping.line.item.office.id &&
       publicationHolds(active, decision.publication, policy) &&
-      policy.eligibility.service_version === svc.published_version &&
-      policy.eligibility.window_version === (window?.version ?? 0) &&
-      op.mapping.eligibility.source_hash === bodyHash({ definition: def, window }) &&
+      programHolds(policy, svc, window) &&
       identity.fingerprint === decision.identity_fingerprint &&
       identity.identity === 'verified_account' &&
       !aliases.ambiguous &&
@@ -92,24 +92,30 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
       active: sourceCurrent ? publication.material : active,
       service: svc?.published_version,
       definition: def,
-      window,
+      // The program's terms, not its count of applications (null: never changed, as codes made without a window have it).
+      window: termsVersion(window) || null,
       item_version: item.version,
       cycle_version: sourceCurrent ? op.mapping.cycle.version : cycle.version,
     };
+    windowRow = window;
     if (!sourceCurrent) reasons.push('APPROVED_SOURCE_CHANGED');
   }
   if (!recipientOkay) reasons.push('RELIEF_QR_RECIPIENT_UNRESOLVED');
   if (intake.stage === 'cancelled') reasons.push('RELIEF_QR_REQUEST_CANCELLED');
-  const binding = bodyHash({
-    owner: intake.owner_user_id,
-    account: intake.owner_account_id,
-    intake_id: id,
-    identity: identity.fingerprint,
-    member: family.head_individual_id,
-    decision,
-    op: op?.mapping,
-    sourceFacts,
-  });
+  const bindingOf = (facts: Record<string, unknown> | null) =>
+    bodyHash({
+      owner: intake.owner_user_id,
+      account: intake.owner_account_id,
+      intake_id: id,
+      identity: identity.fingerprint,
+      member: family.head_individual_id,
+      decision,
+      op: op?.mapping,
+      sourceFacts: facts,
+    });
+  const binding = bindingOf(sourceFacts),
+    // Codes made before 25 Dec 2026 were bound to the whole window row: they go on working while that row is as it was.
+    wholeRow = windowRow ? bindingOf({ ...sourceFacts, window: windowRow }) : binding;
   return {
     intake,
     identity,
@@ -120,6 +126,7 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
     recipientOkay,
     sourceCurrent,
     binding,
+    boundTo: (reference: { binding: string }) => reference.binding === binding || reference.binding === wholeRow,
     reasons,
     eligible: reasons.length === 0,
   };

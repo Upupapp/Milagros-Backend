@@ -14,7 +14,7 @@ import { manilaDate } from '../../lib/time.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { addAfterTransitionHook, transitionIn, type TransitionInput } from '../requests/staff.ts';
 import { formatPeso } from '../../lib/format-money.ts';
-import { slotsTaken, windowReason, windowRowFor, windowStatus } from './windows.ts';
+import { slotsTaken, termsVersion, windowReason, windowRowFor, windowStatus } from './windows.ts';
 
 type Window = ProgramWindowRow['window_override'] & object;
 type Eligibility = ProgramWindowRow['eligibility_override'] & object;
@@ -128,7 +128,8 @@ export async function putProgramWindow(req: FastifyRequest, key: string, body: W
       auto_closed_at: null,
     } as Partial<ProgramWindowRow>;
     // v1.1.2: nothing differs from what is stored → no-op (no row created, no version bump, no audit row).
-    if (!Object.keys(changedOnly((existing ?? blank) as ProgramWindowRow, patch)).length) {
+    const changes = changedOnly((existing ?? blank) as ProgramWindowRow, patch);
+    if (!Object.keys(changes).length) {
       markNoChange(req);
       return programDto(tx, svc, (await liveDefinition(tx, svc))!, clock.now());
     }
@@ -143,8 +144,12 @@ export async function putProgramWindow(req: FastifyRequest, key: string, body: W
         closed_reason: null,
         auto_closed_at: null,
         claims: 0,
+        terms_version: 0,
         updated_by: null,
       }));
+    // New terms are numbered by the version this change gives the row; closing or reopening it changes none of them.
+    const newTerms = 'window_override' in changes || 'eligibility_override' in changes;
+    patch.terms_version = newTerms ? row.version + 1 : termsVersion(row);
     const saved = await repo.update(row.id, patch, row.version);
     const before = { window_override: row.window_override, eligibility_override: row.eligibility_override, closed: row.closed };
     const after = {
@@ -175,7 +180,7 @@ export async function autoCloseWindows(deps: Deps): Promise<string[]> {
       const repo = tx.repo(C.programWindows);
       const row = await repo.findOne({ service_key: svc.key });
       if (row?.auto_closed_at) continue;
-      if (row) await repo.update(row.id, { auto_closed_at: at });
+      if (row) await repo.update(row.id, { auto_closed_at: at, terms_version: termsVersion(row) });
       else
         await repo.insert({
           service_key: svc.key,
@@ -185,6 +190,7 @@ export async function autoCloseWindows(deps: Deps): Promise<string[]> {
           closed_reason: null,
           auto_closed_at: at,
           claims: 0,
+          terms_version: 0,
           updated_by: null,
         });
       await deps.events.emit(

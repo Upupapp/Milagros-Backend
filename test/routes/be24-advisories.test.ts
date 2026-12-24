@@ -181,6 +181,57 @@ describe('BE-24 advisories: shared phones and published recipients', () => {
     assert.equal(numbers.length, 1);
   });
 
+  it('(1) when the one chosen for a shared phone leaves before it is sent, a later send texts another who is still there, once', async () => {
+    const family = [await account(ROSARIO), await account(DANILO), await account(JOCELYN)];
+    for (const x of family.slice(1)) await app.deps.store.repo(C.residentAccounts).update(x.id, { mobile: family[0]!.mobile }, x.version);
+    const c = await community('Tawad lower street (sample)');
+    for (const x of family) await member(c.id, x.user_id!, true);
+    const a = await advisory(c.id, true);
+    const rows = async () => {
+      const all = await app.deps.store.repo(C.alertDeliveries).find({ where: { advisory_id: a.id } });
+      return new Map(all.map((d) => [d.user_id, d]));
+    };
+    const needed = async () => (await ok('GET', a.path + '/audience', head)).sms.texts_needed;
+    let r = await sms(a.path, a.bundle.advisory.version);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual([r.json().queued_count, r.json().skipped], [1, { shared_phone: 2 }]);
+    const chosen = r.json().deliveries[0].user_id as string;
+    const others = family.map((x) => x.user_id!).filter((x) => x !== chosen);
+    for (const x of others) assert.equal((await rows()).get(x)!.shared_with, chosen);
+    assert.equal(await needed(), 0, 'their phone is about to be texted');
+    await member(c.id, chosen, false);
+    await app.deps.background.drain();
+    assert.deepEqual(numbers, [], 'the one chosen left first, so nobody was texted');
+    assert.equal(await needed(), 1);
+
+    r = await sms(a.path, r.json().advisory_version);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual([r.json().queued_count, r.json().skipped], [1, { left_audience: 1, shared_phone: 1 }]);
+    const next = r.json().deliveries[0];
+    assert(others.includes(next.user_id));
+    assert.equal(next.attempt_number, 1);
+    assert.equal('shared_with' in next, false, 'who shares a phone with whom is not in the reply');
+    await app.deps.background.drain();
+    assert.deepEqual(numbers, ['639179009101']);
+    const last = others.find((x) => x !== next.user_id)!;
+    assert.deepEqual([(await rows()).get(next.user_id)!.state, (await rows()).get(last)!.shared_with], ['provider_accepted', next.user_id]);
+
+    // One text a phone: not when the first one comes back, nor when the one who was texted has no account any more.
+    const again = async () => {
+      const x = await sms(a.path, r.json().advisory_version);
+      assert.deepEqual([x.statusCode, x.json().error.code], [409, 'ADVISORY_NO_NEW_ELIGIBLE_ATTEMPTS'], x.body);
+      return x.json().error.details;
+    };
+    await member(c.id, chosen, true);
+    assert.deepEqual(await again(), { shared_phone: 2, already_has_attempt: 1 });
+    const user = await app.deps.store.repo(C.users).require(next.user_id);
+    await app.deps.store.repo(C.users).update(user.id, { disabled_at: at() }, user.version);
+    assert.deepEqual(await again(), { shared_phone: 2 });
+    assert.equal(await needed(), 0);
+    await app.deps.background.drain();
+    assert.equal(numbers.length, 1);
+  });
+
   it('(4) a published advisory stays current for its recipients after audience changes; new members do not get it', async () => {
     const rosario = await account(ROSARIO);
     const jocelyn = await account(JOCELYN);

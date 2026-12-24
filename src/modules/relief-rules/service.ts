@@ -9,7 +9,7 @@ import { assertCan, assertSub, assertInScope } from '../access/service.ts';
 import { can } from '../access/engine.ts';
 import { staffContext, staffDetail, bodyHash } from '../relief-intake/service.ts';
 import { liveDefinition } from '../catalog/service.ts';
-import { approvalsByState } from '../tulong/windows.ts';
+import { approvalsByState, termsVersion } from '../tulong/windows.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
@@ -20,7 +20,7 @@ import { preview } from './preview.ts';
 import * as S from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 import { displayName } from '../../lib/format-name.ts';
-import { operationOpen, publicationHolds } from './holds.ts';
+import { operationOpen, programHolds, publicationHolds } from './holds.ts';
 import { familyPacks, type FamilyPack } from '../relief-coverage/allowance.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
 import { pendingDraft } from './pending.ts';
@@ -83,8 +83,9 @@ async function options(tx: RepositoryFactory, p: Awaited<ReturnType<typeof progr
         label: p.def.name,
         program_key: p.svc.key,
         service_version: p.svc.published_version!,
-        window_version: p.window?.version ?? 0,
-        source_hash: bodyHash({ definition: p.def, window: p.window }),
+        // The terms, not the count of applications: a filing between reviewing a rule and publishing it changes neither.
+        window_version: termsVersion(p.window),
+        source_hash: bodyHash({ definition: p.def }),
       },
     ],
     cycles: started.map((c) => ({
@@ -133,7 +134,7 @@ async function earlierOperations(tx: RepositoryFactory, p: Awaited<ReturnType<ty
       item = o.items.find((i) => i.id === m.items[0].item_id && i.active);
     if (!cycle || !item || cycle.office.id !== item.office.id || !operationOpen(cycle, at)) continue;
     if (!publicationHolds(active, pub, m)) continue;
-    if (m.eligibility.service_version !== p.svc.published_version || m.eligibility.window_version !== (p.window?.version ?? 0)) continue;
+    if (!programHolds(m, p.svc, p.window)) continue;
     out.push({ publication: pub, cycle, item });
   }
   return out.sort((a, b) => b.cycle.opens_at.localeCompare(a.cycle.opens_at) || a.cycle.id.localeCompare(b.cycle.id));
@@ -680,7 +681,10 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
                 x.cycle.id === m.cycle.id &&
                 x.cycle.version === m.cycle.version &&
                 x.items[0]!.version === m.line.item.version,
-            ) && p.eligibility.source_hash === m.eligibility.source_hash,
+            ) &&
+            p.eligibility.service_version === m.eligibility.service_version &&
+            p.eligibility.window_version === m.eligibility.window_version &&
+            all.some((svc) => svc.key === p.eligibility.key && svc.status === 'Published'),
         )
       : null;
   if (m) await program(req, tx, m.program.key, true);
@@ -771,8 +775,7 @@ export async function map(req: FastifyRequest, tx: RepositoryFactory, id: string
     cycle.version === b.expected_cycle_version &&
       bodyHash(item.unit) === bodyHash(b.line.unit) &&
       bodyHash(line.unit) === bodyHash(item.unit) &&
-      material.eligibility.service_version === p.svc.published_version &&
-      material.eligibility.window_version === (p.window?.version ?? 0),
+      programHolds(material, p.svc, p.window),
   );
   const quantity = positive(atoms(b.line.quantity, item.unit.precision)),
     maximum = atoms(line.quantity_rule.amount, item.unit.precision);

@@ -9,6 +9,15 @@ const SLOT_FREE = new Set(['Cancelled', 'Rejected']);
 
 export const windowRowFor = (tx: RepositoryFactory, key: string) => tx.repo(C.programWindows).findOne({ service_key: key });
 
+/**
+ * Which terms a program has now: the dates, the slots offered and who qualifies. A relief rule is published for these terms
+ * and holds while they stay. The row's own version can't tell: every filing in a program with slots raises it, so one
+ * application stopped every approval and hand-out of the program (25 Dec 2026). Whether the program is closed or full is
+ * checked at each approval and filing instead (`windowReason`). A row saved before this was kept answers its version, and
+ * its next change of any kind keeps that here.
+ */
+export const termsVersion = (row: ProgramWindowRow | null): number => (row ? (row.terms_version ?? row.version) : 0);
+
 /** The program's relief approvals by state (approved, reserved, released, received, cancelled), counted, never read. */
 export const approvalsByState = (tx: RepositoryFactory, key: string) =>
   tx.repo(C.reliefCoverageClaims).countBy(['claim', 'state'], { where: { program_key: key } });
@@ -71,12 +80,17 @@ export async function claimSlot(tx: RepositoryFactory, def: ServiceDefinition, a
       closed_reason: null,
       auto_closed_at: null,
       claims: 0,
+      terms_version: 0,
       updated_by: null,
     }));
   const taken = await slotsTaken(tx, def.key);
   if (taken >= def.window.slots) throw new AppError(409, 'SERVICE_CLOSED', `All ${def.window.slots} slots are taken.`);
   try {
-    await repo.update(row.id, { claims: row.claims + 1, ...(taken + 1 >= def.window.slots ? { auto_closed_at: at } : {}) }, row.version);
+    await repo.update(
+      row.id,
+      { claims: row.claims + 1, terms_version: termsVersion(row), ...(taken + 1 >= def.window.slots ? { auto_closed_at: at } : {}) },
+      row.version,
+    );
   } catch (e) {
     if (e instanceof VersionConflictError) throw new AppError(409, 'SLOT_TAKEN', 'Someone else just took the last slot. Try again later.');
     throw e;

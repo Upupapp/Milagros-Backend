@@ -16,7 +16,8 @@ import { StockReceipt } from '../relief/stock-schemas.ts';
 import { atoms, decimal } from '../relief/quantity.ts';
 import { ManualDecision, Claim } from '../relief-coverage/schemas.ts';
 import { Material } from '../relief-rules/schemas.ts';
-import { closedButHeld, publicationHolds } from '../relief-rules/holds.ts';
+import { closedButHeld, programHolds, publicationHolds } from '../relief-rules/holds.ts';
+import { termsVersion } from '../tulong/windows.ts';
 import { bounded } from '../relief-coverage/authority.ts';
 import * as S from './schemas.ts';
 
@@ -198,9 +199,7 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     currentOffice?.id === officeId &&
     // Relief plan 4.2: a later publication of the same item and unit (a new operation or allowance) keeps the approval.
     publicationHolds(active, decision.publication, policy) &&
-    policy.eligibility.service_version === svc.published_version &&
-    policy.eligibility.window_version === (window?.version ?? 0) &&
-    op.mapping.eligibility.source_hash === bodyHash({ definition: def, window }) &&
+    programHolds(policy, svc, window) &&
     identity.fingerprint === decision.identity_fingerprint &&
     identity.identity === 'verified_account' &&
     !aliases.ambiguous &&
@@ -328,7 +327,19 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     valid_until: validUntil,
     stock_effect: 'none_on_read' as const,
   };
-  const binding = bodyHash({ base, person: who.person, identity, acl, svc, def, window, item, cycle, active, validUntil });
+  const binding = bodyHash({
+    base,
+    person: who.person,
+    identity,
+    acl,
+    svc,
+    def,
+    terms: termsVersion(window),
+    item,
+    cycle,
+    active,
+    validUntil,
+  });
   return {
     intake,
     op,

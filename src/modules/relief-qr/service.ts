@@ -34,7 +34,7 @@ export async function presentation(req: FastifyRequest, tx: RepositoryFactory, i
       row &&
       !row.revoked &&
       b &&
-      row.binding === b.binding &&
+      b.boundTo(row) &&
       b.sourceCurrent &&
       row.owner_user_id === b.intake.owner_user_id &&
       row.recipient_member_id === b.member_id
@@ -86,7 +86,7 @@ export async function generate(req: FastifyRequest, tx: RepositoryFactory, id: s
   if (body.replace_reference) {
     if (!old || old.id !== body.replace_reference.id || old.version !== body.replace_reference.version)
       throw fail('RELIEF_QR_VERSION_CONFLICT', 'Refresh exact reference generation');
-  } else if (old && !old.revoked && old.binding === b.binding) {
+  } else if (old && !old.revoked && b.boundTo(old)) {
     /* Reuse current reference, no rotation. */
   } else if (old) throw fail('RELIEF_QR_VERSION_CONFLICT', 'Explicit versioned replacement required');
   if (!old || body.replace_reference) {

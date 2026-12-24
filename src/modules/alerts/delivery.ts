@@ -58,17 +58,39 @@ function sendNote(provider: string, queued: number, skipped: Record<string, numb
   return `${queued} attempt${queued === 1 ? '' : 's'} queued through ${provider}${rest ? '; not sent: ' + rest : ''}${limit}. Provider delivery remains unproven.`;
 }
 /** What a send reads of the attempts already made: enough to skip, retry or reuse one, without their whole records. */
-const EARLIER_FIELDS = ['id', 'version', 'user_id', 'channel', 'state', 'error', 'retry_eligible', 'attempt_number'] as const;
+const EARLIER_FIELDS = [
+  'id',
+  'version',
+  'user_id',
+  'channel',
+  'state',
+  'error',
+  'retry_eligible',
+  'attempt_number',
+  'shared_with',
+] as const;
 type Earlier = Pick<AlertDeliveryRow, (typeof EARLIER_FIELDS)[number]>;
 type Channel = AlertDeliveryRow['channel'];
 /**
- * An earlier attempt a new send takes up again, because nothing of it was ever sent: it was cancelled before the provider
- * was called (its sender lost access partway, the resident had no number then or had left the audience), or the day's SMS
- * limit stopped it. Not one whose number was texted for another resident, nor one of a withdrawn or replaced advisory. Any
- * other failure is retried by name (`/retry`).
+ * Nothing of this attempt was ever sent: it was cancelled before the provider was called (its sender lost access partway,
+ * the resident had no number then or had left the audience, another with the same number was texted), or the day's SMS limit
+ * stopped it.
  */
-const neverWent = (d: Earlier) =>
-  (d.state === 'cancelled' && d.error !== SHARED_PHONE && d.error !== WITHDRAWN) || (d.state === 'failed' && d.error === DAILY_CAP);
+const neverSent = (d: Earlier) => d.state === 'cancelled' || (d.state === 'failed' && d.error === DAILY_CAP);
+/**
+ * Whether a new send takes this earlier attempt up again: one that was never sent, unless its advisory was withdrawn or
+ * replaced. One left out for a shared number goes by the attempt of the resident chosen instead: that one may have left the
+ * audience before it was sent, and the phone was then never texted. Any other failure is retried by name (`/retry`).
+ */
+function takenUp(d: Earlier, textOf: (userId: string) => Earlier | undefined) {
+  const seen = new Set<string>();
+  let at: Earlier | undefined = d;
+  while (at?.error === SHARED_PHONE && !seen.has(at.id)) {
+    seen.add(at.id);
+    at = at.shared_with ? textOf(at.shared_with) : undefined;
+  }
+  return !!at && at.error !== SHARED_PHONE && at.error !== WITHDRAWN && neverSent(at);
+}
 
 /** What the attempts of one send have in common. */
 interface Sending extends Pick<
@@ -89,6 +111,8 @@ interface Planned {
   user_id: string;
   channel: Channel;
   as: 'queued' | 'shared_phone' | 'left_audience';
+  /** For `shared_phone`: the resident whose text is for this number too. */
+  shared_with?: string;
   /** The attempt it takes up again, as it was when this send was planned. */
   old: Pick<Earlier, 'id' | 'version' | 'attempt_number'> | null;
 }
@@ -133,23 +157,29 @@ async function planSend(tx: RepositoryFactory, a: AlertRow, at: string, chosen: 
     ? selected.map((d) => ({ user_id: d.user_id, channel: d.channel, old: d }))
     : scope.eligible.flatMap(({ user_id }) => chosen.map((channel) => ({ user_id, channel, old: null })));
   const planned: Planned[] = [];
-  const plan = (t: (typeof targets)[number], as: Planned['as']) =>
+  const plan = (t: (typeof targets)[number], as: Planned['as'], shared_with?: string) =>
     planned.push({
       user_id: t.user_id,
       channel: t.channel,
       as,
-      old: t.old && { id: t.old.id, version: t.old.version, attempt_number: t.old.attempt_number },
+      ...(shared_with ? { shared_with } : {}),
+      // A resident left out for a shared number was not tried yet: theirs is the first attempt.
+      old: t.old && { id: t.old.id, version: t.old.version, attempt_number: t.old.error === SHARED_PHONE ? 0 : t.old.attempt_number },
     });
   // BE-24 (owner, 19 Nov 2026): residents may share a phone (family phones), but one advisory never texts a number twice.
   // `texted` holds each normalised number already given an SMS attempt for this revision, with the resident it is recorded
-  // against: earlier sends first (cancelled ones texted nobody), then this one in audience order. A later resident with the
-  // same number gets a `shared_phone` row (cancelled, never queued, no credit used) so the delivery log names them.
+  // against: earlier sends first (those never sent texted nobody), then this one in audience order. A later resident with
+  // the same number gets a `shared_phone` row (cancelled, never queued, no credit used) so the delivery log names them.
   const texted = new Map<string, string>();
-  for (const d of prior)
-    if (d.channel === 'sms' && d.state !== 'cancelled') {
-      const n = normalizeMobile(eligible.get(d.user_id)?.mobile ?? '');
-      if (n && !texted.has(n)) texted.set(n, d.user_id);
-    }
+  const went = prior.filter((d) => d.channel === 'sms' && !neverSent(d));
+  // Someone texted before may have no working account now; their phone was texted all the same.
+  const gone = went.filter((d) => !eligible.has(d.user_id)).map((d) => d.user_id);
+  const accountsGone = gone.length ? await tx.repo(C.residentAccounts).project({ in: { user_id: gone } }, ['user_id', 'mobile']) : [];
+  const goneMobile = new Map(accountsGone.map((x) => [x.user_id, x.mobile]));
+  for (const d of went) {
+    const n = normalizeMobile(eligible.get(d.user_id)?.mobile ?? goneMobile.get(d.user_id) ?? '');
+    if (n && !texted.has(n)) texted.set(n, d.user_id);
+  }
   for (const t of targets) {
     const account = eligible.get(t.user_id);
     if (!account) {
@@ -184,7 +214,7 @@ async function planSend(tx: RepositoryFactory, a: AlertRow, at: string, chosen: 
       if (!earlier && !t.old) plan(t, 'left_audience');
       continue;
     }
-    if (earlier && neverWent(earlier)) t.old = earlier;
+    if (earlier && takenUp(earlier, (user) => attempted.get(`sms:${user}`))) t.old = earlier;
     else if (earlier) {
       skip(earlier.error === SHARED_PHONE ? 'shared_phone' : 'already_has_attempt');
       continue;
@@ -193,7 +223,8 @@ async function planSend(tx: RepositoryFactory, a: AlertRow, at: string, chosen: 
     const holder = number ? texted.get(number) : undefined;
     if (number && holder && holder !== t.user_id) {
       skip('shared_phone');
-      if (!t.old) plan(t, 'shared_phone');
+      // Recorded once for each resident chosen; a retry leaves its own record as it is.
+      if (!retryIds && !(earlier?.error === SHARED_PHONE && earlier.shared_with === holder)) plan(t, 'shared_phone', holder);
       continue;
     }
     if (number) texted.set(number, t.user_id);
@@ -217,6 +248,7 @@ async function writeAttempts(tx: RepositoryFactory, { action, ...send }: Sending
       delivered_at: null,
       retry_eligible: false,
       last_receipt_at: null,
+      shared_with: p.shared_with ?? null,
       ...(p.as === 'queued'
         ? {
             state: 'queued' as const,
