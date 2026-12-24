@@ -5,7 +5,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
 import { bodyHash } from '../relief-intake/service.ts';
 import { ineligibleReason } from '../catalog/portal/service-def.ts';
-import { applyOverride, windowReason } from '../tulong/windows.ts';
+import { applyOverride, approvalsStanding, windowReason } from '../tulong/windows.ts';
 import { ageOn } from '../residents/profile.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { atoms } from '../relief/quantity.ts';
@@ -64,23 +64,23 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
       code: 'PROGRAMME_APPLICATION_EXISTS',
       detail: 'The canonical recipient already has an active or received program application',
     });
-  const programmeClaims = await tx.repo(C.reliefCoverageClaims).find({ where: { program_key: m.program.key }, limit: 501 });
-  bounded(programmeClaims.length);
   const statuses = await tx.repo(C.requests).countBy('status', { where: { service_key: m.program.key } }),
     existing =
       Object.entries(statuses).reduce((n, [status, count]) => n + (['Cancelled', 'Rejected'].includes(status) ? 0 : count), 0) +
-      programmeClaims.filter((r) => r.claim.state !== 'cancelled').length;
+      (await approvalsStanding(tx, m.program.key));
   const closed = windowReason(def, a.p.window, manilaDate(at), existing);
   if (closed) reasons.push({ code: 'PROGRAMME_WINDOW_CLOSED', detail: closed });
   const recipientClaims = await tx
     .repo(C.reliefCoverageClaimMembers)
     .find({ where: { program_key: m.program.key }, in: { member_key: a.membershipKeys }, limit: 501 });
   bounded(recipientClaims.length);
-  const recipientClaimIds = new Set(recipientClaims.map((r) => r.claim_id));
+  // Only this family's own earlier approvals are read; the program's are counted (25 Dec 2026).
+  const earlier = await tx
+    .repo(C.reliefCoverageClaims)
+    .find({ where: { program_key: m.program.key }, in: { id: [...new Set(recipientClaims.map((r) => r.claim_id))] } });
   if (
-    programmeClaims.some(
+    earlier.some(
       (r) =>
-        recipientClaimIds.has(r.id) &&
         r.claim.state !== 'cancelled' &&
         (def.eligibility.oncePer === 'ever' ||
           (def.eligibility.oncePer === 'year' && manilaDate(new Date(r.claim.recorded_at)).startsWith(year))),

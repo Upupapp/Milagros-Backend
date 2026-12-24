@@ -114,6 +114,12 @@ Optional query parameters, additive fields and refusals only; nothing removed or
 - **Family profiling leaves out a family that moved away** (edge check X2, privacy). The centers list, the summary and the
   export looked only at the barangay a family was registered from. They now also ask for the barangay it lives in today,
   as the evacuee screens do: otherwise the family counts in `withheld_families` and is not in the file. Same response.
+- **A relief program past 500 approvals.** Once a program had more than 500 approvals in its life, approving for it
+  (`â€¦/decision`), `GET /staff/programs` (the whole list), its window, and a resident applying to it were refused (409
+  `TOO_MANY_RECORDS`, 503 `PROGRAMME_CLAIM_LIMIT`). Its approvals are now counted by state in the database, and only the
+  family's own earlier approvals are read. The answers are the same: cancelled approvals hold no slot, and the
+  once-per-period rule, the allowance and the check at the moment of approving are unchanged.
+  `GET /staff/relief-programs/{key}/rules/revoke-impact` counts approvals the same way.
 
 ## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
 

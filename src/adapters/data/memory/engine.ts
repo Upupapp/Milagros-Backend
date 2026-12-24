@@ -10,6 +10,7 @@ import {
   cursorAfter,
   type CollectionSpec,
   type DataStore,
+  type CountField,
   type FindQuery,
   type InsertOptions,
   type ListQuery,
@@ -537,10 +538,12 @@ class EngineRepository<T extends Row> implements Repository<T> {
     return this.select({ where }).rows.length;
   }
 
-  async countBy(field: keyof T & string, query: FindQuery<T> = {}): Promise<Record<string, number>> {
+  async countBy(field: CountField<T>, query: FindQuery<T> = {}): Promise<Record<string, number>> {
+    const [top, inner] = typeof field === 'string' ? [field, null] : field;
     const out: Record<string, number> = {};
     for (const row of this.select(query).rows) {
-      const v = (row as unknown as Record<string, unknown>)[field];
+      const at = (row as unknown as Record<string, unknown>)[top];
+      const v = inner === null ? at : (at as Record<string, unknown> | null | undefined)?.[inner];
       const k = v === null || v === undefined ? 'null' : typeof v === 'object' ? JSON.stringify(v) : String(v);
       out[k] = (out[k] ?? 0) + 1;
     }

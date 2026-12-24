@@ -79,6 +79,8 @@ export interface FindQuery<T extends Row> {
   limit?: number;
 }
 
+export type CountField<T extends Row> = (keyof T & string) | readonly [keyof T & string, string];
+
 export interface Page<T> {
   items: T[];
   next_cursor: string | null;
@@ -98,8 +100,11 @@ export interface Repository<T extends Row> {
   find(query: FindQuery<T>): Promise<T[]>;
   /** Like find, but only `fields` of each row (SQL column projection): cheaper for counts and read models. */
   project<K extends keyof T & string>(query: FindQuery<T>, fields: readonly K[]): Promise<Array<Pick<T, K>>>;
-  /** `SELECT field, count(*) … GROUP BY field` over the rows the query matches. Keys are String(value); null → "null". */
-  countBy(field: keyof T & string, query?: FindQuery<T>): Promise<Record<string, number>>;
+  /**
+   * `SELECT field, count(*) … GROUP BY field` over the rows the query matches. Keys are String(value); null → "null".
+   * `['claim', 'state']` counts by a field inside a top-level object, so no row is read to be counted.
+   */
+  countBy(field: CountField<T>, query?: FindQuery<T>): Promise<Record<string, number>>;
   /**
    * `opts.created_at`: a historical row's own time (historical imports, Kim, 20 Nov 2026: a past incident report keeps
    * the day it was received). Without it, now. `updated_at` is always now.

@@ -12,6 +12,7 @@ import {
   cursorAfter,
   type CollectionSpec,
   type DataStore,
+  type CountField,
   type FindQuery,
   type ListQuery,
   type InsertOptions,
@@ -454,10 +455,11 @@ class PgRepository<T extends Row> implements Repository<T> {
     });
   }
 
-  async countBy(field: keyof T & string, query: FindQuery<T> = {}): Promise<Record<string, number>> {
+  async countBy(field: CountField<T>, query: FindQuery<T> = {}): Promise<Record<string, number>> {
+    const [top, inner] = typeof field === 'string' ? [field, null] : field;
     return this.read({}, async (db) => {
       const q = buildWhere(query, this.keyed);
-      const expr = SYSTEM.has(field) ? `to_jsonb(${field})` : `data->${lit(field)}`;
+      const expr = (SYSTEM.has(top) ? `to_jsonb(${top})` : `data->${lit(top)}`) + (inner === null ? '' : `->${lit(inner)}`);
       const r = await db.query<{ v: unknown; n: string }>(`SELECT ${expr} AS v, count(*) AS n FROM ${this.t}${q.sql} GROUP BY 1`, q.params);
       const out: Record<string, number> = {};
       for (const { v, n } of r.rows) {

@@ -29,6 +29,10 @@ const IndexedWidgets = defineCollection<Widget>('contract_indexed_widgets', [['s
   indexes: [['owner']],
   sorted: ['name'],
 });
+/** A row that keeps its state inside an object, as a relief approval does. */
+const Boxes = defineCollection<Row & { owner: string; label: { state?: string | null; n?: number } | null }>('contract_boxes', [], {
+  indexes: [['owner']],
+});
 const Notes = defineCollection<Row & { widget_id: string; text: string }>('contract_notes');
 
 type OpenStore = (clock: ManualClock, ids: SequentialIdGen) => Promise<DataStore> | DataStore;
@@ -152,6 +156,23 @@ export function repositoryContract(adapter: string, open: OpenStore) {
         );
         assert.ok(a.id && c.id);
       }
+    });
+
+    it('countBy counts by a field inside an object, over the rows the query matches', async () => {
+      const repo = store.repo(Boxes);
+      assert.deepEqual(await repo.countBy(['label', 'state']), {}, 'nothing stored yet');
+      for (const [owner, label] of [
+        ['u1', { state: 'approved' }],
+        ['u1', { state: 'approved', n: 2 }],
+        ['u1', { state: 'cancelled' }],
+        ['u1', { state: null }],
+        ['u1', {}],
+        ['u1', null],
+        ['u2', { state: 'approved' }],
+      ] as const)
+        await repo.insert({ owner, label });
+      assert.deepEqual(await repo.countBy(['label', 'state'], { where: { owner: 'u1' } }), { approved: 2, cancelled: 1, null: 3 });
+      assert.deepEqual(await repo.countBy(['label', 'state'], { in: { owner: ['u2'] } }), { approved: 1 });
     });
 
     it('findOne / all / count filter by equality, including arrays', async () => {

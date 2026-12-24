@@ -10,7 +10,7 @@ import { randomIdGen } from '../../src/ports/idgen.ts';
 import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
 import { slotsTaken } from '../../src/modules/tulong/windows.ts';
 import { advancePublicTracking } from '../../src/modules/relief-intake/tracking.ts';
-import { verifiedCitizen } from '../request-helpers.ts';
+import { verifiedCitizen, withRequiredFiles } from '../request-helpers.ts';
 import { recipientAliases } from '../../src/modules/residents/identity-aliases.ts';
 
 it('normal account linking and member removal preserve earlier family coverage for the departing recipient', async () => {
@@ -249,10 +249,12 @@ it('normal explicit coverage review enables a stock-free manual decision and ful
   }
 });
 
-async function fixture(store?: MemoryEngine) {
+/** `window` changes the program's window or rules before its relief rule is published, so the rule holds under it. */
+async function fixture(store?: MemoryEngine, window?: Record<string, unknown>) {
   const clock = new ManualClock('2026-10-19T00:00:00Z'),
     app = await buildDemoApp({}, { clock, ...(store ? { store } : {}) }),
     f = await ruleFixture(app);
+  if (window) await f.okay('PUT', '/staff/programs/' + f.svc.key + '/window', f.sa, window);
   await f.save();
   await f.publish();
   const mapped = async () => {
@@ -798,6 +800,90 @@ it('full-stage recovery remains truthful on synthetic later-stage fixtures witho
       assert.equal(own.receipt_breakdown, null);
     }
     assert.equal(await f.app.deps.store.repo(C.reliefStockMovements).count(), 0);
+  } finally {
+    await f.app.close();
+  }
+});
+
+// 25 Dec 2026: a program's approvals were read to be counted, and past 500 in its life approving, its page and applying
+// to it were all refused. They are counted now, and every rule still answers the same.
+it('a program goes on past 500 approvals: approving, its slots, one help per family, its page and applying to it', async () => {
+  const SLOTS = 503,
+    window = { mode: 'always', from: '', to: '', slots: SLOTS };
+  const f = await fixture(undefined, { window, eligibility: { barangays: [], minAge: null, maxAge: null, oncePer: 'ever' } }),
+    { store } = f.app.deps;
+  try {
+    const first = await f.mapped();
+    await f.review(first.root);
+    await f.okay('POST', first.root + '/decision', f.reviewer, await f.approveBody(first.root));
+    const claim = (await store.repo(C.reliefCoverageClaims).findOne({ intake_id: first.id }))!;
+    await store.run(async (tx) => {
+      for (let i = 0; i < 506; i++)
+        await tx.repo(C.reliefCoverageClaims).insert({
+          scope_id: crypto.randomUUID(),
+          intake_id: crypto.randomUUID(),
+          program_key: claim.program_key,
+          claim: { ...claim.claim, id: crypto.randomUUID(), state: i < 501 ? 'received' : 'cancelled' },
+        });
+    });
+    const program = async () =>
+      (await f.okay('GET', '/staff/programs', f.sa)).items.find((p: { key: string }) => p.key === f.svc.key) as {
+        slots_taken: number;
+        slots_remaining: number;
+        window_status: string;
+      };
+    assert.equal(await slotsTaken(store, f.svc.key), 502, 'the five cancelled hold no slot');
+    assert.deepEqual([(await program()).slots_taken, (await program()).slots_remaining], [502, 1]);
+    const impact = await f.okay('GET', f.path + '/revoke-impact?contract=S07-PROGRAM-RULES-2', f.reviewer);
+    assert.deepEqual([impact.approved, impact.released], [1, 0]);
+
+    const family = async (name: string, mobile: string) => {
+      const who = await verifiedCitizen(f.app, { first: name, last: 'Generated', mobile, barangay: 'Tawad' });
+      await f.okay('GET', '/citizen/household', who.h);
+      const made = await f.okay('POST', '/citizen/relief-intakes', who.h, {
+        ...key('S07-INTAKE-1'),
+        need: 'Generated family need',
+        program_key: null,
+        catalogue_choice: null,
+      });
+      const id = made.current.id as string,
+        root = '/staff/relief-operations/' + id;
+      await f.okay('POST', '/citizen/relief-intakes/' + id + '/submit', who.h, { ...key('S07-INTAKE-1'), expected_version: 1 });
+      await f.okay('POST', '/staff/relief-intakes/' + id + '/start-assessment', f.reviewer, {
+        ...key('S07-ASSESSMENT-1'),
+        expected_version: 2,
+      });
+      await f.okay('POST', root + '/mapping', f.reviewer, f.mapBody(await f.operation(id)));
+      await f.review(root);
+      return { ...who, root };
+    };
+    const reasons = async (root: string) =>
+      (await f.okay('GET', root + '/decision?contract=' + DECISION, f.reviewer)).evaluation.reasons.map((r: { code: string }) => r.code);
+    // The family helped first can not be helped again; two others ask for the one slot left at the same moment.
+    const again = await f.mapped();
+    await f.review(again.root);
+    assert((await reasons(again.root)).includes('PROGRAMME_RECIPIENT_LIMIT'));
+    const two = [await family('SlotOne', '09999998861'), await family('SlotTwo', '09999998862')];
+    const bodies = await Promise.all(two.map((x) => f.approveBody(x.root)));
+    const results = await Promise.all(two.map((x, i) => f.call('POST', x.root + '/decision', f.reviewer, bodies[i])));
+    assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 409], results.map((r) => r.body).join(' | '));
+    const loser = two[results.findIndex((r) => r.statusCode === 409)]!;
+    assert.deepEqual(await reasons(loser.root), ['PROGRAMME_WINDOW_CLOSED']);
+    assert.deepEqual([(await program()).slots_remaining, (await program()).window_status], [0, 'Full']);
+
+    const apply = async () =>
+      f.call(
+        'POST',
+        '/citizen/requests',
+        loser.h,
+        await withRequiredFiles(f.app, loser.h, { client_uuid: crypto.randomUUID(), service_key: f.svc.key }),
+      );
+    const full = await apply();
+    assert.deepEqual([full.statusCode, full.json().error.code], [409, 'SERVICE_CLOSED'], full.body);
+    await f.okay('PUT', '/staff/programs/' + f.svc.key + '/window', f.sa, { window: { ...window, slots: SLOTS + 1 } });
+    const filed = await apply();
+    assert.equal(filed.statusCode, 201, filed.body);
+    assert.equal((await program()).slots_taken, SLOTS + 1);
   } finally {
     await f.app.close();
   }
