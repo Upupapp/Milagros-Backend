@@ -54,6 +54,9 @@ describe('postgres store WHERE: lookups by a unique key can use its index', () =
     assert.ok(!keyLookupFields(C.staffProfiles).has('person_id'));
     assert.ok(keyLookupFields(C.families).has('owner_account_id'));
     assert.ok(!keyLookupFields(C.families).has('barangay_id'));
+    // A resend's duplicate check and a recorder's own list (S3.18) both use the unique index actor_user_id leads.
+    for (const spec of [C.normalArrivalCommands, C.normalTransferCommands, C.normalCheckoutCommands])
+      assert.ok(keyLookupFields(spec).has('actor_user_id') && keyLookupFields(spec).has('client_uuid'), spec.name);
   });
 
   it('IN uses the index expression too, unless the list holds null', () => {

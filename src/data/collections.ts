@@ -1715,15 +1715,16 @@ const SakunaCollections = {
     indexes: [['centre_id']],
   }),
   readinessHistory: defineCollection<ReadinessHistory>('centre_readiness_history', [], { indexes: [['centre_id']] }),
-  // Sakuna live test S3.18 (25 Dec 2026): a recorder's own completed arrivals, for the closure page's admission list.
+  // A recorder's own commands (the closure page's admission list, S3.18) are found through the unique key's index, which
+  // actor_user_id leads; a plain index led by actor_user_id would stop that (postgres/where.ts keyLookupFields).
   normalArrivalCommands: defineCollection<NormalArrivalCommand>('normal_arrival_commands', [['actor_user_id', 'client_uuid']], {
-    indexes: [['aggregate_id'], ['aggregate_id', 'kind'], ['actor_user_id', 'kind']],
+    indexes: [['aggregate_id'], ['aggregate_id', 'kind']],
   }),
   normalCheckoutCommands: defineCollection<NormalCheckoutCommand>('normal_checkout_commands', [['actor_user_id', 'client_uuid']], {
     indexes: [['aggregate_id'], ['aggregate_id', 'kind']],
   }),
   normalTransferCommands: defineCollection<NormalTransferCommand>('normal_transfer_commands', [['actor_user_id', 'client_uuid']], {
-    indexes: [['aggregate_id'], ['aggregate_id', 'kind'], ['actor_user_id', 'kind']],
+    indexes: [['aggregate_id'], ['aggregate_id', 'kind']],
   }),
   normalArrivalDrafts: defineCollection<NormalArrivalDraft>('normal_arrival_drafts', [['draft_id']], {
     indexes: [['aggregate_id'], ['actor_user_id']],

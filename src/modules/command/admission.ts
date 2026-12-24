@@ -85,9 +85,14 @@ async function head(tx: RepositoryFactory, id: string) {
   return rows.sort((a, b) => b.revision - a.revision)[0] ?? null;
 }
 type SourceContractName = 'S06-ARRIVAL-1' | 'S06-TRANSFER-1';
-/** A stored arrival or transfer command as a completed physical original, or null when it is a draft, reservation or other step. */
+/**
+ * A stored arrival or transfer command as a completed physical original, or null when it is a draft, reservation or
+ * other step, or a stored row that no longer reads as an original (never a 500 for one old row in a list).
+ */
 function completed(contract: SourceContractName, command: { original: unknown }) {
-  const original = contract === 'S06-ARRIVAL-1' ? ArrivalOriginal.parse(command.original) : TransferOriginal.parse(command.original);
+  const parsed = contract === 'S06-ARRIVAL-1' ? ArrivalOriginal.safeParse(command.original) : TransferOriginal.safeParse(command.original);
+  if (!parsed.success) return null;
+  const original = parsed.data;
   if (
     (original.namespace === 'S06-ARRIVAL-1'
       ? original.kind !== 'arrive'
@@ -316,7 +321,7 @@ export async function admissionContext(req: FastifyRequest, tx: RepositoryFactor
   } catch (e) {
     if (!known(e)) throw e;
   }
-  const review = await reviewCapability(tx, ctx, row, link);
+  const review = await reviewCapability(req, tx, ctx, row, link);
   const canConfirm = !ctx.viewingAs && can(ctx.person, 'sakuna', 'Command & response', 'Respond');
   let preview = null;
   let canonicalTrip: null | { reference: string; incident_id: string | null } = null;
@@ -412,19 +417,24 @@ export async function admissionContext(req: FastifyRequest, tx: RepositoryFactor
 }
 /**
  * Sakuna live test S3.19 (25 Dec 2026): whether this person may approve the closure of this transport, and every reason
- * why not, worked out before anything is filled in (the same checks as the review: reviewer() and the closure's own
- * independence rules), so the page can say so up front. `mdrrmo_assignment.can_assign`: this person can give the MDRRMO
- * assignment to someone else (Access › Permissions Grant and Revoke, PUT /staff/command-office-access/{personId}). A
- * Super Admin can't hold it (SUPER_ADMIN_IMMUTABLE there), so for one the code is MDRRMO_ASSIGNMENT_SUPER_ADMIN.
+ * why not, worked out before anything is filled in, so the page can say so up front. The same checks as the approval
+ * (cases.ts review: Close and scope, a closure proposal waiting, someone other than the proposer; then requireAdmission:
+ * the admission the closure names, still applicable, and reviewer() with the MDRRMO assignment and someone other than
+ * the recorder), listed in that order. Not covered: what the approval body itself attests (evidence, originals, response
+ * revision, handoff). Null without a transport: the approval then needs none of the admission or MDRRMO checks.
+ * `mdrrmo_assignment.can_assign`: this person can give the MDRRMO assignment to someone else (Access › Permissions Grant
+ * and Revoke, PUT /staff/command-office-access/{personId}). A Super Admin can't hold it (SUPER_ADMIN_IMMUTABLE there),
+ * so for one the code is MDRRMO_ASSIGNMENT_SUPER_ADMIN.
  */
 async function reviewCapability(
+  req: FastifyRequest,
   tx: RepositoryFactory,
   ctx: Awaited<ReturnType<typeof scoped>>['ctx'],
   row: CommandCaseRow,
   link: CommandAdmissionRow | null,
 ) {
+  if (!row.evacuees_transported) return null;
   const reasons: ReviewReason[] = [];
-  if (ctx.viewingAs) reasons.push('ACTUAL_MDRRMO_REVIEWER_REQUIRED');
   if (!can(ctx.person, 'sakuna', 'Command & response', 'Close')) reasons.push('MISSING_ACTION');
   if (
     (ctx.offices && !ctx.offices.includes(row.office_id)) ||
@@ -432,12 +442,22 @@ async function reviewCapability(
     !inScope(ctx.person, 'sakuna', row.barangay)
   )
     reasons.push('COMMAND_SCOPE_REQUIRED');
+  if (row.phase !== 'closure_review' || !row.closure) reasons.push('CLOSURE_PROPOSAL_REQUIRED');
+  if (row.closure?.proposed_by_user_id === ctx.user.id) reasons.push('INDEPENDENT_CLOSURE_REVIEW_REQUIRED');
+  if (!link || (row.closure && link.revision !== row.closure.admission_revision)) reasons.push('CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE');
+  else
+    try {
+      await applicable(req, tx, row, link);
+    } catch (e) {
+      if (!known(e)) throw e;
+      reasons.push('ADMISSION_REVIEW_REQUIRED');
+    }
+  if (ctx.viewingAs) reasons.push('ACTUAL_MDRRMO_REVIEWER_REQUIRED');
   const office = await tx.repo(C.offices).findOne({ key: 'mdrrmo' }),
     acl = await tx.repo(C.commandAccess).findOne({ person_id: ctx.person.id }),
     held = !!office && !!acl?.office_ids.includes(office.id);
   if (!held) reasons.push(ctx.person.superAdmin ? 'MDRRMO_ASSIGNMENT_SUPER_ADMIN' : 'MDRRMO_ASSIGNMENT_REQUIRED');
   if (link && link.source_actor_user_id === ctx.user.id) reasons.push('INDEPENDENT_ADMISSION_REVIEW_REQUIRED');
-  if (row.closure?.proposed_by_user_id === ctx.user.id) reasons.push('INDEPENDENT_CLOSURE_REVIEW_REQUIRED');
   return {
     allowed: !reasons.length,
     reasons,
@@ -484,7 +504,7 @@ export async function admissionSources(req: FastifyRequest, tx: RepositoryFactor
       family_reference: string;
       selected_count: number;
       usable: boolean;
-      reason: 'FEWER_THAN_TRANSPORTED' | 'LINKED_TO_ANOTHER_TRIP' | null;
+      reason: 'FEWER_THAN_TRANSPORTED' | 'LINKED_TO_ANOTHER_TRIP' | 'RECORDER_CHECK_FAILED' | null;
       linked_here: boolean;
     }>,
     complete: true,
@@ -516,9 +536,28 @@ export async function admissionSources(req: FastifyRequest, tx: RepositoryFactor
       // The confirmation's own time rules: at or after the transport, never in the future.
       if (original.recorded_at < trip.occurred_at || original.recorded_at > now) continue;
       const aggregate = await tx.repo(C.evacuationFamilies).get(original.aggregate_id),
-        barangay = aggregate ? await tx.repo(C.barangays).get(aggregate.barangay_id) : null,
         family = await tx.repo(C.families).get(original.family_id);
-      if (!aggregate || !barangay || !family || !inScope(ctx.person, 'sakuna', barangay.name)) continue;
+      if (!aggregate || !family) continue;
+      // Never a family outside the recorder's barangays: the evacuation record's, the family's and the selection's.
+      let visible = true;
+      for (const b of new Set([
+        aggregate.barangay_id,
+        family.barangay_id,
+        ...('family_barangay_id' in selection ? [selection.family_barangay_id] : []),
+      ])) {
+        const named = await tx.repo(C.barangays).get(b);
+        if (!named || !inScope(ctx.person, 'sakuna', named.name)) visible = false;
+      }
+      if (!visible) continue;
+      // The confirmation's own recorder checks (permissions, evacuation office and receiving center, the family's members
+      // and past barangays): an arrival they would refuse is listed as not usable.
+      let checked = true;
+      try {
+        await recorderAuthority(req, tx, row, await source(tx, contract, ctx.user.id, original.client_uuid));
+      } catch (e) {
+        if (!known(e)) throw e;
+        checked = false;
+      }
       const key = contract + ':' + ctx.user.id + ':' + original.client_uuid;
       let here = false,
         elsewhere = false;
@@ -529,9 +568,11 @@ export async function admissionSources(req: FastifyRequest, tx: RepositoryFactor
       }
       const reason = elsewhere
         ? ('LINKED_TO_ANOTHER_TRIP' as const)
-        : selection.member_ids.length < trip.people
-          ? ('FEWER_THAN_TRANSPORTED' as const)
-          : null;
+        : !checked
+          ? ('RECORDER_CHECK_FAILED' as const)
+          : selection.member_ids.length < trip.people
+            ? ('FEWER_THAN_TRANSPORTED' as const)
+            : null;
       out.items.push({
         contract,
         kind: contract === 'S06-ARRIVAL-1' ? 'arrive' : 'receive',

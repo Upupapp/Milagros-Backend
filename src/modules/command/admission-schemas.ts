@@ -134,32 +134,42 @@ export const AdmissionContext = z.object({
         allowed: z.boolean(),
         reasons: z.array(
           z.enum([
-            'ACTUAL_MDRRMO_REVIEWER_REQUIRED',
             'MISSING_ACTION',
             'COMMAND_SCOPE_REQUIRED',
+            'CLOSURE_PROPOSAL_REQUIRED',
+            'INDEPENDENT_CLOSURE_REVIEW_REQUIRED',
+            'CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE',
+            'ADMISSION_REVIEW_REQUIRED',
+            'ACTUAL_MDRRMO_REVIEWER_REQUIRED',
             'MDRRMO_ASSIGNMENT_REQUIRED',
             'MDRRMO_ASSIGNMENT_SUPER_ADMIN',
             'INDEPENDENT_ADMISSION_REVIEW_REQUIRED',
-            'INDEPENDENT_CLOSURE_REVIEW_REQUIRED',
           ]),
         ),
         mdrrmo_assignment: z.object({ held: z.boolean(), office_id: id.nullable(), can_assign: z.boolean() }),
       })
+      .nullable()
       .optional()
       .meta({
         description:
           'Sakuna live test S3.19 (25 Dec 2026): whether this person may approve the closure of this transport, with every reason why not, before anything is filled in. ' +
-          'ACTUAL_MDRRMO_REVIEWER_REQUIRED viewing as someone else; MISSING_ACTION no Close on Command & response; COMMAND_SCOPE_REQUIRED the incident is outside their offices, disasters or barangays; ' +
-          'MDRRMO_ASSIGNMENT_REQUIRED no MDRRMO office in their Command & response office assignment (given with PUT /staff/command-office-access/{personId}); ' +
-          'MDRRMO_ASSIGNMENT_SUPER_ADMIN a Super Admin, who takes no office assignment, so another person reviews; ' +
-          'INDEPENDENT_ADMISSION_REVIEW_REQUIRED they recorded the admission; INDEPENDENT_CLOSURE_REVIEW_REQUIRED they proposed the closure. ' +
+          'Null when the incident has no transport (approving it then needs only Close, scope and someone other than the proposer). ' +
+          'allowed covers who may approve and whether the closure and its admission are ready; the checks made with the approval itself (evidence attested and unchanged, originals available, response revision, handoff) can still refuse it. ' +
+          'Reasons, in the order the approval checks them: MISSING_ACTION no Close on Command & response; COMMAND_SCOPE_REQUIRED the incident is outside their offices, disasters or barangays; ' +
+          'CLOSURE_PROPOSAL_REQUIRED no closure proposal waiting for review; INDEPENDENT_CLOSURE_REVIEW_REQUIRED they proposed the closure; ' +
+          'CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE no confirmed admission, or not the one the closure names; ADMISSION_REVIEW_REQUIRED the admission needs correcting or confirming again; ' +
+          'ACTUAL_MDRRMO_REVIEWER_REQUIRED viewing as someone else; MDRRMO_ASSIGNMENT_REQUIRED no MDRRMO office in their Command & response office assignment (given with PUT /staff/command-office-access/{personId}); ' +
+          'MDRRMO_ASSIGNMENT_SUPER_ADMIN a Super Admin, who takes no office assignment, so another person reviews; INDEPENDENT_ADMISSION_REVIEW_REQUIRED they recorded the admission. ' +
           'mdrrmo_assignment.can_assign: they can give the assignment to someone else (Access › Permissions Grant and Revoke)',
       }),
   }),
   canonical_trip: z.object({ reference: z.string(), incident_id: id.nullable() }).nullable(),
 });
-/** It covers fewer people than were transported, or it is already linked to another trip. */
-const SourceRefusal = z.enum(['FEWER_THAN_TRANSPORTED', 'LINKED_TO_ANOTHER_TRIP']);
+/**
+ * It covers fewer people than were transported; it is already linked to another trip; or the confirmation's checks on
+ * the recorder refuse it now (permissions, evacuation office or receiving center, the family's members or past barangays).
+ */
+const SourceRefusal = z.enum(['FEWER_THAN_TRANSPORTED', 'LINKED_TO_ANOTHER_TRIP', 'RECORDER_CHECK_FAILED']);
 /** Sakuna live test S3.18 (25 Dec 2026): own completed arrivals and receipts the closure page can pick from. */
 export const AdmissionSources = z.object({
   contract: z.literal('S03-TRANSPORT-ADMISSION-1'),

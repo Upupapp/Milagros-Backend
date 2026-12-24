@@ -29,9 +29,9 @@ describe('normal transported incident admission evidence', () => {
     assert.ok(r.statusCode < 300, r.body);
     return r.json();
   };
-  async function grantRecorder(command = ['View', 'Respond', 'Close']) {
+  async function grantRecorder(command = ['View', 'Respond', 'Close'], scope: 'lgu' | string[] = 'lgu') {
     await okay('PUT', '/staff/users/viewer/grants', f.sa, {
-      scope: 'lgu',
+      scope,
       tabs: {
         sakuna: {
           subs: ['command-and-response', 'centre-readiness', 'evacuee-monitoring'],
@@ -537,15 +537,41 @@ describe('normal transported incident admission evidence', () => {
     const list = await okay('GET', plain.path + '/admission/sources', f.operator);
     assert.equal(list.transport, null);
     assert.deepEqual(list.items, []);
+    // Nor anything about an MDRRMO review: approving its closure needs none of the admission checks.
+    assert.equal((await okay('GET', plain.path + '/admission', reviewer)).authority.review, null);
+  });
+  it('leaves out an arrival whose family is outside the recorder’s barangays; the confirmation refuses it too', async () => {
+    const incident = await app.deps.store.repo(C.commandCases).require(c.own.id),
+      agg = await app.deps.store.repo(C.evacuationFamilies).require(f.aggregateId),
+      all = await app.deps.store.repo(C.barangays).find({ limit: 100 });
+    const outside = all.find((b) => b.id !== agg.barangay_id && b.name !== incident.barangay);
+    assert(outside);
+    assert.equal((await okay('GET', c.path + '/admission/sources', f.operator)).items.length, 1);
+    // The evacuation record now names a barangay the recorder does not cover; the incident's barangay they still do.
+    await app.deps.store.repo(C.evacuationFamilies).update(agg.id, { barangay_id: outside.id }, agg.version);
+    await grantRecorder(
+      undefined,
+      all.filter((b) => b.id !== outside.id).map((b) => b.name),
+    );
+    assert.deepEqual((await okay('GET', c.path + '/admission/sources', f.operator)).items, []);
+    const r = await call('POST', c.path + '/admission', f.operator, await body());
+    assert.ok([403, 409].includes(r.statusCode), r.body);
+    assert.equal(await app.deps.store.repo(C.commandAdmissions).count(), 0);
   });
   it('says before anything is filled in whether this person may approve the closure of a transport, and why not (S3.19)', async () => {
     const mdrrmo = await app.deps.store.repo(C.offices).findOne({ key: 'mdrrmo' });
     assert(mdrrmo);
+    // Nothing to approve yet: no admission confirmed and no closure proposed; then the admission only.
+    assert.deepEqual((await context(reviewer)).authority.review.reasons, [
+      'CLOSURE_PROPOSAL_REQUIRED',
+      'CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE',
+    ]);
     await confirm();
+    assert.deepEqual((await context(reviewer)).authority.review.reasons, ['CLOSURE_PROPOSAL_REQUIRED']);
     await okay('POST', c.path + '/closure', f.operator, await closeBody());
     const own = (await context(f.operator)).authority.review;
     assert.equal(own.allowed, false);
-    assert.deepEqual(own.reasons, ['INDEPENDENT_ADMISSION_REVIEW_REQUIRED', 'INDEPENDENT_CLOSURE_REVIEW_REQUIRED']);
+    assert.deepEqual(own.reasons, ['INDEPENDENT_CLOSURE_REVIEW_REQUIRED', 'INDEPENDENT_ADMISSION_REVIEW_REQUIRED']);
     const ready = await context(reviewer);
     assert.deepEqual(ready.authority.review, {
       allowed: true,
