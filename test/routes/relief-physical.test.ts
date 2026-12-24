@@ -443,6 +443,42 @@ it('server items (25 Dec 2026): stock received with no known expiry, or expired 
   }
 });
 
+it('a pack held on the last good day of its batch can no longer be released once Manila midnight has passed', async () => {
+  // 11:30 PM on 19 Oct in Milagros, then 12:10 AM on the 20th: the same day in UTC. A batch good one day longer still goes out.
+  for (const [expires_on, allowed] of [
+    ['2026-10-19', false],
+    ['2026-10-20', true],
+  ] as const) {
+    const clock = new ManualClock('2026-10-19T15:30:00Z'),
+      app = await buildDemoApp({}, { clock });
+    try {
+      const f = await physicalFixture(app),
+        lots = app.deps.store.repo(C.reliefLots);
+      await lots.update(f.lot.id, { expiry_kind: 'known', expires_on }, (await lots.require(f.lot.id)).version);
+      const a = await f.approved();
+      const held = await f.reserve(a.id);
+      assert.equal(held.current.capabilities.release.allowed, true, 'before midnight it can go out');
+      clock.advance(40 * 60_000);
+      const c = await f.context(a.id);
+      assert.equal(c.approved.source_status, 'current');
+      assert.equal(c.reservation.state, 'active');
+      assert.equal(c.capabilities.release.allowed, allowed, expires_on);
+      const r = await f.call('POST', a.root + '/releases', f.reviewer, await f.releaseBody(a.id));
+      const lot = await lots.require(f.lot.id);
+      if (allowed) {
+        assert.equal(r.statusCode, 200, r.body);
+        assert.equal(lot.reserved_atoms, '0');
+      } else {
+        assert.equal(r.statusCode, 403, r.body);
+        assert.equal(r.json().error.code, 'PHYSICAL_ACTION_UNAVAILABLE');
+        assert.notEqual(lot.reserved_atoms, '0', 'nothing left the warehouse');
+      }
+    } finally {
+      await app.close();
+    }
+  }
+});
+
 it('current stock differs from immutable original and revoked warehouse/foreign actor/other citizen cannot recover private state', async () => {
   const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
   try {

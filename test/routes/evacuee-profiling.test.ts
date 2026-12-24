@@ -360,7 +360,7 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
       const exporter = await f.login('viewer@milagros-admin.test');
       const members = app.deps.store.repo(C.familyMembers);
       const [first, second] = (await members.find({ where: { family_id: f.familyId } })).sort((a, b) => a.position - b.position);
-      await members.update(first!.id, { full_name: 'Juan Miguel R. dela Cruz Jr.', sex: null }, first!.version);
+      await members.update(first!.id, { full_name: 'Juan Miguel R. dela Cruz Jr.', birthdate: '2010-05-01', sex: null }, first!.version);
       await members.update(second!.id, { full_name: 'Marites', sex: 'Female' }, second!.version);
       const file = await app.inject({ method: 'GET', url: `/api/v1/staff/evacuee-profiling/centres/${f.id}/export`, headers: exporter });
       assert.equal(file.statusCode, 200, file.body);
@@ -373,7 +373,12 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
       const summary = (await f.call('GET', `/staff/evacuee-profiling/centres/${f.id}/summary`, exporter)).json();
       assert.equal(summary.names_split, 1);
       assert.equal(summary.data_gaps.member_name_unplaced, 1);
-      assert.equal(summary.distribution.not_classified.unknown_sex + summary.distribution.not_classified.unknown_birthdate >= 1, true);
+      // Their birthday is known, so only the missing sex keeps them out of the age and sex groups.
+      assert.equal(summary.distribution.not_classified.unknown_sex, 1);
+      assert.equal(summary.data_gaps.missing_sex, 1);
+      const { not_classified, ...groups } = summary.distribution as Record<string, Record<string, number>>;
+      const counted = Object.values(groups).reduce((n, g) => n + g.male! + g.female!, 0);
+      assert.equal(counted + not_classified!.unknown_birthdate! + 1, summary.people, 'everyone is in one place only');
     });
 
     it('exports the people present, gated, audited, and refused attempts are audited too', async () => {
