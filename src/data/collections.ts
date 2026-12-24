@@ -403,7 +403,10 @@ export interface AlertCommunityRow extends Row, CommunityDataType {}
 export interface AlertMembershipRow extends Row, MembershipDataType {}
 interface AlertOutreachRow extends Row, OutreachDataType {}
 export interface AlertFollowupRow extends Row, FollowupDataType {}
-export interface AlertDeliveryRow extends Row, DeliveryDataType {}
+export interface AlertDeliveryRow extends Row, DeliveryDataType {
+  /** On a `SHARED_PHONE` row: the resident with the same number who was to be texted instead. Not in any reply. */
+  shared_with?: string | null;
+}
 interface AlertAccessRow extends Row {
   person_id: string;
   office_ids: string[];
