@@ -140,6 +140,7 @@ Optional query parameters, additive fields and refusals only; nothing removed or
   of `GET /staff/sakuna-analytics/summary` was null (`ANALYTICS_LOCAL_LIMIT`), once more than 500 requests were open in the
   whole municipality. They count them all now.
 - **Advisory lists of any size.** Past 500 advisories, expired ones included, `GET /citizen/alert-feed`, `GET /public/alert-feed`, `GET /staff/alert-advisories` and `GET /staff/alert-legacy-advisories` answered 409 `ALERT_LOCAL_SCAN_LIMIT`: nobody could list an advisory in the app, and the dashboard's advisory figures, the advisory export and the command overview were unavailable. All of them now read every advisory in batches, so every one in effect now is always on the resident's list. Same order (oldest first), same cursors, same shapes, same rules on who sees what. A page may come short, or empty, with a `next_cursor`: read until it is null, as the app does. `ALERT_LOCAL_SCAN_LIMIT` is no longer given.
+- **An operation's site plan and the command overview's stock, at any size.** `GET /staff/relief-cycles/{id}/plan` answered 409 `TOO_MANY_RECORDS` once the plan's barangays had more than 2,000 approved or given-out requests, and the stock card of `GET /staff/command-overview` was unavailable (`OVERVIEW_STOCK_LOCAL_LIMIT`) past 500 stock batches. Both now count every record, read in batches. Same shapes; the portal may keep reading `OVERVIEW_STOCK_LOCAL_LIMIT`, which is no longer given.
 
 ## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
 

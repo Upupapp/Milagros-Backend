@@ -3,7 +3,6 @@ import { isDeepStrictEqual } from 'node:util';
 import type { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import { assertWithin } from '../../lib/row-limits.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { atoms, decimal, positive } from './quantity.ts';
@@ -33,6 +32,13 @@ export const presentSite = (s: SiteInput): StoredSite => ({
 
 const invalid = (i: number, field: string, siteId: string, message: string) =>
   new AppError(400, 'VALIDATION_FAILED', message, [{ path: `/data/sites/${i}/${field}`, message, field, site_id: siteId }]);
+
+/** `read` for these ids, `size` of them at a time, its answers together: one lookup never names a whole typhoon's requests. */
+async function inBatches<R>(ids: readonly string[], size: number, read: (some: string[]) => Promise<R[]>) {
+  const all: R[] = [];
+  for (let from = 0; from < ids.length; from += size) all.push(...(await read(ids.slice(from, from + size))));
+  return all;
+}
 
 /** The sites as they will be stored: optional fields null and the quantity at the item's decimal places when it reads. */
 async function storedSites(tx: RepositoryFactory, sites: readonly SiteInput[]) {
@@ -184,7 +190,7 @@ const WAITING = ['approved', 'reserved'] as const,
  * barangay for its item, approved or reserved (waiting to be handed out) and handed out (released, delivered or
  * received, with the quantity released). A request is the operation's when step 2 mapped it to it; its barangay is the
  * request's. Bounded: more than 2000 such requests in the plan's barangays since the operation was made is 409
- * TOO_MANY_RECORDS, never a partial count.
+ * TOO_MANY_RECORDS no longer (edge check, 25 Dec 2026): every one is counted, that many looked up at a time.
  */
 export async function cyclePlan(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   const ctx = await access(req, tx);
@@ -201,21 +207,27 @@ export async function cyclePlan(req: FastifyRequest, tx: RepositoryFactory, id: 
       {
         in: { barangay_id: [...new Set(sites.map((s) => s.barangay_id))], stage: [...WAITING, ...HANDED_OUT] },
         range: { field: 'updated_at', gte: row.created_at },
-        limit: MAX_REQUESTS + 1,
       },
       ['id', 'stage', 'barangay_id'],
     );
-    assertWithin(rows.length, MAX_REQUESTS, 'relief requests', { message: 'Too many relief requests in these barangays to count here' });
-    const ops = rows.length
-      ? await tx.repo(C.reliefOperations).project({ in: { intake_id: rows.map((r) => r.id) } }, ['intake_id', 'mapping'])
-      : [];
+    // Of each request, only which operation and item it was mapped to is kept: a mapping is a whole saved plan.
+    const ops = await inBatches(
+      rows.map((r) => r.id),
+      MAX_REQUESTS,
+      async (some) =>
+        (await tx.repo(C.reliefOperations).project({ in: { intake_id: some } }, ['intake_id', 'mapping'])).map((o) => ({
+          intake_id: o.intake_id,
+          mapping: o.mapping && { cycle: { id: o.mapping.cycle.id }, line: { item: { id: o.mapping.line.item.id } } },
+        })),
+    );
     const mapped = new Map(ops.filter((o) => o.mapping?.cycle.id === id).map((o) => [o.intake_id, o.mapping]));
     const out = rows.filter((r) => mapped.has(r.id) && (HANDED_OUT as readonly string[]).includes(r.stage)).map((r) => r.id);
     const states = new Map(
-      (out.length ? await tx.repo(C.reliefPhysicalStates).project({ in: { intake_id: out } }, ['intake_id', 'data']) : []).map((s) => [
-        s.intake_id,
-        s.data,
-      ]),
+      await inBatches(out, MAX_REQUESTS, async (some) =>
+        (await tx.repo(C.reliefPhysicalStates).project({ in: { intake_id: some } }, ['intake_id', 'data'])).map(
+          (s) => [s.intake_id, { release: s.data.release }] as const,
+        ),
+      ),
     );
     for (const r of rows) {
       const m = mapped.get(r.id);
