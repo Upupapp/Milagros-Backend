@@ -14493,7 +14493,7 @@
           },
           "can_work": {
             "type": "boolean",
-            "description": "False for a municipal (lgu) service seen by barangay staff: they can follow it, not work it"
+            "description": "True when this person can claim and work the request: they hold Process on its service, and it is not a municipal (lgu) service seen by barangay staff, who can follow it but not work it"
           },
           "imported": {
             "anyOf": [
@@ -14685,7 +14685,7 @@
           },
           "can_work": {
             "type": "boolean",
-            "description": "False for a municipal (lgu) service seen by barangay staff: they can follow it, not work it"
+            "description": "True when this person can claim and work the request: they hold Process on its service, and it is not a municipal (lgu) service seen by barangay staff, who can follow it but not work it"
           },
           "imported": {
             "anyOf": [

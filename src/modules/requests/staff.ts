@@ -146,7 +146,7 @@ function queueRow(p: Person, r: RequestRow, off = false) {
     requires_payment: r.requires_payment,
     paid: isPaid(r),
     appeal_state: r.appeal?.state ?? null,
-    can_work: !wrongLevel(p, r),
+    can_work: !wrongLevel(p, r) && can(p, r.kind, r.item, 'Process'),
     imported:
       r.source === 'Imported' && r.imported && r.import_id
         ? {

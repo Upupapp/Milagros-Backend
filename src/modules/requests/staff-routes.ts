@@ -62,9 +62,10 @@ const StaffQueueRow = z
     requires_payment: z.boolean(),
     paid: z.boolean(),
     appeal_state: z.enum(['open', 'granted', 'denied']).nullable(),
-    can_work: z
-      .boolean()
-      .meta({ description: 'False for a municipal (lgu) service seen by barangay staff: they can follow it, not work it' }),
+    can_work: z.boolean().meta({
+      description:
+        'True when this person can claim and work the request: they hold Process on its service, and it is not a municipal (lgu) service seen by barangay staff, who can follow it but not work it',
+    }),
     imported: ImportedInfo.nullable().meta({
       description: 'Historical imports: what the file said, for a past record staff imported (source Imported); null otherwise',
     }),

@@ -254,6 +254,9 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
     );
     assert.equal((await call('POST', `/staff/requests/${r.id}/claim`, sa, {})).json().error.code, 'ALREADY_CLAIMED');
     assert.equal((await call('POST', `/staff/requests/${r.id}/claim`, viewer, {})).json().error.code, 'MISSING_ACTION');
+    // E2E 24 Dec 2026, bug 6: without Process the portal must not offer Claim it, so can_work says no.
+    assert.equal((await call('GET', `/staff/requests/${r.id}`, viewer)).json().can_work, false);
+    assert.equal((await call('GET', `/staff/requests/${r.id}`, tawad1)).json().can_work, true);
     const forced = await call('POST', `/staff/requests/${r.id}/claim`, sa, { force: true });
     assert.equal(forced.json().claimed_by_name, 'Super Admin');
     assert.equal((await call('POST', `/staff/requests/${r.id}/unclaim`, tawad1, {})).json().error.code, 'ALREADY_CLAIMED');
