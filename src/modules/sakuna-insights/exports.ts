@@ -18,6 +18,22 @@ import { ANALYTICS_BOUND } from '../overview/envelope.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
 import { americanWords } from '../../lib/display-words.ts';
 import { COMMAND_PHASE_WORD } from '../../lib/status-labels.ts';
+import {
+  ADVISORY_STATE_WORDS,
+  AUDIENCE_WORDS,
+  CHANNEL_WORDS,
+  DIMENSION_WORDS,
+  DISASTER_HIDDEN,
+  disasterNames,
+  filterWords,
+  LEVEL_WORDS,
+  OUTCOME_WORDS,
+  plainWords,
+  standing,
+  TYPE_WORDS,
+  URGENCY_WORDS,
+  wordOf,
+} from './words.ts';
 import { exportFileName } from '../../lib/file-names.ts';
 
 /**
@@ -26,6 +42,7 @@ import { exportFileName } from '../../lib/file-names.ts';
  * same Sakuna sub (no built-in role holds it: Q-17 / Q-01); analytics datasets need only View. Actual actor only. Above
  * 5,000 rows: 409 EXPORT_TOO_LARGE, never truncated. Each export is audited (dataset, format, filters, rows; the search
  * text by its length only). Reporter names only with SAKUNA_EXPORT_PERSONAL=on; the report description is never exported.
+ * The files are official papers: every status, kind and filter is in words (words.ts), and no id or code is printed.
  */
 const EXPORT_MAX_ROWS = 5000;
 export const DATASETS = [
@@ -66,20 +83,21 @@ async function incidentRegister(req: FastifyRequest, q: RegisterFilters): Promis
   const { rows, sources, range } = await registerRows(req, q);
   const personal = req.server.config.SAKUNA_EXPORT_PERSONAL === 'on';
   const allowed = { command: exportable(req, 'Command & response'), legacy: exportable(req, 'Incident reports') };
-  const included: string[] = [],
+  const names = BLOCK_NAMES['incident-analytics']!;
+  const kinds: string[] = [],
     excluded: string[] = [];
   for (const k of ['command', 'legacy'] as const) {
-    if (sources[k].status !== 'available') excluded.push(`${k}: ${reasonText(sources[k].reasons)}`);
-    else if (!allowed[k]) excluded.push(`${k}: Export reports not granted`);
-    else included.push(k);
+    if (sources[k].status !== 'available') excluded.push(`${names[k]}: ${reasonText(sources[k].reasons)}`);
+    else if (!allowed[k]) excluded.push(`${names[k]}: Export reports not granted`);
+    else kinds.push(k);
   }
-  if (!included.length)
+  if (!kinds.length)
     throw new AppError(
       403,
       'EXPORT_NOT_GRANTED',
       'Exporting incident reports needs Export reports on Incident reports or Command & response (Q-17)',
     );
-  const kept = rows.filter((r) => included.includes(r.kind));
+  const kept = rows.filter((r) => kinds.includes(r.kind));
   if (kept.length > EXPORT_MAX_ROWS)
     throw new AppError(409, 'EXPORT_TOO_LARGE', `More than ${EXPORT_MAX_ROWS} rows; narrow the range`, {
       rows: kept.length,
@@ -93,10 +111,16 @@ async function incidentRegister(req: FastifyRequest, q: RegisterFilters): Promis
       legacy_adopted: 'Older app report (adopted)',
       imported: 'Imported',
     })[r.source.channel];
+  const { person } = req.staffCtx!;
+  const disasters = await disasterNames(
+    req.server.deps.store,
+    person,
+    kept.map((r) => r.event_id),
+  );
   const columns: Column[] = [
     { header: 'Ref', width: 15 },
     { header: 'Received (Manila)', width: 17 },
-    { header: 'Store', width: 9 },
+    { header: 'Kept in', width: 18 },
     { header: 'Type', width: 10 },
     { header: 'Title', width: 30 },
     { header: 'Barangay', width: 16 },
@@ -107,7 +131,7 @@ async function incidentRegister(req: FastifyRequest, q: RegisterFilters): Promis
     { header: 'Resolution', width: 14 },
     { header: 'Source', width: 18 },
     { header: 'Staff channel', width: 11 },
-    { header: 'Event', width: 12 },
+    { header: 'Disaster', width: 28 },
     { header: 'Evidence files', width: 9 },
     { header: 'Last updated (Manila)', width: 17 },
     ...(personal ? [{ header: 'Reporter name', width: 22 }] : []),
@@ -115,24 +139,24 @@ async function incidentRegister(req: FastifyRequest, q: RegisterFilters): Promis
   return {
     title: 'Sakuna: Incident reports',
     columns,
-    included,
+    included: kinds.map((k) => names[k]!),
     excluded,
     filters: { ...q, q: undefined, q_length: q.q?.length ?? 0, range },
     rows: kept.map((r) => [
       r.ref,
       at(r.received_at),
-      r.kind,
-      r.type,
+      r.kind === 'command' ? 'Command & response' : 'Older app',
+      wordOf(TYPE_WORDS, r.type),
       r.title,
       r.barangay,
       r.location.description,
-      r.reported_urgency,
-      r.reviewed_severity,
-      r.phase ?? r.legacy_status,
-      r.resolution,
+      wordOf(URGENCY_WORDS, r.reported_urgency),
+      wordOf(URGENCY_WORDS, r.reviewed_severity),
+      standing(r),
+      wordOf(OUTCOME_WORDS, r.resolution),
       source(r),
-      r.source.staff_channel,
-      r.event_id,
+      wordOf(CHANNEL_WORDS, r.source.staff_channel),
+      r.event_id && (disasters.get(r.event_id) ?? `Linked (${DISASTER_HIDDEN})`),
       r.evidence_count,
       at(r.updated_at),
       ...(personal ? [r.reporter_name] : []),
@@ -236,10 +260,11 @@ const STEP_NAMES: Record<string, string> = {
   responding_to_closure_review: 'Responding to closure review',
   closure_review_to_closed: 'Closure review to closed',
 };
-const entryName = (o: Record<string, unknown>) =>
-  typeof o['step'] === 'string'
-    ? (STEP_NAMES[o['step']] ?? o['step'])
-    : String(o['name'] ?? o['label'] ?? o['barangay'] ?? o['start'] ?? '');
+const entryName = (o: Record<string, unknown>, own: boolean) => {
+  if (typeof o['step'] === 'string') return STEP_NAMES[o['step']] ?? o['step'];
+  const name = String(o['name'] ?? o['label'] ?? o['barangay'] ?? o['start'] ?? '');
+  return own ? dayWords(name) : name;
+};
 const IDS = new Set(['barangay_id', 'centre_id', 'room_id', 'barangay', 'name', 'label', 'start', 'step', 'from_phase', 'to_phase']);
 /** Machine values written as words (E2E1-14); a `label` code that only restates its dimension's name is left out. */
 const VALUE_NAMES: Record<string, string> = {
@@ -250,6 +275,7 @@ const VALUE_NAMES: Record<string, string> = {
   your_evacuation_offices_and_barangays: 'Your evacuation offices and barangays',
   day: 'Daily',
   week: 'Weekly (from Monday)',
+  month: 'Monthly',
   // Owner, 1 Dec 2026: which managed centres the occupancy covers.
   lgu_wide: 'Every managed center (whole-LGU access)',
   assigned: 'The centers assigned to you',
@@ -271,36 +297,61 @@ const OWN_CATEGORIES: Record<string, string> = {
   in_review: 'In review',
 };
 
-function flatten(prefix: string, key: string | null, v: unknown, out: Array<[string, Cell]>, categories = false) {
-  const here = key === null ? prefix : [prefix, categories ? (OWN_CATEGORIES[key] ?? key) : nice(key)].filter(Boolean).join(' · ');
+/** A calendar day or a moment written as a date people read; anything else as it is. */
+const dayWords = (v: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(v) ? formatDate(v) : /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v) ? formatDateTime(v) : v;
+/** A field that says why a figure is missing; with nothing missing it has no row. */
+const REASON_KEY = /(^|_)reasons?$/;
+/** A stored text value in these files' words: a reason, a date, or a code spelled out. */
+const valueWords = (key: string | null, v: string) =>
+  REASON_KEY.test(key ?? '') && /^[A-Z0-9_]+$/.test(v) ? reasonText([v]) : plainWords(dayWords(v));
+/** An id, or the code beside an entry's own name: never printed. */
+const isId = (field: string, o: Record<string, unknown>) =>
+  /(^|_)ids?$/.test(field) || (field === 'key' && (o['label'] ?? o['name']) !== undefined);
+
+/**
+ * Figure rows from a block's data. `dimension` is the "by_…" the keys are categories of. `own` is set for this module's
+ * own files, which print no code and no id; the overview's exports read the rows once more with their own labels.
+ */
+function flatten(prefix: string, key: string | null, v: unknown, out: Array<[string, Cell]>, dimension: string | null, own: boolean) {
+  const category = (k: string) => (own ? DIMENSION_WORDS[dimension!]?.[k] : undefined) ?? OWN_CATEGORIES[k] ?? (own ? wordOf({}, k)! : k);
+  const here = key === null ? prefix : [prefix, dimension ? category(key) : nice(key)].filter(Boolean).join(' · ');
+  const words = (x: Cell): Cell => (own && typeof x === 'string' ? valueWords(key, x) : x);
   if (v === null || v === undefined) {
-    out.push([here, null]);
+    if (!(own && REASON_KEY.test(key ?? ''))) out.push([here, null]);
     return;
   }
   if (typeof v !== 'object') {
     if (key === 'label' && typeof v === 'string' && SILENT_LABELS.has(v)) return;
-    out.push([here, typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'string' && VALUE_NAMES[v] ? VALUE_NAMES[v]! : (v as Cell)]);
+    out.push([
+      here,
+      typeof v === 'boolean' ? (v ? 'Yes' : 'No') : typeof v === 'string' && VALUE_NAMES[v] ? VALUE_NAMES[v]! : words(v as Cell),
+    ]);
     return;
   }
   if (Array.isArray(v)) {
     for (const x of v) {
       if (x === null || typeof x !== 'object') {
-        out.push([here, x as Cell]);
+        out.push([here, words(x as Cell)]);
         continue;
       }
       const o = x as Record<string, unknown>;
-      const fields = Object.entries(o).filter(([f]) => !IDS.has(f));
-      const name = [here, entryName(o)].filter(Boolean).join(': ');
+      const fields = Object.entries(o).filter(([f]) => !IDS.has(f) && !(own && isId(f, o)));
+      const name = [here, entryName(o, own)].filter(Boolean).join(': ');
+      const joined = (f: string, y: string[]) => (own ? y.map((z) => valueWords(f, z)).join('; ') : y.join(', '));
       if (fields.length === 1 && fields[0]![0] === 'count') out.push([name, fields[0]![1] as Cell]);
-      else for (const [f, y] of fields) flatten(name, f, Array.isArray(y) && y.every((z) => typeof z === 'string') ? y.join(', ') : y, out);
+      else
+        for (const [f, y] of fields)
+          flatten(name, f, Array.isArray(y) && y.every((z) => typeof z === 'string') ? joined(f, y as string[]) : y, out, null, own);
     }
     return;
   }
-  const byDimension = key !== null && key.startsWith('by_') && !Array.isArray(v);
-  for (const [k, x] of Object.entries(v as Record<string, unknown>)) flatten(here, k, x, out, byDimension);
+  const byDimension = key !== null && key.startsWith('by_') ? key : null;
+  for (const [k, x] of Object.entries(v as Record<string, unknown>))
+    if (!(own && !byDimension && isId(k, {}))) flatten(here, k, x, out, byDimension, own);
 }
 
-/** Block statuses and reason codes in words, the code kept in brackets (E2E1-14, QA on fe14a4a). */
+/** Block statuses and reason codes in words (E2E1-14, QA on fe14a4a). */
 const STATUS_WORDS: Record<string, string> = {
   available: 'Available',
   partial: 'Partial',
@@ -317,6 +368,11 @@ const REASON_WORDS: Record<string, string> = {
   TOO_MANY_RECORDS: 'too many records for one report; narrow it',
   SOME_CENTRES_UNKNOWN: 'some centers could not be counted',
   EXPORT_NOT_GRANTED: 'Export reports is not granted',
+  SYNTHETIC_SOURCE: 'a sample center',
+  READINESS_SOURCE_UNAVAILABLE: 'its readiness record could not be read',
+  CAPACITY_COUNTER_INCONSISTENT: 'its count of people does not add up',
+  ROSTER_NOT_AVAILABLE: 'the list of people present is not available to you',
+  NEEDS_NOT_GRANTED: 'the household support records are not in your access',
 };
 // Demo copy: reasons in words only (no codes); an unknown code reads as its words.
 const reasonText = (codes: string[]) => codes.map((c) => REASON_WORDS[c] ?? americanWords(c.toLowerCase().replace(/_/g, ' '))).join('; ');
@@ -326,13 +382,13 @@ const statusText = (status: string, codes: string[]) => (STATUS_WORDS[status] ??
 const BLOCK_NAMES: Record<string, Record<string, string>> = {
   'incident-analytics': { command: 'App and staff reports (Command & response)', legacy: 'Older app reports' },
   'centre-analytics': {
-    listing: 'Legacy center listing',
+    listing: 'Older center list',
     profiles: 'Center profiles (as reported)',
     roster: 'People present (your scope)',
     managed: 'Approved centers (readiness)',
     flows: 'Evacuee flows',
   },
-  'advisory-analytics': { managed: 'Advisories (S04)', legacy: 'Older advisories' },
+  'advisory-analytics': { managed: 'Advisories', legacy: 'Older advisories' },
 };
 
 /** Analytics as a table (block, figure, value) with each block's status; nothing is reshaped or estimated. */
@@ -357,7 +413,7 @@ export function analyticsTable(
     }
     included.push(label);
     const flat: Array<[string, Cell]> = [];
-    flatten('', null, block.data, flat);
+    flatten('', null, block.data, flat, null, !blockNames);
     for (const [k, v] of flat) rows.push([label, k, v]);
   }
   for (const na of (body['not_available'] as Array<{ metric: string; reason: string }>) ?? [])
@@ -397,18 +453,18 @@ async function centreList(req: FastifyRequest, q: { barangay_id?: string | undef
       else throw e;
     }
   };
-  await tryBlock('legacy listing', 'Evacuation centres', async () => {
+  await tryBlock('older center list', 'Evacuation centres', async () => {
     const l = await centreListing(store, person, barangay);
     for (const c of l.manual_occupancy.items)
       rows.push([
         c.name,
         c.barangay,
-        'Legacy listing',
+        'Older center list',
         c.is_sample ? 'Sample' : '',
         c.reported_status,
         c.capacity,
         c.reported_occupancy,
-        'reported (manual)',
+        'Typed in by staff',
         null,
         null,
         null,
@@ -438,12 +494,12 @@ async function centreList(req: FastifyRequest, q: { barangay_id?: string | undef
       rows.push([
         p.name,
         r.barangay,
-        'Managed profile',
+        'Center profile',
         r.profile_state!.sample_origin ? 'Sample' : '',
         p.reported_status,
         p.reported_capacity,
         null,
-        m ? 'approved readiness counter' : 'not available',
+        m ? 'Counted at check-in' : 'Not available',
         m?.capacity ?? null,
         m?.present ?? null,
         m?.residual ?? null,
@@ -499,12 +555,17 @@ async function reliefReport(
     ['Totals', 'All barangays in the report', null, null, null, d.totals.releases, d.totals.families, null, null],
     ...d.by_barangay.flatMap((b) => [
       ['By barangay', b.barangay, 'All items', null, null, b.releases, b.families, null, null] as Cell[],
-      ...b.items.map((i) => ['By barangay and item', b.barangay, i.item, i.unit, i.quantity, i.releases, null, null, null] as Cell[]),
+      ...b.items.map(
+        (i) => ['By barangay and item', b.barangay, i.item, plainWords(i.unit), i.quantity, i.releases, null, null, null] as Cell[],
+      ),
     ]),
     ...d.by_item.map(
-      (i) => ['By item', 'All barangays in the report', i.item, i.unit, i.quantity, i.releases, i.families, null, null] as Cell[],
+      (i) =>
+        ['By item', 'All barangays in the report', i.item, plainWords(i.unit), i.quantity, i.releases, i.families, null, null] as Cell[],
     ),
-    ...d.newest.map((x) => ['Newest releases', x.barangay, x.item, x.unit, x.quantity, 1, null, at(x.recorded_at), x.warehouse] as Cell[]),
+    ...d.newest.map(
+      (x) => ['Newest releases', x.barangay, x.item, plainWords(x.unit), x.quantity, 1, null, at(x.recorded_at), x.warehouse] as Cell[],
+    ),
   ];
   const excluded = [
     ...(d.left_out.no_barangay_recorded ? [`${d.left_out.no_barangay_recorded} releases with no barangay recorded`] : []),
@@ -567,17 +628,17 @@ async function advisoryList(
     for (const a of list.filter((x) => inRange(x.created_at)))
       rows.push([
         a.content.title,
-        'S04',
-        a.state,
-        a.content.level,
-        a.content.audience,
+        'Advisory',
+        wordOf(ADVISORY_STATE_WORDS, a.state),
+        wordOf(LEVEL_WORDS, a.content.level),
+        wordOf(AUDIENCE_WORDS, a.content.audience),
         offices.get(a.office_id) ?? null,
         at(a.content.issued_at),
         at(a.published_at),
         at(a.content.expires_at),
         at(a.created_at),
       ]);
-    included.push('S04 advisories');
+    included.push('advisories');
   } catch (e) {
     if (e instanceof AppError && [403, 409].includes(e.statusCode)) excluded.push(`Advisories: ${reasonText([e.code])}`);
     else throw e;
@@ -594,9 +655,9 @@ async function advisoryList(
   for (const a of legacy)
     rows.push([
       a.title,
-      'Legacy',
+      'Older advisory',
       a.status,
-      a.level,
+      wordOf(LEVEL_WORDS, a.level),
       a.audience_barangays.length ? a.audience_barangays.join(', ') : 'All barangays',
       null,
       null,
@@ -604,7 +665,7 @@ async function advisoryList(
       at(a.expires_at),
       at(a.created_at),
     ]);
-  included.push('legacy advisories');
+  included.push('older advisories');
   if (rows.length > EXPORT_MAX_ROWS)
     throw new AppError(409, 'EXPORT_TOO_LARGE', `More than ${EXPORT_MAX_ROWS} rows; narrow the range`, {
       rows: rows.length,
@@ -618,7 +679,7 @@ async function advisoryList(
     rows,
     columns: [
       { header: 'Title', width: 34 },
-      { header: 'Kind', width: 8 },
+      { header: 'Kind', width: 13 },
       { header: 'State', width: 12 },
       { header: 'Level', width: 9 },
       { header: 'Audience', width: 22 },
@@ -681,29 +742,16 @@ export async function sakunaExport(req: FastifyRequest, dataset: Dataset, format
   const me = await requireStaff(req);
   const now = req.server.deps.clock.now();
   const scope = visibleBarangays(me.person, tabByKey('sakuna'));
-  // Filters as people read them: a barangay by its name (id in brackets), not its id alone (QA m4).
-  const named = async (k: string, v: unknown) => {
-    if (k === 'barangay_id' && typeof v === 'string') {
-      const b = await req.server.deps.store.repo(C.barangays).get(v);
-      return `barangay=${b ? `${b.name} [${v}]` : v}`;
-    }
-    if (k === 'office_id' && typeof v === 'string') {
-      const o = await req.server.deps.store.repo(C.offices).get(v);
-      return `office=${o ? `${o.name} [${v}]` : v}`;
-    }
-    return `${k}=${String(v)}`;
-  };
-  const filterText = (
-    await Promise.all(
-      Object.entries(built.filters)
-        .filter(([k, v]) => v !== undefined && v !== null && k !== 'q_length' && k !== 'range')
-        .map(([k, v]) => named(k, v)),
-    )
-  ).join(', ');
+  // The filters as people read them (edge checks P1 and P4, 25 Dec 2026): names and words, never an id or a code. A file
+  // for one disaster says so on a line of its own, or it would read as the whole municipality's.
+  const { disaster, others } = await filterWords(req.server.deps.store, me.person, built.filters);
   const range = built.filters['range'] as { from?: string | null; to?: string | null } | undefined;
+  const day = (v: string | null | undefined, open: string) => (v ? formatDate(v) : open);
+  const dates = !range ? '' : range.from || range.to ? `${day(range.from, 'the start')} to ${day(range.to, 'today')} (Manila time)` : 'all';
   const meta = [
-    `Filters: ${filterText || 'none'}${range ? `; dates ${range.from ? formatDate(range.from) : 'open'} to ${range.to ? formatDate(range.to) : 'open'} (Asia/Manila)` : ''}`,
-    `Generated ${formatDateTime(now)} (Asia/Manila) by ${me.actor.name}; scope: ${scope === null ? 'all barangays' : scope.join(', ')}`,
+    ...(disaster ? [`Disaster: ${disaster}`] : []),
+    `Filters: ${others.join('; ') || (disaster ? 'no others' : 'none')}${dates ? `. Dates: ${dates}` : ''}`,
+    `Generated ${formatDateTime(now)} (Manila time) by ${me.actor.name}; scope: ${scope === null ? 'all barangays' : scope.join(', ')}`,
     `Rows: ${built.rows.length}. Included: ${built.included.join('; ') || 'none'}.${built.excluded.length ? ` Not included: ${built.excluded.join('; ')}.` : ''}`,
   ];
   const bytes =
@@ -725,7 +773,7 @@ export async function sakunaExport(req: FastifyRequest, dataset: Dataset, format
               meta,
               columns: built.columns,
               rows: built.rows.map((r) => r.map(pdfCell)),
-              footer: `${built.title} · generated ${formatDateTime(now)} Asia/Manila`,
+              footer: `${built.title} · generated ${formatDateTime(now)}, Manila time`,
             },
             now,
           ),

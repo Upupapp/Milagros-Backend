@@ -9,6 +9,7 @@ import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 import { fileSlug } from '../../src/lib/file-names.ts';
 import { physicalFixture } from '../relief-physical-fixtures.ts';
+import { machineWords, pdfTextOf, workbookText } from '../file-text.ts';
 
 const PATH = '/staff/sakuna-analytics/relief-distribution';
 
@@ -183,7 +184,7 @@ describe('Relief distribution report (owner, 1 Dec 2026)', () => {
   });
 
   it('exports as .xlsx and .pdf with Export reports on Reports & executive, audited', async () => {
-    const { home } = await releases();
+    const { home, cycle } = await releases();
     const download = (path: string, h: H) => app.inject({ method: 'GET', url: `/api/v1${path}`, headers: h });
     const x = await download(`/staff/sakuna-exports/relief-distribution?format=xlsx&barangay_ids=${home.id}`, sa);
     assert.equal(x.statusCode, 200, x.body);
@@ -202,6 +203,35 @@ describe('Relief distribution report (owner, 1 Dec 2026)', () => {
       audit.map((a) => (a.after as { dataset: string }).dataset),
       ['relief-distribution', 'relief-distribution'],
     );
+    // Edge check P4 (25 Dec 2026): a file for one disaster says which, by its name and dates, never by its id.
+    const made = await call('POST', '/staff/disasters', sa, {
+      client_uuid: randomUUID(),
+      name: 'Sample typhoon',
+      hazard: 'typhoon',
+      level: 'signal_1',
+      state: 'active',
+      started_on: '2026-09-22',
+      source: 'Sample bulletin',
+    });
+    assert.equal(made.statusCode, 201, made.body);
+    const event = made.json().id as string;
+    await app.deps.store.repo(C.reliefCycles).update(cycle.id, { event_id: event });
+    for (const [id, line] of [
+      [event, 'Disaster: Sample typhoon (since 22 Sep 2026)'],
+      [randomUUID(), 'Disaster: not named here, because you cannot open it'],
+      ['none', 'Disaster: reports not linked to a disaster'],
+    ] as const) {
+      const query = `/staff/sakuna-exports/relief-distribution?event_id=${id}&barangay_ids=${home.id}&format=`;
+      const files = [
+        workbookText((await download(query + 'xlsx', sa)).rawPayload),
+        pdfTextOf((await download(query + 'pdf', sa)).rawPayload),
+      ];
+      for (const text of files) {
+        assert.ok(text.includes(line), line);
+        assert.ok(text.includes(`Filters: Barangay: ${home.name}`));
+        assert.deepEqual(machineWords(text), []);
+      }
+    }
     // Relief & logistics View alone does not export the report.
     const reader = await grant('lgu', {
       sakuna: {

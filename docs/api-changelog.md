@@ -164,6 +164,17 @@ required.
   the change that completes it, or that makes it active or monitoring again, can still carry new ones. To correct a
   completed one: make it active, correct it, and complete it again with its earlier end date (`previous_ended_on`).
   Imports only add completed disasters and never change one, so none depends on this.
+- **Sakuna report files in plain words** (edge checks P1 and P4). The files of `GET /staff/sakuna-exports/{dataset}`
+  (Excel and PDF; there is no CSV) print no id and no code. The parameters and the rows a file holds are unchanged.
+  - The header: a chosen disaster has a line of its own with its name and dates (`Disaster: Typhoon Sample (22–25 Sep
+    2026)`, `(since 22 Sep 2026)` while it goes on, or `reports not linked to a disaster`), and the other filters read
+    as on the page (`Filters: Barangay: Tawad; Phase: Closure review; Open reports only. Dates: all`). A disaster the
+    person cannot open, or that does not exist, is not named. A search is mentioned, never quoted.
+  - The rows: types, urgency, severity, phase, outcome, staff channel, advisory level, state and audience, and the reasons
+    a figure is missing. A received report already reviewed reads `Duplicate` or `Not actionable`, as its row on the page.
+  - Two columns of `incident-register` are renamed in place because they now hold words, not codes; the order is the same:
+    `Store` is `Kept in` (`Command & response` or `Older app`) and `Event` is `Disaster` (name and dates). Nothing
+    reads these files back. The audit row keeps the exact filters.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

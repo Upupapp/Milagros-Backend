@@ -9,6 +9,9 @@ import { xlsx } from '../../src/lib/xlsx.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 import { commandFixture } from '../command-fixtures.ts';
+import { alertFixture } from '../alert-fixtures.ts';
+import { machineWords, pdfTextOf, workbookText } from '../file-text.ts';
+import { DISASTER_HIDDEN, disasterNames, filterWords, standing } from '../../src/modules/sakuna-insights/words.ts';
 
 describe('Sakuna exports (Sakuna v2 §4)', () => {
   let app: FastifyInstance;
@@ -101,7 +104,10 @@ describe('Sakuna exports (Sakuna v2 §4)', () => {
     const granted = bearer(await signIn(app, staff('viewer')));
     const ok = await download('/staff/sakuna-exports/incident-register?format=xlsx', granted);
     assert.equal(ok.statusCode, 200, ok.body);
-    assert.ok(sheetOf(ok.rawPayload).includes('Not included: command'), 'the store they cannot export is named');
+    assert.ok(
+      sheetOf(ok.rawPayload).includes('Not included: App and staff reports (Command &amp; response)'),
+      'the store they cannot export is named',
+    );
     const viewAs = await download('/staff/sakuna-exports/incident-analytics?format=pdf', { ...sa, 'x-view-as': 'viewer' });
     assert.equal(viewAs.statusCode, 403);
   });
@@ -113,17 +119,18 @@ describe('Sakuna exports (Sakuna v2 §4)', () => {
         assert.equal(r.statusCode, 200, `${d} ${format}: ${r.body}`);
       }
     }
-    // Filters print a barangay by its name, with the id in brackets (QA m4).
+    // Filters print a barangay by its name (QA m4), without its id (edge check P1, 25 Dec 2026).
     const tawad = (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!;
     const byBarangay = sheetOf(
       (await download(`/staff/sakuna-exports/incident-analytics?format=xlsx&barangay_id=${tawad.id}`, sa)).rawPayload,
     );
-    assert.ok(byBarangay.includes(`barangay=Tawad [${tawad.id}]`), 'barangay name in the header');
-    // E2E1-14: analytics workbooks use readable names; stored status words stay as they are; no ids.
+    assert.ok(byBarangay.includes('Filters: Barangay: Tawad'), 'barangay name in the header');
+    assert.ok(!byBarangay.includes(tawad.id));
+    // E2E1-14: analytics workbooks use readable names; no ids.
     await commandFixture(app, sa);
     const analytics = sheetOf((await download('/staff/sakuna-exports/incident-analytics?format=xlsx', sa)).rawPayload);
     assert.ok(analytics.includes('App and staff reports (Command &amp; response)'));
-    assert.ok(analytics.includes('By phase · received'), 'stored phase word kept');
+    assert.ok(analytics.includes('By phase · Received'), 'edge check P1: every phase reads as words');
     assert.ok(analytics.includes('By phase · Closure review'), 'QA9-03: a phase key reads as words');
     assert.ok(
       analytics.includes('By source · Resident app') && analytics.includes('By reviewed severity · Not triaged yet'),
@@ -144,7 +151,7 @@ describe('Sakuna exports (Sakuna v2 §4)', () => {
     const advisoryFigures = sheetOf((await download('/staff/sakuna-exports/advisory-analytics?format=xlsx', sa)).rawPayload);
     assert.ok(!/by_level|notices_addressed|by_audience/.test(advisoryFigures), 'notes use readable words');
     const centres = sheetOf((await download('/staff/sakuna-exports/evacuation-centres?format=xlsx', sa)).rawPayload);
-    assert.ok(centres.includes('reported (manual)'));
+    assert.ok(centres.includes('Typed in by staff'));
     assert.equal((await download('/staff/sakuna-exports/nope?format=xlsx', sa)).statusCode, 400);
     assert.equal((await download('/staff/sakuna-exports/advisories?format=csv', sa)).statusCode, 400);
     assert.equal(
@@ -153,6 +160,115 @@ describe('Sakuna exports (Sakuna v2 §4)', () => {
       'not a real date',
     );
     const ad = sheetOf((await download('/staff/sakuna-exports/advisories?format=xlsx', sa)).rawPayload);
-    assert.ok(ad.includes('Not included: S04 advisories') || ad.includes('Included: S04 advisories'), 'each advisory source is named');
+    assert.ok(ad.includes('Included: advisories; older advisories'), 'each advisory source is named');
+  });
+
+  // Edge checks P1 and P4 (25 Dec 2026): the files are official papers. No id and no code in any of them, in either
+  // format, with every filter in words and the disaster by its name and dates.
+  const both = async (path: string) => {
+    const [x, p] = [await download(`${path}format=xlsx`, sa), await download(`${path}format=pdf`, sa)];
+    assert.deepEqual([x.statusCode, p.statusCode], [200, 200], x.body);
+    const [sheet, pdf] = [workbookText(x.rawPayload), pdfTextOf(p.rawPayload)];
+    assert.deepEqual(machineWords(sheet), [], `${path} workbook`);
+    assert.deepEqual(machineWords(pdf), [], `${path} PDF`);
+    // A long line wraps in the PDF, so it is compared without its line breaks.
+    return { sheet, pdf: pdf.replace(/\n/g, ' ') };
+  };
+  const disaster = async (body: object = {}) => {
+    const r = await call('POST', '/staff/disasters', sa, {
+      client_uuid: randomUUID(),
+      name: 'Sample typhoon',
+      hazard: 'typhoon',
+      level: 'signal_3',
+      state: 'active',
+      started_on: '2026-09-22',
+      source: 'Sample bulletin',
+      ...body,
+    });
+    assert.equal(r.statusCode, 201, r.body);
+    return r.json() as { id: string; version: number };
+  };
+
+  it('the incident register names the disaster with its dates and says every status, kind and filter in words', async () => {
+    const event = await disaster();
+    const f = await commandFixture(app, sa, 'closure_review', { type: 'medical' });
+    const linked = await call('POST', `${f.path}/disaster`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.incident.version,
+      event_id: event.id,
+    });
+    assert.equal(linked.statusCode, 200, linked.body);
+    const all = await both('/staff/sakuna-exports/incident-register?');
+    for (const word of ['Command & response', 'Medical emergency', 'High', 'Closure review', 'Resident (app)'])
+      assert.ok(all.sheet.split('\n').includes(word), word);
+    assert.ok(all.sheet.includes('Sample typhoon (since 22 Sep 2026)'), 'the row names its disaster');
+    assert.ok(all.sheet.includes('Filters: none. Dates: '));
+    const barangay = f.bundle.incident.barangay as string;
+    const query = `event_id=${event.id}&phase=closure_review&open_only=true&source=resident&type=medical&q=Synthetic&barangay_id=${f.bundle.incident.barangay_id}`;
+    const one = await both(`/staff/sakuna-exports/incident-register?${query}&`);
+    const filters =
+      `Filters: Barangay: ${barangay}; Source: Residents (app); Type: Medical emergency; Phase: Closure review; ` +
+      'Open reports only; Search words were used (not printed here). Dates: all';
+    assert.ok(one.sheet.includes('Disaster: Sample typhoon (since 22 Sep 2026)\n'), one.sheet.slice(0, 600));
+    assert.ok(one.sheet.includes(filters), one.sheet.slice(0, 600));
+    assert.ok(one.pdf.includes('Disaster: Sample typhoon (since 22 Sep 2026)'));
+    assert.ok(one.pdf.includes('Open reports only'));
+    // The audit row keeps the exact filters, as before.
+    const audit = await app.deps.store.repo(C.auditLog).find({ where: { action: 'sakuna.export' } });
+    assert.ok(audit.some((a) => (a.after as { filters: { event_id?: string } }).filters.event_id === event.id));
+    const ended = await call('PATCH', `/staff/disasters/${event.id}`, sa, {
+      expected_version: event.version,
+      state: 'completed',
+      ended_on: '2026-09-25',
+    });
+    assert.equal(ended.statusCode, 200, ended.body);
+    const after = await both(`/staff/sakuna-exports/incident-register?event_id=${event.id}&`);
+    assert.ok(after.sheet.includes('Disaster: Sample typhoon (22–25 Sep 2026)\n'));
+    assert.ok(after.sheet.includes('Filters: no others. Dates: all'));
+    const none = await both('/staff/sakuna-exports/incident-register?event_id=none&');
+    assert.ok(none.sheet.includes('Disaster: reports not linked to a disaster\n'));
+  });
+
+  it('the analytics, center and advisory files hold no id and no code either', async () => {
+    const event = await disaster();
+    const f = await commandFixture(app, sa, 'closed', { type: 'road', reported_urgency: 'unknown' });
+    const linked = await commandFixture(app, sa, 'dispatched');
+    const r = await call('POST', `${linked.path}/disaster`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: linked.bundle.incident.version,
+      event_id: event.id,
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    await alertFixture(app, sa, 'Draft');
+    await alertFixture(app, sa, 'Published', true);
+    assert.ok((await both('/staff/sakuna-exports/incident-register?')).sheet.includes(f.bundle.incident.ref));
+    const incidents = (await both('/staff/sakuna-exports/incident-analytics?')).sheet;
+    for (const word of ['By type · Road accident', 'By reported urgency · Not sure', 'By phase · Closed before this system'])
+      assert.ok(incidents.includes(word), word);
+    assert.ok(incidents.includes('Active events: Sample typhoon · Started on') && incidents.includes('22 Sep 2026'));
+    const office = (await app.deps.store.repo(C.offices).findOne({ key: 'mdrrmo' }))!;
+    const list = await both(`/staff/sakuna-exports/advisories?level=warning&office_id=${office.id}&`);
+    for (const word of ['Advisory', 'Draft', 'Published', 'Warning', 'Communities', 'Whole municipality'])
+      assert.ok(list.sheet.split('\n').includes(word), word);
+    assert.ok(list.sheet.includes(`Filters: Office: ${office.name}; Level: Warning. Dates: `));
+    const figures = (await both('/staff/sakuna-exports/advisory-analytics?')).sheet;
+    assert.ok(figures.includes('By state · In review') && figures.includes('By audience · Whole municipality'));
+    await both('/staff/sakuna-exports/evacuation-centres?');
+    await both('/staff/sakuna-exports/centre-analytics?');
+  });
+
+  it('a disaster the person may not open is not named, and a reviewed report reads as its outcome', async () => {
+    const event = await disaster();
+    const store = app.deps.store;
+    const person = { id: 'x', name: 'Sample', role: 'Sample', superAdmin: false, scope: 'lgu' as const, tabs: {} };
+    const reader = { ...person, tabs: { sakuna: { subs: ['incident-reports'], items: { 'Incident reports': ['View'] } } } };
+    assert.equal((await disasterNames(store, person, [event.id, null])).size, 0);
+    assert.equal((await filterWords(store, person, { event_id: event.id })).disaster, DISASTER_HIDDEN);
+    assert.equal((await filterWords(store, reader, { event_id: randomUUID() })).disaster, DISASTER_HIDDEN, 'the same words');
+    assert.equal((await filterWords(store, reader, { event_id: event.id })).disaster, 'Sample typhoon (since 22 Sep 2026)');
+    assert.equal(standing({ phase: 'received', decision: 'not_actionable', legacy_status: null }), 'Not actionable');
+    assert.equal(standing({ phase: 'received', decision: 'duplicate', legacy_status: null }), 'Duplicate');
+    assert.equal(standing({ phase: 'closed', decision: 'duplicate', legacy_status: null }), 'Closed');
+    assert.equal(standing({ phase: null, decision: null, legacy_status: 'New' }), 'New');
   });
 });
