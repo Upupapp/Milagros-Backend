@@ -300,7 +300,7 @@ describe('Sakuna step 2: disasters', () => {
     const done = await patch(d, { state: 'completed' });
     const at = clock.now().toISOString();
     assert.equal(done.completed_at, at);
-    const fixed = await patch(await patch(done, { hazard: 'flood' }), { ended_on: '2026-09-24' });
+    const fixed = await patch(await patch(done, { started_on: '2026-09-23' }), { ended_on: '2026-09-24' });
     assert.equal(fixed.completed_at, at);
     assert.ok(fixed.updated_at > at, 'the last change is later');
     const read = (await call('GET', `/staff/disasters/${d.id}`, sa)).json().disaster;
@@ -313,7 +313,40 @@ describe('Sakuna step 2: disasters', () => {
     const rows = app.deps.store.repo(C.damageEvents);
     const old = await rows.update(d.id, { completed_at: undefined }, again.version);
     assert.equal((await call('GET', `/staff/disasters/${d.id}`, sa)).json().disaster.completed_at, null);
-    assert.equal((await patch(old, { hazard: 'typhoon' })).completed_at, null);
+    assert.equal((await patch(old, { started_on: '2026-09-22' })).completed_at, null);
+  });
+
+  it('a completed disaster keeps its kind and signal level; its dates can be corrected, and marking it active frees them', async () => {
+    const patch = (d: { id: string; version: number }, body: object) =>
+      call('PATCH', `/staff/disasters/${d.id}`, sa, { expected_version: d.version, ...body });
+    const d = (await start(sa)).json();
+    // The change that completes it may still set them.
+    let r = await patch(d, { state: 'completed', level: 'signal_1' });
+    assert.equal(r.statusCode, 200, r.body);
+    const done = r.json();
+    assert.deepEqual([done.state, done.hazard, done.level], ['completed', 'typhoon', 'signal_1']);
+    for (const [field, body] of [
+      ['hazard', { hazard: 'flood' }],
+      ['level', { level: 'signal_4' }],
+      ['hazard', { hazard: 'flood', level: 'signal_4', ended_on: '2026-09-24' }],
+      ['level', { state: 'completed', level: 'none' }],
+    ] as const) {
+      r = await patch(done, body);
+      assert.equal(r.statusCode, 409, r.body);
+      assert.equal(r.json().error.code, 'DISASTER_COMPLETED');
+      assert.deepEqual(r.json().error.details, { field });
+    }
+    const kept = (await call('GET', `/staff/disasters/${d.id}`, sa)).json().disaster;
+    assert.deepEqual([kept.version, kept.hazard, kept.level, kept.ended_on], [done.version, 'typhoon', 'signal_1', '2026-09-25']);
+    // Sent back as they are (a form that sends every field), they are no change, and the dates are corrected.
+    r = await patch(done, { hazard: 'typhoon', level: 'signal_1', started_on: '2026-09-23', ended_on: '2026-09-24' });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual([r.json().started_on, r.json().ended_on], ['2026-09-23', '2026-09-24']);
+    r = await patch(r.json(), { state: 'active', hazard: 'flood', level: 'none' });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.deepEqual([r.json().state, r.json().hazard, r.json().level], ['active', 'flood', 'none']);
+    r = await patch(r.json(), { hazard: 'typhoon', level: 'signal_2' });
+    assert.equal(r.statusCode, 200, r.body);
   });
 
   it('edge test L3: an end date is refused when it would cut off a damage report or a SitRep made while the disaster went on', async () => {

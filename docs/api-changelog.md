@@ -121,7 +121,7 @@ required.
   of a current-figures report says `EXPIRY_UNKNOWN`, `status: 'partial'` and `complete: false` while a counted batch has
   no recorded expiry, as before such a batch could take deliveries, and as `GET /staff/command-overview` does.
 - **Disasters: when one was completed.** A disaster gains `completed_at` (date and time): set when it is marked completed,
-  kept when its type, level or dates are corrected later (`updated_at` moves then), null while it is not completed and set
+  kept when its dates are corrected later (`updated_at` moves then), null while it is not completed and set
   anew when it is completed again. Null when not known: completed before this version, or added by an import. A SitRep
   whose `cutoff_at` is at or after it is the final one.
 - **Incident reports: a report already reviewed as a duplicate or not actionable is not awaiting validation.** Each row of
@@ -158,6 +158,12 @@ required.
   see the record: a unit in `POST /staff/command-incidents/{id}/dispatch` and `/cancel` (so a refused dispatch can name
   the team), and the incident's reference in every incident action. Where a refusal carries a `rejection`, this is under
   `details.reason`, as before. The relief review, relief coverage and relief hand-out writes keep their own `details`.
+- **Disasters: a completed one keeps its kind and signal level.** `PATCH /staff/disasters/{id}` answers 409
+  `DISASTER_COMPLETED` with `details: { field: 'hazard' | 'level' }` to a different `hazard` or `level` on a completed
+  disaster, and changes nothing. Its start and end dates can still be corrected, the values it has can be sent back, and
+  the change that completes it, or that makes it active or monitoring again, can still carry new ones. To correct a
+  completed one: make it active, correct it, and complete it again with its earlier end date (`previous_ended_on`).
+  Imports only add completed disasters and never change one, so none depends on this.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

@@ -53,7 +53,7 @@ const Disaster = Event.omit({ request_hash: true, key: true }).extend({
   ended_on: z.iso.date().nullable(),
   completed_at: z.iso.datetime().nullable().meta({
     description:
-      'When it was marked completed (not its end date). Kept when its type, level or dates are corrected later; null while it is not completed, and when not known (completed before 25 Dec 2026, or added by an import)',
+      'When it was marked completed (not its end date). Kept when its dates are corrected later; null while it is not completed, and when not known (completed before 25 Dec 2026, or added by an import)',
   }),
 });
 type DisasterOut = z.infer<typeof Disaster>;
@@ -103,9 +103,16 @@ const Create = z
 const Update = z
   .object({
     expected_version: z.number().int().min(1),
-    /** Sakuna review (23 Dec 2026): a disaster saved with the wrong type (or as "Other") can be corrected. */
-    hazard: Hazard.optional(),
-    level: Level.optional(),
+    /**
+     * Sakuna review (23 Dec 2026): a disaster saved with the wrong type (or as "Other") can be corrected. Not once it is
+     * completed (portal batch, 25 Dec 2026): its final reports were made with these.
+     */
+    hazard: Hazard.optional().meta({
+      description: 'Not changed on a completed disaster (409 DISASTER_COMPLETED); sending the one it has is no change',
+    }),
+    level: Level.optional().meta({
+      description: 'Not changed on a completed disaster (409 DISASTER_COMPLETED); sending the one it has is no change',
+    }),
     state: DisasterState.optional(),
     started_on: z.iso
       .date()
@@ -381,7 +388,7 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'updateDisaster',
         summary:
-          'Change a disaster’s type, signal level or state, or correct the day it began or ended; completing it records the end date (today if none is given)',
+          'Change a disaster’s type, signal level or state, or correct the day it began or ended; completing it records the end date (today if none is given). A completed one keeps its type and signal level (409 DISASTER_COMPLETED); its dates can still be corrected',
         params,
         body: Update,
         response: { 200: Disaster, ...errors },
@@ -397,6 +404,15 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
         const level = req.body.level ?? was.level;
         const hazard = req.body.hazard ?? was.hazard;
         const started = req.body.started_on ?? was.started_on;
+        // Its reports were made with this kind and signal level. The change that makes it active again may carry new ones.
+        const changed = hazard !== was.hazard ? 'hazard' : level !== was.level ? 'level' : null;
+        if (changed && was.state === 'completed' && state === 'completed')
+          throw new AppError(
+            409,
+            'DISASTER_COMPLETED',
+            'This disaster is completed, so its kind and signal level stay as they were. Mark it as active again first to change them.',
+            { field: changed },
+          );
         let ended = req.body.ended_on !== undefined ? req.body.ended_on : was.ended_on;
         if (state === 'completed') ended ??= manilaDate(clock.now());
         else ended = null;
