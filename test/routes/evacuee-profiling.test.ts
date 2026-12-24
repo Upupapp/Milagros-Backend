@@ -473,5 +473,41 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
       r = await f.call('GET', `${url}/export`, noNeeds);
       assert.equal(r.json().error.code, 'NEEDS_FIELD_REQUIRED');
     });
+
+    // Edge check X2 (25 Dec 2026): a family that moved to a barangay the person doesn't cover was still named in the file.
+    it('leaves out a family that now lives in a barangay the person does not cover', async () => {
+      const f = await normalArrivalFixture(app);
+      await f.arrive();
+      const { store } = app.deps;
+      const url = `/staff/evacuee-profiling/centres/${f.id}`;
+      const aggregate = await store.repo(C.evacuationFamilies).require(f.aggregateId);
+      const centre = await store.repo(C.evacuationCentres).require(f.id);
+      const barangays = await store.repo(C.barangays).find({});
+      const registeredIn = barangays.find((b) => b.id === aggregate.barangay_id)!.name;
+      const mine = [...new Set([centre.barangay, registeredIn])];
+      const elsewhere = barangays.find((b) => !mine.includes(b.name))!;
+      await f.grantOps(['View', 'Register evacuees', 'Manage evacuation', 'View evacuee needs', 'Export reports'], mine);
+      const exporter = await f.login('viewer@milagros-admin.test');
+      const listed = async () =>
+        (await f.call('GET', '/staff/evacuee-profiling/centres', exporter))
+          .json()
+          .items.some((c: { centre_id: string }) => c.centre_id === f.id);
+      const file = (query = '') => app.inject({ method: 'GET', url: `/api/v1${url}/export${query}`, headers: exporter });
+      let r = await file();
+      assert.equal(r.statusCode, 200, r.body);
+      assert.equal(r.headers['x-export-families'], '1', 'while the family lives in a barangay they cover, it is in the file');
+      assert.equal(await listed(), true);
+      await store.repo(C.families).update(aggregate.family_id, { barangay: elsewhere.name, barangay_id: elsewhere.id });
+      const summary = (await f.call('GET', `${url}/summary`, exporter)).json();
+      assert.deepEqual([summary.people, summary.withheld_families, summary.withheld_people], [0, 1, 1]);
+      for (const query of ['', '?accept_partial=true']) {
+        r = await file(query);
+        assert.equal(r.statusCode, 409, r.body);
+        assert.equal(r.json().error.code, 'PROFILING_EMPTY');
+      }
+      assert.equal(await listed(), false, 'and the center is not offered for a family they may not see');
+      const whole = (await f.call('GET', `${url}/summary`, f.sa)).json();
+      assert.deepEqual([whole.people, whole.withheld_families], [1, 0], 'staff who cover the whole municipality still see it');
+    });
   });
 });

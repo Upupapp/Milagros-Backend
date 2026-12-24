@@ -111,6 +111,9 @@ Optional query parameters, additive fields and refusals only; nothing removed or
   `/:id/rows.csv`), whose rows keep the file's own names and birth dates. Those four, and every step of an upload
   (template, parse, check, start, rows, finish, undo), now answer 403 `NO_ACCESS` with `details.tab`. No role gives a
   barangay an import action; only one granted by hand is affected.
+- **Family profiling leaves out a family that moved away** (edge check X2, privacy). The centers list, the summary and the
+  export looked only at the barangay a family was registered from. They now also ask for the barangay it lives in today,
+  as the evacuee screens do: otherwise the family counts in `withheld_families` and is not in the file. Same response.
 
 ## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
 
