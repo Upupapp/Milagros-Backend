@@ -51,6 +51,10 @@ const Disaster = Event.omit({ request_hash: true, key: true }).extend({
   level: Level,
   state: DisasterState,
   ended_on: z.iso.date().nullable(),
+  completed_at: z.iso.datetime().nullable().meta({
+    description:
+      'When it was marked completed (not its end date). Kept when its type, level or dates are corrected later; null while it is not completed, and when not known (completed before 25 Dec 2026, or added by an import)',
+  }),
 });
 type DisasterOut = z.infer<typeof Disaster>;
 const Count = z.number().int();
@@ -133,7 +137,14 @@ export function asDisaster(e: z.infer<typeof Event>): DisasterOut {
   const { request_hash: _h, key: _k, ...rest } = e;
   void _h;
   void _k;
-  return { ...rest, hazard: e.hazard ?? 'other', level: e.level ?? 'none', state: e.state ?? 'active', ended_on: e.ended_on ?? null };
+  return {
+    ...rest,
+    hazard: e.hazard ?? 'other',
+    level: e.level ?? 'none',
+    state: e.state ?? 'active',
+    ended_on: e.ended_on ?? null,
+    completed_at: e.completed_at ?? null,
+  };
 }
 
 /** The key of a disaster whose start is corrected to `day`, or why it can't be: a namesake that day, or records before it. */
@@ -413,10 +424,12 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
         // Edge test L3: reopening clears the end date. The one it had is kept, so it can be put back, until it is.
         const before = was.state === 'completed' && state !== 'completed' ? was.ended_on : (was.previous_ended_on ?? null);
         const previous_ended_on = before === ended ? null : before;
+        // A page asks "was the final SitRep made since?", which updated_at can't answer: a later correction moves it.
+        const completed_at = state !== 'completed' ? null : was.state === 'completed' ? was.completed_at : clock.now().toISOString();
         const start = moved ? { started_on: started, key: await newStart(tx, old, started) } : {};
         const saved = await tx
           .repo(C.damageEvents)
-          .update(old.id, { hazard, level, state, ended_on: ended, previous_ended_on, ...start }, old.version);
+          .update(old.id, { hazard, level, state, ended_on: ended, completed_at, previous_ended_on, ...start }, old.version);
         await appendAudit(tx, req, { action: 'disaster.update', entity: 'damage_event', entity_id: saved.id, before: old, after: saved });
         return asDisaster(saved);
       }),

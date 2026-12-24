@@ -287,6 +287,35 @@ describe('Sakuna step 2: disasters', () => {
     assert.equal(tomorrow.json().error.details.field, 'ended_on');
   });
 
+  it('says when a disaster was completed, and a later correction does not move it', async () => {
+    const clock = app.deps.clock as ManualClock;
+    const patch = async (d: { id: string; version: number }, body: object) => {
+      clock.advance(60_000);
+      const r = await call('PATCH', `/staff/disasters/${d.id}`, sa, { expected_version: d.version, ...body });
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json();
+    };
+    const d = (await start(sa)).json();
+    assert.equal(d.completed_at, null);
+    const done = await patch(d, { state: 'completed' });
+    const at = clock.now().toISOString();
+    assert.equal(done.completed_at, at);
+    const fixed = await patch(await patch(done, { hazard: 'flood' }), { ended_on: '2026-09-24' });
+    assert.equal(fixed.completed_at, at);
+    assert.ok(fixed.updated_at > at, 'the last change is later');
+    const read = (await call('GET', `/staff/disasters/${d.id}`, sa)).json().disaster;
+    assert.equal(read.completed_at, at);
+    const reopened = await patch(fixed, { state: 'active' });
+    assert.equal(reopened.completed_at, null);
+    const again = await patch(reopened, { state: 'completed' });
+    assert.equal(again.completed_at, clock.now().toISOString(), 'completing it again is a new time');
+    // One completed before the server kept the time: not known, also after a correction.
+    const rows = app.deps.store.repo(C.damageEvents);
+    const old = await rows.update(d.id, { completed_at: undefined }, again.version);
+    assert.equal((await call('GET', `/staff/disasters/${d.id}`, sa)).json().disaster.completed_at, null);
+    assert.equal((await patch(old, { hazard: 'typhoon' })).completed_at, null);
+  });
+
   it('edge test L3: an end date is refused when it would cut off a damage report or a SitRep made while the disaster went on', async () => {
     const f = await damageFixture(app, sa);
     const read = async (id: string) => (await call('GET', `/staff/disasters/${id}`, sa)).json().disaster;

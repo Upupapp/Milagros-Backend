@@ -71,6 +71,10 @@ export const EventData = z.object({
   level: Level.optional(),
   state: DisasterState.optional(),
   ended_on: z.iso.date().nullable().optional(),
+  completed_at: z.iso.datetime().nullable().optional().meta({
+    description:
+      'When the disaster was marked completed. Kept when its type, level or dates are corrected later; null while it is not completed, and when not known (completed before 25 Dec 2026, or added by an import)',
+  }),
   previous_ended_on: z.iso.date().nullable().optional().meta({
     description: 'The end date the disaster had before it was reopened, until it is saved with that date again',
   }),

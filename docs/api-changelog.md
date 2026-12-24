@@ -115,6 +115,10 @@ New query parameters, refusals and additive fields only; nothing removed or rena
 - **Reports from current figures: a batch with no known expiry keeps the stock figures partial.** The relief stock source
   of a current-figures report says `EXPIRY_UNKNOWN`, `status: 'partial'` and `complete: false` while a counted batch has
   no recorded expiry, as before such a batch could take deliveries, and as `GET /staff/command-overview` does.
+- **Disasters: when one was completed.** A disaster gains `completed_at` (date and time): set when it is marked completed,
+  kept when its type, level or dates are corrected later (`updated_at` moves then), null while it is not completed and set
+  anew when it is completed again. Null when not known: completed before this version, or added by an import. A SitRep
+  whose `cutoff_at` is at or after it is the final one.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 
