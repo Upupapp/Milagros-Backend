@@ -291,6 +291,25 @@ describe('relief stock: receipt reference, set aside and transfer', () => {
     assert.equal(second.json().original.reference, null);
   });
 
+  it('live test I35 (24 Dec 2026): a move from a page opened before another move is refused with VERSION_CONFLICT', async () => {
+    const lot = await batch();
+    await assign();
+    const other = await warehouse();
+    const first = await move(lot, other.id, '1', 2);
+    assert.equal(first.statusCode, 200, first.body);
+    assert.equal(first.json().current.lot_version, 3);
+    const settled = await counts();
+    // The second tab still holds version 2: nothing moves, and the answer names the versions.
+    const stale = await move(lot, other.id, '1', 2);
+    assert.equal(stale.statusCode, 409, stale.body);
+    assert.equal(stale.json().error.code, 'VERSION_CONFLICT');
+    assert.deepEqual(stale.json().error.details, { expected: 2, actual: 3 });
+    assert.deepEqual(await counts(), settled, 'no movement, command, audit row or batch');
+    const again = await move(lot, other.id, '1', 3);
+    assert.equal(again.statusCode, 200, again.body);
+    assert.equal(again.json().current.balance.on_hand, '8.000');
+  });
+
   it('a transfer is refused, with nothing written, when the stock or the destination cannot take it', async () => {
     const lot = await batch();
     await assign();
