@@ -260,6 +260,12 @@ describe('S09-2 pure current scoped report sources', () => {
       barangay_ids: [f.identity.barangay_id],
     });
     assert.equal(known.statusCode, 201, known.body);
+    // Review of the server items (25 Dec 2026): every batch is counted now, but two have no known expiry, so none of their
+    // stock can be given out yet. The figures say so instead of reading as complete.
+    const stock = (r: typeof known) =>
+      r.json().manifest.current_sources.find((s: { reasons: string[]; source: string }) => s.source === 'relief_inventory');
+    assert.equal(metric(known.json().manifest, 'unknown_opening_lots', f.itemData.unit_code).value, '0');
+    assert.deepEqual([stock(known).status, stock(known).complete, stock(known).reasons], ['partial', false, ['EXPIRY_UNKNOWN']]);
     const frozen = await call('GET', '/staff/disaster-reports/' + known.json().id + '/export?format=json', sa),
       target = await call('GET', '/staff/relief-access-targets/sa', sa);
     assert.equal(
@@ -297,6 +303,27 @@ describe('S09-2 pure current scoped report sources', () => {
     const difference = await call('GET', '/staff/disaster-reports/' + newer.json().id + '/compare/' + known.json().id, sa);
     assert.equal(difference.statusCode, 200, difference.body);
     assert.ok(difference.json().rows.some((v: { metric: string; delta: string }) => v.metric === 'on_hand' && v.delta === '-1.125'));
+    // Once both expiries are recorded, the same figures are complete.
+    for (const id of [f.lot.id, unknown.json().id as string]) {
+      const lot = await app.deps.store.repo(C.reliefLots).require(id);
+      const recorded = await call('POST', `/staff/relief-lots/${id}/expiry`, sa, {
+        client_uuid: randomUUID(),
+        expected_version: lot.version,
+        expiry_kind: 'not_applicable',
+        expires_on: null,
+        reason: 'Synthetic label checked',
+      });
+      assert.equal(recorded.statusCode, 200, recorded.body);
+    }
+    const complete = await call('POST', '/staff/disaster-reports', sa, {
+      ...x.body,
+      client_uuid: randomUUID(),
+      kind: 'evacuation',
+      office_ids: [f.office.id],
+      barangay_ids: [f.identity.barangay_id],
+    });
+    assert.equal(complete.statusCode, 201, complete.body);
+    assert.deepEqual([stock(complete).complete, stock(complete).reasons], [true, []]);
   });
   it('evaluates normal approved centre counters; assignment loss denies frozen access to barangay staff, not to LGU-wide staff', async () => {
     const x = await context(),

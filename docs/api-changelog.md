@@ -110,6 +110,9 @@ New query parameters, refusals and additive fields only; nothing removed or rena
     cutoff_at } | null }` (`latest` is the disaster's own newest one, null when it was a report from the library). Left
     out, one is always made, as before. An older server answers `last_number` with 400 `VALIDATION_FAILED`.
   - The same id with another body (or, for a SitRep, another disaster) is 409 `IDEMPOTENCY_CONFLICT`.
+- **Situation and evacuation reports: a batch with no known expiry keeps the stock figures partial.** The relief stock source
+  of a current-figures report says `EXPIRY_UNKNOWN`, `status: 'partial'` and `complete: false` while a counted batch has
+  no recorded expiry, as before such a batch could take deliveries, and as `GET /staff/command-overview` does.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

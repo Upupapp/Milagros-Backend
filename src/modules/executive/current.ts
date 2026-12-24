@@ -466,8 +466,11 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
               g.quarantined += atoms(v.balance.quarantined!, dims.precision);
               g.unheld += atoms(v.balance.available!, dims.precision);
             }
-            base.reasons.push(...v.receive.reasons.filter((r) => r !== 'ACTION_REQUIRED'));
-            if (v.receive.reasons.some((r) => r !== 'ACTION_REQUIRED')) {
+            const why: string[] = v.receive.reasons.filter((r) => r !== 'ACTION_REQUIRED');
+            // Such a batch takes deliveries (25 Dec 2026), but none of it can be given out yet, so the figures stay partial.
+            if (v.expiry_kind === 'unknown') why.push('EXPIRY_UNKNOWN');
+            base.reasons.push(...why);
+            if (why.length) {
               base.status = 'partial';
               base.complete = false;
             }
