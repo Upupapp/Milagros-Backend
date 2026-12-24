@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FamilyCheck } from '../evacuees/schemas.ts';
 
 export const INTAKE = 'S07-INTAKE-1',
   OWN = 'S07-OWN-RELIEF-1',
@@ -212,6 +213,11 @@ const StaffItem = z.object({
     barangay: text.optional(),
     barangay_id: uuid.optional(),
   }),
+  /**
+   * Edge check X5 (25 Dec 2026), in the list only: the family's household record can't be read as it stands, and why.
+   * Such a request names no family or members; `family.barangay` is then the one the request was sent from.
+   */
+  family_check: FamilyCheck.optional(),
   program: Program.nullable(),
   /**
    * 22 Dec 2026: the relief operation the request's current step-2 mapping names (the operation of the rule it is

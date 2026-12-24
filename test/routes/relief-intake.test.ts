@@ -460,6 +460,58 @@ it('the request list opens past 500 requests: every page to the true end, and ea
     await app.close();
   }
 });
+// Edge check X5 (25 Dec 2026): one such request made the whole list fail for every reviewer, without saying which.
+it('a request whose family record can not be read is marked in the list, and the others stay', async () => {
+  const x = await setup();
+  const { app, call, reviewer } = x;
+  try {
+    await x.assign();
+    const d = await x.create();
+    await x.submit(d.id);
+    const far = await otherFamily(x);
+    const [mixed] = await copyRequests(x, d.id, 1, { ...far.owner, need: 'Synthetic roofing sheets' });
+    const [moved] = await copyRequests(x, d.id, 1, { owner_account_id: far.owner.owner_account_id });
+    const elsewhere = (await x.store.repo(C.barangays).findOne({ name: 'Tawad' }))!;
+    await x.store.repo(C.households).update(far.household_id, { barangay: elsewhere.name, barangay_id: elsewhere.id });
+    const list = async (query = '') => {
+      const r = await call('GET', '/staff/relief-intakes?contract=' + ASSESS + query, reviewer);
+      assert.equal(r.statusCode, 200, r.body);
+      type Item = {
+        intake: { id: string; need: string };
+        family: { family_name: string; members: unknown[]; barangay: string };
+        family_check?: { code: string; message: string };
+        capabilities: { start_assessment: { allowed: boolean } };
+      };
+      return new Map((r.json().items as Item[]).map((i) => [i.intake.id, i]));
+    };
+    const items = await list();
+    assert.equal(items.size, 3);
+    assert.equal(items.get(d.id)!.family_check, undefined);
+    assert.ok(items.get(d.id)!.family.members.length);
+    for (const [id, code] of [
+      [mixed!, 'EVAC_IDENTITY_INCONSISTENT'],
+      [moved!, 'INTAKE_FAMILY_CHANGED'],
+    ] as const) {
+      const item = items.get(id)!;
+      assert.equal(item.family_check?.code, code);
+      assert.ok(item.family_check?.message);
+      assert.deepEqual([item.family.family_name, item.family.members], ['Family record needs checking', []]);
+      assert.equal(item.capabilities.start_assessment.allowed, false);
+      const open = await call('GET', '/staff/relief-intakes/' + id + '?contract=' + ASSESS, reviewer);
+      assert.deepEqual([open.statusCode, open.json().error.code], [409, code]);
+    }
+    assert.equal(items.get(mixed!)!.intake.need, 'Synthetic roofing sheets');
+    assert.equal(items.get(mixed!)!.family.barangay, far.barangay.name, 'where the request was sent from');
+    assert.deepEqual([...(await list('&barangay=' + encodeURIComponent(far.barangay.name))).keys()], [mixed]);
+    // Part of that record names a barangay outside this person's: the request is not listed for them.
+    await x.grant(['View', 'Approve relief'], [far.barangay.name]);
+    assert.equal((await list()).size, 0);
+    await x.grant(['View', 'Approve relief'], [far.barangay.name, elsewhere.name]);
+    assert.deepEqual([...(await list()).keys()], [mixed]);
+  } finally {
+    await app.close();
+  }
+});
 it('concurrent versions and commit failure leave no partial command/history/audit; failed dispatch has no proof', async () => {
   const x = await setup();
   const { app, call, citizen, reviewer, store } = x;

@@ -100,6 +100,12 @@ Optional query parameters, additive fields and refusals only; nothing removed or
   (400 `INVALID_CURSOR` with others), but goes on from its place when the request it names has moved to another list in the
   meantime (it answered 400). One request reads at most 10,000 requests: past that a page can be short or empty with
   `next_cursor` set.
+- **A relief request whose family record needs checking** (edge check X5). One such request (the parts of the household
+  record disagree, one is missing, or the family now belongs to another account) made `GET /staff/relief-intakes` fail
+  for every reviewer. It is now listed with optional `family_check: { code, message }`, `family.family_name` "Family
+  record needs checking", no members, `family.barangay` the one the request was sent from, and `start_assessment` not
+  allowed; staff limited to some barangays see it only when every barangay that record names is theirs. Opening the
+  request answers 409 with the same reason, as before. A request whose resident account is blocked still leaves the list.
 
 ## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
 

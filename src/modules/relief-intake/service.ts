@@ -12,7 +12,7 @@ import { isSessionRevoked } from '../identity/sessions.ts';
 import { loadPerson, assertSub, assertCan, assertInScope, type StaffContext as AccessContext } from '../access/service.ts';
 import { can, canOpenSub, inScope } from '../access/engine.ts';
 import { assertEditable, findTarget } from '../access/admin.ts';
-import { canonicalFamily } from '../evacuees/identity.ts';
+import { canonicalFamily, familyRecordFault } from '../evacuees/identity.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { advancePublicTracking } from './tracking.ts';
 import { liveDefinition } from '../catalog/service.ts';
@@ -602,6 +602,53 @@ async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, ap
     }),
   };
 }
+/**
+ * Edge check X5 (25 Dec 2026): a request in the list whose family's household record can't be read as it stands. It made
+ * the whole list fail, for every reviewer. It is listed with what the request itself holds (its need, stage, program and
+ * the barangay it was sent from), no name or members, and why; opening it gives the same reason. Null, so not listed, for
+ * a person who doesn't cover every barangay the parts of that record name.
+ */
+async function toCheck(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  ctx: AccessContext,
+  row: Intake,
+  binding: Binding,
+  fault: NonNullable<ReturnType<typeof familyRecordFault>>,
+  barangays: ReadonlyMap<string, string>,
+) {
+  const family = await tx.repo(C.families).get(row.family_id);
+  const parts = [
+    row,
+    family,
+    await tx.repo(C.residentAccounts).get(row.owner_account_id),
+    family && (await tx.repo(C.residentAccounts).get(family.owner_account_id)),
+    family && (await tx.repo(C.households).get(family.household_id)),
+    family && (await tx.repo(C.individuals).get(family.head_individual_id)),
+  ];
+  if (!parts.every((p) => !p || inScope(ctx.person, 'sakuna', barangays.get(p.barangay_id)))) return null;
+  return S.StaffDetail.parse({
+    contract: S.ASSESS,
+    actor: actor(ctx),
+    intake: await view(req, tx, row, false),
+    family: {
+      family_id: row.family_id,
+      family_name: 'Family record needs checking',
+      members: [],
+      barangay: barangays.get(row.barangay_id),
+      barangay_id: row.barangay_id,
+    },
+    family_check: fault,
+    program: await programLabel(tx, row.program_key, row.program_label),
+    operation: null,
+    applicable_assignment: await bindingDto(tx, binding),
+    assessment: row.assessment,
+    capabilities: { start_assessment: capability(false, 'INTAKE_FAMILY_CHECK', 'Correct the household record first') },
+    rules_evaluated: false,
+    stock_effect: 'none',
+    server_time: now(req),
+  });
+}
 export async function staffDetail(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   return (await scoped(req, tx, id)).value;
 }
@@ -716,7 +763,9 @@ export async function queue(
         value = (await scoped(req, tx, row.id, false, false)).value;
       } catch (e) {
         if (e instanceof AppError && e.statusCode === 403) return null;
-        throw e;
+        const fault = familyRecordFault(e, ['EVAC_IDENTITY_INCONSISTENT', 'INTAKE_FAMILY_CHANGED']);
+        if (!fault) throw e;
+        return listed(row.barangay_id) ? toCheck(req, tx, ctx, row, bindingFor(assignments, row)!, fault, names) : null;
       }
       return listed(value.family.barangay_id) ? value : null;
     },
