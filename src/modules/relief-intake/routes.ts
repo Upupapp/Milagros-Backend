@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { VersionConflictError, type RepositoryFactory } from '../../ports/repository.ts';
+import { conflictDetails } from '../../lib/version-conflict.ts';
 import * as S from './schemas.ts';
 import * as F from './service.ts';
 
@@ -30,10 +31,7 @@ export const intakeRoutes: FastifyPluginAsyncZod = async (app) => {
     } catch (caught) {
       const e =
         caught instanceof VersionConflictError
-          ? new AppError(409, 'VERSION_CONFLICT', 'The record changed; compare current detail', {
-              expected: caught.expected,
-              actual: caught.actual,
-            })
+          ? new AppError(409, 'VERSION_CONFLICT', 'The record changed; compare current detail', conflictDetails(caught, req))
           : caught;
       if (!(e instanceof AppError) || ![400, 409, 422].includes(e.statusCode) || !req.intakeBodyHash) throw e;
       const b = z.object({ contract: z.literal(namespace), client_uuid: z.uuid(), attempt_id: z.uuid() }).safeParse(req.body);

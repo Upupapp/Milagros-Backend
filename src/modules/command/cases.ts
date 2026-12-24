@@ -288,7 +288,7 @@ export async function mutate(
     markNoChange(req);
     return staffBundle(req, tx, prior.result as CommandCaseRow);
   }
-  assertVersion('command_cases', row, body.expected_version);
+  assertVersion('command_cases', row, body.expected_version, row.ref);
   if (row.public_updates.length >= 1000)
     throw new AppError(409, 'COMMAND_LOCAL_HISTORY_LIMIT', 'Local incident command limit reached; no history is silently truncated');
   const next = structuredClone(row);

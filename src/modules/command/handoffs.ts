@@ -51,7 +51,7 @@ export async function requestHandoff(req: FastifyRequest, tx: RepositoryFactory,
     markNoChange(req);
     return staffBundle(req, tx, prior.result as CommandCaseRow);
   }
-  assertVersion('command_cases', incident, body.expected_version);
+  assertVersion('command_cases', incident, body.expected_version, incident.ref);
   if (incident.public_updates.length >= 1000) throw new AppError(409, 'COMMAND_LOCAL_HISTORY_LIMIT', 'Local command history limit reached');
   if (incident.phase !== 'responding' || !incident.last_response)
     throw new AppError(409, 'RESPONSE_REQUIRED', 'Record an actual response before requesting receiving-office handoff');

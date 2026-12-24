@@ -150,6 +150,14 @@ required.
   request stages behind the `stage` asked for (or behind the default, `open`), for example `["approved", "reserved",
   "released", "delivery_recorded"]`. A client can tell from it whether a released pack is still in the approved list;
   an older server sends no `stages`.
+- **A version conflict says which record changed.** `details` of 409 `VERSION_CONFLICT` keep `expected` and `actual` and
+  can gain `record: { type, id, name }`, each part only when it is known. `type` is `incident`, `resource` (a team or
+  other unit), `handoff`, `advisory`, `advisory_followup`, `disaster`, `damage_report`, `evacuation_family`,
+  `evacuation_draft`, `relief_request`, `relief_operation` or `stock_batch`; any other record has none. `id` is there only
+  when the request itself named that record. `name` is there only where the server had already checked that the person may
+  see the record: a unit in `POST /staff/command-incidents/{id}/dispatch` and `/cancel` (so a refused dispatch can name
+  the team), and the incident's reference in every incident action. Where a refusal carries a `rejection`, this is under
+  `details.reason`, as before. The relief review, relief coverage and relief hand-out writes keep their own `details`.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

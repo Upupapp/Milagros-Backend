@@ -313,7 +313,8 @@ export async function allocate(req: FastifyRequest, tx: RepositoryFactory, incid
   const outside: { resource_id: string; reason: string }[] = [];
   for (const selection of body.resources) {
     const { resource: r } = await resourceScoped(req, tx, selection.resource_id, 'Dispatch');
-    assertVersion('command_resources', r, selection.expected_version);
+    // The dispatcher may see this unit (resourceScoped), so a refusal names it.
+    assertVersion('command_resources', r, selection.expected_version, r.name);
     // Sakuna live test S2.39 (25 Dec 2026): a unit that does not serve the incident's barangay can still be sent, with the
     // dispatcher's reason (nearest available, say), so a barangay no team covers is not a dead end at night. The
     // dispatcher's own access to the unit (resourceScoped), readiness, capacity and crew checks stay as they are.
@@ -449,7 +450,8 @@ export async function release(
     if (versions) {
       const expected = versions[current.id];
       if (expected === undefined) throw new AppError(400, 'RESOURCE_VERSION_REQUIRED', 'Every allocated resource version is required');
-      assertVersion('command_resources', current, expected);
+      // The name on the assignment, which everyone who opens this incident already sees.
+      assertVersion('command_resources', current, expected, selected.snapshot.name);
     }
     if (current.reserved_quantity < selected.quantity)
       throw new AppError(409, 'ALLOCATION_INCONSISTENT', 'Reserved quantity is inconsistent');

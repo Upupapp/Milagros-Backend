@@ -34,10 +34,18 @@ export function changedOnly<T extends object>(row: T, patch: Partial<T>): Partia
   return out;
 }
 
-/** Throws 409 VERSION_CONFLICT when the caller sent a version (0 included) that is not the stored one. */
-export function assertVersion(entity: string, row: { id: string; version: number }, expected: number | undefined | null): void {
+/**
+ * Throws 409 VERSION_CONFLICT when the caller sent a version (0 included) that is not the stored one. `name` goes out in
+ * the refusal (`details.record.name`), so give it only after checking that the person may see the record.
+ */
+export function assertVersion(
+  entity: string,
+  row: { id: string; version: number },
+  expected: number | undefined | null,
+  name?: string,
+): void {
   if (expected !== undefined && expected !== null && expected !== row.version)
-    throw new VersionConflictError(entity, row.id, expected, row.version);
+    throw new VersionConflictError(entity, row.id, expected, row.version, name);
 }
 
 interface SaveChangeOptions<T extends Row> {

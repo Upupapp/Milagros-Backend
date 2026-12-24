@@ -1,16 +1,17 @@
-import type { FastifyError, FastifyInstance } from 'fastify';
+import type { FastifyError, FastifyInstance, FastifyRequest } from 'fastify';
 import { hasZodFastifySchemaValidationErrors, isResponseSerializationError } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { AppError, type ErrorBody } from '../lib/errors.ts';
 import { plainMessage } from '../lib/plain-copy.ts';
+import { conflictDetails } from '../lib/version-conflict.ts';
 import { InvalidCursorError, InvalidValueError, NotFoundError, UniqueViolationError, VersionConflictError } from '../ports/repository.ts';
 import { StorageUnavailableError } from '../ports/storage.ts';
 
 /** Data-layer errors → HTTP. Services may also catch and rethrow as AppError with a domain code. */
-function fromDataError(err: Error): AppError | null {
+function fromDataError(err: Error, req: FastifyRequest): AppError | null {
   if (err instanceof NotFoundError) return new AppError(404, 'NOT_FOUND', err.message);
   if (err instanceof VersionConflictError)
-    return new AppError(409, 'VERSION_CONFLICT', 'The record changed; reload and retry', { expected: err.expected, actual: err.actual });
+    return new AppError(409, 'VERSION_CONFLICT', 'The record changed; reload and retry', conflictDetails(err, req));
   if (err instanceof UniqueViolationError) return new AppError(409, 'DUPLICATE', err.message, { fields: err.fields });
   if (err instanceof InvalidCursorError) return new AppError(400, 'INVALID_CURSOR', 'The list moved on. Reload it and try again.');
   if (err instanceof InvalidValueError)
@@ -122,7 +123,7 @@ export function validationMessage(context: string | undefined, issues: unknown):
 /** Maps every thrown error to the envelope. Never leaks stack traces. */
 export function registerErrorHandling(app: FastifyInstance, opts: { maxUploadBytes?: number } = {}): void {
   app.setErrorHandler((caught: FastifyError | AppError | Error, req, reply) => {
-    const err = fromDataError(caught) ?? caught;
+    const err = fromDataError(caught, req) ?? caught;
     let status = 500;
     let body: ErrorBody;
 

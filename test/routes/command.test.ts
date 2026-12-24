@@ -1215,6 +1215,40 @@ describe('BE-S03 command and citizen lifecycle', () => {
       shortfalls: [{ capability: 'medical', unit: 'persons', needed: 5, selected: 4, missing: 1 }],
     });
     assert.equal((await app.deps.store.repo(C.commandResources).require(t.id)).reserved_quantity, 0);
+    // Portal batch (25 Dec 2026): with several versions sent, the refusal names the record that changed.
+    const refused = async (incident: number, team: number, equipment: number) => {
+      const r = await call('POST', `${f.path}/dispatch`, sa, {
+        client_uuid: randomUUID(),
+        expected_version: f.bundle.incident.version + incident,
+        resources: [
+          { resource_id: t.id, expected_version: t.version + team, quantity: 1 },
+          { resource_id: e.id, expected_version: e.version + equipment, quantity: 3 },
+        ],
+        lead_person_id: 'sa',
+        instructions: 'Multi-unit synthetic allocation',
+        suitability_attested: true,
+        proposed_destination: '',
+      });
+      assert.equal(r.statusCode, 409, r.body);
+      assert.equal(r.json().error.code, 'VERSION_CONFLICT');
+      return r.json().error.details;
+    };
+    const incident = f.bundle.incident;
+    assert.deepEqual(await refused(1, 0, 0), {
+      expected: incident.version + 1,
+      actual: incident.version,
+      record: { type: 'incident', id: incident.id, name: incident.ref },
+    });
+    assert.deepEqual(await refused(0, 1, 0), {
+      expected: t.version + 1,
+      actual: t.version,
+      record: { type: 'resource', id: t.id, name: t.name },
+    });
+    assert.deepEqual(await refused(0, 0, 1), {
+      expected: e.version + 1,
+      actual: e.version,
+      record: { type: 'resource', id: e.id, name: e.name },
+    });
     const success = await dispatch(3);
     assert.equal(success.statusCode, 200, success.body);
     const overview = (await call('GET', '/staff/command-overview', sa)).json();
@@ -1230,6 +1264,7 @@ describe('BE-S03 command and citizen lifecycle', () => {
     };
     const stale = await call('POST', `${f.path}/cancel`, sa, cancel);
     assert.equal(stale.statusCode, 409, stale.body);
+    assert.deepEqual(stale.json().error.details.record, { type: 'resource', id: e.id, name: e.name });
     assert.equal((await app.deps.store.repo(C.commandResources).require(t.id)).reserved_quantity, 1);
     const released = await call('POST', `${f.path}/cancel`, sa, {
       ...cancel,

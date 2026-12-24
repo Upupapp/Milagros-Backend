@@ -160,6 +160,8 @@ export class VersionConflictError extends DataError {
     public readonly id: string,
     public readonly expected: number,
     public readonly actual: number,
+    /** What the person knows the record by. Set only after checking that they may see it: it goes out in the refusal. */
+    public readonly recordName?: string,
   ) {
     super(`${collection} ${id} is at version ${actual}, expected ${expected}`);
     this.name = 'VersionConflictError';
