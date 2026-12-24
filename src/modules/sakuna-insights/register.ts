@@ -8,6 +8,7 @@ import { canOpenSub, canOpenTab } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import { assertInScope, requireStaff, scopeIn } from '../access/service.ts';
 import { viewableFilters } from '../command/access.ts';
+import { reviewedNoTeam } from '../command/work.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { tooManyRecords } from '../../lib/row-limits.ts';
 
@@ -58,6 +59,8 @@ export interface RegisterItem {
   reported_urgency: string | null;
   reviewed_severity: string | null;
   phase: string | null;
+  /** The review's decision on a command case (validate, needs_information, duplicate, not_actionable); null before one. */
+  decision: NonNullable<CommandCaseRow['triage']>['decision'] | null;
   legacy_status: IncidentStatus | null;
   resolution: string | null;
   source: { channel: Channel; staff_channel: string | null };
@@ -120,6 +123,7 @@ function commandItem(r: CommandCaseRow, receivedAt: string): RegisterItem {
     reported_urgency: a.reported_urgency,
     reviewed_severity: r.triage?.severity ?? null,
     phase: r.phase,
+    decision: r.triage?.decision ?? null,
     legacy_status: null,
     resolution: r.phase === 'closed' ? (r.closure?.outcome ?? null) : null,
     source: channelOf(r),
@@ -147,6 +151,7 @@ function legacyItem(r: IncidentRow, barangayId: string | null): RegisterItem {
     reported_urgency: r.severity,
     reviewed_severity: null,
     phase: null,
+    decision: null,
     legacy_status: r.status,
     resolution: null,
     source:
@@ -241,6 +246,12 @@ export async function loadLegacy(
   if (rows.length > limit) throw tooMany('legacy');
   return rows;
 }
+
+/** The received reports already reviewed as a duplicate or not actionable, by decision: beside `by_phase`, not in it. */
+export const receivedDecided = (rows: Parameters<typeof reviewedNoTeam>[0][]) => {
+  const of = (decision: string) => rows.filter((r) => reviewedNoTeam(r) && r.triage?.decision === decision).length;
+  return { duplicate: of('duplicate'), not_actionable: of('not_actionable') };
+};
 
 async function commandRows(tx: RepositoryFactory, person: Person, f: RegisterFilters, barangay: string | undefined) {
   const got = await loadCommand(tx, person, f, barangay);
@@ -354,6 +365,7 @@ export async function registerCounts(req: FastifyRequest, q: RegisterFilters) {
       return o;
     }, {});
   const cmd = rows.filter((r) => r.kind === 'command'),
+    reviewed = cmd.map((r) => ({ phase: r.phase as CommandCaseRow['phase'], triage: r.decision && { decision: r.decision } })),
     old = rows.filter((r) => r.kind === 'legacy');
   return {
     range,
@@ -362,7 +374,11 @@ export async function registerCounts(req: FastifyRequest, q: RegisterFilters) {
         ...sources.command,
         data: sources.command.data && {
           total: cmd.length,
-          by_phase: tally(cmd, (i) => i.phase!),
+          by_phase: tally(
+            cmd.filter((_, i) => !reviewedNoTeam(reviewed[i]!)),
+            (i) => i.phase!,
+          ),
+          received_decided: receivedDecided(reviewed),
           by_source: tally(cmd, (i) => i.source.channel),
         },
       },

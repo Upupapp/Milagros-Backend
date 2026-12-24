@@ -4,7 +4,7 @@ import { errorResponses } from '../../lib/errors.ts';
 import { advisoryAnalytics, centreAnalytics, incidentAnalytics } from './analytics.ts';
 import { sakunaSummary } from './summary.ts';
 import { reliefDistribution } from './relief-distribution.ts';
-import { BarangayIds, Day, RegisterFilters } from './routes.ts';
+import { BarangayIds, BY_PHASE, Day, ReceivedDecided, RegisterFilters } from './routes.ts';
 import { CompareOut, CompareQuery, TestDataOut } from '../overview/envelope.ts';
 import { Cards, SeriesHead } from '../overview/series-schema.ts';
 const series = (keys: string[], what: string) =>
@@ -56,7 +56,8 @@ const Levels = counts.meta({ description: 'info, warning and danger; they add up
 
 const CommandStats = z.object({
   total: n,
-  by_phase: counts,
+  by_phase: counts.meta({ description: BY_PHASE }),
+  received_decided: ReceivedDecided,
   by_type: counts,
   by_barangay: z.array(z.object({ barangay_id: z.string(), barangay: z.string(), count: n })),
   by_source: counts,
@@ -195,6 +196,10 @@ const ActiveIncidents = z
     total: n.meta({
       description: 'Active command cases now (every phase but closed and legacy closed), the same set as command.data.active_now',
     }),
+    awaiting_validation: n.meta({
+      description:
+        'Of total, the received reports still to validate (also those that need more information): not the ones already reviewed as a duplicate or not actionable. Counted over every active case, also past the 200 listed',
+    }),
     with_location: n.meta({ description: 'Of total, the cases whose report carries both a latitude and a longitude' }),
     items: z
       .array(
@@ -204,6 +209,10 @@ const ActiveIncidents = z
           type: z.enum(['sos', 'rescue', 'flood', 'fire', 'landslide', 'medical', 'road', 'other']),
           barangay: z.string().meta({ description: 'The barangay name' }),
           phase: z.enum(['received', 'validated', 'dispatched', 'responding', 'closure_review']),
+          decision: z.enum(['validate', 'needs_information', 'duplicate', 'not_actionable']).nullable().meta({
+            description:
+              'What the review decided; null before one. A `received` report decided `duplicate` or `not_actionable` waits to be closed, not validated',
+          }),
           lat: z.number().nullable().meta({ description: 'Reported latitude; null when the report has no location' }),
           lng: z.number().nullable().meta({ description: 'Reported longitude; null when the report has no location' }),
           updated_at: z.string(),

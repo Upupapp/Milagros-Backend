@@ -15,6 +15,7 @@ type Item = {
   ref: string;
   type: string;
   phase: string | null;
+  decision: string | null;
   legacy_status: string | null;
   source: { channel: string; staff_channel: string | null };
   received_at: string;
@@ -326,6 +327,53 @@ describe('incident register (Sakuna v2 §2)', () => {
     assert.ok(s.command.data.by_source.resident_app >= 1);
     const auditor = bearer(await signIn(app, staff('viewer')));
     assert.equal((await call('GET', '/staff/incident-register/summary', auditor)).json().sources.command.data, null);
+  });
+
+  it('a report reviewed as a duplicate or not actionable says so and no longer counts as received, here and on the overview', async () => {
+    const figures = async () => {
+      const read = async (url: string) => {
+        const r = await call('GET', url, sa);
+        assert.equal(r.statusCode, 200, r.body);
+        return r.json();
+      };
+      const register = (await read('/staff/incident-register/summary')).sources.command.data,
+        overview = await read('/staff/sakuna-analytics/incidents');
+      const c = overview.command.data;
+      for (const d of [register, c]) {
+        const steps = Object.values(d.by_phase as Record<string, number>).reduce((n, v) => n + v, 0);
+        assert.equal(steps + d.received_decided.duplicate + d.received_decided.not_actionable, d.total, 'every report is counted once');
+      }
+      assert.equal(register.by_phase.received ?? 0, c.by_phase.received);
+      assert.deepEqual(register.received_decided, c.received_decided);
+      assert.equal(overview.active.awaiting_validation, c.by_phase.received);
+      return { received: c.by_phase.received as number, decided: c.received_decided, active: overview.active };
+    };
+    const start = await figures();
+    const fresh = await commandFixture(app, sa);
+    const made = new Map<string, string | null>([[fresh.own.id, null]]);
+    for (const decision of ['duplicate', 'not_actionable', 'needs_information', 'validate'] as const) {
+      const f = await commandFixture(app, sa);
+      const triage = {
+        ...f.triage,
+        decision,
+        ...(decision === 'validate' ? {} : { requirements: [] }),
+        duplicate_of: decision === 'duplicate' ? fresh.own.id : null,
+      };
+      await f.request('POST', `${f.path}/verify`, { client_uuid: randomUUID(), expected_version: f.bundle.incident.version, triage });
+      made.set(f.own.id, decision);
+    }
+    const now = await figures();
+    // The new one and the one that needs more information still wait to be validated.
+    assert.equal(now.received, start.received + 2);
+    assert.deepEqual(now.decided, { duplicate: start.decided.duplicate + 1, not_actionable: start.decided.not_actionable + 1 });
+    assert.equal(now.active.total, start.active.total + 5, 'all five are still active');
+    const rows = (await list(sa, '?limit=100')).items;
+    for (const [id, decision] of made) {
+      assert.equal(rows.find((i) => i.id === id)!.decision, decision, String(decision));
+      assert.equal(now.active.items.find((i: { id: string }) => i.id === id).decision, decision);
+    }
+    const legacy = await legacyReport(fresh.citizen);
+    assert.equal((await list(sa, '?limit=100')).items.find((i) => i.id === legacy.id)!.decision, null);
   });
 
   it("reads a legacy photo under the report's own gate, and refuses command-managed reports", async () => {

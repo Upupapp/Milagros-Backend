@@ -6,12 +6,20 @@ import { item, viewableFilters } from './access.ts';
 /** Phases that still need staff work (closed and legacy_closed do not). */
 const ACTIVE = ['received', 'validated', 'dispatched', 'responding', 'closure_review'] as const;
 
+/**
+ * A received report already reviewed as a duplicate or not actionable: there is nothing left to validate, it only waits
+ * to be closed. So it is not counted as received (awaiting validation).
+ */
+export const reviewedNoTeam = (row: { phase: CommandCaseRow['phase']; triage: Pick<TriageRow, 'decision'> | null }) =>
+  row.phase === 'received' && (row.triage?.decision === 'duplicate' || row.triage?.decision === 'not_actionable');
+type TriageRow = NonNullable<CommandCaseRow['triage']>;
+
 /** The Command & response action the case waits on, matching `mutate`'s required action per step. */
 function nextAction(row: Pick<CommandCaseRow, 'phase' | 'triage'>): 'Verify' | 'Dispatch' | 'Respond' | 'Close' | null {
   switch (row.phase) {
     // A duplicate / not-actionable triage waits on a closure proposal (Respond); anything else on triage (Verify).
     case 'received':
-      return row.triage?.decision === 'duplicate' || row.triage?.decision === 'not_actionable' ? 'Respond' : 'Verify';
+      return reviewedNoTeam(row) ? 'Respond' : 'Verify';
     case 'validated':
       return 'Dispatch';
     case 'dispatched':

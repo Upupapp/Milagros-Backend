@@ -14,6 +14,7 @@ import { can, canOpenSub, inScope, tabByKey, visibleBarangays } from '../access/
 import { subSlug } from '../access/portal/nav.ts';
 import { requireStaff, scopeIn, scopeList } from '../access/service.ts';
 import { viewableFilters } from '../command/access.ts';
+import { reviewedNoTeam } from '../command/work.ts';
 import { access as alertAccess, visibleIds } from '../alerts/access.ts';
 import { applicable } from '../alerts/audience.ts';
 import { access as readinessAccess, bounded as readinessBounded } from '../centre-readiness/basis.ts';
@@ -29,6 +30,7 @@ import {
   filterBarangay,
   loadCommand,
   loadLegacy,
+  receivedDecided,
   sourceMatches,
   type RegisterFilters,
   type SourceBlock,
@@ -183,7 +185,7 @@ async function activeNow(tx: RepositoryFactory, person: Person, f: RegisterFilte
       ...(f.event_id ? { where: { event_id: f.event_id === 'none' ? null : f.event_id } } : {}),
       limit: ANALYTICS_LIMIT + 1,
     },
-    ['id', 'ref', 'event_id', 'assessment', 'intake_source', 'barangay', 'phase', 'updated_at'],
+    ['id', 'ref', 'event_id', 'assessment', 'intake_source', 'barangay', 'phase', 'triage', 'updated_at'],
   );
   if (rows.length > ANALYTICS_LIMIT) return null;
   return rows.filter((c) => (!f.type || c.assessment.type === f.type) && sourceMatches(f.source, channelOf(c).channel));
@@ -203,6 +205,8 @@ function activeMap(rows: ActiveCase[]) {
   return {
     total: rows.length,
     with_location: rows.filter(located).length,
+    // Counted over every active case, not only the ones listed, as `by_phase.received` is.
+    awaiting_validation: rows.filter((c) => c.phase === 'received' && !reviewedNoTeam(c)).length,
     items: sorted.slice(0, ACTIVE_ITEMS_MAX).map((c) => ({
       id: c.id,
       reference_no: c.ref,
@@ -210,6 +214,7 @@ function activeMap(rows: ActiveCase[]) {
       barangay: c.barangay,
       // activeNow reads only the active phases.
       phase: c.phase as Exclude<ActiveCase['phase'], 'closed' | 'legacy_closed'>,
+      decision: c.triage?.decision ?? null,
       lat: located(c) ? c.assessment.location.lat : null,
       lng: located(c) ? c.assessment.location.lng : null,
       updated_at: c.updated_at,
@@ -281,15 +286,12 @@ async function commandIncidentStats(
     active_now_reason: now ? null : ('ANALYTICS_LOCAL_LIMIT' as const),
     active_events: activeEvents,
     total: cases.length,
-    by_phase: tally(cases, (c) => c.phase, [
-      'received',
-      'validated',
-      'dispatched',
-      'responding',
-      'closure_review',
-      'closed',
-      'legacy_closed',
-    ]),
+    by_phase: tally(
+      cases.filter((c) => !reviewedNoTeam(c)),
+      (c) => c.phase,
+      ['received', 'validated', 'dispatched', 'responding', 'closure_review', 'closed', 'legacy_closed'],
+    ),
+    received_decided: receivedDecided(cases),
     by_type: tally(cases, (c) => c.assessment.type),
     by_barangay: [...barangays.values()].sort((a, b) => b.count - a.count || a.barangay.localeCompare(b.barangay)),
     by_source: tally(cases, (c) => channelOf(c).channel, ['resident_app', 'staff_intake', 'legacy_adopted', 'imported']),

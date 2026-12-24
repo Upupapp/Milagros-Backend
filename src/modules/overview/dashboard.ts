@@ -5,6 +5,7 @@ import { canOpenSub, canOpenTab, type Person } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import { scopeIn } from '../access/service.ts';
 import { viewableFilters } from '../command/access.ts';
+import { reviewedNoTeam } from '../command/work.ts';
 import { OPEN_REQUEST_STATUSES } from '../requests/dto.ts';
 import { PICKUP_SUBS } from '../requests/staff.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
@@ -78,7 +79,10 @@ const requestItem = (r: Awaited<ReturnType<typeof openRequests>>[number], since:
   ...extra,
 });
 
-/** Incident reports not yet validated: legacy New reports (Incident reports) and command cases still received (Command & response). */
+/**
+ * Incident reports not yet validated: legacy New reports (Incident reports) and command cases still received (Command & response),
+ * without the ones already reviewed as a duplicate or not actionable, which wait to be closed.
+ */
 async function unvalidated(tx: RepositoryFactory, p: Person, now: Date): Promise<Item[] | null> {
   if (!canOpenTab(p, 'sakuna')) return null;
   const out: Item[] = [];
@@ -119,10 +123,11 @@ async function unvalidated(tx: RepositoryFactory, p: Person, now: Date): Promise
         'assessment',
         'barangay',
         'phase',
+        'triage',
         'created_at',
       ]);
     if (rows.length > ANALYTICS_LIMIT) throw tooMany();
-    for (const r of rows)
+    for (const r of rows.filter((c) => !reviewedNoTeam(c)))
       out.push({
         kind: 'command_incident',
         id: r.id,

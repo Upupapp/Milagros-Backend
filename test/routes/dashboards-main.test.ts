@@ -132,6 +132,17 @@ describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-4
     // Existing cards are unchanged in shape and value.
     assert.ok(body.cards.every((c: Record<string, unknown>) => 'tab' in c && 'key' in c && 'label' in c && typeof c['value'] === 'number'));
     assert.equal(body.figures, 'live');
+    // Reviewed as not actionable, it waits to be closed: no longer a report nobody has validated.
+    await f.request('POST', `${f.path}/verify`, {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.incident.version,
+      triage: { ...f.triage, decision: 'not_actionable', requirements: [] },
+    });
+    const reviewed = await get('/staff/dashboard', sa);
+    assert.equal(reviewed.incidents.oldest_unvalidated, null);
+    assert.ok(
+      reviewed.urgent.candidates.every((c: { id: string; category: string }) => c.id !== f.bundle.incident.id || c.category !== 'safety'),
+    );
   });
 
   it('a Dokyu-only person never gets an incident; without a target there is no overdue figure; nothing open is the all-clear', async () => {

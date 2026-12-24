@@ -61,6 +61,10 @@ const RegisterItem = z
     reported_urgency: z.string().nullable(),
     reviewed_severity: z.string().nullable(),
     phase: z.string().nullable(),
+    decision: z.enum(['validate', 'needs_information', 'duplicate', 'not_actionable']).nullable().meta({
+      description:
+        'What the review decided, for a Command & response case; null before a review, after its details changed, and for older-app reports. A `received` report decided `duplicate` or `not_actionable` has nothing left to validate: it waits to be closed',
+    }),
     legacy_status: z.enum(LEGACY_STATUSES).nullable(),
     resolution: z.string().nullable(),
     source: z.object({
@@ -80,6 +84,12 @@ const RegisterItem = z
     open: z.object({ route: z.string() }),
   })
   .meta({ id: 'IncidentRegisterItem' });
+/** Shared with GET /staff/sakuna-analytics/incidents, so the register and the overview count the same way. */
+export const BY_PHASE =
+  'Reports by step. `received` counts those still awaiting validation: one already reviewed as a duplicate or not actionable is in `received_decided`, so the two together add up to `total`';
+export const ReceivedDecided = z.object({ duplicate: z.number().int(), not_actionable: z.number().int() }).meta({
+  description: 'Received reports already reviewed as a duplicate or not actionable: they wait to be closed, not validated',
+});
 const Matched = z.object({ matched: z.number().int(), excluded_by_filter: z.boolean() });
 const RangeOut = z
   .object({ from: z.string().nullable(), to: z.string().nullable(), defaulted: z.boolean() })
@@ -132,7 +142,8 @@ export const sakunaInsightRoutes: FastifyPluginAsyncZod = async (app) => {
               command: block(
                 z.object({
                   total: z.number().int(),
-                  by_phase: z.record(z.string(), z.number().int()),
+                  by_phase: z.record(z.string(), z.number().int()).meta({ description: BY_PHASE }),
+                  received_decided: ReceivedDecided,
                   by_source: z.record(z.string(), z.number().int()),
                 }),
               ),

@@ -144,6 +144,7 @@ async function incidentRegister(req: FastifyRequest, q: RegisterFilters): Promis
 const FIGURE_NAMES: Record<string, string> = {
   total: 'Total',
   by_phase: 'By phase',
+  received_decided: 'Received, already reviewed and waiting to be closed',
   by_type: 'By type',
   by_barangay: 'By barangay',
   by_source: 'By source',

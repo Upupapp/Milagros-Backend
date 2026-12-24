@@ -119,6 +119,15 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   kept when its type, level or dates are corrected later (`updated_at` moves then), null while it is not completed and set
   anew when it is completed again. Null when not known: completed before this version, or added by an import. A SitRep
   whose `cutoff_at` is at or after it is the final one.
+- **Incident reports: a report already reviewed as a duplicate or not actionable is not awaiting validation.** Each row of
+  `GET /staff/incident-register` gains `decision` (`validate`, `needs_information`, `duplicate`, `not_actionable`; null
+  before a review, after its details changed, and for older-app reports). On `GET /staff/incident-register/summary` and `GET
+  /staff/sakuna-analytics/incidents`, `by_phase.received` now leaves out reports decided `duplicate` or `not_actionable`:
+  they are in the new `received_decided: { duplicate, not_actionable }`, and the two together add up to `total`. The
+  overview's `active` list gains `awaiting_validation` (counted over every active report, also past the 200 listed) and
+  `decision` on each item. On `GET /staff/dashboard`, `incidents.oldest_unvalidated`, `newest_unvalidated` and the
+  "has not been validated yet" line leave them out too. They stay active (`active_now`, `resolution.active`), and
+  `phase=received` still lists them.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 
