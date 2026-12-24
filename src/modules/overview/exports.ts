@@ -13,6 +13,7 @@ import { analyticsTable } from '../sakuna-insights/exports.ts';
 import { sakunaSummary } from '../sakuna-insights/summary.ts';
 import { INCIDENT_TYPES } from '../sakuna/service.ts';
 import type { RegisterFilters } from '../sakuna-insights/register.ts';
+import { filterWords } from '../sakuna-insights/words.ts';
 import { paymentAnalytics } from './payment-analytics.ts';
 import { OVERVIEW_HEADS, activeDokyuItems, canExportSakuna, exportAllowed, type OverviewPage } from './policy.ts';
 import { residentAnalytics } from './resident-analytics.ts';
@@ -72,6 +73,13 @@ const SECTION: Record<OverviewPage, string> = {
   tulong: 'Tulong',
   residents: 'Residents',
   payments: 'Payments',
+};
+/** The one filter of its own each page but Sakuna has: its key and what the file calls it. */
+const OWN_FILTER: Partial<Record<OverviewPage, { key: string; label: string }>> = {
+  dokyu: { key: 'service_key', label: 'Service' },
+  tulong: { key: 'service_key', label: 'Program' },
+  residents: { key: 'sector', label: 'Sector' },
+  payments: { key: 'method', label: 'Payment method' },
 };
 const manilaStamp = formatDateTime;
 const longDay = formatDate;
@@ -621,7 +629,7 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
   const me = await requireStaff(req);
   const now = clock.now();
   const scope = visibleBarangays(me.person, tabByKey(TAB[page]));
-  const barangay = q.barangay_id ? ((await store.repo(C.barangays).get(q.barangay_id))?.name ?? q.barangay_id) : 'All barangays';
+  const barangay = q.barangay_id ? ((await store.repo(C.barangays).get(q.barangay_id))?.name ?? 'Barangay not found') : 'All barangays';
   const section =
     page === 'sakuna'
       ? q.type
@@ -634,7 +642,7 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
             ? SECTOR_LABELS[q.sector]
             : null
           : q.service_key
-            ? ((await store.repo(C.services).findOne({ key: q.service_key }))?.item ?? q.service_key)
+            ? ((await store.repo(C.services).findOne({ key: q.service_key }))?.item ?? 'Service not found')
             : page === 'dokyu'
               ? 'All services'
               : 'All programs';
@@ -645,8 +653,15 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
   const notIncluded = got.parts
     .filter((p) => p.status === 'denied' || p.status === 'unavailable')
     .map((p) => `${p.name} (${reasonWords(p.reasons)})`);
+  // The filters by name, never an id or a code, as the Sakuna report files print them (25 Dec 2026). A disaster has a line
+  // of its own; one the person may not open is not named. Every format says them: a paper of one disaster read as all.
+  const chosen = await filterWords(store, me.person, got.filters),
+    own = OWN_FILTER[page],
+    others = [...chosen.others, ...(own && got.filters[own.key] ? [`${own.label}: ${section}`] : [])];
   const meta = [
     ...(forWhom ? [`Prepared for: ${forWhom}`] : []),
+    ...(chosen.disaster ? [`Disaster: ${chosen.disaster}`] : []),
+    ...(others.length ? [`Filters: ${others.join('; ')}`] : []),
     `Exported by ${me.actor.name} on ${manilaStamp(now)} (Manila)`,
     `Scope: ${scope === null ? 'all barangays' : scope.length === 1 ? scope[0] : `your ${scope.length} barangays`}. Figures from stored records only.`,
     ...(notIncluded.length ? [`Not included: ${notIncluded.join('; ')}.`] : []),
@@ -668,12 +683,7 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
       title,
       meta: [],
       columns: [{ header: 'About this file', width: 120 }],
-      rows: [
-        ...meta,
-        ...Object.entries(got.filters)
-          .filter(([, v]) => v)
-          .map(([k, v]) => `Filter ${americanWords(k.replace(/_/g, ' '))}: ${enumLabel(String(v))}`),
-      ].map((m) => [m] as Cell[]),
+      rows: meta.map((m) => [m] as Cell[]),
       footer,
     };
     bytes = xlsxBook(

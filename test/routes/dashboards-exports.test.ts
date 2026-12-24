@@ -13,6 +13,7 @@ import { blockRows, exportParts, preparedFor } from '../../src/modules/overview/
 import type { OverviewPage } from '../../src/modules/overview/policy.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
+import { machineWords, pdfTextOf, workbookText } from '../file-text.ts';
 
 type Clock = { set(iso: string): void };
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -241,6 +242,58 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
       assert.equal((await call('GET', '/staff/overview-exports/sakuna?format=pdf&from=2026-02-31', sa)).statusCode, 400);
     });
 
+    it('prints the barangay, disaster and office by name, never an id; a disaster the person may not open is not named', async () => {
+      const store = app.deps.store,
+        tawad = (await store.repo(C.barangays).findOne({ name: 'Tawad' }))!,
+        office = (await store.repo(C.offices).findOne({ key: 'mdrrmo' }))!;
+      const made = await call('POST', '/staff/disasters', sa, {
+        client_uuid: randomUUID(),
+        name: 'Sample typhoon',
+        hazard: 'typhoon',
+        level: 'signal_1',
+        state: 'active',
+        started_on: '2026-10-20',
+      });
+      assert.equal(made.statusCode, 201, made.body);
+      const filters = `barangay_id=${tawad.id}&event_id=${made.json().id}&office_id=${office.id}&type=road&source=staff&level=warning`;
+      const file = async (who: H, format: string) => {
+        const r = await call('GET', `/staff/overview-exports/sakuna?format=${format}&${filters}`, who);
+        assert.equal(r.statusCode, 200, r.body);
+        return r.rawPayload;
+      };
+      const about = workbookText(await file(sa, 'xlsx'));
+      assert.ok(about.includes('Disaster: Sample typhoon (since 20 Oct 2026)'), about.slice(0, 1500));
+      assert.ok(
+        about.includes(`Filters: Barangay: Tawad; Office: ${office.name}; Source: Staff intake; Type: Road accident; Level: Warning`),
+        about.slice(0, 1500),
+      );
+      const pdf = pdfTextOf(await file(sa, 'pdf'));
+      assert.ok(pdf.includes('Disaster: Sample typhoon'), 'the PDF says which disaster it is about too');
+      for (const [name, text] of [
+        ['xlsx', about],
+        ['pdf', pdf],
+      ] as const)
+        assert.deepEqual(
+          machineWords(text).filter((w) => /[0-9a-f]{8}-/.test(w)),
+          [],
+          name,
+        );
+      const word = readZip(await file(sa, 'docx'))
+        .get('word/document.xml')!
+        .toString('utf8');
+      assert.ok(word.includes('Disaster: Sample typhoon') && !word.includes(made.json().id));
+
+      await call('PUT', '/staff/users/viewer/grants', sa, {
+        scope: 'lgu',
+        tabs: { sakuna: { subs: ['evacuation-centres'], items: { 'Evacuation centres': ['View', 'Export reports'] } } },
+      });
+      const hidden = workbookText(await file(bearer(await signIn(app, staff('viewer'))), 'xlsx'));
+      assert.ok(hidden.includes('Disaster: not named here, because you cannot open it'), hidden.slice(0, 1500));
+      assert.ok(!hidden.includes('Sample typhoon') && !hidden.includes(made.json().id));
+      const kept = (await audits('overview.export'))[0]!.after as { filters: { event_id: string } };
+      assert.equal(kept.filters.event_id, made.json().id, 'the audit log keeps the filter itself');
+    });
+
     it('QA1-06: each Sakuna block needs Export reports on its own data; the rest is listed as not included', async () => {
       await call('PUT', '/staff/users/viewer/grants', sa, {
         scope: 'lgu',
@@ -323,6 +376,12 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
           for (const [j, col] of t.columns.entries())
             assert.ok(text.includes(`${row} · ${col}`), `${row} · ${col} ${t.cells[i][j].display}`);
       assert.ok(page.summary.length >= 1 && text.includes(page.summary[0].replace(/&/g, '&amp;')), 'the same summary sentences');
+      const tawad = (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!;
+      const seniors = await call('GET', `/staff/overview-exports/residents?format=xlsx&barangay_id=${tawad.id}&sector=senior`, sa);
+      assert.equal(seniors.statusCode, 200, seniors.body);
+      const read = workbookText(seniors.rawPayload);
+      assert.match(read, /Filters: Barangay: Tawad; Sector: Senior/);
+      assert.ok(!read.includes(tawad.id));
     });
   });
 });

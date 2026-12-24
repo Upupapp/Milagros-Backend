@@ -182,6 +182,10 @@ required.
   `details: { field: "started_on", earliest: "2000-01-01" }`: a year typed as "26" was saved as the year 0026. The
   old-records import takes any past day as before, and a disaster already saved with an older day keeps it while its
   other details are changed.
+- **Overview files say their filters by name.** `GET /staff/overview-exports/{page}` printed the barangay, disaster and
+  office as ids, and only on the About sheet of the .xlsx. Every format now has a `Filters: …` line in names and words
+  and, for one disaster, a `Disaster: name (dates)` line. A disaster the person can't open is not named, as in the Sakuna
+  report files. The audit log keeps the filters as they were sent.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 
