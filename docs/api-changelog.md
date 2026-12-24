@@ -43,6 +43,10 @@ New refusals and additive fields only; nothing removed or renamed, no request fi
   (`eligible_from` cleared) and is decided as any other: approved (a make-up pack while the allowance says not yet) or
   declined. 409 `DECISION_STAGE_REQUIRED` when it is not on the list, `DECISION_CHANGED` on a stale version; one audit
   row `relief_decision.waiting_list_removed` and a history line. No resident notice: the app reads Under review again.
+- **Contacts: no "Working" without a phone** (E6.4). `POST /staff/coordination-contacts/{id}/availability` with
+  `reported_available` for a contact whose `phone` is empty answers 422 `DIRECTORY_AVAILABILITY_NO_PHONE`, "This
+  contact has no phone number, so its line can’t be marked working. Add a phone number first." Not working and Unknown
+  still save; an edit already clears the line status.
 
 ## Unreleased: the resident's tracking lines in plain words (23 Dec 2026)
 

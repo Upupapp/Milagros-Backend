@@ -409,6 +409,14 @@ export async function operate(
         Date.parse(a.checked_at) >= Date.parse(a.expires_at))
     )
       throw new AppError(422, 'DIRECTORY_AVAILABILITY_SOURCE', 'Reported availability requires independent current source/time');
+    // Live test 24 Dec 2026 (E6.4): "Working" is the result of a test call, so a contact with no phone number can't be
+    // marked working (a website-only contact read "Working" in the directory). Edits clear the line status already.
+    if (a.value === 'reported_available' && !s.data.phone)
+      throw new AppError(
+        422,
+        'DIRECTORY_AVAILABILITY_NO_PHONE',
+        'This contact has no phone number, so its line can’t be marked working. Add a phone number first.',
+      );
     s.availability = a.value === 'unknown' ? emptyAvailability() : a;
   }
   if (isDeepStrictEqual(s, state(row))) {

@@ -150,6 +150,27 @@ describe('BE-S10 managed canonical contact lifecycle, privacy and explicit scope
     assert.equal(changed.statusCode, 200, changed.body);
     assert.equal((await f.raw()).coordination!.availability.value, 'unknown', 'old availability cannot transfer to a changed channel');
   });
+  it('live test E6.4 (24 Dec 2026): a contact with no phone number cannot be marked Working; Not working still saves', async () => {
+    const edited = await f.call('PATCH', f.path, f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: (await f.raw()).version,
+      data: { ...f.data, phone: null },
+    });
+    assert.equal(edited.statusCode, 200, edited.body);
+    const report = async (value: 'reported_available' | 'reported_unavailable') =>
+      f.call('POST', f.path + '/availability', f.sa, {
+        client_uuid: randomUUID(),
+        expected_version: (await f.raw()).version,
+        availability: { value, source_evidence: 'Sample test call', checked_at: f.at, expires_at: f.until },
+      });
+    const working = await report('reported_available');
+    assert.equal(working.statusCode, 422, working.body);
+    assert.equal(working.json().error.code, 'DIRECTORY_AVAILABILITY_NO_PHONE');
+    assert.equal((await f.raw()).coordination!.availability.value, 'unknown');
+    const down = await report('reported_unavailable');
+    assert.equal(down.statusCode, 200, down.body);
+    assert.equal((await f.raw()).coordination!.availability.value, 'reported_unavailable');
+  });
   it('legacy shown/number edits, IDs, clones and public lists cannot bypass managed lifecycle', async () => {
     await f.publish();
     const list = await f.call('GET', '/hotlines');
