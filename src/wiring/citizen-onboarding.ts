@@ -68,6 +68,8 @@ const duplicate = () => new AppError(409, 'ACCOUNT_EXISTS', 'An account with the
 /** New citizens only. Existing support identities, domain data and sessions never migrate. */
 export class CitizenOnboarding {
   private readonly tracked = new Map<string, Bundle>();
+  /** Barangays whose residents have all been read since this server started. */
+  private readonly loaded = new Set<string>();
   constructor(
     private readonly engine: MemoryEngine,
     private readonly project: string,
@@ -170,6 +172,32 @@ export class CitizenOnboarding {
         await this.refresh(user.auth_uid);
         if (barangays.includes(this.tracked.get(user.auth_uid)!.account.barangay)) throw pending();
       }
+    }
+    for (const barangay of barangays) this.loaded.add(barangay);
+  }
+  /**
+   * One resident's own cloud record, for their record page (server item 10, 25 Dec 2026): refreshRegistry read every
+   * resident of the municipality each time a town-wide desk opened one. `id` is an account id or a resident number, and
+   * `barangays` the ones the staff member may see. The first call after a start still reads those barangays whole, because
+   * `commit` saves a change to the cloud only for a resident it has already read.
+   */
+  async refreshResident(id: string, barangays: string[]) {
+    if (barangays.some((b) => !this.loaded.has(b))) return this.refreshRegistry(barangays);
+    const accounts = this.engine.repo(C.residentAccounts);
+    const known = (await accounts.get(id)) ?? (await accounts.findOne({ resident_no: id }));
+    if (known) {
+      const user = known.user_id ? await this.engine.repo(C.users).get(known.user_id) : null;
+      if (user?.record_authority === 'firestore_onboarding_v1') await this.refresh(user.auth_uid);
+      return;
+    }
+    // Signed up through another server since then. Someone outside `barangays` stays unknown here, as before.
+    for (const field of ['account.id', 'account.resident_no']) {
+      const found = await this.db().collection(CITIZENS).where(field, '==', id).limit(1).get();
+      const snap = found.docs[0];
+      if (!snap) continue;
+      const bundle = snap.data() as Bundle;
+      if (barangays.includes(bundle.account.barangay)) await this.projectBundle(snap.id, bundle);
+      return;
     }
   }
   private async commit(changes: CommitChanges) {

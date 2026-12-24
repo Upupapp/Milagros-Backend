@@ -555,7 +555,8 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const ctx = await requireStaff(req);
       if (app.deps.onboarding)
-        await app.deps.onboarding.refreshRegistry(
+        await app.deps.onboarding.refreshResident(
+          req.params.id,
           visibleBarangays(ctx.person, tabByKey('residents')) ?? (await store.repo(C.barangays).all()).map((b) => b.name),
         );
       const a = await findResident(store, req.params.id);

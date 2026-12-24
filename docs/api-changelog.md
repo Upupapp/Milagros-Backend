@@ -83,6 +83,10 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   `GET
   /staff/evacuee-profiling/centres/{id}/summary` gains `names_split` (members whose name was split: look them over before
   sending the file), and `data_gaps.member_name_unplaced` now counts only names of one word or none.
+- **Opening one resident no longer reads the whole registry.** `GET /staff/residents/{id}`, where residents sign up
+  through Firebase, read every resident of the barangays the staff member sees, so town-wide staff waited for the whole
+  municipality each time ("Add and check in"). It now reads that resident's record only; the first opening after a server
+  start still reads them all once. Same answers, same access. The list, `GET /staff/residents`, is unchanged.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 
