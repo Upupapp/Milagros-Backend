@@ -338,6 +338,7 @@ describe('BE-S09 frozen reports, privacy and accountable plans', () => {
         need('Drinking water', '26', 'households'),
         need('  drinking   WATER ', '4', 'households'),
         need('Drinking water', '50.5', 'litres'),
+        need('Rice | corn', '5', 'kg'),
         need('Tarpaulins', null, 'units'),
       ],
     } as never);
@@ -347,9 +348,11 @@ describe('BE-S09 frozen reports, privacy and accountable plans', () => {
       [
         ['Need: Drinking water', 'households', '30', 2, 0],
         ['Need: Drinking water', 'litres', '50.50', 1, 0],
+        ['Need: Rice | corn', 'kg', '5', 1, 0],
         ['Need: Tarpaulins', 'units', null, 0, 1],
       ],
     );
+    assert.equal(m[2]!.metric, 'need:rice | corn', 'the whole need, even with a | in its words');
     assert.ok(m.every((v) => v.domain === 'damage' && v.coverage.length === 1));
     const csv = await call('GET', `/staff/disaster-reports/${f.report.id}/export?format=csv`, sa);
     assert.equal(csv.statusCode, 200, csv.body);

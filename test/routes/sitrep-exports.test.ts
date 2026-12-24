@@ -353,7 +353,7 @@ describe('SitRep exports: CSV, Excel and PDF', () => {
         centre_id: centre,
         room_id: null,
       } as never);
-    const [f1, f2, f3, f4] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const [f1, f2, f3, f4, f5, f6] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
     // Family 1: three people inside center A tonight; one of them is checked in a second time (counted once).
     await checkIn(f1, a.id, ['m1', 'm2', 'm3']);
     await checkIn(f1, a.id, ['m1']);
@@ -366,6 +366,11 @@ describe('SitRep exports: CSV, Excel and PDF', () => {
     for (const m of ['m6', 'm7']) await member(f3, m, test.id);
     await checkIn(f4, b.id, ['m8'], '2026-11-17T10:00:00.000Z');
     await member(f4, 'm8', null, 'departed');
+    // Manila days: 1 AM on 19 Nov there (17:00 UTC on the 18th) is the disaster's first day; 11:59 PM on the 18th is not.
+    await checkIn(f5, b.id, ['m9'], '2026-11-18T17:00:00.000Z');
+    await member(f5, 'm9', null, 'departed');
+    await checkIn(f6, b.id, ['m10'], '2026-11-18T15:59:59.000Z');
+    await member(f6, 'm10', null, 'departed');
 
     const made = await call('POST', `/staff/disasters/${eventId}/sitreps`, sa, { client_uuid: randomUUID() });
     assert.equal(made.statusCode, 201, made.body);
@@ -377,8 +382,8 @@ describe('SitRep exports: CSV, Excel and PDF', () => {
       centres: before.evacuees_checked_in.inside_now.centres + 1,
     });
     assert.deepEqual(ci.since_start, {
-      people: before.evacuees_checked_in.since_start.people + 5,
-      families: before.evacuees_checked_in.since_start.families + 2,
+      people: before.evacuees_checked_in.since_start.people + 6,
+      families: before.evacuees_checked_in.since_start.families + 3,
     });
     assert.deepEqual(s.content.evacuees_recorded, { families: 2, people: 5 }, 'the imported lists stay apart');
     assert.deepEqual((await call('GET', `/staff/disaster-sitreps/${s.id}`, sa)).json().content.evacuees_checked_in, ci);

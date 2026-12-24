@@ -273,10 +273,10 @@ export async function makeManifest(req: FastifyRequest, tx: RepositoryFactory, p
           needs.set(key, g);
         }
       }
-      for (const [key, g] of [...needs].sort(([a], [b]) => a.localeCompare(b)))
+      for (const [, g] of [...needs].sort(([a], [b]) => a.localeCompare(b)))
         manifest.metrics.push({
           domain: 'damage',
-          metric: `need:${key.split('|')[0]}`,
+          metric: `need:${g.words.toLowerCase()}`,
           label: `Need: ${g.words}`,
           kind: 'Snapshot',
           unit: g.unit,

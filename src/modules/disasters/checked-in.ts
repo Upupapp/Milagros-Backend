@@ -30,8 +30,9 @@ export async function insideNow(tx: RepositoryFactory): Promise<{ people: number
 
 /**
  * People and families checked in from `gte` up to (not including) `lt`, each person and family once however often they
- * came back; `centres`, when given, keeps only check-ins at those centers. Null when there are more than
- * CHECK_INS_MAX check-ins in the period.
+ * came back. `centres`, when given, keeps only those centers, and a transfer received into one of them from a center
+ * outside them counts as coming to them (town-wide, a transfer is a move, not a new check-in). Null when there are more
+ * than CHECK_INS_MAX check-ins and transfers in the period.
  */
 export async function checkedInBetween(
   tx: RepositoryFactory,
@@ -40,21 +41,25 @@ export async function checkedInBetween(
 ): Promise<{ people: number; families: number } | null> {
   const rows = await tx
     .repo(C.evacuationHistory)
-    .project({ where: { action: 'arrive' }, range: { field: 'created_at', ...range }, limit: CHECK_INS_MAX + 1 }, [
-      'aggregate_id',
-      'detail',
-      'snapshot',
-    ]);
+    .project(
+      { in: { action: centres ? ['arrive', 'receive'] : ['arrive'] }, range: { field: 'created_at', ...range }, limit: CHECK_INS_MAX + 1 },
+      ['action', 'aggregate_id', 'detail', 'snapshot'],
+    );
   if (rows.length > CHECK_INS_MAX) return null;
   const test = await testCentres(tx);
   const people = new Set<string>(),
     families = new Set<string>();
-  for (const h of rows)
+  for (const h of rows) {
+    if (h.action === 'receive') {
+      const t = h.snapshot.state.transfers.find((x) => x.id === h.detail?.transfer_id);
+      if (!t || !centres || centres.has(t.source.centre_id)) continue;
+    }
     for (const id of h.detail?.member_ids ?? []) {
       const centre = h.snapshot.state.stays.find((s) => s.member_id === id)?.placement?.centre_id;
       if (!centre || test.has(centre) || (centres && !centres.has(centre))) continue;
       people.add(id);
       families.add(h.aggregate_id);
     }
+  }
   return { people: people.size, families: families.size };
 }

@@ -344,11 +344,17 @@ describe('S09-2 pure current scoped report sources', () => {
     const centre = await app.deps.store.repo(C.evacuationCentres).require(f.id),
       bar = (await app.deps.store.repo(C.barangays).findOne({ name: centre.barangay }))!;
     const ago = (minutes: number) => new Date(clock.now().getTime() - minutes * 60_000).toISOString();
-    const checkIn = (aggregate: string, centreId: string, ids: string[], created_at: string) =>
+    const checkIn = (
+      aggregate: string,
+      centreId: string,
+      ids: string[],
+      created_at: string,
+      transfer: { id: string; from: string } | null = null,
+    ) =>
       app.deps.store.repo(C.evacuationHistory).insert(
         {
           aggregate_id: aggregate,
-          action: 'arrive',
+          action: transfer ? 'receive' : 'arrive',
           actor_user_id: 'sample-user',
           acting_person_id: 'sa',
           snapshot: {
@@ -359,10 +365,22 @@ describe('S09-2 pure current scoped report sources', () => {
                 placement: { centre_id: centreId, room_id: randomUUID() },
                 state: 'present',
               })),
-              transfers: [],
+              transfers: transfer
+                ? [
+                    {
+                      id: transfer.id,
+                      family_id: aggregate,
+                      member_ids: ids,
+                      source: { centre_id: transfer.from, room_id: randomUUID() },
+                      destination: { centre_id: centreId, room_id: randomUUID() },
+                      state: 'received',
+                      receiver_user_id: randomUUID(),
+                    },
+                  ]
+                : [],
             },
           },
-          detail: { member_ids: ids, destination: '', follow_up: '', transfer_id: null },
+          detail: { member_ids: ids, destination: '', follow_up: '', transfer_id: transfer?.id ?? null },
         } as never,
         { created_at },
       );
@@ -374,6 +392,8 @@ describe('S09-2 pure current scoped report sources', () => {
     await checkIn(f2, f.id, ['m4', 'm5'], ago(30));
     await checkIn(randomUUID(), f.id, ['m6'], ago(120));
     await checkIn(randomUUID(), randomUUID(), ['m7'], ago(20));
+    // A family received here by transfer from another center during the period came to this center too.
+    await checkIn(randomUUID(), f.id, ['m8'], ago(10), { id: randomUUID(), from: randomUUID() });
     const r = await call('POST', '/staff/disaster-reports', f.manager, {
       ...x.body,
       kind: 'evacuation',
@@ -386,8 +406,8 @@ describe('S09-2 pure current scoped report sources', () => {
     assert.equal(metric(m, 'recorded_present_people').value, '0', 'nobody inside now');
     const people = metric(m, 'people_checked_in_in_period'),
       families = metric(m, 'families_checked_in_in_period');
-    assert.equal(people.value, '5');
-    assert.equal(families.value, '2');
+    assert.equal(people.value, '6');
+    assert.equal(families.value, '3');
     assert.equal(people.kind, 'Flow');
     assert.equal(people.domain, 'evacuation');
     assert.ok(people.qualification.includes('each person and family once'));

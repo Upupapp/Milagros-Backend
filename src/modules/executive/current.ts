@@ -399,7 +399,7 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
             key.startsWith('people') ? 'persons' : 'families',
             came ? 0 : 1,
             null,
-            'Check-ins at these centers from the period start through its end, each person and family once, whoever has left since. A check-in does not name a disaster.',
+            'Check-ins at these centers from the period start through its end, each person and family once, whoever has left since; a transfer received from another center counts as coming here. A check-in does not name a disaster.',
             'Flow',
           );
       } else {
