@@ -119,6 +119,30 @@ describe('relief next round: moving a program to the new operation', () => {
     assert.equal((await close(f.cycle.id)).statusCode, 200);
   });
 
+  it('a move that fails between the save and the publish leaves nothing half done', async () => {
+    const before = await f.context();
+    const head = (await app.deps.store.repo(C.reliefRuleHeads).findOne({ program_key: f.svc.key }))!;
+    // A publication already holding the next revision makes the publish step fail after the save step has run.
+    const blocker = await app.deps.store.repo(C.reliefRulePublications).insert({
+      program_key: f.svc.key,
+      revision: head.publication_sequence + 1,
+      material: {},
+    } as never);
+    const failed = await f.call('POST', f.path + '/move', f.reviewer, moveBody(before));
+    assert.equal(failed.statusCode, 409, failed.body);
+    const after = await f.context();
+    assert.equal(after.head.version, before.head.version, 'the save step was not kept');
+    assert.equal(after.head.draft.version, before.head.draft.version);
+    assert.equal(after.head.draft.form.cycle_id, f.cycle.id);
+    assert.equal(after.head.active.material.cycle_id, f.cycle.id);
+    assert.equal(after.history.length, before.history.length);
+    assert.equal(after.draft_pending, null, 'nothing waiting');
+    // With the way clear, the same move goes through in one step.
+    await app.deps.store.repo(C.reliefRulePublications).delete(blocker.id, blocker.version);
+    const moved = await f.okay('POST', f.path + '/move', f.reviewer, moveBody(after));
+    assert.equal(moved.current.head.active.material.cycle_id, next.id);
+  });
+
   it('a published draft or one saved back to the published settings is not waiting', async () => {
     await f.save({ ...f.form, cycle_id: next.id });
     await f.save(f.form);
@@ -134,9 +158,14 @@ describe('relief next round: moving a program to the new operation', () => {
     assert.equal(r.statusCode, 409, r.body);
     assert.equal(r.json().error.code, 'RELIEF_ALLOWANCE_DRAFT_PENDING');
     assert.equal((await f.context()).head.active.material.cycle_id, f.cycle.id, 'nothing moved');
-    // Another person without the program's approval can not move it.
-    const other = await f.call('POST', f.path + '/move', f.citizen, moveBody(c));
-    assert.ok([401, 403].includes(other.statusCode), other.body);
+    // Relief staff without a program or overall relief assignment can not move it, as they can not save or publish.
+    const binding = (await app.deps.store.repo(C.reliefIntakeAssignments).findOne({ person_id: 'viewer', scope_key: 'overall' }))!;
+    await app.deps.store.repo(C.reliefIntakeAssignments).update(binding.id, { active: false }, binding.version);
+    const unassigned = await f.call('POST', f.path + '/move', f.reviewer, moveBody(c));
+    assert.equal(unassigned.statusCode, 403, unassigned.body);
+    assert.equal(unassigned.json().error.code, 'RULE_ASSIGNMENT_REQUIRED');
+    const off = (await app.deps.store.repo(C.reliefIntakeAssignments).get(binding.id))!;
+    await app.deps.store.repo(C.reliefIntakeAssignments).update(off.id, { active: true }, off.version);
     // Stopped (revoked), the program gives no relief: publish it first.
     const p = await f.okay('POST', f.path + '/revoke', f.reviewer, {
       ...key(),
