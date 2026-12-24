@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import {
   AdjustBody,
+  ExpiryBody,
   OpeningBody,
   ReceiveBody,
   QuarantineBody,
@@ -11,7 +12,7 @@ import {
   StockLot,
   StockMovement,
 } from './stock-schemas.ts';
-import { adjustStock, quarantineStock, transferStock, stockCommand, recoverStock, inventory, ledger } from './stock.ts';
+import { adjustStock, quarantineStock, recordExpiry, transferStock, stockCommand, recoverStock, inventory, ledger } from './stock.ts';
 const base = { tags: ['sakuna'], security: [{ bearerAuth: [] }] },
   errors = errorResponses(400, 401, 403, 404, 409, 422, 429, 503),
   params = z.object({ id: z.uuid() });
@@ -47,6 +48,21 @@ export const stockRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     (req) => store.run((tx) => quarantineStock(req, tx, req.params.id, req.body)),
+  );
+  app.post(
+    '/staff/relief-lots/:id/expiry',
+    {
+      schema: {
+        ...base,
+        operationId: 'recordReliefLotExpiry',
+        summary:
+          '25 Dec 2026: record when a batch made with an unknown expiry expires, or that expiry does not apply, with a reason. Once: a recorded expiry is never changed. Until then its stock can be received and counted but not given, held or moved. Same action (Adjust stock), explicit office and warehouse assignment and client_uuid replay as a count correction. 409 RELIEF_EXPIRY_ALREADY_RECORDED, 422 RELIEF_EXPIRY_REQUIRED',
+        params,
+        body: ExpiryBody,
+        response: { 200: StockOutcome, ...errors },
+      },
+    },
+    (req) => store.run((tx) => recordExpiry(req, tx, req.params.id, req.body)),
   );
   app.post(
     '/staff/relief-lots/:id/transfer',

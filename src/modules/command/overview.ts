@@ -3,6 +3,7 @@ import { C } from '../../data/collections.ts';
 import type { RepositoryFactory, Row } from '../../ports/repository.ts';
 import { NotFoundError } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
+import { manilaDate } from '../../lib/time.ts';
 import { access as readinessAccess } from '../centre-readiness/basis.ts';
 import { centres, view } from '../centre-readiness/service.ts';
 import { stockContext, stockLot } from '../relief/stock.ts';
@@ -183,6 +184,7 @@ async function stockData(req: FastifyRequest, tx: RepositoryFactory, at: string)
       data.evaluated_lots++;
       const matches = i.unit_code === v.unit.unit_code && i.precision === v.unit.precision;
       const why: string[] = v.receive.reasons.filter((r) => r !== 'ACTION_REQUIRED');
+      if (v.expiry_kind === 'unknown') why.push('EXPIRY_UNKNOWN');
       if (!currentProvenance(i.provenance, at) || !currentProvenance(w.provenance, at)) why.push('REFERENCE_SOURCE_EXPIRED');
       if (
         v.opening.state === 'unknown' ||
@@ -223,7 +225,7 @@ async function stockData(req: FastifyRequest, tx: RepositoryFactory, at: string)
         opening_known: v.opening.state === 'declared',
         expiry_kind: v.expiry_kind,
         expires_on: v.expires_on,
-        expired: v.expiry_kind === 'known' && v.expires_on! < at.slice(0, 10),
+        expired: v.expiry_kind === 'known' && v.expires_on! < manilaDate(new Date(at)),
         unit_matches_current_item: matches,
         references_active: i.active && w.active,
         low_buffer: matches ? i.low_buffer : null,

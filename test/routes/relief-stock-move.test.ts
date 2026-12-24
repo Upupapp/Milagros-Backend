@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { buildDemoApp, bearer, signIn } from '../helpers.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
+import { staff } from '../request-helpers.ts';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 
@@ -376,5 +377,92 @@ describe('relief stock: receipt reference, set aside and transfer', () => {
     const context = (await f.call('GET', '/staff/relief-context', f.sa)).json().inventory;
     assert.equal(context.capabilities.transfer_stock, true);
     assert.equal(context.capabilities.quarantine_stock, true);
+  });
+
+  // Server items (25 Dec 2026): a batch made as "Expiry not known yet" refused the delivery it was made for.
+  const receive = (lot: string, quantity: string, version = 2) =>
+    f.call('POST', `/staff/relief-lots/${lot}/receive`, f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: version,
+      expected_item_version: f.i.version,
+      fields: { ...f.physical, quantity, occurred_at: at() },
+    });
+  const expiry = (lot: string, version: number, extra: object = {}, h: Record<string, string> = f.sa) =>
+    f.call('POST', `/staff/relief-lots/${lot}/expiry`, h, {
+      client_uuid: randomUUID(),
+      expected_version: version,
+      expiry_kind: 'known',
+      expires_on: '2027-06-30',
+      reason: 'Generated check of the packs',
+      ...extra,
+    });
+
+  it('stock is received into a batch whose expiry is not known yet, and none of it moves until the expiry is recorded', async () => {
+    const lot = await batch({ expiry: 'unknown' });
+    await assign();
+    const other = await warehouse();
+    const r = await receive(lot, '4.500');
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().current.balance.on_hand, '14.500');
+    assert.equal(r.json().current.expiry_kind, 'unknown');
+    assert.deepEqual(r.json().current.receive, { allowed: true, reasons: [] });
+    assert.deepEqual(r.json().current.transfer.reasons, ['EXPIRY_UNKNOWN']);
+    assert.deepEqual(r.json().current.record_expiry, { allowed: true, reasons: [] });
+    assert.equal((await move(lot, other.id, '1', 3)).json().error.code, 'RELIEF_TRANSFER_EXPIRY_UNKNOWN');
+
+    const before = await counts();
+    const body = { client_uuid: randomUUID() };
+    const saved = await expiry(lot, 3, body);
+    assert.equal(saved.statusCode, 200, saved.body);
+    assert.equal(saved.json().original.kind, 'stock_expiry');
+    assert.equal(saved.json().current.expires_on, '2027-06-30');
+    assert.equal(saved.json().current.balance.on_hand, '14.500', 'no quantity moves');
+    assert.deepEqual(saved.json().current.transfer, { allowed: true, reasons: [] });
+    assert.deepEqual(saved.json().current.record_expiry.reasons, ['EXPIRY_ALREADY_RECORDED']);
+    assert.deepEqual(await counts(), [before[0], before[1] + 1, before[2] + 1, before[3]], 'one command and one audit row, no movement');
+    const [audit] = await app.deps.store.repo(C.auditLog).find({ where: { action: 'relief.stock_expiry', entity_id: lot } });
+    assert.deepEqual(audit!.before, { expiry_kind: 'unknown', expires_on: null });
+    assert.equal((audit!.after as { reason: string }).reason, 'Generated check of the packs');
+
+    // The same request again answers the first result; a recorded expiry is never changed.
+    const again = await expiry(lot, 3, body);
+    assert.deepEqual(again.json().original, saved.json().original);
+    const own = await f.call('GET', '/staff/relief-stock-commands/' + body.client_uuid, f.sa);
+    assert.deepEqual(own.json().original, saved.json().original);
+    const changed = await expiry(lot, 4, { expires_on: '2028-06-30' });
+    assert.equal(changed.statusCode, 409);
+    assert.equal(changed.json().error.code, 'RELIEF_EXPIRY_ALREADY_RECORDED');
+    assert.equal((await move(lot, other.id, '1', 4)).statusCode, 200);
+  });
+
+  it('recording an expiry needs the right details, version, action and warehouse; a past date leaves the batch expired', async () => {
+    const lot = await batch({ expiry: 'unknown' });
+    assert.equal((await expiry(lot, 2)).json().error.code, 'RELIEF_WAREHOUSE_OUT_OF_SCOPE', 'needs its own warehouse assignment');
+    await assign();
+    assert.equal((await expiry(lot, 2, { expires_on: null })).json().error.code, 'RELIEF_EXPIRY_REQUIRED');
+    assert.equal((await expiry(lot, 2, { expiry_kind: 'not_applicable' })).json().error.code, 'RELIEF_EXPIRY_REQUIRED');
+    assert.equal((await expiry(lot, 2, { expiry_kind: 'unknown', expires_on: null })).statusCode, 400);
+    assert.equal((await expiry(lot, 2, { reason: ' ' })).statusCode, 400);
+    assert.equal((await expiry(lot, 1)).json().error.code, 'VERSION_CONFLICT');
+    assert.equal((await expiry(lot, 2, {}, { ...f.sa, 'x-view-as': 'viewer' })).statusCode, 403);
+    assert.equal((await expiry(lot, 2, {}, bearer(await signIn(app, 'viewer@milagros-admin.test')))).statusCode, 403);
+    const past = await expiry(lot, 2, { expires_on: '2026-10-23' });
+    assert.equal(past.statusCode, 200, past.body);
+    assert.deepEqual(past.json().current.transfer.reasons, ['EXPIRED']);
+    const refused = await receive(lot, '1', 3);
+    assert.equal(refused.statusCode, 422);
+    assert.deepEqual(refused.json().error.details, { reason: 'EXPIRED' });
+  });
+
+  it('a batch is expired from midnight in Milagros, not from 8 AM', async () => {
+    const lot = await batch({ on: '2026-10-24' });
+    await assign();
+    const reasonsAt = async (time: string) => {
+      (app.deps.clock as ManualClock).set(time);
+      const sa = bearer(await signIn(app, staff('sa')));
+      return (await f.call('GET', `/staff/relief-lots/${lot}/balance`, sa)).json().inventory.transfer.reasons;
+    };
+    assert.deepEqual(await reasonsAt('2026-10-24T15:59:00Z'), []);
+    assert.deepEqual(await reasonsAt('2026-10-24T16:01:00Z'), ['EXPIRED']);
   });
 });

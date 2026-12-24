@@ -11,11 +11,13 @@ import { atoms, decimal, positive } from './quantity.ts';
 import {
   StockReceipt,
   StockAdjustment,
+  StockExpiry,
   StockOriginal,
   StockMovement,
   StockQuarantine,
   StockTransfer,
   type AdjustBodyType,
+  type ExpiryBodyType,
   type QuarantineBodyType,
   type TransferBodyType,
   type StockBody,
@@ -23,6 +25,7 @@ import {
 } from './stock-schemas.ts';
 import type { ItemRow, LotRow } from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
+import { manilaDate } from '../../lib/time.ts';
 
 type Context = Awaited<ReturnType<typeof access>>;
 const now = (req: FastifyRequest) => req.server.deps.clock.now().toISOString();
@@ -51,7 +54,9 @@ async function compatibleOpening(tx: RepositoryFactory, lot: LotRow) {
     op.data.unit.precision === lot.precision
   );
 }
-const expired = (req: FastifyRequest, lot: LotRow) => lot.expiry_kind === 'known' && lot.expires_on! < now(req).slice(0, 10);
+/** Past its expiry date today, in Manila: the UTC day would keep a batch usable until 8 AM the morning after. */
+const expired = (req: FastifyRequest, lot: LotRow) =>
+  lot.expiry_kind === 'known' && lot.expires_on! < manilaDate(req.server.deps.clock.now());
 /**
  * Stage C (21 Dec 2026): how much of an item a warehouse can give now, in the item's atoms. The available stock (on
  * hand less reserved and set aside) of its counted batches in the item's unit whose expiry is known and not past
@@ -82,8 +87,11 @@ export async function stockLot(req: FastifyRequest, tx: RepositoryFactory, id: s
   const unit = { unit_code: lot.unit_code, precision: lot.precision, item_version: i.version };
   const reasons: StockLotType['receive']['reasons'] = [];
   const adjustReasons: NonNullable<StockLotType['adjust']>['reasons'] = [];
+  const expiryReasons: NonNullable<StockLotType['record_expiry']>['reasons'] = [];
   if (!permitted(ctx, 'Adjust stock') || ctx.viewingAs) adjustReasons.push('ACTION_REQUIRED');
   if (!(await explicitlyAssigned(tx, ctx, w.id, w.office_id))) adjustReasons.push('ASSIGNMENT_REQUIRED');
+  for (const r of adjustReasons) if (r === 'ACTION_REQUIRED' || r === 'ASSIGNMENT_REQUIRED') expiryReasons.push(r);
+  if (lot.expiry_kind !== 'unknown') expiryReasons.push('EXPIRY_ALREADY_RECORDED');
   const declared = StockReceipt.safeParse(op);
   if (
     !declared.success ||
@@ -99,8 +107,7 @@ export async function stockLot(req: FastifyRequest, tx: RepositoryFactory, id: s
   if (!permitted(ctx, 'Receive stock') || ctx.viewingAs) reasons.push('ACTION_REQUIRED');
   if (!w.active || !i.active) reasons.push('REFERENCE_INACTIVE');
   if (i.unit_code !== lot.unit_code || i.precision !== lot.precision) reasons.push('UNIT_CHANGED');
-  if (lot.expiry_kind === 'unknown') reasons.push('EXPIRY_UNKNOWN');
-  if (lot.expiry_kind === 'known' && lot.expires_on! < now(req).slice(0, 10)) reasons.push('EXPIRED');
+  if (expired(req, lot)) reasons.push('EXPIRED');
   // Always format stored atom counts using the LOT snapshot, never a changed item's new precision.
   const quantity = (v: string) => decimal(BigInt(v), lot.precision),
     on = BigInt(lot.on_hand_atoms),
@@ -153,6 +160,7 @@ export async function stockLot(req: FastifyRequest, tx: RepositoryFactory, id: s
     },
     adjust: { allowed: adjustReasons.length === 0, reasons: adjustReasons },
     transfer: { allowed: transferReasons.length === 0, reasons: transferReasons },
+    record_expiry: { allowed: expiryReasons.length === 0, reasons: expiryReasons },
     receive: { allowed: reasons.length === 0, reasons },
     server_time: now(req),
   };
@@ -278,17 +286,16 @@ export async function stockCommand(
   } else {
     if (!existing) throw new AppError(409, 'RELIEF_OPENING_UNKNOWN', 'Declare a sourced opening before receiving');
     positive(q);
-    if (
-      !('condition' in body.fields) ||
-      body.fields.condition !== 'usable' ||
-      atoms(body.fields.damaged, lot.precision) !== 0n ||
-      lot.expiry_kind === 'unknown' ||
-      (lot.expiry_kind === 'known' && lot.expires_on! < now(req).slice(0, 10))
-    )
+    if (!('condition' in body.fields) || body.fields.condition !== 'usable' || atoms(body.fields.damaged, lot.precision) !== 0n)
+      throw new AppError(422, 'RELIEF_STOCK_RECEIVE_UNSUPPORTED', 'Only usable, undamaged stock can be received', { reason: 'CONDITION' });
+    // Server items (25 Dec 2026): a delivery whose expiry is not known yet is recorded, so the warehouse count is right.
+    // None of it can be given, held or moved until the expiry is recorded (recordExpiry).
+    if (expired(req, lot))
       throw new AppError(
         422,
         'RELIEF_STOCK_RECEIVE_UNSUPPORTED',
-        'Only usable, undamaged, current-expiry or not-applicable stock is supported',
+        'This batch is past its expiry date, so no stock can be received into it',
+        { reason: 'EXPIRED' },
       );
   }
   const on = kind === 'stock_opening' ? q : BigInt(lot.on_hand_atoms) + q,
@@ -464,6 +471,56 @@ export async function adjustStock(req: FastifyRequest, tx: RepositoryFactory, id
     entity_id: id,
     before,
     after: { ...original, source: body.fields.source, reason: body.fields.reason },
+  });
+  return { original, current: await stockLot(req, tx, id), server_time: now(req) };
+}
+/**
+ * Server items (25 Dec 2026): records when a batch made as "expiry not known yet" expires, or that expiry does not apply,
+ * with the count-correction rules (inventoryCommand). Once only: a recorded expiry is never changed here, so an expired
+ * batch can't be made current. No quantity moves, so the ledger gains no row; the audit log keeps who, what and why.
+ */
+export async function recordExpiry(req: FastifyRequest, tx: RepositoryFactory, id: string, body: ExpiryBodyType) {
+  const { ctx, lot, w, i, digest, prior } = await inventoryCommand(req, tx, id, body);
+  if (prior) {
+    replayed(req, prior, digest, ['stock_expiry']);
+    return { original: StockExpiry.parse(prior.result), current: await stockLot(req, tx, id), server_time: now(req) };
+  }
+  assertVersion('relief_lot', lot, body.expected_version);
+  if (lot.expiry_kind !== 'unknown')
+    throw new AppError(409, 'RELIEF_EXPIRY_ALREADY_RECORDED', 'The expiry of this batch is already recorded and can’t be changed');
+  const expires_on = body.expires_on ?? null;
+  if ((body.expiry_kind === 'known') !== !!expires_on)
+    throw new AppError(422, 'RELIEF_EXPIRY_REQUIRED', 'Known expiry requires date; not applicable must omit it');
+  const updated = await tx.repo(C.reliefLots).update(id, { expiry_kind: body.expiry_kind, expires_on }, lot.version);
+  const original = StockExpiry.parse({
+    command_uuid: body.client_uuid,
+    kind: 'stock_expiry',
+    lot_id: id,
+    warehouse_id: w.id,
+    item_id: i.id,
+    actor_user_id: ctx.user.id,
+    acting_person_id: ctx.person.id,
+    expiry_kind: body.expiry_kind,
+    expires_on,
+    reason: body.reason,
+    lot_before_version: lot.version,
+    lot_after_version: updated.version,
+    recorded_at: now(req),
+  });
+  await tx.repo(C.reliefCommands).insert({
+    actor_user_id: ctx.user.id,
+    client_uuid: body.client_uuid,
+    digest,
+    resource_kind: 'stock_expiry',
+    resource_id: id,
+    result: original,
+  });
+  await appendAudit(tx, req, {
+    action: 'relief.stock_expiry',
+    entity: 'relief_lot',
+    entity_id: id,
+    before: { expiry_kind: lot.expiry_kind, expires_on: lot.expires_on },
+    after: original,
   });
   return { original, current: await stockLot(req, tx, id), server_time: now(req) };
 }
@@ -748,6 +805,7 @@ const RECOVERABLE = new Map<string, string>([
   ['stock_quarantine', 'Adjust stock'],
   ['stock_unquarantine', 'Adjust stock'],
   ['stock_transfer', 'Adjust stock'],
+  ['stock_expiry', 'Adjust stock'],
 ]);
 export async function recoverStock(req: FastifyRequest, tx: RepositoryFactory, uuid: string) {
   const ctx = await access(req, tx);

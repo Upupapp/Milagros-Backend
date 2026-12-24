@@ -394,6 +394,55 @@ it('stock pages keep a stable complete generation and changed stock invalidates 
   }
 });
 
+it('server items (25 Dec 2026): stock received with no known expiry, or expired by the Manila day, is never offered for hand-out', async () => {
+  // 1 AM on 19 Oct in Milagros, still 18 Oct in UTC.
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-18T17:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      a = await f.approved();
+    const made = await f.okay('POST', '/staff/relief-lots', f.sa, {
+      client_uuid: crypto.randomUUID(),
+      data: {
+        warehouse_id: f.warehouse.id,
+        item_id: f.item.id,
+        lot_code: 'SYNTHETIC expiry not known yet',
+        expiry_kind: 'unknown',
+        expires_on: null,
+      },
+    });
+    const stock = { source: 'SYNTHETIC donor truck', reason: 'SYNTHETIC delivery', occurred_at: app.deps.clock.now().toISOString() };
+    await f.okay('POST', `/staff/relief-lots/${made.id}/opening`, f.sa, {
+      client_uuid: crypto.randomUUID(),
+      expected_version: 1,
+      expected_item_version: f.item.version,
+      fields: { ...stock, quantity: '0' },
+    });
+    const received = await f.okay('POST', `/staff/relief-lots/${made.id}/receive`, f.sa, {
+      client_uuid: crypto.randomUUID(),
+      expected_version: 2,
+      expected_item_version: f.item.version,
+      fields: { ...stock, quantity: '5.000', damaged: '0', provider: 'SYNTHETIC donor', follow_up: '', condition: 'usable' },
+    });
+    assert.equal(received.current.balance.on_hand, '5.000');
+    const path = a.root + '/stock-options?contract=S07-RELIEF-STOCK-OPTIONS-1&program_key=' + f.svc.key + '&item_id=' + f.item.id;
+    const offered = async (id: string) =>
+      (await f.okay('GET', path, f.reviewer)).items.find((i: { lot_id: string }) => i.lot_id === id).physical_operation;
+    assert.equal((await offered(f.lot.id)).allowed, true, 'the batch with no expiry is offered');
+    assert.equal((await offered(made.id)).allowed, false);
+    const lots = app.deps.store.repo(C.reliefLots);
+    for (const [expires_on, allowed] of [
+      ['2026-10-18', false],
+      ['2026-10-19', true],
+    ] as const) {
+      const row = await lots.require(made.id);
+      await lots.update(made.id, { expiry_kind: 'known', expires_on }, row.version);
+      assert.equal((await offered(made.id)).allowed, allowed, expires_on);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
 it('current stock differs from immutable original and revoked warehouse/foreign actor/other citizen cannot recover private state', async () => {
   const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
   try {

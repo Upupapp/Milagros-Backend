@@ -337,11 +337,11 @@ async function stockAudit(app: FastifyInstance, receive = false) {
   return { path, payload: body };
 }
 /** A counted batch with no expiry date and 2 on hand, the Super Admin assigned to its office and warehouse: set aside and transfer. */
-async function inventoryAudit(app: FastifyInstance) {
+async function inventoryAudit(app: FastifyInstance, expiry_kind: 'not_applicable' | 'unknown' = 'not_applicable') {
   const f = await reliefAudit(app);
   const lot = await f.call('POST', '/staff/relief-lots', f.sa, {
     client_uuid: randomUUID(),
-    data: { ...f.lotData, lot_code: randomUUID(), expiry_kind: 'not_applicable' },
+    data: { ...f.lotData, lot_code: randomUUID(), expiry_kind },
   });
   assert.equal(lot.statusCode, 200, lot.body);
   const path = '/staff/relief-lots/' + lot.json().id;
@@ -1357,6 +1357,20 @@ const CASES: Record<string, Case> = {
       method: 'POST',
       url: f.path + '/quarantine',
       payload: { client_uuid: randomUUID(), expected_version: 2, quantity: '1', reason: 'Generated damaged sacks', direction: 'set_aside' },
+    };
+  },
+  'POST /staff/relief-lots/{id}/expiry': async ({ app }) => {
+    const f = await inventoryAudit(app, 'unknown');
+    return {
+      method: 'POST',
+      url: f.path + '/expiry',
+      payload: {
+        client_uuid: randomUUID(),
+        expected_version: 2,
+        expiry_kind: 'known',
+        expires_on: '2027-06-30',
+        reason: 'Generated pack check',
+      },
     };
   },
   'POST /staff/relief-lots/{id}/transfer': async ({ app }) => {

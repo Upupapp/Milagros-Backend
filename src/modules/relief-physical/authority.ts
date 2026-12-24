@@ -4,6 +4,7 @@ import type { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
+import { manilaDate } from '../../lib/time.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import { bodyHash, staffContext } from '../relief-intake/service.ts';
 import { assertCan, assertSub, assertInScope } from '../access/service.ts';
@@ -73,7 +74,8 @@ function lotReasons(l: z.infer<typeof S.Lot>, unit: unknown, quantity: string, a
   if (l.opening !== 'declared' || !l.balance) out.push('OPENING_UNKNOWN');
   if (bodyHash(l.unit) !== bodyHash(unit)) out.push('UNIT_CHANGED');
   if (l.expiry_kind === 'unknown') out.push('EXPIRY_UNKNOWN');
-  if (l.expiry_kind === 'known' && (!l.expires_on || l.expires_on < at.slice(0, 10))) out.push('LOT_EXPIRED');
+  // By the Manila day: the UTC day would let a batch go out until 8 AM the morning after it expired.
+  if (l.expiry_kind === 'known' && (!l.expires_on || l.expires_on < manilaDate(new Date(at)))) out.push('LOT_EXPIRED');
   if (l.balance && bodyHash(l.unit) === bodyHash(unit) && atoms(l.balance.available, l.unit.precision) < atoms(quantity, l.unit.precision))
     out.push('STOCK_INSUFFICIENT');
   return out;

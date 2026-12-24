@@ -102,7 +102,23 @@ export const StockTransfer = z.object({
   occurred_at: time,
   recorded_at: time,
 });
-export const StockOriginal = z.union([StockReceipt, StockAdjustment, StockQuarantine, StockTransfer]);
+/** The expiry of a batch made as "not known yet", recorded later (25 Dec 2026). No quantity moves. */
+export const StockExpiry = z.object({
+  command_uuid: id,
+  kind: z.literal('stock_expiry'),
+  lot_id: id,
+  warehouse_id: id,
+  item_id: id,
+  actor_user_id: id,
+  acting_person_id: z.string(),
+  expiry_kind: z.enum(['known', 'not_applicable']),
+  expires_on: z.iso.date().nullable(),
+  reason: z.string(),
+  lot_before_version: version,
+  lot_after_version: version,
+  recorded_at: time,
+});
+export const StockOriginal = z.union([StockReceipt, StockAdjustment, StockQuarantine, StockTransfer, StockExpiry]);
 export const AdjustBody = Key.extend({
   expected_version: version,
   expected_item_version: version,
@@ -123,6 +139,13 @@ export const QuarantineBody = Key.extend({
   direction: z.enum(['set_aside', 'release']),
 }).strict();
 export type QuarantineBodyType = z.infer<typeof QuarantineBody>;
+export const ExpiryBody = Key.extend({
+  expected_version: version,
+  expiry_kind: z.enum(['known', 'not_applicable']),
+  expires_on: z.iso.date().nullable().optional(),
+  reason: z.string().trim().min(1).max(500),
+}).strict();
+export type ExpiryBodyType = z.infer<typeof ExpiryBody>;
 export const TransferBody = Key.extend({
   expected_version: version,
   to_warehouse_id: id,
@@ -188,6 +211,13 @@ export const StockLot = z.object({
       ),
     })
     .optional(),
+  /** Recording the expiry of a batch made as "not known yet" (25 Dec 2026): once, until it is recorded. */
+  record_expiry: z
+    .object({
+      allowed: z.boolean(),
+      reasons: z.array(z.enum(['ACTION_REQUIRED', 'ASSIGNMENT_REQUIRED', 'EXPIRY_ALREADY_RECORDED'])),
+    })
+    .optional(),
   receive: z.object({
     allowed: z.boolean(),
     reasons: z.array(
@@ -196,6 +226,7 @@ export const StockLot = z.object({
         'ACTION_REQUIRED',
         'REFERENCE_INACTIVE',
         'UNIT_CHANGED',
+        /** No longer sent (25 Dec 2026): stock can be received into a batch whose expiry is not known yet. */
         'EXPIRY_UNKNOWN',
         'EXPIRED',
         'RECORDING_UNAVAILABLE',

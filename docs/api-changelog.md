@@ -35,6 +35,20 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   published (409 `ADVISORY_CONTENT_LOCKED`). Refused with 400 `INVALID_REPLACED_ADVISORY` (`details: { field:
   'replaces_id', reason }`, reason `SAME_ADVISORY`, `OTHER_OFFICE` or `NEVER_PUBLISHED`). Two new indexes (migration
   0020).
+- **Stock: a batch whose expiry is not known yet takes deliveries, and its expiry can be recorded later.** `POST
+  /staff/relief-lots/{id}/receive` no longer refuses such a batch (its `receive.reasons` no longer has
+  `EXPIRY_UNKNOWN`). None of its stock can be held, given or moved, and it counts for no distribution site, until the
+  expiry is recorded with the new `POST /staff/relief-lots/{id}/expiry` (`recordReliefLotExpiry`): `{ client_uuid,
+  expected_version, expiry_kind: 'known' | 'not_applicable', expires_on, reason }`, with Adjust stock and the explicit
+  office and warehouse assignment, as a count correction. Once only: 409 `RELIEF_EXPIRY_ALREADY_RECORDED` after that.
+  422 `RELIEF_EXPIRY_REQUIRED` when the date does not fit the kind. A date already past leaves the batch expired. The
+  answer is the usual stock outcome with `original.kind: 'stock_expiry'`; the audit log keeps it (`relief.stock_expiry`)
+  and the ledger gains no row, as no quantity moves. Each batch gains optional `record_expiry: { allowed, reasons }`.
+  Receiving into an expired batch is still refused, now with `details.reason: 'EXPIRED'` (`'CONDITION'` for damaged or
+  unusable stock).
+- **Stock expires at midnight in Milagros.** The checks on holding, giving, receiving and moving stock compared the
+  expiry date with the UTC day, so an expired batch could still go out until 8 AM the next morning. They now use the
+  Manila day, as the distribution sites and the portal already did.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

@@ -93,7 +93,9 @@ describe('assigned exact physical stock corrections', () => {
       before.map((n) => n + 1),
     );
     assert.equal(r.json().current.expiry_kind, 'unknown');
-    assert(r.json().current.receive.reasons.includes('EXPIRY_UNKNOWN'));
+    // Server items (25 Dec 2026): stock can be received into it, but none of it can go out yet.
+    assert.equal(r.json().current.receive.allowed, true);
+    assert(r.json().current.transfer.reasons.includes('EXPIRY_UNKNOWN'));
     assert.equal(r.json().original.after.on_hand, '8.250');
     const up = await adjust(body('12.125', 3));
     assert.equal(up.statusCode, 200, up.body);
