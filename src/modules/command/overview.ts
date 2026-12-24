@@ -7,10 +7,11 @@ import { access as readinessAccess } from '../centre-readiness/basis.ts';
 import { centres, view } from '../centre-readiness/service.ts';
 import { stockContext, stockLot } from '../relief/stock.ts';
 import { atoms, decimal } from '../relief/quantity.ts';
-import { access as alertAccess, visibleCommunityIds, visibleIds, snapshotScope } from '../alerts/access.ts';
+import { access as alertAccess, visibleAdvisories, visibleCommunityIds, snapshotScope } from '../alerts/access.ts';
 import { currentProvenance, standing } from '../alerts/audience.ts';
 import { filters } from './access.ts';
 import type { CentreOverview, StockOverview, AdvisoryOverview, OverviewSource } from './overview-schemas.ts';
+import { ReadAhead } from '../../lib/read-ahead.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 
 // A request-local view of the clock: source services share one evaluation cutoff,
@@ -256,9 +257,12 @@ async function advisoryData(req: FastifyRequest, tx: RepositoryFactory, at: stri
     stamp = times(),
     reasons: string[] = [],
     current = new Set<string>(),
-    targeted = new Set<string>();
+    targeted = new Set<string>(),
+    ahead = new ReadAhead(tx);
+  // Each community is read once, whatever the number of advisories that name it.
+  await ahead.byId(C.alertCommunities, ids);
   for (const id of ids) {
-    const c = await tx.repo(C.alertCommunities).require(id);
+    const c = await ahead.repo(C.alertCommunities).require(id);
     stamp.add(c, c.provenance.expires_at);
     if (c.active && currentProvenance(c.provenance, at)) current.add(id);
   }
@@ -273,10 +277,9 @@ async function advisoryData(req: FastifyRequest, tx: RepositoryFactory, at: stri
     source_times: stamp.value(),
   };
   if (data.unknown_source_communities) reasons.push('COMMUNITY_SOURCE_UNAVAILABLE_OR_EXPIRED');
-  for (const id of await visibleIds(req, tx, { state: 'Published' })) {
+  for (const a of await visibleAdvisories(req, tx, { state: 'Published' })) {
     try {
-      const a = await tx.repo(C.alertAdvisories).require(id);
-      await snapshotScope(ctx, tx, a);
+      await snapshotScope(ctx, ahead, a);
       stamp.add(a, a.content.expires_at);
       const result = await standing(tx, a, at);
       if (result.approved) {

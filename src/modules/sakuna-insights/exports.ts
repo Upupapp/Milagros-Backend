@@ -11,7 +11,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { advisoryAnalytics, centreAnalytics, incidentAnalytics, centreListing, centreProfiles, managedCentres } from './analytics.ts';
 import { registerRows, type RegisterFilters, type RegisterItem } from './register.ts';
 import { reliefDistribution } from './relief-distribution.ts';
-import { visibleIds } from '../alerts/access.ts';
+import { visibleAdvisories } from '../alerts/access.ts';
 import { inScope } from '../access/engine.ts';
 import { findWithin } from '../../lib/row-limits.ts';
 import { ANALYTICS_BOUND } from '../overview/envelope.ts';
@@ -557,11 +557,7 @@ async function advisoryList(
     if (ctx.offices && ctx.offices.length === 0)
       throw new AppError(403, 'ALERT_OFFICE_UNASSIGNED', 'No advisory office is assigned to you');
     req.staffCtx = undefined;
-    const ids = await visibleIds(req, store, {
-      ...(q.office_id ? { office_id: q.office_id } : {}),
-      ...(q.level ? { level: q.level } : {}),
-    });
-    const list = ids.length ? await store.repo(C.alertAdvisories).find({ in: { id: ids } }) : [];
+    const list = await visibleAdvisories(req, store, { office_id: q.office_id, level: q.level });
     const offices = new Map((await store.repo(C.offices).find({})).map((o) => [o.id, o.name]));
     for (const a of list.filter((x) => inRange(x.created_at)))
       rows.push([

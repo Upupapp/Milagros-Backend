@@ -17,7 +17,7 @@ Centre/stock/advisory sources have no disaster-event association: event_associat
 
 ## Bounds and errors
 
-Reuse existing source limits:500 assigned readiness rows/centres and source history/reference bounds;500 scoped warehouse/item references;500 visible canonical communities/advisories,13500 advisory areas and5000 registered-account/membership audience rows. Overview additionally bounds stock at500 scoped lots and command active aggregation at5000. Bounds never silently truncate into complete totals. A source409/503 becomes unavailable with its code; a scoped per-row409/503 becomes partial. Missing source references become SOURCE_REFERENCE_UNAVAILABLE. Unhandled data/programming errors still propagate; auth401 is never hidden in a source card. Existing top-level command authorization errors remain unchanged.
+Reuse existing source limits:500 assigned readiness rows/centres and source history/reference bounds;500 scoped warehouse/item references;visible communities and published advisories are read whole, in batches (25 Dec 2026). Overview additionally bounds stock at500 scoped lots and command active aggregation at5000. Bounds never silently truncate into complete totals. A source409/503 becomes unavailable with its code; a scoped per-row409/503 becomes partial. Missing source references become SOURCE_REFERENCE_UNAVAILABLE. Unhandled data/programming errors still propagate; auth401 is never hidden in a source card. Existing top-level command authorization errors remain unchanged.
 
 ## Normal integration using fresh records
 

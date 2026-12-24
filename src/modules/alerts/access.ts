@@ -1,7 +1,8 @@
 import type { FastifyRequest } from 'fastify';
 import { C, type AlertRow, type AlertCommunityRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import type { RepositoryFactory } from '../../ports/repository.ts';
+import { scanPage } from '../../lib/pagination.ts';
+import { cursorAfter, type Page, type RepositoryFactory } from '../../ports/repository.ts';
 import { assertCan, assertInScope, assertSub, requireStaff } from '../access/service.ts';
 const item = 'Advisories & alerts';
 export const guard = { tab: 'sakuna', sub: item, item, action: 'View' };
@@ -58,49 +59,74 @@ export async function snapshotScope(ctx: Awaited<ReturnType<typeof access>>, tx:
 export function communityVisible(scope: 'lgu' | string[], offices: string[] | null, c: AlertCommunityRow, barangayName: string) {
   return (!offices || offices.includes(c.office_id)) && (scope === 'lgu' || scope.includes(barangayName));
 }
-export async function visibleIds(
-  req: FastifyRequest,
-  tx: RepositoryFactory,
-  query: { state?: AlertRow['state']; office_id?: string; level?: 'info' | 'warning' | 'danger' } = {},
-) {
+/** The filters of an advisory list. */
+interface AdvisoryQuery {
+  state?: AlertRow['state'] | undefined;
+  office_id?: string | undefined;
+  level?: AlertRow['content']['level'] | undefined;
+}
+/** Advisories one request of a list reads at most; past it the page is given as it is, with where the next one starts. */
+const ADVISORY_SCAN_BUDGET = 5000;
+/**
+ * The advisories this person may see: of their own offices, and for every community the advisory is meant for, one of
+ * their offices and barangays (a municipality-wide one needs the whole municipality). `query` is what the database can
+ * decide, `visible` the rest for a batch of rows, so a list of any size is read in batches (edge check, 25 Dec 2026: it
+ * was read whole, and refused past 500 advisories).
+ */
+async function advisoryScope(req: FastifyRequest, tx: RepositoryFactory, filter: AdvisoryQuery) {
   const ctx = await access(req, tx);
-  const bs = await tx.repo(C.barangays).find({});
-  const allowed = bs.filter((b) => ctx.person.scope === 'lgu' || ctx.person.scope.includes(b.name));
-  const areas = await tx.repo(C.alertAreas).find({
-    in: { barangay_id: allowed.map((b) => b.id), ...(ctx.offices ? { office_id: ctx.offices } : {}) },
-    ...(query.office_id ? { where: { office_id: query.office_id } } : {}),
-    limit: 13501,
-  });
-  if (areas.length > 13500) throw new AppError(409, 'ALERT_LOCAL_SCAN_LIMIT', 'Local scoped13500-area limit reached');
-  const rows = await tx.repo(C.alertAdvisories).find({
-    in: { id: [...new Set(areas.map((a) => a.advisory_id))] },
-    where: { ...(query.state ? { state: query.state } : {}), ...(query.office_id ? { office_id: query.office_id } : {}) },
-    limit: 501,
-  });
-  if (rows.length > 500)
-    throw new AppError(
-      409,
-      'ALERT_LOCAL_SCAN_LIMIT',
-      'There are more than 500 advisories to check. Narrow the list by office or date and try again.',
+  const names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
+  const visible = async (rows: AlertRow[]) => {
+    const wanted = new Set(rows.flatMap((a) => (a.content.audience === 'communities' ? a.content.community_ids : [])));
+    const communities = wanted.size ? await tx.repo(C.alertCommunities).find({ in: { id: [...wanted] } }) : [];
+    const mine = new Set(
+      communities.filter((c) => communityVisible(ctx.person.scope, ctx.offices, c, names.get(c.barangay_id) ?? '')).map((c) => c.id),
     );
-  const communities = await tx
-    .repo(C.alertCommunities)
-    .find({ in: { barangay_id: allowed.map((b) => b.id), ...(ctx.offices ? { office_id: ctx.offices } : {}) }, limit: 501 });
-  if (communities.length > 500) throw new AppError(409, 'ALERT_LOCAL_SCAN_LIMIT', 'Community scope limit500 reached');
-  const known = new Map(communities.map((c) => [c.id, c]));
-  const bids = new Set(allowed.map((b) => b.id));
-  return rows
-    .filter(
+    return rows.filter(
       (a) =>
-        (!query.level || a.content.level === query.level) &&
+        (!filter.level || a.content.level === filter.level) &&
         (a.content.audience === 'municipality_public'
           ? ctx.person.scope === 'lgu'
-          : a.content.community_ids.every((id) => {
-              const c = known.get(id);
-              return !!c && bids.has(c.barangay_id) && (!ctx.offices || ctx.offices.includes(c.office_id));
-            })),
-    )
-    .map((a) => a.id);
+          : a.content.community_ids.length > 0 && a.content.community_ids.every((id) => mine.has(id))),
+    );
+  };
+  const query = {
+    in: { ...(ctx.offices ? { office_id: ctx.offices } : {}) },
+    where: { ...(filter.state ? { state: filter.state } : {}), ...(filter.office_id ? { office_id: filter.office_id } : {}) },
+  };
+  return { ctx, query, visible };
+}
+/** One page of the advisories this person may see, oldest first. */
+export async function visiblePage(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  filter: AdvisoryQuery & { limit: number; cursor?: string | undefined },
+) {
+  const { ctx, query, visible } = await advisoryScope(req, tx, filter);
+  const page = await scanPage(
+    tx.repo(C.alertAdvisories),
+    query,
+    { limit: filter.limit, cursor: filter.cursor ?? null, budget: ADVISORY_SCAN_BUDGET },
+    visible,
+    (a) => Promise.resolve(a),
+  );
+  return { items: page.items, next_cursor: page.after ? cursorAfter(page.after) : null, withheld_reason: withheldReason(ctx.offices) };
+}
+/** Every advisory this person may see, for a figure or an export over all of them. */
+export async function visibleAdvisories(req: FastifyRequest, tx: RepositoryFactory, filter: AdvisoryQuery = {}) {
+  const { query, visible } = await advisoryScope(req, tx, filter);
+  const all: AlertRow[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Page<AlertRow> = await tx.repo(C.alertAdvisories).list({ ...query, limit: 500, cursor });
+    all.push(...(await visible(page.items)));
+    cursor = page.next_cursor;
+  } while (cursor);
+  return all;
+}
+/** Their ids, for a figure that reads something else about them. */
+export async function visibleIds(req: FastifyRequest, tx: RepositoryFactory, filter: AdvisoryQuery = {}) {
+  return (await visibleAdvisories(req, tx, filter)).map((a) => a.id);
 }
 export const actor = (ctx: Awaited<ReturnType<typeof access>>, now: string) => ({
   actor_user_id: ctx.user.id,
@@ -112,7 +138,6 @@ export async function visibleCommunityIds(req: FastifyRequest, tx: RepositoryFac
   const bs = (await tx.repo(C.barangays).find({})).filter((b) => ctx.person.scope === 'lgu' || ctx.person.scope.includes(b.name));
   const rows = await tx
     .repo(C.alertCommunities)
-    .find({ in: { barangay_id: bs.map((b) => b.id), ...(ctx.offices ? { office_id: ctx.offices } : {}) }, limit: 501 });
-  if (rows.length > 500) throw new AppError(409, 'ALERT_LOCAL_SCAN_LIMIT', 'Local scoped500-community limit reached');
+    .project({ in: { barangay_id: bs.map((b) => b.id), ...(ctx.offices ? { office_id: ctx.offices } : {}) } }, ['id']);
   return rows.map((c) => c.id);
 }
