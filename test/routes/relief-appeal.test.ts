@@ -100,8 +100,11 @@ it('day 30 is allowed and day 31 refused; staff may keep the decline on appeal, 
   try {
     const f = await physicalFixture(app, { stock: '20.000' });
     // An operation still running on day 30: once it has ended no appeal is taken (live test 24 Dec 2026, next test).
-    for (const c of await app.deps.store.repo(C.reliefCycles).find({}))
-      await app.deps.store.repo(C.reliefCycles).update(c.id, { closes_at: '2027-01-31T00:00:00.000Z' }, c.version);
+    for (const c of await app.deps.store.repo(C.reliefCycles).find({})) {
+      const later = await app.deps.store.repo(C.reliefCycles).update(c.id, { closes_at: '2027-01-31T00:00:00.000Z' }, c.version);
+      // The mapping names the cycle's version: keep the fixture's copy current.
+      if (c.id === f.cycle.id) f.cycle.version = later.version;
+    }
     const late = await declined(f),
       lateOwn = await f.okay('GET', '/citizen/relief-intakes/' + late + OWN, f.citizen);
     const onTime = await declined(f),
@@ -196,7 +199,11 @@ it('live test G2.8 (24 Dec 2026): once the operation has ended, an appeal is sti
       assert.equal(d.evaluation.status, 'needs_configuration');
       assert.equal(d.capabilities.approve.allowed, false);
       assert.equal(d.capabilities.decline.allowed, true);
-      const approve = await f.call('POST', '/staff/relief-operations/' + id + '/decision', f.reviewer, f.decisionBody(d));
+      // No current evaluation to bind to (needs_configuration): an approve naming the last binding seen is refused.
+      const approve = await f.call('POST', '/staff/relief-operations/' + id + '/decision', f.reviewer, {
+        ...f.decisionBody(d),
+        evaluation_binding: d.evaluation.binding ?? 'SYNTHETIC-earlier-binding',
+      });
       assert.equal(approve.statusCode, 409, approve.body);
       assert.equal(approve.json().error.code, 'DECISION_CONFIGURATION_CHANGED');
       const kept = await decline(d, 'SYNTHETIC: this relief operation has ended; send a new request for the next one');
