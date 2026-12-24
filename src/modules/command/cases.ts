@@ -31,23 +31,47 @@ const normalizeReport = (data: ReportFieldsType): ReportFieldsType => ({
   ...data,
   location: { ...data.location, observed_at: data.location.observed_at ? new Date(data.location.observed_at).toISOString() : null },
 });
+/** The place the app writes when the resident gave none and sent the phone's position (incident_report_screen.dart). */
+const PHONE_ONLY_PLACE = /(^|: )(Resident-confirmed device location|Phone's location|Phone's last known location)$/;
+/** The app's own words for an SOS sent without any position. */
+const NO_PLACE = 'Exact place not known';
 /**
- * A phone's clock can run fast, and a resident's report or SOS is never refused for that (25 Dec 2026): a position time
- * ahead of the server becomes the moment the server received it. The position and its accuracy are kept as sent. A time
- * staff type themselves is still checked (validateReport), so a slip is corrected on the form.
+ * A resident's report or SOS is never refused over the phone's position (25 Dec 2026). Its schema already made null every
+ * part that can't be read. Here a time ahead of the server, from a phone clock that runs fast, becomes the moment the
+ * server received it, and a position without both coordinates and a time is left out: the mode is then `unavailable`,
+ * which staff read as "phone location unavailable" (`lost`). What staff send themselves is still checked
+ * (validateReport), so a slip is corrected on the form.
  */
-function notAhead(req: FastifyRequest, data: ReportFieldsType): ReportFieldsType {
+function residentPosition(req: FastifyRequest, data: ReportFieldsType): { data: ReportFieldsType; lost: boolean } {
   const now = req.server.deps.clock.now(),
-    { location } = data;
-  if (!location.observed_at || Date.parse(location.observed_at) <= now.getTime()) return data;
-  return { ...data, location: { ...location, observed_at: now.toISOString() } };
+    l = data.location,
+    observed_at = l.observed_at && Date.parse(l.observed_at) > now.getTime() ? now.toISOString() : l.observed_at,
+    paired = l.lat !== null && l.lng !== null;
+  if (l.mode !== 'device_approximate') {
+    const kept = l.mode === 'manual' && paired ? { lat: l.lat, lng: l.lng } : { lat: null, lng: null };
+    return { data: { ...data, location: { ...l, ...kept, accuracy_m: null, observed_at } }, lost: false };
+  }
+  if (paired && observed_at) return { data: { ...data, location: { ...l, observed_at } }, lost: false };
+  const phoneOnly = PHONE_ONLY_PLACE.test(l.description);
+  if (phoneOnly && data.type !== 'sos')
+    throw new AppError(
+      400,
+      'REPORT_PLACE_REQUIRED',
+      'Your phone’s position could not be read. Add the place or a landmark, then send the report again.',
+      { field: 'location', reason: 'PHONE_POSITION_UNUSABLE' },
+    );
+  const description = phoneOnly ? l.description.replace(PHONE_ONLY_PLACE, `$1${NO_PLACE}`) : l.description;
+  const location = { mode: 'unavailable' as const, description, lat: null, lng: null, accuracy_m: null, observed_at: null };
+  return { data: { ...data, location }, lost: true };
 }
-export function validateReport(req: FastifyRequest, data: ReportFieldsType) {
-  const l = data.location;
+/** `saved`: the report's place before an edit. A phone position saved without its accuracy can be sent back so. */
+export function validateReport(req: FastifyRequest, data: ReportFieldsType, saved?: ReportFieldsType['location']) {
+  const l = data.location,
+    noAccuracy = saved?.mode === 'device_approximate' && saved.accuracy_m === null;
   if ((l.lat === null) !== (l.lng === null)) throw new AppError(400, 'LOCATION_COORDINATE_PAIR', 'Supply both coordinates or neither');
   if (l.observed_at && Date.parse(l.observed_at) > req.server.deps.clock.now().getTime())
     throw new AppError(400, 'LOCATION_FUTURE', 'Location observation cannot be future dated');
-  if (l.mode === 'device_approximate' && (l.lat === null || l.accuracy_m === null || !l.observed_at))
+  if (l.mode === 'device_approximate' && (l.lat === null || (l.accuracy_m === null && !noAccuracy) || !l.observed_at))
     throw new AppError(400, 'DEVICE_LOCATION_EVIDENCE', 'Approximate device location needs coordinates, accuracy and observation time');
   if (l.mode !== 'device_approximate' && l.accuracy_m !== null)
     throw new AppError(400, 'MANUAL_LOCATION_NOT_GPS', 'Manual/failed location is not a device-accuracy confirmation');
@@ -123,8 +147,8 @@ export async function createCase(
   const ctx = staff ? await access(req, tx, 'Edit') : null;
   const account = staff ? null : (await requireCapability(req, 'sakuna_incident')).account;
   const sent = normalizeReport(body.data),
-    data = staff ? sent : notAhead(req, sent);
-  validateReport(req, data);
+    { data, lost } = staff ? { data: sent, lost: false } : residentPosition(req, sent);
+  validateReport(req, data, staff ? undefined : data.location);
   const input = body as z.infer<typeof StaffCreate>;
   const office = staff ? await tx.repo(C.offices).require(input.office_id) : await tx.repo(C.offices).findOne({ key: 'mdrrmo' });
   if (!office)
@@ -136,7 +160,7 @@ export async function createCase(
     assertInScope(ctx.person, 'sakuna', barangay.name);
   }
   if (body.event_id) await tx.repo(C.damageEvents).require(body.event_id);
-  // Of what was sent, not of the time put in its place: the app sending the same report again must match the first one.
+  // Of what was sent, not of what was put in its place: the app sending the same report again must match the first one.
   const digest = hash({
     action: staff ? 'staff_create' : 'citizen_create',
     body: { ...body, data: sent },
@@ -224,7 +248,8 @@ export async function createCase(
   const retained = await attachStage(req, tx, saved, data.evidence_ids, user.id, !staff);
   // Initial retained references belong to the same creation revision, not a second user edit.
   if (retained.length) saved = await tx.repo(C.commandCases).update(saved.id, { retained_evidence_ids: retained }, saved.version);
-  await record(req, tx, saved, 'create', 'Canonical intake', ctx ?? { user });
+  const source = lost ? 'Canonical intake; the phone sent a position that could not be used' : 'Canonical intake';
+  await record(req, tx, saved, 'create', source, ctx ?? { user });
   if (staff) await appendAudit(tx, req, { action: 'command.intake', entity: 'command_incident', entity_id: saved.id, after: saved });
   await tx
     .repo(C.commandCommands)
@@ -316,7 +341,7 @@ export async function mutate(
       throw new AppError(409, 'INCIDENT_CONTENT_LOCKED', 'Cancel/reopen the appropriate workflow before changing reviewed content');
     const b = body as z.infer<typeof Edit>;
     next.assessment = normalizeReport(b.data);
-    validateReport(req, next.assessment);
+    validateReport(req, next.assessment, row.assessment.location);
     source = b.reason;
     if (b.event_id !== undefined) {
       eventAllowed(ctx.events, b.event_id);

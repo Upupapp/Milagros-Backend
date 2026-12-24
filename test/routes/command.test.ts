@@ -101,12 +101,17 @@ describe('BE-S03 command and citizen lifecycle', () => {
     });
     assert.equal(r.statusCode, 200, r.body);
     assert.equal(r.json().incident.verified_revision, null);
+    // Staff type a place themselves, so a phone position without its details is a slip to correct.
     const bad = commandData();
     bad.location.mode = 'device_approximate';
-    assert.equal(
-      (await call('POST', '/citizen/command-reports', f.citizen, { client_uuid: randomUUID(), event_id: null, data: bad })).statusCode,
-      400,
-    );
+    r = await call('PATCH', f.path, sa, {
+      client_uuid: randomUUID(),
+      expected_version: r.json().incident.version,
+      data: bad,
+      reason: 'Position without its details',
+    });
+    assert.equal(r.statusCode, 400);
+    assert.equal(r.json().error.code, 'DEVICE_LOCATION_EVIDENCE');
   });
   it('never refuses a report or SOS because the phone clock runs fast; the position is kept with the time it was received', async () => {
     const f = await commandFixture(app, sa);
@@ -149,6 +154,109 @@ describe('BE-S03 command and citizen lifecycle', () => {
     });
     assert.equal(typed.statusCode, 400);
     assert.equal(typed.json().error.code, 'LOCATION_FUTURE');
+  });
+  describe('a phone position that can’t be used, as the app versions before 25 Dec 2026 send it', () => {
+    const phone = {
+      mode: 'device_approximate',
+      description: 'Tawad: Near the chapel',
+      lat: 12.2181,
+      lng: 123.5101,
+      accuracy_m: 18,
+      observed_at: '2026-10-14T23:59:00.000Z',
+    };
+    const report = (type: 'sos' | 'rescue', location: object) => ({
+      client_uuid: randomUUID(),
+      event_id: null,
+      data: { ...commandData(), type, location },
+    });
+    const without = (key: keyof typeof phone) => Object.fromEntries(Object.entries(phone).filter(([k]) => k !== key));
+    const none = { lat: null, lng: null, accuracy_m: null, observed_at: null };
+    const unusable: Array<[string, object]> = [
+      ['latitude out of range', { ...phone, lat: 91 }],
+      ['longitude out of range', { ...phone, lng: -200 }],
+      ['latitude only', { ...phone, lng: null }],
+      ['longitude missing', without('lng')],
+      ['no time', { ...phone, observed_at: null }],
+      ['a time that is not one', { ...phone, observed_at: 'yesterday' }],
+      ['nothing but the mode', { ...phone, ...none }],
+    ];
+
+    it('drops only an impossible accuracy and keeps the position; staff can still correct the report', async () => {
+      const f = await commandFixture(app, sa);
+      for (const type of ['sos', 'rescue'] as const)
+        for (const accuracy_m of [0, -1, 250_000, null]) {
+          const body = report(type, { ...phone, accuracy_m });
+          const own = await call('POST', '/citizen/command-reports', f.citizen, body);
+          assert.equal(own.statusCode, 201, `${type} ${accuracy_m}: ${own.body}`);
+          assert.deepEqual(own.json().reported.location, { ...phone, accuracy_m: null });
+          const again = await call('POST', '/citizen/command-reports', f.citizen, body);
+          assert.equal(again.json().id, own.json().id, 'the same report sent again is still one report');
+          const seen = (await call('GET', `/staff/command-incidents/${own.json().id}`, sa)).json().incident;
+          const edited = await call('PATCH', `/staff/command-incidents/${own.json().id}`, sa, {
+            client_uuid: randomUUID(),
+            expected_version: seen.version,
+            data: { ...seen.assessment, people: 3 },
+            reason: 'Count confirmed by phone',
+          });
+          assert.equal(edited.statusCode, 200, edited.body);
+          assert.deepEqual(edited.json().incident.assessment.location, { ...phone, accuracy_m: null });
+        }
+    });
+
+    it('saves the report without a position that can’t be used, and staff see that the phone location was unavailable', async () => {
+      const f = await commandFixture(app, sa);
+      for (const type of ['sos', 'rescue'] as const)
+        for (const [name, location] of unusable) {
+          const body = report(type, location);
+          const own = await call('POST', '/citizen/command-reports', f.citizen, body);
+          assert.equal(own.statusCode, 201, `${type}, ${name}: ${own.body}`);
+          const kept = { ...none, mode: 'unavailable', description: phone.description };
+          assert.deepEqual(own.json().reported.location, kept, `${type}, ${name}`);
+          const again = await call('POST', '/citizen/command-reports', f.citizen, body);
+          assert.equal(again.json().id, own.json().id, 'the same report sent again is still one report');
+          const seen = (await call('GET', `/staff/command-incidents/${own.json().id}`, sa)).json();
+          assert.deepEqual(seen.incident.assessment.location, kept);
+          const created = await app.deps.store.repo(C.commandHistory).findOne({ incident_id: own.json().id, action: 'create' });
+          assert.match(created!.source, /could not be used/);
+          const incident = await app.deps.store.repo(C.incidents).require(own.json().id);
+          assert.deepEqual([incident.lat, incident.lng], [null, null]);
+        }
+    });
+
+    it('asks for a place when that position was all the report had, but never from an SOS', async () => {
+      const f = await commandFixture(app, sa);
+      for (const text of ['Resident-confirmed device location', "Phone's location", "Phone's last known location"])
+        for (const [name, location] of unusable) {
+          const only = { ...location, description: `Tawad: ${text}` };
+          const asked = await call('POST', '/citizen/command-reports', f.citizen, report('rescue', only));
+          assert.equal(asked.statusCode, 400, `${text}, ${name}`);
+          assert.equal(asked.json().error.code, 'REPORT_PLACE_REQUIRED');
+          assert.equal(asked.json().error.details.field, 'location');
+          const sos = await call('POST', '/citizen/command-reports', f.citizen, report('sos', only));
+          assert.equal(sos.statusCode, 201, `${text}, ${name}: ${sos.body}`);
+          assert.deepEqual(sos.json().reported.location, { ...none, mode: 'unavailable', description: 'Tawad: Exact place not known' });
+        }
+      // The same words with a usable position are left as they are.
+      const usable = { ...phone, description: "Tawad: Phone's location" };
+      const own = await call('POST', '/citizen/command-reports', f.citizen, report('rescue', usable));
+      assert.equal(own.statusCode, 201, own.body);
+      assert.deepEqual(own.json().reported.location, usable);
+    });
+
+    it('drops position details sent with a typed place or a refused location permission', async () => {
+      const f = await commandFixture(app, sa);
+      const typed = { ...phone, mode: 'manual', observed_at: null };
+      for (const [sent, lat, lng] of [
+        [typed, phone.lat, phone.lng],
+        [{ ...typed, lng: null }, null, null],
+        [{ ...typed, mode: 'denied' }, null, null],
+        [{ ...typed, mode: 'unavailable' }, null, null],
+      ] as const) {
+        const own = await call('POST', '/citizen/command-reports', f.citizen, report('rescue', sent));
+        assert.equal(own.statusCode, 201, `${sent.mode}: ${own.body}`);
+        assert.deepEqual(own.json().reported.location, { ...sent, lat, lng, accuracy_m: null });
+      }
+    });
   });
   it('runs verified dispatch/response/independent closure and releases resources with unknown readiness', async () => {
     const f = await commandFixture(app, sa, 'closure_review');

@@ -15,8 +15,7 @@ const Location = z
     lng: z.number().min(-180).max(180).nullable(),
     accuracy_m: z.number().positive().max(100000).nullable(),
     observed_at: z.iso.datetime({ offset: true }).nullable().meta({
-      description:
-        'When the position was taken. From a resident, a time ahead of the server is saved as the time the server received the report (a phone clock can run fast); from staff it is 400 LOCATION_FUTURE',
+      description: 'When the position was taken. In the future: 400 LOCATION_FUTURE',
     }),
   })
   .strict();
@@ -35,12 +34,31 @@ export const ReportFields = z
   })
   .strict();
 export type ReportFieldsType = z.infer<typeof ReportFields>;
+/**
+ * The place of a resident's report. A phone, or an older app, can send a position that is not one (an accuracy of 0 or
+ * hundreds of kilometres, a latitude of 95, one coordinate only). That never refuses the report (25 Dec 2026): each part
+ * that can't be read becomes null here, and residentPosition (cases.ts) decides whether what is left is a position.
+ */
+const ResidentLocation = Location.extend({
+  lat: Location.shape.lat.catch(null),
+  lng: Location.shape.lng.catch(null),
+  accuracy_m: Location.shape.accuracy_m.catch(null).meta({
+    description: 'One that is no accuracy (0 or less, or over 100 km) is left out and the position kept',
+  }),
+  observed_at: Location.shape.observed_at.catch(null).meta({
+    description:
+      'When the position was taken. A time ahead of the server is saved as the time the server received the report (a phone clock can run fast)',
+  }),
+}).meta({
+  description:
+    'A phone position that can’t be used (a coordinate or its time missing or out of range) is left out and the report saved with mode `unavailable`. Only a report other than an SOS whose place was nothing but that position is refused: 400 REPORT_PLACE_REQUIRED',
+});
 export const Create = z
   .object({
     client_uuid: z.uuid(),
     barangay_id: z.uuid().optional(),
     event_id: z.uuid().nullable(),
-    data: ReportFields.extend({ evidence_ids: z.array(z.uuid()).max(3) }),
+    data: ReportFields.extend({ location: ResidentLocation, evidence_ids: z.array(z.uuid()).max(3) }),
   })
   .strict();
 export const StaffCreate = Create.extend({

@@ -187,7 +187,7 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
           .map(([k, v]) => `${k} (${v})`)
           .join(
             ', ',
-          )}. \`barangay\` defaults to the reporter's; \`landmark\` is an alias of \`sitio\`. \`photo_file_id\` is an \`incident_photo\` upload. Send \`lat\` and \`lng\` together. Residents see \`status_label\` (New → "Submitted"). \`severity\` is lowercase; any casing is accepted (v1.1.3).`,
+          )}. \`barangay\` defaults to the reporter's; \`landmark\` is an alias of \`sitio\`. \`photo_file_id\` is an \`incident_photo\` upload. Send \`lat\` and \`lng\` together; a position that is not one (one of the two, or out of range) is left out and the report is saved without it. Residents see \`status_label\` (New → "Submitted"). \`severity\` is lowercase; any casing is accepted (v1.1.3).`,
         security: bearer,
         body: z.object({
           client_uuid: z.uuid(),
@@ -199,8 +199,8 @@ export const sakunaRoutes: FastifyPluginAsyncZod = async (app) => {
           sitio: z.string().trim().max(160).optional(),
           landmark: z.string().trim().max(160).optional(),
           description: z.string().max(2000),
-          lat: Lat.optional(),
-          lng: Lng.optional(),
+          lat: Lat.optional().catch(undefined),
+          lng: Lng.optional().catch(undefined),
           photo_file_id: z.string().min(1).optional(),
           source: z.enum(['Mobile App', 'Citizen Portal']).optional(),
         }),

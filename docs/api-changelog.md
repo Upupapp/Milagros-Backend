@@ -194,6 +194,22 @@ required.
 - **The notice for a released pack says what the app says.** `relief.release` read "supplies sent out … leaving the
   warehouse". It now reads "pack being handed out" and "Staff are handing out your pack. It is not yet recorded as
   collected. Open your request to see the quantity." Same kind, link and data.
+- **A resident's report or SOS is never refused over the phone's position.** App versions before 25 Dec 2026 send whatever
+  the phone gives, and an accuracy of 0 or over 100 km, a coordinate out of range, one coordinate alone or a position
+  without its time answered 400, so nothing was saved. On `POST /citizen/command-reports` now:
+  - an accuracy that is not one is left out (`accuracy_m: null`) and the position kept. Clients must accept
+    `mode: "device_approximate"` with `accuracy_m: null`; staff can send it back when they correct that report;
+  - a position without both coordinates and a time is left out and the report saved with `mode: "unavailable"` and its
+    typed place. Staff read it as phone location unavailable, and the report's history `source` says the phone sent a
+    position that could not be used;
+  - when that position was the only place given (the app's own "Resident-confirmed device location" or "Phone's
+    location"), a report other than an SOS is asked for one: 400 `REPORT_PLACE_REQUIRED`, details
+    `{ field: "location", reason: "PHONE_POSITION_UNUSABLE" }`. An SOS is always saved, with "Exact place not known";
+  - coordinates or an accuracy sent with a typed place or a refused permission that don't belong there are left out.
+
+  `POST /citizen/incidents` (older apps) also saves the report without a lone or out-of-range `lat`/`lng`. What staff send
+  is still checked: 400 `LOCATION_COORDINATE_PAIR`, `DEVICE_LOCATION_EVIDENCE`, `MANUAL_LOCATION_NOT_GPS`,
+  `LOCATION_STATE_MISMATCH`.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

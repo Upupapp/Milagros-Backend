@@ -132,8 +132,8 @@ export async function reportIncident(
     if (prior.command_managed) throw new AppError(409, 'COMMAND_ENDPOINT_REQUIRED', 'Report this from the incident report screen.');
     return { created: false, dto: citizenIncidentDto(prior) };
   }
-  if ((input.lat === undefined) !== (input.lng === undefined))
-    throw new AppError(400, 'VALIDATION_FAILED', 'Send both lat and lng, or neither', { field: input.lat === undefined ? 'lat' : 'lng' });
+  // A report is never refused over the phone's position (25 Dec 2026): one coordinate alone is no position, so it is left out.
+  const paired = input.lat !== undefined && input.lng !== undefined;
   const key = typeKey(input.type);
   const description = input.description.trim();
   if (description.length < 10)
@@ -160,8 +160,8 @@ export async function reportIncident(
         barangay: b.name,
         sitio: (input.sitio ?? input.landmark)?.trim() || null,
         description,
-        lat: input.lat ?? null,
-        lng: input.lng ?? null,
+        lat: paired ? input.lat! : null,
+        lng: paired ? input.lng! : null,
         photo_file_id: input.photo_file_id ?? null,
         status: 'New',
         source: input.source ?? 'Mobile App',

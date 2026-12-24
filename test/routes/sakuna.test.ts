@@ -80,7 +80,6 @@ describe('sakuna (Sprint 21)', () => {
   it('validates incident input and needs a resident account', async () => {
     const base = { client_uuid: randomUUID(), type: 'flood', description: 'Water rising fast near the river' };
     assert.equal((await call('POST', '/citizen/incidents', nicanor, { ...base, type: 'tsunami' })).statusCode, 400);
-    assert.equal((await call('POST', '/citizen/incidents', nicanor, { ...base, client_uuid: randomUUID(), lat: 12.1 })).statusCode, 400);
     assert.equal(
       (await call('POST', '/citizen/incidents', nicanor, { ...base, client_uuid: randomUUID(), description: 'short' })).statusCode,
       400,
@@ -203,6 +202,19 @@ describe('sakuna (Sprint 21)', () => {
       409,
     );
     assert.equal((await call('DELETE', `/staff/evacuation-centres/${made.json().id}`, sa)).statusCode, 200);
+  });
+
+  it('never refuses an older report over the phone position: one that is not a position is left out', async () => {
+    const send = async (position: object) => {
+      const body = { client_uuid: randomUUID(), type: 'flood', description: 'Water rising fast near the river', ...position };
+      const r = await call('POST', '/citizen/incidents', nicanor, body);
+      assert.equal(r.statusCode, 201, `${JSON.stringify(position)}: ${r.body}`);
+      const saved = (await app.deps.store.repo(C.incidents).findOne({ ref: r.json().ref }))!;
+      return [saved.lat, saved.lng];
+    };
+    for (const position of [{ lat: 12.1 }, { lng: 123.5 }, { lat: 91, lng: 123.5 }, { lat: 12.1, lng: 500 }, { lat: null, lng: null }])
+      assert.deepEqual(await send(position), [null, null], JSON.stringify(position));
+    assert.deepEqual(await send({ lat: 12.1, lng: 123.5 }), [12.1, 123.5]);
   });
 
   it('publishes older advisories to their barangay audience without a notice residents cannot open (QA-04 H6)', async () => {
