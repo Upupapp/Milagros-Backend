@@ -168,6 +168,8 @@ async function contentReferences(req: FastifyRequest, tx: RepositoryFactory, c: 
     throw new AppError(400, 'INVALID_ADVISORY_VALIDITY', 'Expiry must follow issue within366 days');
   return ctx;
 }
+/** No resident was ever sent it: not here, nor by the older advisories before it was brought over. */
+const neverSent = (a: AlertRow) => a.published_at === null && (a.legacy_origin === null || a.legacy_origin === 'Draft');
 /** The advisory a draft says it replaces: one the person can open, of the same office, that residents have been sent. */
 async function assertReplaceable(req: FastifyRequest, tx: RepositoryFactory, replacesId: string, officeId: string, ownId?: string) {
   const refuse = (reason: string, message: string) =>
@@ -175,14 +177,14 @@ async function assertReplaceable(req: FastifyRequest, tx: RepositoryFactory, rep
   if (replacesId === ownId) throw refuse('SAME_ADVISORY', 'An advisory can’t replace itself. Choose another one.');
   const { advisory: old } = await scoped(req, tx, replacesId);
   if (old.office_id !== officeId) throw refuse('OTHER_OFFICE', 'An advisory can only replace one from the same office.');
-  if (old.published_at === null && !old.legacy_origin)
+  if (neverSent(old))
     throw refuse('NEVER_PUBLISHED', 'That advisory was never published, so there is nothing to replace. Edit it instead.');
 }
 /** Both ends of the "replaces" links of one advisory: what it replaces and what replaces it, done or still to do. */
 async function replaceLinks(tx: RepositoryFactory, row: AlertRow, ctx: Awaited<ReturnType<typeof access>>) {
   const repo = tx.repo(C.alertAdvisories);
   const named = async (id: string | null | undefined) => (id ? [await repo.get(id)].filter((a) => a !== null) : []);
-  const link = async (a: AlertRow, replaced: boolean): Promise<AdvisoryLinkType> => {
+  const link = async (a: AlertRow, replaced: boolean): Promise<AdvisoryLinkType[]> => {
     let visible = true;
     try {
       await snapshotScope(ctx, tx, a);
@@ -190,22 +192,26 @@ async function replaceLinks(tx: RepositoryFactory, row: AlertRow, ctx: Awaited<R
       if (!(error instanceof AppError && error.statusCode === 403)) throw error;
       visible = false;
     }
-    return {
-      id: a.id,
-      version: a.version,
-      title: visible ? a.content.title : null,
-      state: a.state,
-      published_at: a.published_at,
-      expires_at: visible ? a.content.expires_at : null,
-      replaced,
-    };
+    // Someone else's draft: not even that it exists. Once it was sent, that one replaces the other is said, not what it says.
+    if (!visible && neverSent(a)) return [];
+    return [
+      {
+        id: a.id,
+        version: a.version,
+        title: visible ? a.content.title : null,
+        state: a.state,
+        published_at: a.published_at,
+        expires_at: visible ? a.content.expires_at : null,
+        replaced,
+      },
+    ];
   };
   const once = (rows: AlertRow[]) => [...new Map(rows.map((a) => [a.id, a])).values()];
   const older = once([...(await named(row.replaces_id)), ...(await repo.find({ where: { superseded_by: row.id }, limit: 50 }))]);
   const newer = once([...(await named(row.superseded_by)), ...(await repo.find({ where: { replaces_id: row.id }, limit: 50 }))]);
   return {
-    replaces: await Promise.all(older.map((a) => link(a, a.superseded_by === row.id))),
-    replaced_by: await Promise.all(newer.map((a) => link(a, row.superseded_by === a.id))),
+    replaces: (await Promise.all(older.map((a) => link(a, a.superseded_by === row.id)))).flat(),
+    replaced_by: (await Promise.all(newer.map((a) => link(a, row.superseded_by === a.id)))).flat(),
   };
 }
 async function areas(tx: RepositoryFactory, a: AlertRow) {

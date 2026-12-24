@@ -30,7 +30,8 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   one advisory gains optional `replaces` and `replaced_by`: `[{ id, version, title, state, published_at, expires_at,
   replaced }]`, the links written on drafts and the ones made by `POST …/supersede`, old ones too. `replaced` is true
   once the supersede step was done between the two; `version` is what that step needs as `expected_version`. `title` and
-  `expires_at` are null for an advisory outside the reader's offices or barangays. The link is a note: publishing the new
+  `expires_at` are null for an advisory outside the reader's offices or barangays, and one there that was never published
+  is left out. The link is a note: publishing the new
   advisory ends nothing, and the old one still ends with its own supersede or withdraw step. Changing only the link keeps
   a review or approval, counts as writing the advisory (that person can't approve it), and is refused once it was
   published (409 `ADVISORY_CONTENT_LOCKED`). Refused with 400 `INVALID_REPLACED_ADVISORY` (`details: { field:

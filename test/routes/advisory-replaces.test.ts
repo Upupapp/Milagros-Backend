@@ -156,7 +156,7 @@ describe('Advisories: which one a new advisory replaces', () => {
   });
 
   it('someone limited to one barangay sees that a town-wide advisory replaces theirs, not what it says', async () => {
-    const { old, draft } = await pair();
+    const { old, draft, step } = await pair();
     const barangay = (await app.deps.store.repo(C.barangays).require(old.account.barangay_id)).name;
     await old.request('PUT', '/staff/users/viewer/grants', {
       scope: [barangay],
@@ -165,6 +165,14 @@ describe('Advisories: which one a new advisory replaces', () => {
     await old.request('PUT', '/staff/alert-office-access/viewer', { expected_version: 0, office_ids: [old.office.id] });
     const viewer = bearer(await signIn(app, staff('viewer')));
     assert.equal((await call('GET', `/staff/alert-advisories/${draft.advisory.id}`, viewer)).statusCode, 403);
+    const before = await call('GET', old.path, viewer);
+    assert.equal(before.statusCode, 200, before.body);
+    assert.deepEqual(before.json().replaced_by, [], 'a draft outside their barangay is not mentioned');
+    assert.equal((await call('GET', old.path, sa)).json().replaced_by[0].id, draft.advisory.id, 'its own office sees the draft');
+    let b = (await step(sa, 'review', draft.advisory.version)).json();
+    b = (await step(sa, 'approve', b.advisory.version)).json();
+    const published = await step(sa, 'publish', b.advisory.version, {});
+    assert.equal(published.statusCode, 200, published.body);
     const seen = await call('GET', old.path, viewer);
     assert.equal(seen.statusCode, 200, seen.body);
     const [link] = seen.json().replaced_by;

@@ -350,6 +350,7 @@ export const Bundle = z.object({
     description: 'The advisory this one was written to replace (advisory.replaces_id), and any already replaced with it',
   }),
   replaced_by: z.array(AdvisoryLink).optional().meta({
-    description: 'The advisory this one was replaced with, and any written to replace it, drafts too',
+    description:
+      'The advisory this one was replaced with, and any written to replace it, drafts too (left out when it was never published and is outside your offices or barangays)',
   }),
 });
