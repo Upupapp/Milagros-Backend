@@ -2,6 +2,69 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
+
+New routes, refusals and additive fields only; nothing removed or renamed, no request field made required.
+
+- **Transport closure: the arrivals to pick** (live test S3.18). New `GET
+  /staff/command-incidents/{id}/admission/sources` (`listCommandAdmissionSources`), Respond on the incident, signed in
+  as yourself (view-as: 403 `ADMISSION_ACTUAL_RECORDER_REQUIRED`). For an incident with one recorded transport it lists
+  the caller's own completed arrivals (`S06-ARRIVAL-1`) and transfer receipts (`S06-TRANSFER-1`) recorded
+  from the transport time up to now, in the caller's barangays, newest first: `{ contract: 'S03-TRANSPORT-ADMISSION-1',
+  checked_at, transport: { history_id, people, occurred_at } | null, items, complete }`. Each item: `contract`, `kind`
+  (`arrive` or `receive`), `original_command_uuid`, `reference` (`ARRIVAL:<uuid>` or `TRANSFER:<uuid>`, what the
+  confirm body takes), `recorded_at`, `centre_label`, `room_label`, `family_reference`, `selected_count`, `usable`,
+  `reason` (`LINKED_TO_ANOTHER_TRIP`, `FEWER_THAN_TRANSPORTED` or null) and `linked_here`. At most 50 (`complete` false
+  past that). No transport, or more than one: `transport` null and no items. The confirm route still checks everything.
+  New indexes `normal_arrival_commands (actor_user_id, kind)` and `normal_transfer_commands (actor_user_id, kind)`
+  (migration 0020).
+- **Transport closure: who may approve, said up front** (S3.19). `GET /staff/command-incidents/{id}/admission` gains
+  optional `authority.review`: `{ allowed, reasons, mdrrmo_assignment: { held, office_id, can_assign } }`. `reasons`, in
+  order: `ACTUAL_MDRRMO_REVIEWER_REQUIRED`, `MISSING_ACTION`, `COMMAND_SCOPE_REQUIRED`, `MDRRMO_ASSIGNMENT_SUPER_ADMIN`
+  (a Super Admin can't be given the MDRRMO assignment, so can't approve; question for the owner),
+  `MDRRMO_ASSIGNMENT_REQUIRED`, `INDEPENDENT_ADMISSION_REVIEW_REQUIRED`, `INDEPENDENT_CLOSURE_REVIEW_REQUIRED`.
+  `can_assign` is true when the caller may give the assignment (Access › Permissions Grant and Revoke, through `PUT
+  /staff/command-office-access/{personId}`). The review rules themselves are unchanged.
+- **Dispatch outside a team's barangays** (S2.39). `POST /staff/command-incidents/{id}/dispatch`: an allocation gains
+  optional `outside_area_reason` (1 to 500 characters). A team or resource that does not serve the incident's barangay
+  is no longer refused outright: without a reason, 409 `RESOURCE_NOT_AVAILABLE` (`details.reason: 'outside_area'`, the
+  message asks for the reason); with one, it is sent and the reason is kept on the assignment (`outside_area: [{
+  resource_id, reason }]`) and in the incident history ("Sent outside its usual barangays: …"). Busy and readiness
+  checks are unchanged. `GET /staff/command-resources` gains optional `area=other` (with `barangay_id`): the resources
+  in the caller's offices that do not serve that barangay (for barangay staff, only those serving one of their
+  barangays); `area=serving` or no `area` lists as before.
+- **Next relief round: move a program in one step** (S7.11, S7.13). New `POST
+  /staff/relief-programs/{program_key}/rules/move` (`moveReliefProgramRule`), body as save's without
+  `draft_form` (`contract`, `client_uuid`, `attempt_id`, `expected_record_version`, `expected_draft_version`,
+  `expected_active_revision`) plus `cycle_id`, Manage relief rules: points the program's
+  published allowance at the new operation, saving and publishing together (one audit row), with the same checks as
+  save and publish. It refuses 409 `RELIEF_ALLOWANCE_DRAFT_PENDING` when the saved draft holds other unpublished
+  changes (publish or put them back first), 409 `RULE_NOT_ACTIVE` when the program gives no relief yet, 409
+  `RELIEF_OPERATION_DRAFT` for a draft operation. A program already in the operation answers with no change. The rule
+  context gains optional `draft_pending` (`{ draft_version, saved_at, cycle_id, moves_operation }` or null): a saved
+  draft that differs from the published allowance and was never published, so a move left half done shows.
+- **Closing a round with an unpublished allowance change** (S7.13). `GET /staff/relief-cycles/{id}/close-impact`:
+  each program gains optional `draft_pending` and `draft_cycle_id`, and the answer gains optional `incoming` (programs
+  whose saved draft points at this operation but is not published). `POST /staff/relief-cycles/{id}/close` refuses
+  409 `RELIEF_ALLOWANCE_DRAFT_PENDING` (`details.programs: [{ key, label, draft_cycle_id }]`) while a program giving in
+  this operation has a saved, unpublished allowance change.
+- **SitReps count check-ins** (S2.51). The SitRep `content` gains `evacuees_checked_in`: `{ inside_now: { people,
+  families, centres }, since_start: { people, families } | null }` from the check-in records (people inside a center at
+  the cut-off; those checked in from the day the disaster started, each person once; `since_start` null past 5000
+  check-ins). A check-in names no disaster, so both are for the whole municipality; test centers are left out. Null
+  without the imported-lists access, and on SitReps saved before. The CSV and Excel summary gain five "Checked in at
+  evacuation centers" rows; the PDF's section 6 is now "Evacuees" and starts with the check-ins. The imported-list
+  figures are unchanged.
+- **Evacuation report counts who came** (S2.84). The current evacuation report (`kind: 'evacuation'`,
+  `source_basis: 'current_scoped'`) gains two `Flow` metrics from the center source: `people_checked_in_in_period` and
+  `families_checked_in_in_period`, the check-ins at the report's centers from `from` through `through`, each person and
+  family once, whoever has left since (null and the source partial, reason `CHECK_INS_TOO_MANY_TO_COUNT`, past 5000).
+- **Damage & needs report carries the needs** (S7-DATA-2). The legacy damage report (`kind: 'damage'`) gains one metric
+  per need and unit on the chosen assessments: `metric` `need:<words in lower case>`, `label` "Need: <words>", `unit` the
+  need's unit, `value` the sum of the known quantities (null when none is known; `unknown` counts the needs with no
+  quantity). Only the same words (any case or spacing) in the same unit add up.
+- **Damage needs: households** (S1/S7 data note). A damage assessment need's `unit` also takes `households`.
+
 ## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
 
 New refusals and additive fields only; nothing removed or renamed, no request field made required.
