@@ -106,6 +106,11 @@ Optional query parameters, additive fields and refusals only; nothing removed or
   record needs checking", no members, `family.barangay` the one the request was sent from, and `start_assessment` not
   allowed; staff limited to some barangays see it only when every barangay that record names is theirs. Opening the
   request answers 409 with the same reason, as before. A request whose resident account is blocked still leaves the list.
+- **Imports are for staff who cover the whole municipality** (edge check X1, privacy). A person limited to some barangays,
+  with an import action, could open every past upload of that kind (`GET /staff/imports`, `/:id`, `/:id/rows`,
+  `/:id/rows.csv`), whose rows keep the file's own names and birth dates. Those four, and every step of an upload
+  (template, parse, check, start, rows, finish, undo), now answer 403 `NO_ACCESS` with `details.tab`. No role gives a
+  barangay an import action; only one granted by hand is affected.
 
 ## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
 

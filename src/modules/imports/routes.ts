@@ -36,6 +36,8 @@ import { exportFileName, templateFileName } from '../../lib/file-names.ts';
 import { MAX_IMPORT_BYTES, MAX_IMPORT_ROWS, SheetError, readTable } from '../../lib/xlsx-read.ts';
 import { xlsxBook } from '../../lib/xlsx.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
+import { tabByKey, visibleBarangays } from '../access/engine.ts';
+import type { Person } from '../access/portal/types.ts';
 import { assertSub, denyMissingAction, requireStaff, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
@@ -246,6 +248,21 @@ function countsLine(c: ImportCounts): string {
     .join(' · ');
 }
 
+/**
+ * Edge check X1 (25 Dec 2026): an upload covers the whole town, and its rows keep the file's own values (names, birth
+ * dates), so imports are only for staff whose access covers every barangay. Every import route goes through here, the
+ * upload and its undo as well as the reads: someone limited to some barangays could open any past upload of a kind they
+ * may import.
+ */
+function assertWholeTown(p: Person, h: ImportHandler): void {
+  if (visibleBarangays(p, tabByKey(h.tab)) !== null)
+    throw new AppError(
+      403,
+      'NO_ACCESS',
+      'Imports cover the whole municipality: only staff who cover it can import records or open past imports.',
+      { tab: h.tab },
+    );
+}
 /** The staff member may use this kind of import. */
 async function importer(req: FastifyRequest, kind: string): Promise<{ ctx: StaffContext; h: ImportHandler }> {
   const ctx = await requireStaff(req);
@@ -253,6 +270,7 @@ async function importer(req: FastifyRequest, kind: string): Promise<{ ctx: Staff
   if (!h) throw new AppError(404, 'NOT_FOUND', `No import of kind "${kind}"`);
   assertSub(ctx.person, h.tab, h.sub);
   if (!h.allowed(ctx.person)) throw denyMissingAction(h.tab, h.sub, h.action);
+  assertWholeTown(ctx.person, h);
   return { ctx, h };
 }
 async function loadImport(req: FastifyRequest, tx: RepositoryFactory, id: string) {
@@ -661,6 +679,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'listImports',
         summary: 'Imports of the kinds you may import, newest first',
+        description:
+          'Every import route, reads included, needs access to the whole municipality: 403 NO_ACCESS for staff limited to some barangays (an upload covers them all).',
         querystring: z.object({
           kind: Kind.optional(),
           cursor: z.string().optional(),
@@ -678,6 +698,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         ? [(await importer(req, req.query.kind)).h]
         : KIND_KEYS.map(handlerOf).filter((h): h is ImportHandler => !!h && h.allowed(ctx.person));
       if (!kinds.length) throw new AppError(403, 'NO_ACCESS', 'You cannot import records.');
+      for (const h of kinds) assertWholeTown(ctx.person, h);
       const rows = (await store.repo(C.imports).find({ in: { kind: kinds.map((k) => k.kind) } })).sort(
         (a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id),
       );
