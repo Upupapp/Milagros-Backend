@@ -110,6 +110,11 @@ export interface Repository<T extends Row> {
    * the day it was received). Without it, now. `updated_at` is always now.
    */
   insert(data: NewRow<T>, opts?: InsertOptions): Promise<T>;
+  /**
+   * Inserts many rows as one write: all of them or none, answered in the order given (they share one `created_at`). For
+   * a list as long as the people an advisory reaches, where a statement per row would hold the write lock for minutes.
+   */
+  insertMany(rows: ReadonlyArray<NewRow<T>>): Promise<T[]>;
   /** Throws VersionConflictError when `expectedVersion` is given and does not match. */
   update(id: string, patch: Patch<T>, expectedVersion?: number): Promise<T>;
   delete(id: string, expectedVersion?: number): Promise<void>;

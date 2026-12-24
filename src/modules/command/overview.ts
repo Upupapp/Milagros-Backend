@@ -8,7 +8,7 @@ import { centres, view } from '../centre-readiness/service.ts';
 import { stockContext, stockLot } from '../relief/stock.ts';
 import { atoms, decimal } from '../relief/quantity.ts';
 import { access as alertAccess, visibleCommunityIds, visibleIds, snapshotScope } from '../alerts/access.ts';
-import { applicable, currentProvenance } from '../alerts/audience.ts';
+import { currentProvenance, standing } from '../alerts/audience.ts';
 import { filters } from './access.ts';
 import type { CentreOverview, StockOverview, AdvisoryOverview, OverviewSource } from './overview-schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
@@ -278,7 +278,7 @@ async function advisoryData(req: FastifyRequest, tx: RepositoryFactory, at: stri
       const a = await tx.repo(C.alertAdvisories).require(id);
       await snapshotScope(ctx, tx, a);
       stamp.add(a, a.content.expires_at);
-      const result = await applicable(tx, a, at);
+      const result = await standing(tx, a, at);
       if (result.approved) {
         data.current_published_advisories++;
         if (a.content.audience === 'municipality_public') data.current_municipality_public_advisories++;

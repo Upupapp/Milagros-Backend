@@ -38,6 +38,8 @@ export class SemaphoreSmsTransport implements AlertTransport {
   /** The part policy below is the real limit; this only bounds the bytes (1000 characters of 4-byte UTF-8). */
   readonly maxSmsUtf8Bytes = 4000;
   readonly smsPolicy: { maxParts: number; dailyPartCap: number };
+  /** Semaphore answers 120 calls a minute and refuses the rest (429). No 60 seconds can hold more than seven of these. */
+  readonly smsPace = { calls: 17, seconds: 10 };
   private readonly sent = new Map<string, Promise<Result>>();
   private readonly fetch: SemaphoreFetch;
   constructor(private readonly options: SemaphoreOptions) {

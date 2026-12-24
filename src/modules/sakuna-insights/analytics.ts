@@ -15,7 +15,7 @@ import { subSlug } from '../access/portal/nav.ts';
 import { requireStaff, scopeIn, scopeList } from '../access/service.ts';
 import { viewableFilters } from '../command/access.ts';
 import { access as alertAccess, visibleIds } from '../alerts/access.ts';
-import { applicable } from '../alerts/audience.ts';
+import { standing } from '../alerts/audience.ts';
 import { access as readinessAccess, bounded as readinessBounded } from '../centre-readiness/basis.ts';
 import { centres as readinessCentres, view as readinessView } from '../centre-readiness/service.ts';
 import { access as evacuationAccess } from '../evacuees/service.ts';
@@ -917,7 +917,7 @@ export async function managedAdvisoryStats(
       expired++;
       continue;
     }
-    if ((await applicable(tx, a, now)).approved) inEffect.push(a);
+    if ((await standing(tx, a, now)).approved) inEffect.push(a);
   }
   const published = rows.filter((a) => inRange(a.published_at));
   onInEffect?.(inEffect);

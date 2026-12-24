@@ -40,6 +40,10 @@ In both cases the portal's delivery log stops at `provider_accepted` (the provid
 - **Daily cap.** `SMS_DAILY_CAP` (default 500) is the most SMS parts sent in one day (Manila time) across all
   advisories. After it, nothing more is sent that day, and each attempt is `failed` with "Daily SMS limit reached".
   Those attempts can be retried the next day while the advisory is still current.
+  A text for the whole town needs this cap raised first: one part for each resident with a mobile number.
+- **Pace.** A send goes out in batches in the background, to any number of residents. Semaphore takes 120 calls a minute,
+  so at most 17 go out in each 10 seconds, about 100 a minute: 5,000 texts take about 50 minutes. Withdrawing the
+  advisory stops the ones still waiting.
 - **Length.** Each part is 160 characters (153 per part when a message has more than one). One character outside the
   basic SMS alphabet (an emoji, curly quotes “ ”) makes the whole message 70 per part (67 when longer). An SMS text
   over 3 parts is refused before anything is sent. Keep advisory SMS text short and plain.

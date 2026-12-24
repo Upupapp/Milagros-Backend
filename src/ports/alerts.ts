@@ -14,6 +14,8 @@ export interface AlertTransport {
    * use (each part is one credit). `dailyPartCap`: parts sent per Manila day across all advisories; past it nothing is sent.
    */
   readonly smsPolicy: { maxParts: number; dailyPartCap: number } | null;
+  /** The provider's rate limit, kept to: at most `calls` messages in each `seconds`. Without it, as fast as they go. */
+  readonly smsPace?: { calls: number; seconds: number };
   /** `to` is the resident's PH mobile as 09XXXXXXXXX for the SMS channel, null for push. */
   send(input: {
     channel: AlertChannel;

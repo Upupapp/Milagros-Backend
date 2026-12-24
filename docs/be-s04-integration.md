@@ -41,7 +41,7 @@ Review and approval are separate commands/actions; an authorized person may hold
 | Explicit guest/public | GET /public/alert-feed; GET /public/alert-advisories/:id |
 | Receipt source | POST /webhooks/alerts/sandbox; signed exact raw JSON bytes, no Bearer-based trust |
 
-Lists default25/max50 and opaque next_cursor, oldest-first. Fetch all needed pages; reset cursor when filters/scope change. A local bound fails explicitly409 rather than truncating/claiming zero:500 advisory/community scan,1000 private command/outreach/delivery histories,5000 registered-account/member preview and500 recipient-channel attempts per send. These are local adapter bounds, not a capacity certificate. Staff library is fully scoped before paging; clients must not treat one page as all records. History reports withheld_scopes, bundle reports outreach_history_complete when older community scopes are unavailable.
+Lists default25/max50 and opaque next_cursor, oldest-first. Fetch all needed pages; reset cursor when filters/scope change. A local bound fails explicitly409 rather than truncating/claiming zero:500 advisory/community scan and1000 private command/outreach histories. An audience, a publication and a send have no such bound (25 Dec 2026): inbox notices after the first200 and all messages are written and sent by queued jobs, in batches. These are local adapter bounds, not a capacity certificate. Staff library is fully scoped before paging; clients must not treat one page as all records. History reports withheld_scopes, bundle reports outreach_history_complete when older community scopes are unavailable.
 
 ## Canonical source and audience
 

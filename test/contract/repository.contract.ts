@@ -175,6 +175,33 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       assert.deepEqual(await repo.countBy(['label', 'state'], { in: { owner: ['u2'] } }), { approved: 1 });
     });
 
+    it('insertMany stores every row in one write, in the order given, or none of them', async () => {
+      const repo = store.repo(Widgets);
+      assert.deepEqual(await repo.insertMany([]), []);
+      const skus = Array.from({ length: 1201 }, (_, i) => `M${1200 - i}`);
+      const saved = await repo.insertMany(skus.map((sku) => w(sku, { tags: [sku, '{"a"}'] })));
+      assert.deepEqual(
+        saved.map((r) => r.sku),
+        skus,
+        'answered in the order given',
+      );
+      assert.equal(saved[0]!.version, 1);
+      assert.equal(saved[0]!.created_at, '2026-10-04T01:00:00.000Z');
+      assert.equal(await repo.count(), 1201);
+      assert.deepEqual(await repo.get(saved[700]!.id), saved[700]);
+      // A row that breaks a unique key takes the rest of its write with it, and the unit around it goes on.
+      await store.run(async (tx) => {
+        await tx.repo(Widgets).insert(w('kept'));
+        await assert.rejects(
+          tx.repo(Widgets).insertMany([w('new-1'), w('new-2'), w('M7')]),
+          (e: unknown) => e instanceof UniqueViolationError && e.fields.join() === 'sku',
+        );
+        await tx.repo(Widgets).insertMany([w('new-2')]);
+      });
+      assert.equal(await repo.count(), 1203);
+      assert.equal(await repo.findOne({ sku: 'new-1' }), null);
+    });
+
     it('findOne / all / count filter by equality, including arrays', async () => {
       const repo = store.repo(Widgets);
       await repo.insert(w('A', { owner: 'u1', tags: ['x'] }));
@@ -351,6 +378,7 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       const outside = store.repo(Notes);
       await store.read(async (tx) => {
         await assert.rejects(tx.repo(Widgets).insert(w('B')), ReadOnlyUnitError);
+        await assert.rejects(tx.repo(Widgets).insertMany([w('B')]), ReadOnlyUnitError);
         await assert.rejects(tx.repo(Widgets).update(a.id, { name: 'changed' }), ReadOnlyUnitError);
         await assert.rejects(tx.repo(Widgets).delete(a.id), ReadOnlyUnitError);
         await assert.rejects(outside.insert({ widget_id: a.id, text: 'x' }), ReadOnlyUnitError);

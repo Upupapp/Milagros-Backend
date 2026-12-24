@@ -24,8 +24,9 @@ import { isDeepStrictEqual } from 'node:util';
 import { C, type AlertRow, type NotificationLevel } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import type { Deps } from '../../container.ts';
-import type { NewNotification, Notifier } from '../notifications/notifier.ts';
+import type { NewNotification } from '../notifications/notifier.ts';
 import { FANOUT_CHUNK } from '../notifications/service.ts';
+import { channels } from './audience.ts';
 
 export const ADVISORY_PUSH_SETTING = 'advisory_push';
 
@@ -124,12 +125,53 @@ export function advisoryRoute(
 interface PublishedAudience {
   eligible: readonly { user_id: string; barangay?: string | null }[];
   templatePaused: boolean;
-  /** Residents with the general advisories channel off (from the audience scope). */
-  muted: ReadonlySet<string>;
+  /** Residents with the general advisories channel off; read here when not given. */
+  muted?: ReadonlySet<string>;
+}
+type NoticeDeps = Pick<Deps, 'notifier' | 'channel' | 'jobs'>;
+
+/**
+ * Writes the published notice for every eligible account. The first FANOUT_CHUNK are written in the publish transaction;
+ * the rest are queued in it, one PUBLISH_NOTICES_JOB per FANOUT_CHUNK residents, so a town of thousands does not hold the
+ * write lock for minutes and everyone is still reached. Each job names its own residents: one that is retried writes only
+ * what is missing (the dedupe key), and one that keeps failing does not stop the others.
+ */
+export async function noticePublished(tx: RepositoryFactory, deps: NoticeDeps, a: AlertRow, scope: PublishedAudience) {
+  for (let from = FANOUT_CHUNK, page = 1; from < scope.eligible.length; from += FANOUT_CHUNK, page++) {
+    const next: NoticePage = {
+      advisory_id: a.id,
+      revision: a.content_revision,
+      user_ids: scope.eligible.slice(from, from + FANOUT_CHUNK).map((x) => x.user_id),
+      template_paused: scope.templatePaused,
+    };
+    // The advisory's version makes the key of each publication its own: publishing again after a new review writes again.
+    await deps.jobs.enqueue(PUBLISH_NOTICES_JOB, { ...next }, { key: `alert-publish:${a.id}:${a.version}:${page}`, tx, maxAttempts: 12 });
+  }
+  return noticeSome(tx, deps, a, { ...scope, eligible: scope.eligible.slice(0, FANOUT_CHUNK) });
+}
+export const PUBLISH_NOTICES_JOB = 'alert.notices.publish';
+export interface NoticePage {
+  advisory_id: string;
+  revision: number;
+  user_ids: string[];
+  template_paused: boolean;
+}
+export async function publishNoticesPage(deps: NoticeDeps & Pick<Deps, 'store'>, p: NoticePage) {
+  await deps.store.run(async (tx) => {
+    const a = await tx.repo(C.alertAdvisories).get(p.advisory_id);
+    // Withdrawn, replaced or under review again since: nobody else is told about words that no longer stand. (Publishing
+    // it again queues everyone again.)
+    if (!a || a.state !== 'Published' || a.content_revision !== p.revision) return;
+    const eligible = await tx.repo(C.residentAccounts).project({ in: { user_id: p.user_ids } }, ['user_id', 'barangay']);
+    await noticeSome(tx, deps, a, {
+      eligible: eligible.flatMap((x) => (x.user_id ? [{ user_id: x.user_id, barangay: x.barangay }] : [])),
+      templatePaused: p.template_paused,
+    });
+  });
 }
 
 /**
- * Writes the published notice for every eligible account, in the publish transaction.
+ * The notices of one chunk of residents, one per resident and content revision (a second is never written).
  *
  * With the switch on and the `advisory.published` template paused, each new notice gets one delivery-log row, the
  * row the Notifier writes for a paused template on the legacy advisory path: status `paused` (or `muted` when the
@@ -137,36 +179,38 @@ interface PublishedAudience {
  * Notifier cannot write it here because it looks templates up by kind, and this kind is `alert.published`. With the
  * switch off there is no push to hold, so nothing is logged, as before P1-MDR-03.
  */
-export async function noticePublished(
-  tx: RepositoryFactory,
-  deps: { notifier: Pick<Notifier, 'notify'>; channel: { kind: string } },
-  a: AlertRow,
-  scope: PublishedAudience,
-) {
+async function noticeSome(tx: RepositoryFactory, deps: NoticeDeps, a: AlertRow, scope: PublishedAudience) {
   const decision = advisoryRoute(a, await advisoryPushEnabled(tx), scope.templatePaused);
-  for (const account of scope.eligible) {
-    const notice = advisoryNotice(a, account.user_id);
-    if (decision.route === 'notifier') {
-      await deps.notifier.notify(tx, notice);
-      continue;
-    }
-    if (await tx.repo(C.notifications).findOne({ user_id: notice.user_id, dedupe_key: notice.dedupe_key })) continue;
-    const row = await tx.repo(C.notifications).insert({ ...notice, read_at: null });
-    if (decision.reason === 'template_paused') {
-      await tx.repo(C.deliveryLog).insert({
+  if (decision.route === 'notifier') {
+    for (const account of scope.eligible) await deps.notifier.notify(tx, advisoryNotice(a, account.user_id));
+    return decision;
+  }
+  const userIds = scope.eligible.map((x) => x.user_id);
+  const { dedupe_key } = advisoryNotice(a, '');
+  const told = new Set(
+    (await tx.repo(C.notifications).project({ where: { dedupe_key }, in: { user_id: userIds } }, ['user_id'])).map((n) => n.user_id),
+  );
+  const rows = await tx
+    .repo(C.notifications)
+    .insertMany(userIds.filter((id) => !told.has(id)).map((id) => ({ ...advisoryNotice(a, id), read_at: null })));
+  if (decision.reason === 'template_paused') {
+    const muted = scope.muted ?? (await channels(tx, userIds)).muted;
+    const barangay = new Map(scope.eligible.map((x) => [x.user_id, x.barangay ?? null]));
+    await tx.repo(C.deliveryLog).insertMany(
+      rows.map((row) => ({
         notification_id: row.id,
         user_id: row.user_id,
-        transport: 'push',
+        transport: 'push' as const,
         provider: deps.channel.kind,
         broadcast_id: null,
-        barangay: account.barangay ?? null,
+        barangay: barangay.get(row.user_id) ?? null,
         device_id: null,
         to: null,
-        status: scope.muted.has(row.user_id) ? 'muted' : 'paused',
+        status: muted.has(row.user_id) ? ('muted' as const) : ('paused' as const),
         error: null,
         payload: null,
-      });
-    }
+      })),
+    );
   }
   return decision;
 }

@@ -67,6 +67,8 @@ import { migrate, migrationStatus, MigrationError } from './migrations.ts';
 const MAX_LIMIT = 500;
 
 type Queryable = Pick<pg.PoolClient, 'query'>;
+/** Rows in one INSERT statement of `insertMany`. */
+const INSERT_ROWS = 500;
 
 interface Tx {
   client: pg.PoolClient;
@@ -509,6 +511,34 @@ class PgRepository<T extends Row> implements Repository<T> {
       } catch (err) {
         throw this.mapError(err);
       }
+    });
+  }
+
+  async insertMany(rows: ReadonlyArray<NewRow<T>>): Promise<T[]> {
+    if (!rows.length) return [];
+    return this.write(async (db, tx) => {
+      await this.store.ensure(db, tx, this.spec as unknown as CollectionSpec<Row>);
+      const now = this.store.clock.now().toISOString();
+      const saved: T[] = [];
+      try {
+        for (let from = 0; from < rows.length; from += INSERT_ROWS) {
+          const part = rows.slice(from, from + INSERT_ROWS).map((data) => {
+            const { id: given, ...rest } = data as NewRow<T> & { id?: string };
+            return { id: given ?? this.store.ids.uuid(), body: JSON.stringify(stripSystem(rest as Record<string, unknown>)) };
+          });
+          const r = await db.query(
+            `INSERT INTO ${this.t} (id, version, created_at, updated_at, data) ` +
+              'SELECT x.id, 1, $2::text, $2::text, x.data FROM unnest($1::text[], $3::jsonb[]) AS x(id, data) ' +
+              'RETURNING id, version, created_at, updated_at, data',
+            [part.map((p) => p.id), now, part.map((p) => p.body)],
+          );
+          const byId = new Map(r.rows.map((row) => [String(row.id), toRow<T>(row)]));
+          for (const p of part) saved.push(byId.get(p.id)!);
+        }
+      } catch (err) {
+        throw this.mapError(err);
+      }
+      return saved;
     });
   }
 

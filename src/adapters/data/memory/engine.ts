@@ -577,15 +577,31 @@ class EngineRepository<T extends Row> implements Repository<T> {
   }
 
   insert(data: NewRow<T>, opts?: InsertOptions): Promise<T> {
+    return this.write((d) => this.add(d, data, opts));
+  }
+
+  insertMany(rows: ReadonlyArray<NewRow<T>>): Promise<T[]> {
     return this.write((d) => {
-      const now = this.engine.clock.now().toISOString();
-      const id = data.id ?? this.engine.ids.uuid();
-      if (this.rowOf(id, d)) throw new UniqueViolationError(this.spec.name, ['id']);
-      const row = { ...clone(data), id, version: 1, created_at: opts?.created_at ?? now, updated_at: now } as T;
-      this.checkUnique(d, row);
-      this.put(d, row);
-      return clone(row);
+      const before = new Map(d.changes);
+      try {
+        return rows.map((data) => this.add(d, data));
+      } catch (err) {
+        // One write: a refused row takes the ones added before it with it, even when the caller catches the error.
+        d.changes.clear();
+        for (const [id, row] of before) d.changes.set(id, row);
+        throw err;
+      }
     });
+  }
+
+  private add(d: Delta, data: NewRow<T>, opts?: InsertOptions): T {
+    const now = this.engine.clock.now().toISOString();
+    const id = data.id ?? this.engine.ids.uuid();
+    if (this.rowOf(id, d)) throw new UniqueViolationError(this.spec.name, ['id']);
+    const row = { ...clone(data), id, version: 1, created_at: opts?.created_at ?? now, updated_at: now } as T;
+    this.checkUnique(d, row);
+    this.put(d, row);
+    return clone(row);
   }
 
   update(id: string, patch: Patch<T>, expectedVersion?: number): Promise<T> {

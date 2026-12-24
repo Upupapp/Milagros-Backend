@@ -115,11 +115,21 @@ Optional query parameters, additive fields and refusals only; nothing removed or
   export looked only at the barangay a family was registered from. They now also ask for the barangay it lives in today,
   as the evacuee screens do: otherwise the family counts in `withheld_families` and is not in the file. Same response.
 - **A relief program past 500 approvals.** Once a program had more than 500 approvals in its life, approving for it
-  (`â€¦/decision`), `GET /staff/programs` (the whole list), its window, and a resident applying to it were refused (409
+  (the `/decision` route), `GET /staff/programs` (the whole list), its window, and a resident applying to it were refused (409
   `TOO_MANY_RECORDS`, 503 `PROGRAMME_CLAIM_LIMIT`). Its approvals are now counted by state in the database, and only the
   family's own earlier approvals are read. The answers are the same: cancelled approvals hold no slot, and the
   once-per-period rule, the allowance and the check at the moment of approving are unchanged.
   `GET /staff/relief-programs/{key}/rules/revoke-impact` counts approvals the same way.
+- **Advisories for the whole town, at any size.** Past 5,000 registered accounts, reviewing, approving and publishing an
+  advisory answered 409, and so did every read of one, by staff (`GET /staff/alert-advisories/{id}`) and by residents and
+  guests (`/citizen/alert-advisories`, `/public/alert-advisories`). None of them has that limit now, and reading a
+  published advisory no longer reads its audience. Publishing writes the first 200 inbox notices with the publication and
+  queues the rest, 200 to a job: they arrive within moments, not in the same answer. `recipient_count` is the full number
+  at once. `POST /staff/alert-advisories/{id}/send` no longer refuses more than 500 messages, or an advisory with more
+  than 1,000 attempts in its life: it answers every attempt as before, and one job sends them in batches of 10. A message
+  is claimed before the provider is called, so a retried job never sends one twice. Semaphore's limit of 120 calls a
+  minute is kept to (17 in each 10 seconds). Withdrawing cancels up to 500 waiting messages at once and the job cancels
+  the rest. Shapes, codes, the daily SMS cap and the 100 attempts of one retry are as they were.
 
 ## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
 

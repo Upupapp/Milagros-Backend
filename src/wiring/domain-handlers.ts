@@ -26,8 +26,15 @@ import { INCIDENT_CHAT_EVENT } from '../modules/request-chat/incident.ts';
 import { runExport } from '../modules/reports/service.ts';
 import { retentionSweep } from '../modules/retention/sweep.ts';
 import { sweepSessions } from '../modules/identity/sessions.ts';
-import { processDelivery, recoverSending } from '../modules/alerts/delivery.ts';
-import { RETIRE_NOTICES_JOB, retireNoticesPage, type RetirePage } from '../modules/alerts/push.ts';
+import { dispatchDeliveries, processDelivery, recoverSending } from '../modules/alerts/delivery.ts';
+import {
+  PUBLISH_NOTICES_JOB,
+  publishNoticesPage,
+  RETIRE_NOTICES_JOB,
+  retireNoticesPage,
+  type NoticePage,
+  type RetirePage,
+} from '../modules/alerts/push.ts';
 import { STATUS, residentStatusLabel } from '../lib/status-labels.ts';
 
 /**
@@ -36,8 +43,14 @@ import { STATUS, residentStatusLabel } from '../lib/status-labels.ts';
  */
 export function registerDomainHandlers(deps: Deps, config: Config): void {
   const { events, notifier, store, jobs } = deps;
-  jobs.register('alert.dispatch', (p) => processDelivery(deps, String(p['delivery_id']), String(p['attempt_id'])));
+  // A job queued before sends went in batches names its one delivery.
+  jobs.register('alert.dispatch', (p) =>
+    p['delivery_id']
+      ? processDelivery(deps, String(p['delivery_id']), String(p['attempt_id']))
+      : dispatchDeliveries(deps, String(p['advisory_id'])),
+  );
   jobs.register('alert.recover', () => recoverSending(deps));
+  jobs.register(PUBLISH_NOTICES_JOB, (p) => publishNoticesPage(deps, p as unknown as NoticePage));
   jobs.register(RETIRE_NOTICES_JOB, (p) => retireNoticesPage(deps, p as unknown as RetirePage));
   jobs.every('alert.recover', 60000);
 
