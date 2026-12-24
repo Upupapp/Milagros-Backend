@@ -177,6 +177,27 @@ describe('relief catalogue edits, scoped office names and cycle list', () => {
     assert.equal(clash.statusCode, 409);
     assert.equal(clash.json().error.code, 'RELIEF_CYCLE_CODE_EXISTS');
   });
+  it('edge test X3 (25 Dec 2026): starting an operation again after a lost answer gets the one it made, not a second one', async () => {
+    const body = { client_uuid: randomUUID(), data: { ...f.cycleData, code: 'SYNTHETIC-RETRY' } };
+    const post = (b: object) => f.call('POST', '/staff/relief-cycles', f.sa, b);
+    const made = await post(body);
+    assert.equal(made.statusCode, 200, made.body);
+    assert.equal(made.json().id, body.client_uuid);
+    const rows = await app.deps.store.repo(C.reliefCycles).count(),
+      audits = await app.deps.store.repo(C.auditLog).count();
+    const again = await post(body);
+    assert.equal(again.statusCode, 200, again.body);
+    assert.deepEqual(again.json(), made.json());
+    // Changed since: the retry answers with the operation as it is now, so its version can be used for the next step.
+    const renamed = await edit('/staff/relief-cycles/' + body.client_uuid, made.json(), { name: 'Synthetic renamed operation' });
+    assert.equal(renamed.statusCode, 200, renamed.body);
+    assert.deepEqual((await post(body)).json(), renamed.json());
+    const other = await post({ ...body, data: { ...body.data, name: 'Synthetic other operation' } });
+    assert.equal(other.statusCode, 409, other.body);
+    assert.equal(other.json().error.code, 'IDEMPOTENCY_CONFLICT');
+    assert.equal(await app.deps.store.repo(C.reliefCycles).count(), rows, 'no second operation');
+    assert.equal(await app.deps.store.repo(C.auditLog).count(), audits + 1, 'only the rename is logged');
+  });
   it('edits apply the create validation', async () => {
     assert.equal(
       (await edit('/staff/relief-cycles/' + f.c.id, f.c, { closes_at: f.cycleData.opens_at })).json().error.code,

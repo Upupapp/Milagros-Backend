@@ -187,7 +187,21 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'createDisasterSitrep',
         summary: 'Freeze the disaster’s own figures now as its next SitRep',
         params: z.object({ id: z.uuid() }),
-        body: z.object({ client_uuid: z.uuid() }).strict(),
+        body: z
+          .object({
+            client_uuid: z.uuid().meta({ description: 'The same id again from the same person answers with the SitRep it made' }),
+            last_number: z
+              .number()
+              .int()
+              .nonnegative()
+              .optional()
+              .meta({
+                description:
+                  'The `sitrep.count` of the disaster the page showed. When another was filed since, 409 SITREP_ALREADY_MADE and none is made; ' +
+                  'left out, one is always made',
+              }),
+          })
+          .strict(),
         response: { 201: SitrepOut, ...errors },
       },
     },
@@ -214,6 +228,28 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
         }
         const d = asDisaster(await tx.repo(C.damageEvents).require(req.params.id));
         const p = ctx.person;
+        const reports = (await tx.repo(C.disasterReports).find({ where: { event_id: d.id } })).filter(
+          (r) => r.manifest.kind === 'situation',
+        );
+        const own = await tx.repo(C.disasterSitreps).find({ where: { event_id: d.id } });
+        const times = [...reports.map((r) => r.created_at), ...own.map((r) => r.cutoff_at)].sort();
+        const seen = req.body.last_number;
+        // Edge test X2 (25 Dec 2026): two tabs, or two people, each pressing Generate on the same page made two SitReps.
+        if (seen !== undefined && seen < times.length) {
+          const last = own
+            .filter((r) => r.number > seen)
+            .sort((a, b) => a.number - b.number)
+            .at(-1);
+          throw new AppError(
+            409,
+            'SITREP_ALREADY_MADE',
+            'Another SitRep was filed for this disaster after this page was opened. Open it, or read the page again to make a new one.',
+            {
+              count: times.length,
+              latest: last ? { id: last.id, number: last.number, by_name: last.by_name, cutoff_at: last.cutoff_at } : null,
+            },
+          );
+        }
         const f = await figures(p, tx, d.id);
         const aff = await affected(p, tx, d.id);
         const teams = await tx.repo(C.centreTeams).find({ where: { event_id: d.id } });
@@ -314,11 +350,6 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
             evacuees_recorded: evacuees,
           },
         };
-        const reports = (await tx.repo(C.disasterReports).find({ where: { event_id: d.id } })).filter(
-          (r) => r.manifest.kind === 'situation',
-        );
-        const own = await tx.repo(C.disasterSitreps).find({ where: { event_id: d.id } });
-        const times = [...reports.map((r) => r.created_at), ...own.map((r) => r.cutoff_at)].sort();
         const now = clock.now().toISOString();
         const profile = await tx.repo(C.staffProfiles).findOne({ person_id: p.id });
         const saved = await tx.repo(C.disasterSitreps).insert({

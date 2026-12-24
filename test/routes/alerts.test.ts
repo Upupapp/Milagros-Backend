@@ -628,6 +628,27 @@ describe('BE-S04 canonical advisories and targeting', () => {
     assert.equal((await call('GET', '/staff/alert-followups/' + task.id + '/history', viewer)).statusCode, 403);
     assert.equal((await call('PATCH', f.path, viewer, originalCommand)).statusCode, 403);
   });
+  it('edge test X4 (25 Dec 2026): creating an audience again after a lost answer gets the one it made', async () => {
+    const f = await alertFixture(app, sa);
+    const data = {
+      office_id: f.office.id,
+      barangay_id: f.community.barangay_id,
+      name: 'Synthetic retried audience',
+      active: true,
+      provenance: f.community.provenance,
+    };
+    const body = { client_uuid: randomUUID(), data };
+    const post = (b: object) => call('POST', '/staff/alert-communities', sa, b);
+    const made = await post(body);
+    assert.equal(made.statusCode, 201, made.body);
+    const again = await post(body);
+    assert.equal(again.statusCode, 201, again.body);
+    assert.deepEqual(again.json(), made.json());
+    assert.equal(await app.deps.store.repo(C.alertCommunities).count({ name: data.name }), 1);
+    const other = await post({ ...body, data: { ...data, name: 'Synthetic other audience' } });
+    assert.equal(other.statusCode, 409, other.body);
+    assert.equal(other.json().error.code, 'IDEMPOTENCY_CONFLICT');
+  });
   it('keeps source edit/revert and expiry from restoring a previously approved audience', async () => {
     const f = await alertFixture(app, sa, 'Approved');
     let c = f.community;

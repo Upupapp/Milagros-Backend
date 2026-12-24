@@ -112,6 +112,16 @@ describe('Sakuna step 5b: affected people by sector and the disaster SitRep', ()
       s.id,
       'the same request again returns the same SitRep',
     );
+    // Edge test X2: a second tab still showing none is told about it, and makes no second SitRep.
+    const stale = await call('POST', `/staff/disasters/${eventId}/sitreps`, sa, { client_uuid: randomUUID(), last_number: 0 });
+    assert.equal(stale.statusCode, 409, stale.body);
+    assert.equal(stale.json().error.code, 'SITREP_ALREADY_MADE');
+    assert.deepEqual(stale.json().error.details, {
+      count: 1,
+      latest: { id: s.id, number: 1, by_name: s.by_name, cutoff_at: s.cutoff_at },
+    });
+    const retried = await call('POST', `/staff/disasters/${eventId}/sitreps`, sa, { client_uuid: id, last_number: 0 });
+    assert.deepEqual([retried.statusCode, retried.json().id], [201, s.id], 'a retry of the one that was made still gets it');
     const d = (await call('GET', `/staff/disasters/${eventId}`, sa)).json();
     assert.equal(d.sitrep.count, 1);
     assert.deepEqual(
@@ -126,7 +136,7 @@ describe('Sakuna step 5b: affected people by sector and the disaster SitRep', ()
     const worker = bearer(await signIn(app, staff('viewer')));
     assert.equal((await call('POST', `/staff/disasters/${eventId}/sitreps`, worker, { client_uuid: randomUUID() })).statusCode, 403);
     const head = bearer(await signIn(app, staff('mdrrmo-head')));
-    const second = await call('POST', `/staff/disasters/${eventId}/sitreps`, head, { client_uuid: randomUUID() });
+    const second = await call('POST', `/staff/disasters/${eventId}/sitreps`, head, { client_uuid: randomUUID(), last_number: 1 });
     assert.equal(second.statusCode, 201, second.body);
     assert.equal(second.json().number, 2);
     // Owner, 21 Nov 2026: the head opens Damage & needs (with every office for damage assessments), so the SitRep carries them.

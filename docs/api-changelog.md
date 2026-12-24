@@ -95,6 +95,19 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   before a damage report's date or before the cut-off of a SitRep made while the disaster was still going on:
   `details: { field: 'ended_on', latest, records: { damage_reports, sitreps } }`. SitReps made after it was completed
   (the final one), filed reports and improvements are not counted; center check-ins name no disaster, so they can't be.
+- **A lost answer no longer makes a second record** (edge tests X2, X3, X4). The three creates already take
+  `client_uuid`; no new id. Keep it, and the whole body (`provenance.checked_at` too), until an answer comes, and send
+  the same request again:
+  - `POST /staff/relief-cycles` was refused when the same id came again. Now the same person sending the same body gets
+    200 with the operation it made, as it is now (its current `version`, also when it was changed since); no second row
+    and no audit entry. The id is also the operation's `id`.
+  - `POST /staff/alert-communities` did this already: 201 with the audience as it was made.
+  - `POST /staff/disasters/{id}/sitreps` did this already: 201 with the SitRep it made. New optional `last_number`, the
+    disaster's `sitrep.count` the page shows: when another SitRep or situation report was filed since (a second tab,
+    another person), 409 `SITREP_ALREADY_MADE` and none is made, with `details: { count, latest: { id, number, by_name,
+    cutoff_at } | null }` (`latest` is the disaster's own newest one, null when it was a report from the library). Left
+    out, one is always made, as before. An older server answers `last_number` with 400 `VALIDATION_FAILED`.
+  - The same id with another body (or, for a SitRep, another disaster) is 409 `IDEMPOTENCY_CONFLICT`.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

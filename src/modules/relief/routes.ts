@@ -53,6 +53,8 @@ import {
   own,
   submit,
   reliefAccessTarget,
+  remember,
+  replay,
 } from './service.ts';
 import {
   WarehouseView,
@@ -375,7 +377,9 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'createReliefCycleReference',
-        summary: 'Proposed cycle metadata; no eligibility or exception approval',
+        summary:
+          'Proposed cycle metadata; no eligibility or exception approval. The same client_uuid and data again from the same person answers with the ' +
+          'cycle it made, as it is now; other data is 409 IDEMPOTENCY_CONFLICT',
         body: referenceBody(CycleInput),
         response: { 200: CycleView, ...errors },
       },
@@ -384,6 +388,14 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
       store.run(async (tx) => {
         const ctx = await access(req, tx, 'Manage relief catalogue');
         office(ctx, req.body.data.office_id);
+        // Edge test X3 (25 Dec 2026): Start pressed again after a lost answer gets the operation it made, not a second one.
+        const cmd = await replay(req, tx, ctx.user.id, req.body.client_uuid, req.body);
+        if (cmd.prior) {
+          const made = await tx.repo(C.reliefCycles).require(cmd.prior.resource_id);
+          office(ctx, made.office_id);
+          markNoChange(req);
+          return presentCycle(made, now());
+        }
         await tx.repo(C.offices).require(req.body.data.office_id);
         if (Date.parse(req.body.data.opens_at) >= Date.parse(req.body.data.closes_at))
           throw new AppError(422, 'RELIEF_CYCLE_WINDOW', 'Cycle closing must follow opening');
@@ -400,6 +412,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
           entity_id: row.id,
           after: { version: row.version },
         });
+        await remember(req, tx, ctx.user.id, req.body.client_uuid, cmd.digest, row, 'cycle');
         return presentCycle(row, now());
       }),
   );
