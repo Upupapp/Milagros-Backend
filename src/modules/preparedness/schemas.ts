@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PeopleCount } from '../../lib/people-count.ts';
 
 export const Domain = z.enum(['assistance', 'response', 'centres', 'relief', 'communication']);
 export const Risk = z.enum(['high', 'moderate', 'low', 'unassessed']);
@@ -57,7 +58,10 @@ const Assessment = AssessmentData.extend(row);
 export const AssessmentWrite = z
   .object({
     expected_version: z.number().int().min(1),
-    fields: AssessmentFields.partial().strict().optional(),
+    fields: AssessmentFields.extend({ exposed_households: PeopleCount.nullable(), capacity: PeopleCount.nullable() })
+      .partial()
+      .strict()
+      .optional(),
     actions: z
       .array(
         z

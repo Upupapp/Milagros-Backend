@@ -441,6 +441,22 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
     assert.equal((await f.call('GET', '/staff/centre-readiness-commands/' + saved.body.client_uuid, f.mdrrmo)).statusCode, 404);
     assert.equal((await f.call('GET', '/staff/centre-readiness-commands/' + randomUUID(), f.manager)).statusCode, 404);
   });
+  it('a people count past 10,000,000 is refused, naming the box (25 Dec 2026)', async () => {
+    const body = await f.saveBody(),
+      { material } = body,
+      much = 10_000_001;
+    for (const [patch, path] of [
+      [{ centre_limit: much }, '/material/centre_limit'],
+      [{ rooms: material.rooms.map((r) => ({ ...r, limit: much })) }, '/material/rooms/0/limit'],
+      [{ opening: { ...material.opening, remaining_present: much } }, '/material/opening/remaining_present'],
+      [{ opening: { ...material.opening, remaining_reserved: much } }, '/material/opening/remaining_reserved'],
+    ] as const) {
+      const r = await f.call('POST', f.root + '/material', f.manager, { ...body, material: { ...material, ...patch } });
+      assert.equal(r.statusCode, 400, r.body);
+      assert.equal(r.json().error.code, 'VALIDATION_FAILED');
+      assert.equal(r.json().error.details[0].path, path);
+    }
+  });
   it('current fine action/assignment loss blocks recovery and approval of an old submission', async () => {
     const saved = await f.save();
     await f.submit();

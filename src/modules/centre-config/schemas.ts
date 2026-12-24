@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PeopleCount } from '../../lib/people-count.ts';
 const text = z.string().trim().max(2000),
   name = z.string().trim().min(1).max(160),
   date = z.iso.datetime({ offset: true }).nullable();
@@ -15,6 +16,8 @@ const Room = z
   })
   .strict();
 export const Inventory = z.object({ zones: z.array(Zone).max(100), rooms: z.array(Room).max(200) }).strict();
+/** The rooms as staff send them. */
+export const InventoryWrite = Inventory.extend({ rooms: z.array(Room.extend({ people: PeopleCount.nullable() })).max(200) }).strict();
 export const EvidenceFields = z
   .object({
     kind: z.enum(['capacity', 'assessment', 'service']),
@@ -34,6 +37,8 @@ export const EvidenceFields = z
     action: text,
   })
   .strict();
+/** Evidence as staff send it. */
+export const EvidenceWrite = EvidenceFields.extend({ limit: PeopleCount.nullable() }).strict();
 export const Policy = z
   .object({
     source: text,
