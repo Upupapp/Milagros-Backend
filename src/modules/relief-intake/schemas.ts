@@ -102,7 +102,16 @@ export const OwnIntake = z.object({
    * last day (Manila, inclusive: 30 days after the decline) has not passed; `sent_at` and `reason` once appealed.
    */
   appeal: z
-    .object({ allowed: z.boolean(), last_day: z.iso.date().nullable(), sent_at: text.nullable(), reason: text.nullable() })
+    .object({
+      allowed: z.boolean(),
+      last_day: z.iso.date().nullable(),
+      sent_at: text.nullable(),
+      reason: text.nullable(),
+      operation_ended: z.boolean().optional().meta({
+        description:
+          'Live test 24 Dec 2026 (G2.8): true when the relief operation of the decision has ended; then no appeal is taken (allowed false)',
+      }),
+    })
     .nullable()
     .optional(),
   dependency: z.object({ status: z.enum(['available', 'needs_configuration', 'needs_verification']), reasons: z.array(text) }),

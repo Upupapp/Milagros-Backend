@@ -9,8 +9,19 @@ interface CycleLike {
   opens_at: string;
   closes_at: string;
   closed_at?: string | null;
+  archived_at?: string | null | undefined;
   /** Stage C (21 Dec 2026): a draft operation is never open and holds nothing. */
   draft?: boolean | undefined;
+}
+
+/**
+ * Live test 24 Dec 2026 (G2.8): a relief operation that has ended, as its status reads closed or archived
+ * (relief/catalogue.ts presentCycle): closed or archived, or, once out of draft, made inactive or past its closing time.
+ * A draft or a scheduled operation has not ended.
+ */
+export function operationEnded(cycle: CycleLike, at: string) {
+  if (cycle.archived_at || cycle.closed_at) return true;
+  return !cycle.draft && (!cycle.active || Date.parse(cycle.closes_at) < Date.parse(at));
 }
 
 /**

@@ -15,7 +15,7 @@ import { advancePublicTracking } from '../relief-intake/tracking.ts';
 import { effectiveStage } from '../relief-intake/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { authority, bounded } from './authority.ts';
-import { operationOpen, publicationHolds } from '../relief-rules/holds.ts';
+import { operationEnded, operationOpen, publicationHolds } from '../relief-rules/holds.ts';
 import { allowanceFor, type AllowanceResult } from './allowance.ts';
 import { command, remember } from './service.ts';
 import * as S from './schemas.ts';
@@ -188,6 +188,8 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
           make_up: makeUp,
         })
       : null;
+  // Live test 24 Dec 2026 (G2.8): an ended operation approves nothing, but its requests can still be declined.
+  const operation_ended = operationEnded(cycle, at.toISOString());
   return Object.assign(
     Evaluation.parse({
       status,
@@ -207,13 +209,18 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
       manual_approval_recorded: false,
       stock_effect: 'none',
     }),
-    { allowance },
+    { allowance, operation_ended },
   );
 }
 /**
  * A request can be decided while Under review with no decision yet, and, after the resident appeals a decline (relief
  * plan 4.8, D7), while Appeal under review: "Approve on appeal" runs the normal checks, "Keep the decline" needs a reason.
+ * Live test 24 Dec 2026 (G2.8): once the request's relief operation has ended, its mapping is no longer current, so
+ * nothing can be approved; a decline (or keeping the decline of an appeal) is still taken, so no request or appeal is
+ * left waiting for good and the family can send a new one.
  */
+const declinable = (ev: { status: string; operation_ended: boolean } | null) =>
+  ev !== null && (ev.status !== 'needs_configuration' || ev.operation_ended);
 function decidable(stage: string, saved: { kind: string } | null) {
   return (stage === 'under_review' && !saved) || (stage === 'appeal_under_review' && saved?.kind === 'decline');
 }
@@ -241,7 +248,7 @@ export async function detail(req: FastifyRequest, tx: RepositoryFactory, id: str
     contract: S.DECISION,
     actor: a.p.actor,
     intake: { id, version: a.d.row.version, stage, need: a.d.row.need, family_label: a.d.detail.family.family_name },
-    operation: { id: a.op.id, version: a.op.version },
+    operation: { id: a.op.id, version: a.op.version, ...(ev ? { ended: ev.operation_ended } : {}) },
     applicable_assignment: a.p.assignment,
     identity: {
       status: a.d.identity.identity === 'verified_account' ? 'current' : 'needs_verification',
@@ -264,7 +271,7 @@ export async function detail(req: FastifyRequest, tx: RepositoryFactory, id: str
       : null,
     capabilities: {
       approve: cap(open && ev?.status === 'eligible'),
-      decline: cap(open && ev !== null && ev.status !== 'needs_configuration'),
+      decline: cap(open && declinable(ev)),
     },
     stock_effect: 'none',
     server_time: a.server_time,
@@ -296,7 +303,7 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
   if (makeUp?.reason_code === 'other' && !makeUp.note)
     throw new AppError(400, 'VALIDATION_FAILED', 'Say why the family needs a make-up pack', { field: 'make_up.note' });
   const evaluation = await evaluate(req, tx, a, !!makeUp);
-  if (evaluation.status === 'needs_configuration')
+  if (evaluation.status === 'needs_configuration' && !(b.decision === 'decline' && declinable(evaluation)))
     throw new AppError(
       409,
       'DECISION_CONFIGURATION_CHANGED',

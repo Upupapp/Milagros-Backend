@@ -247,7 +247,14 @@ export const Detail = z.object({
   contract: z.literal(DECISION),
   actor: Actor,
   intake: z.object({ id, version: v, stage: OwnIntake.shape.stage, need: text, family_label: text }),
-  operation: z.object({ id, version: v }),
+  operation: z.object({
+    id,
+    version: v,
+    ended: z.boolean().optional().meta({
+      description:
+        'Live test 24 Dec 2026 (G2.8): true when the relief operation the request is mapped to has ended. Nothing can be approved for it; staff can still decline, or keep the decline of an appeal',
+    }),
+  }),
   applicable_assignment: Assignment.nullable(),
   identity: OperationContext.shape.identity,
   coverage: z.object({ scope: Scope, generation: text, status: z.enum(['current', 'needs_verification']), gaps: z.array(Gap) }),

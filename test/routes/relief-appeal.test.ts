@@ -51,7 +51,7 @@ it('a decline can be appealed once; staff approve it on appeal', async () => {
     const id = await declined(f);
     let own = await f.okay('GET', '/citizen/relief-intakes/' + id + OWN, f.citizen);
     assert.equal(own.stage, 'declined');
-    assert.deepEqual(own.appeal, { allowed: true, last_day: '2026-12-31', sent_at: null, reason: null });
+    assert.deepEqual(own.appeal, { allowed: true, last_day: '2026-12-31', sent_at: null, reason: null, operation_ended: false });
 
     // The sample cycle and item are checked for one day, so staff decide the same day (day 30 is in the next test).
     const short = await appeal(f, id, own.version, 'too short');
@@ -99,6 +99,9 @@ it('day 30 is allowed and day 31 refused; staff may keep the decline on appeal, 
     app = await buildDemoApp({}, { clock });
   try {
     const f = await physicalFixture(app, { stock: '20.000' });
+    // An operation still running on day 30: once it has ended no appeal is taken (live test 24 Dec 2026, next test).
+    for (const c of await app.deps.store.repo(C.reliefCycles).find({}))
+      await app.deps.store.repo(C.reliefCycles).update(c.id, { closes_at: '2027-01-31T00:00:00.000Z' }, c.version);
     const late = await declined(f),
       lateOwn = await f.okay('GET', '/citizen/relief-intakes/' + late + OWN, f.citizen);
     const onTime = await declined(f),
@@ -149,5 +152,65 @@ it('day 30 is allowed and day 31 refused; staff may keep the decline on appeal, 
     assert.equal(now.appeal.allowed, false);
   } finally {
     await app2.close();
+  }
+});
+
+it('live test G2.8 (24 Dec 2026): once the operation has ended, staff can still decline or keep the decline; no new appeal is taken', async () => {
+  const clock = new ManualClock('2026-12-01T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { stock: '20.000' });
+    const appealed = await declined(f),
+      unappealed = await declined(f),
+      waiting = await f.intake();
+    await f.reviewed(waiting);
+    const own = await f.okay('GET', '/citizen/relief-intakes/' + appealed + OWN, f.citizen);
+    assert.equal((await appeal(f, appealed, own.version)).statusCode, 200);
+    // The operation closes a day after it opened (the fixture): two days on, it has ended.
+    clock.advance(2 * 86400000);
+    await fresh(f);
+    const before = await f.okay('GET', '/citizen/relief-intakes/' + unappealed + OWN, f.citizen);
+    assert.equal(before.appeal.allowed, false);
+    assert.equal(before.appeal.operation_ended, true);
+    const refused = await appeal(f, unappealed, before.version);
+    assert.equal(refused.statusCode, 409, refused.body);
+    assert.equal(refused.json().error.code, 'RELIEF_APPEAL_OPERATION_ENDED');
+    assert.equal(typeof refused.json().error.details.cycle_id, 'string');
+    assert.equal((await app.deps.store.repo(C.reliefIntakes).require(unappealed)).stage, 'declined');
+
+    const decision = (id: string) =>
+      f.okay('GET', '/staff/relief-operations/' + id + '/decision?contract=S07-RELIEF-DECISION-1', f.reviewer);
+    const decline = (d: Awaited<ReturnType<typeof decision>>, reason: string) =>
+      f.call('POST', '/staff/relief-operations/' + d.intake.id + '/decision', f.reviewer, {
+        ...f.decisionBody(d),
+        decision: 'decline',
+        evaluation_binding: null,
+        lines: [],
+        citizen_reason: reason,
+      });
+    for (const [id, stage] of [
+      [appealed, 'appeal_under_review'],
+      [waiting, 'under_review'],
+    ] as const) {
+      const d = await decision(id);
+      assert.equal(d.intake.stage, stage);
+      assert.equal(d.operation.ended, true);
+      assert.equal(d.evaluation.status, 'needs_configuration');
+      assert.equal(d.capabilities.approve.allowed, false);
+      assert.equal(d.capabilities.decline.allowed, true);
+      const approve = await f.call('POST', '/staff/relief-operations/' + id + '/decision', f.reviewer, f.decisionBody(d));
+      assert.equal(approve.statusCode, 409, approve.body);
+      assert.equal(approve.json().error.code, 'DECISION_CONFIGURATION_CHANGED');
+      const kept = await decline(d, 'SYNTHETIC: this relief operation has ended; send a new request for the next one');
+      assert.equal(kept.statusCode, 200, kept.body);
+      assert.equal(kept.json().current.intake.stage, 'declined');
+    }
+    // The appeal is answered: the family's request reads declined, with the reason, and is no longer open.
+    const now = await f.okay('GET', '/citizen/relief-intakes/' + appealed + OWN, f.citizen);
+    assert.equal(now.stage, 'declined');
+    assert.match(now.decision.citizen_reason, /operation has ended/);
+    assert.equal(now.appeal.allowed, false);
+  } finally {
+    await app.close();
   }
 });

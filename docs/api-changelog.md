@@ -26,6 +26,16 @@ New refusals and additive fields only; nothing removed or renamed, no request fi
   `preparer_person_id` or `preparer_user_id`), for `approved` and `changes_requested` alike: 403
   `READINESS_SELF_DECISION`. Another assigned approver decides; the preparer can still save a new revision. This
   replaces S05-READINESS-1's "a duly designated preparer may also approve their own submission" (doc updated).
+- **Relief: requests and appeals of an ended operation** (G2.8; staging request ac29321f, data not touched). An operation
+  has ended when its status reads closed or archived (closed, archived, or out of draft and made inactive or past
+  `closes_at`). Its requests can no longer be approved (the mapping is not current, as before), but
+  `POST /staff/relief-operations/{id}/decision` now takes a `decline` for them while Under review, and "Keep the decline"
+  for an appeal, instead of 409 `DECISION_CONFIGURATION_CHANGED`; `capabilities.decline.allowed` says so, and the
+  decision context's `operation` gains optional `ended`. So no appeal stays open for good and the family can send a new
+  request. `POST /citizen/relief-intakes/{id}/appeal` refuses an appeal once the operation has ended: 409
+  `RELIEF_APPEAL_OPERATION_ENDED` (`details.cycle_id`), "This relief operation has ended, so the decision can no longer
+  be appealed. Send a new request when relief is open again." (checked after the 30-day window). The resident's
+  `appeal` gains `operation_ended`, and `allowed` is false then.
 
 ## Unreleased: the resident's tracking lines in plain words (23 Dec 2026)
 

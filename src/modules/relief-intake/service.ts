@@ -21,6 +21,7 @@ import * as S from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { allowanceFor } from '../relief-coverage/allowance.ts';
+import { operationEnded } from '../relief-rules/holds.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
 import { displayName } from '../../lib/format-name.ts';
 
@@ -208,7 +209,7 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, row: Intake, own
     variance: null,
     decision: manual ? { kind: manual.kind, recorded_at: manual.recorded_at, citizen_reason: manual.citizen_reason } : null,
     eligible_from: effectiveStage(row, req.server.deps.clock.now()) === 'waiting' ? (row.eligible_from ?? null) : null,
-    appeal: appealView(req, row, manual),
+    appeal: appealView(req, row, manual, manual?.kind === 'decline' && !!(await endedOperation(req, tx, row.id))),
     dependency: {
       status: physical ? 'needs_verification' : 'available',
       reasons: physical ? ['Verified physical tracking is pending'] : [],
@@ -226,17 +227,33 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, row: Intake, own
     server_time: now(req),
   });
 }
-function appealView(req: FastifyRequest, row: Intake, manual: { kind: string; recorded_at: string } | null) {
+function appealView(req: FastifyRequest, row: Intake, manual: { kind: string; recorded_at: string } | null, ended: boolean) {
   if (row.appeal)
     return {
       allowed: false,
       last_day: reliefAppealLastDay(row.appeal.declined_at),
       sent_at: row.appeal.sent_at,
       reason: row.appeal.reason,
+      operation_ended: ended,
     };
   if (row.stage !== 'declined' || manual?.kind !== 'decline') return null;
   const last = reliefAppealLastDay(manual.recorded_at);
-  return { allowed: manilaDate(req.server.deps.clock.now()) <= last, last_day: last, sent_at: null, reason: null };
+  return {
+    allowed: !ended && manilaDate(req.server.deps.clock.now()) <= last,
+    last_day: last,
+    sent_at: null,
+    reason: null,
+    operation_ended: ended,
+  };
+}
+/**
+ * Live test 24 Dec 2026 (G2.8): the relief operation a decided request was mapped to, when it has ended. An appeal of
+ * such a request could never be approved, so none is taken (staff can still answer one already sent).
+ */
+async function endedOperation(req: FastifyRequest, tx: RepositoryFactory, intakeId: string) {
+  const op = await tx.repo(C.reliefOperations).findOne({ intake_id: intakeId }),
+    cycle = op ? await tx.repo(C.reliefCycles).get(op.mapping.cycle.id) : null;
+  return cycle && operationEnded(cycle, now(req)) ? cycle : null;
 }
 /**
  * Relief plan 4.8 (owner's decision D7, 18 Dec 2026): the resident appeals a decline once, within 30 days, with a
@@ -255,6 +272,14 @@ export async function appealOwn(req: FastifyRequest, tx: RepositoryFactory, id: 
   const last = reliefAppealLastDay(manual.recorded_at);
   if (manilaDate(req.server.deps.clock.now()) > last)
     throw new AppError(409, 'RELIEF_APPEAL_WINDOW_CLOSED', 'The 30 days to appeal have ended', { last_day: last });
+  const ended = await endedOperation(req, tx, id);
+  if (ended)
+    throw new AppError(
+      409,
+      'RELIEF_APPEAL_OPERATION_ENDED',
+      'This relief operation has ended, so the decision can no longer be appealed. Send a new request when relief is open again.',
+      { cycle_id: ended.id },
+    );
   const row = await tx
     .repo(C.reliefIntakes)
     .update(
