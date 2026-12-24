@@ -311,5 +311,98 @@ describe('SitRep exports: CSV, Excel and PDF', () => {
     pages.forEach((p, i) => assert.ok(p.includes(`page ${i + 1} of ${pages.length}`)));
     assert.equal((await get(`/staff/disaster-sitreps/${old.id}/export?format=docx`)).statusCode, 400);
   });
+
+  it('live test S2.51 (25 Dec 2026): a SitRep counts the people checked in at the centers, not only the imported lists', async () => {
+    const store = app.deps.store;
+    const before = (await call('POST', `/staff/disasters/${eventId}/sitreps`, sa, { client_uuid: randomUUID() })).json().content;
+    assert.ok(before.evacuees_checked_in, 'the Super Admin sees the check-ins');
+    const centres = await store.repo(C.evacuationCentres).find({ limit: 3 });
+    assert.equal(centres.length, 3, 'three demo centers');
+    const [a, b, test] = centres as [(typeof centres)[0], (typeof centres)[0], (typeof centres)[0]];
+    // A test center (synthetic arrival source) is left out, as on the dashboards.
+    await store.repo(C.arrivalSources).insert({ centre_id: test.id } as never);
+    const checkIn = (aggregate: string, centre: string, ids: string[], created_at?: string) =>
+      store.repo(C.evacuationHistory).insert(
+        {
+          aggregate_id: aggregate,
+          action: 'arrive',
+          actor_user_id: 'sample-user',
+          acting_person_id: 'sa',
+          snapshot: {
+            state: {
+              stays: ids.map((member_id) => ({
+                member_id,
+                family_id: aggregate,
+                placement: { centre_id: centre, room_id: randomUUID() },
+                state: 'present',
+              })),
+              transfers: [],
+            },
+          },
+          detail: { member_ids: ids, destination: '', follow_up: '', transfer_id: null },
+        } as never,
+        created_at ? { created_at } : undefined,
+      );
+    const member = (aggregate: string, member_id: string, centre: string | null, state = 'present') =>
+      store.repo(C.evacuationMembers).insert({
+        member_id,
+        identity_key: `sample-${member_id}`,
+        aggregate_id: aggregate,
+        family_id: aggregate,
+        state,
+        centre_id: centre,
+        room_id: null,
+      } as never);
+    const [f1, f2, f3, f4] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    // Family 1: three people inside center A tonight; one of them is checked in a second time (counted once).
+    await checkIn(f1, a.id, ['m1', 'm2', 'm3']);
+    await checkIn(f1, a.id, ['m1']);
+    for (const m of ['m1', 'm2', 'm3']) await member(f1, m, a.id);
+    // Family 2: two people checked in at center B, gone home since (still served by this disaster).
+    await checkIn(f2, b.id, ['m4', 'm5']);
+    for (const m of ['m4', 'm5']) await member(f2, m, null, 'departed');
+    // Family 3: at the test center. Family 4: checked in before the disaster started.
+    await checkIn(f3, test.id, ['m6', 'm7']);
+    for (const m of ['m6', 'm7']) await member(f3, m, test.id);
+    await checkIn(f4, b.id, ['m8'], '2026-11-17T10:00:00.000Z');
+    await member(f4, 'm8', null, 'departed');
+
+    const made = await call('POST', `/staff/disasters/${eventId}/sitreps`, sa, { client_uuid: randomUUID() });
+    assert.equal(made.statusCode, 201, made.body);
+    const s = made.json(),
+      ci = s.content.evacuees_checked_in;
+    assert.deepEqual(ci.inside_now, {
+      people: before.evacuees_checked_in.inside_now.people + 3,
+      families: before.evacuees_checked_in.inside_now.families + 1,
+      centres: before.evacuees_checked_in.inside_now.centres + 1,
+    });
+    assert.deepEqual(ci.since_start, {
+      people: before.evacuees_checked_in.since_start.people + 5,
+      families: before.evacuees_checked_in.since_start.families + 2,
+    });
+    assert.deepEqual(s.content.evacuees_recorded, { families: 2, people: 5 }, 'the imported lists stay apart');
+    assert.deepEqual((await call('GET', `/staff/disaster-sitreps/${s.id}`, sa)).json().content.evacuees_checked_in, ci);
+
+    const crows = readTable((await get(`/staff/disaster-sitreps/${s.id}/export`)).rawPayload);
+    assert.equal(row(crows, 'Checked in at evacuation centers', 'All', 'People inside now')![3], String(ci.inside_now.people));
+    assert.equal(
+      row(crows, 'Checked in at evacuation centers', 'All', 'People checked in since the disaster started')![3],
+      String(ci.since_start.people),
+    );
+    const sum = readTable((await get(`/staff/disaster-sitreps/${s.id}/export?format=xlsx`)).rawPayload, 'Summary');
+    assert.equal(row(sum, 'Checked in at evacuation centers', 'Families inside now')![2], String(ci.inside_now.families));
+    const text = (await pdfPages((await get(`/staff/disaster-sitreps/${s.id}/export?format=pdf`)).rawPayload)).join(' ');
+    assert.ok(text.includes('Checked in at the evacuation centers:'), 'the PDF says it too');
+    assert.ok(text.includes('checked in since the disaster started'));
+
+    // A SitRep saved before 25 Dec 2026 has no check-in counts: null, and the files say not available.
+    const old = (await store.repo(C.disasterSitreps).get(s.id))!;
+    const { evacuees_checked_in: _c, ...content } = old.content as Record<string, unknown>;
+    void _c;
+    await store.repo(C.disasterSitreps).update(old.id, { content }, old.version);
+    assert.equal((await call('GET', `/staff/disaster-sitreps/${s.id}`, sa)).json().content.evacuees_checked_in, null);
+    const oldRows = readTable((await get(`/staff/disaster-sitreps/${s.id}/export`)).rawPayload);
+    assert.notEqual(row(oldRows, 'Checked in at evacuation centers', 'All', 'People inside now')![3], String(ci.inside_now.people));
+  });
 });
 const SECTOR_COL_FARMERS = 5;

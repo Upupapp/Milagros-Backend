@@ -117,6 +117,21 @@ export function sitrepCsv(r: Sitrep): string {
     ['Relief', all, 'Relief cycles', v(c.relief?.cycles)],
     ['Evacuees on record (imported lists)', all, 'Families', v(c.evacuees_recorded?.families)],
     ['Evacuees on record (imported lists)', all, 'People', v(c.evacuees_recorded?.people)],
+    ['Checked in at evacuation centers', all, 'People inside now', v(c.evacuees_checked_in?.inside_now.people)],
+    ['Checked in at evacuation centers', all, 'Families inside now', v(c.evacuees_checked_in?.inside_now.families)],
+    ['Checked in at evacuation centers', all, 'Centers with people inside', v(c.evacuees_checked_in?.inside_now.centres)],
+    [
+      'Checked in at evacuation centers',
+      all,
+      'People checked in since the disaster started',
+      v(c.evacuees_checked_in?.since_start?.people),
+    ],
+    [
+      'Checked in at evacuation centers',
+      all,
+      'Families checked in since the disaster started',
+      v(c.evacuees_checked_in?.since_start?.families),
+    ],
   ];
   if (!d) rows.push(['Note', '', 'Breakdowns', NOT_SAVED]);
   else {
@@ -209,6 +224,11 @@ export function sitrepXlsx(r: Sitrep): Buffer {
     ['Relief', 'Relief cycles', v(c.relief?.cycles)],
     ['Evacuees on record (imported lists)', 'Families', v(c.evacuees_recorded?.families)],
     ['Evacuees on record (imported lists)', 'People', v(c.evacuees_recorded?.people)],
+    ['Checked in at evacuation centers', 'People inside now', v(c.evacuees_checked_in?.inside_now.people)],
+    ['Checked in at evacuation centers', 'Families inside now', v(c.evacuees_checked_in?.inside_now.families)],
+    ['Checked in at evacuation centers', 'Centers with people inside', v(c.evacuees_checked_in?.inside_now.centres)],
+    ['Checked in at evacuation centers', 'People checked in since the disaster started', v(c.evacuees_checked_in?.since_start?.people)],
+    ['Checked in at evacuation centers', 'Families checked in since the disaster started', v(c.evacuees_checked_in?.since_start?.families)],
   ];
   const sheets: Table[] = [
     {
@@ -594,7 +614,8 @@ export async function sitrepPdf(r: Sitrep): Promise<Uint8Array> {
   const dmg = c.damage,
     aff = c.affected,
     inc = c.incidents,
-    ev = c.evacuees_recorded;
+    ev = c.evacuees_recorded,
+    ci = c.evacuees_checked_in;
   const summary: string[] = [];
   // "a typhoon", "an earthquake"; the catch-all kind reads as "a disaster", never "a other".
   const kindPhrase = hazard === 'Other' ? 'a disaster' : `${/^[aeiou]/i.test(hazard) ? 'an' : 'a'} ${hazard.toLowerCase()}`;
@@ -640,6 +661,11 @@ export async function sitrepPdf(r: Sitrep): Promise<Uint8Array> {
       ? `${num(c.teams.with_team)} of ${plural(c.teams.centres, 'evacuation center', 'evacuation centers')} had a team assigned, with ${plural(c.teams.officers, 'officer', 'officers')} in all.`
       : 'No evacuation centers were on record at the cut-off.',
   );
+  if (ci && (ci.inside_now.people || ci.since_start?.people))
+    summary.push(
+      `${plural(ci.inside_now.people, 'person was', 'people were')} inside the evacuation centers at the cut-off` +
+        (ci.since_start ? `; ${plural(ci.since_start.people, 'person', 'people')} had been checked in since the disaster started.` : '.'),
+    );
   if (ev && ev.people)
     summary.push(
       `Imported evacuee lists record ${plural(ev.families, 'family', 'families')} (${plural(ev.people, 'person', 'people')}) for this disaster.`,
@@ -859,8 +885,16 @@ export async function sitrepPdf(r: Sitrep): Promise<Uint8Array> {
       );
   }
 
-  // 6. Evacuees on record.
-  w.heading('6. Evacuees on record (imported lists)');
+  // 6. Evacuees: the check-ins at the centers first (live test S2.51, 25 Dec 2026), then the imported lists.
+  w.heading('6. Evacuees');
+  if (ci)
+    w.para(
+      `Checked in at the evacuation centers: ${plural(ci.inside_now.people, 'person', 'people')} (${plural(ci.inside_now.families, 'family', 'families')}) inside ${plural(ci.inside_now.centres, 'center', 'centers')} at the cut-off` +
+        (ci.since_start
+          ? `; ${plural(ci.since_start.people, 'person', 'people')} (${plural(ci.since_start.families, 'family', 'families')}) checked in since the disaster started, each counted once.`
+          : '; too many check-ins since the disaster started to count here.') +
+        ' A check-in does not name a disaster, so these are for the whole municipality.',
+    );
   if (!ev) w.para(d ? notAvailable('Imported evacuee lists') : 'Imported evacuee lists were not on record in this SitRep.');
   else if (!ev.people) w.para('No evacuee lists had been imported for this disaster at the cut-off.');
   else {

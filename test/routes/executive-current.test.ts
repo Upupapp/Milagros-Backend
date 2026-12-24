@@ -326,6 +326,72 @@ describe('S09-2 pure current scoped report sources', () => {
     await app.deps.store.repo(C.readinessAssignments).update(a.id, { manager: false, mdrrmo: false }, a.version);
     assert.equal((await call('GET', '/staff/disaster-reports/' + r.json().id, f.manager)).statusCode, 403);
   });
+  it('live test S2.84 (25 Dec 2026): the evacuation report counts who was checked in during the period, not only who is inside now', async () => {
+    const x = await context(),
+      f = await readinessFixture(app);
+    await f.save();
+    await f.submit();
+    await f.decide();
+    const u = await call('GET', '/staff/users/viewer', sa),
+      tabs = u.json().person.tabs;
+    tabs.sakuna.subs.push('reports-and-executive');
+    tabs.sakuna.items['Reports & executive'] = ['View', 'Generate reports', 'Export reports'];
+    assert.equal((await call('PUT', '/staff/users/viewer/grants', sa, { scope: 'lgu', tabs })).statusCode, 200);
+    assert.equal(
+      (await call('PUT', '/staff/report-office-access/viewer', sa, { expected_version: 0, office_ids: [x.office.id] })).statusCode,
+      200,
+    );
+    const centre = await app.deps.store.repo(C.evacuationCentres).require(f.id),
+      bar = (await app.deps.store.repo(C.barangays).findOne({ name: centre.barangay }))!;
+    const ago = (minutes: number) => new Date(clock.now().getTime() - minutes * 60_000).toISOString();
+    const checkIn = (aggregate: string, centreId: string, ids: string[], created_at: string) =>
+      app.deps.store.repo(C.evacuationHistory).insert(
+        {
+          aggregate_id: aggregate,
+          action: 'arrive',
+          actor_user_id: 'sample-user',
+          acting_person_id: 'sa',
+          snapshot: {
+            state: {
+              stays: ids.map((member_id) => ({
+                member_id,
+                family_id: aggregate,
+                placement: { centre_id: centreId, room_id: randomUUID() },
+                state: 'present',
+              })),
+              transfers: [],
+            },
+          },
+          detail: { member_ids: ids, destination: '', follow_up: '', transfer_id: null },
+        } as never,
+        { created_at },
+      );
+    // Two families checked in at this center during the period (both gone home now, so none inside), one person twice;
+    // one family before the period, and one at a center outside the report: neither counts.
+    const [f1, f2] = [randomUUID(), randomUUID()];
+    await checkIn(f1, f.id, ['m1', 'm2', 'm3'], ago(50));
+    await checkIn(f1, f.id, ['m1'], ago(40));
+    await checkIn(f2, f.id, ['m4', 'm5'], ago(30));
+    await checkIn(randomUUID(), f.id, ['m6'], ago(120));
+    await checkIn(randomUUID(), randomUUID(), ['m7'], ago(20));
+    const r = await call('POST', '/staff/disaster-reports', f.manager, {
+      ...x.body,
+      kind: 'evacuation',
+      barangay_ids: [bar.id],
+      from: ago(60),
+      through: clock.now().toISOString(),
+    });
+    assert.equal(r.statusCode, 201, r.body);
+    const m = r.json().manifest;
+    assert.equal(metric(m, 'recorded_present_people').value, '0', 'nobody inside now');
+    const people = metric(m, 'people_checked_in_in_period'),
+      families = metric(m, 'families_checked_in_in_period');
+    assert.equal(people.value, '5');
+    assert.equal(families.value, '2');
+    assert.equal(people.kind, 'Flow');
+    assert.equal(people.domain, 'evacuation');
+    assert.ok(people.qualification.includes('each person and family once'));
+  });
   it('persists V2 authority bindings and exact safe exports through a fresh OS process', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'milagros-current-reports-'));
     await app.close();

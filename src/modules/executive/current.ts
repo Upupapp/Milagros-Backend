@@ -12,6 +12,7 @@ import { assessmentGroup } from '../preparedness/service.ts';
 import { aggregate } from '../residents/vulnerability.ts';
 import { access as readinessAccess } from '../centre-readiness/basis.ts';
 import { centres, view } from '../centre-readiness/service.ts';
+import { checkedInBetween } from '../disasters/checked-in.ts';
 import { access as reliefAccess, warehouse, office as reliefOffice } from '../relief/service.ts';
 import { stockContext, stockLot } from '../relief/stock.ts';
 import { atoms, decimal } from '../relief/quantity.ts';
@@ -173,13 +174,14 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
       unknown = 0,
       dimensions: Metric['dimensions'] = null,
       extra = '',
+      kind: Metric['kind'] = 'Snapshot',
     ) =>
       local.push({
         source: name,
         domain: sourceKind(name),
         metric: key,
         label: key.replaceAll('_', ' '),
-        kind: 'Snapshot',
+        kind,
         unit,
         validation: value === null ? 'Unknown' : 'Preliminary',
         value: value === null ? null : String(value),
@@ -378,6 +380,27 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
             unknown,
             null,
             'Current comparable assigned subset only; residual is not beds or guaranteed admission.',
+          );
+        // Live test S2.84 (25 Dec 2026): after everyone went home the terminal report read "0 in centers". Who was
+        // checked in at these centers during the report period, each person once, from the check-in records.
+        const came = await checkedInBetween(
+          tx,
+          { gte: new Date(p.from).toISOString(), lt: new Date(Date.parse(p.through) + 1).toISOString() },
+          new Set(candidates.map((c) => c.id)),
+        );
+        if (!came) partial('CHECK_INS_TOO_MANY_TO_COUNT');
+        for (const [key, value] of Object.entries({
+          people_checked_in_in_period: came?.people ?? null,
+          families_checked_in_in_period: came?.families ?? null,
+        }))
+          metric(
+            key,
+            value,
+            key.startsWith('people') ? 'persons' : 'families',
+            came ? 0 : 1,
+            null,
+            'Check-ins at these centers from the period start through its end, each person and family once, whoever has left since. A check-in does not name a disaster.',
+            'Flow',
           );
       } else {
         const context = await stockContext(req, tx),

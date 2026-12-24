@@ -16,6 +16,7 @@ import { z } from 'zod';
 import { C, type CommandCaseRow, type DisasterSitrepRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { projectWithin } from '../../lib/row-limits.ts';
+import { manilaDays } from '../../lib/time.ts';
 import { can, canOpenSub } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import type { Person } from '../access/portal/types.ts';
@@ -23,7 +24,8 @@ import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { Cell as SectorCell, SECTORS, affected, hide } from './affected.ts';
-import { TOTAL_FIELDS, evacueeTotals } from './evacuee-records.ts';
+import { checkedInBetween, insideNow } from './checked-in.ts';
+import { TOTAL_FIELDS, canReadEvacueeRecords, evacueeTotals } from './evacuee-records.ts';
 import { asDisaster, figures } from './routes.ts';
 import { readSchedule, tierOf } from './sitrep.ts';
 import { sitrepCsv, sitrepFileName, sitrepPdf, sitrepXlsx } from './sitrep-export.ts';
@@ -108,6 +110,17 @@ const SitrepContent = z.object({
     description:
       'Evacuees on record (imported lists), kept apart from live center counts; null without access or on SitReps saved before 20 Nov 2026',
   }),
+  evacuees_checked_in: z
+    .object({
+      inside_now: z.object({ people: n, families: n, centres: n }),
+      since_start: z.object({ people: n, families: n }).nullable(),
+    })
+    .nullable()
+    .meta({
+      description:
+        'Check-ins at the evacuation centers (live test S2.51, 25 Dec 2026): people and families inside a center at the cut-off, and those checked in from the day the disaster started (each person once; since_start null past 5000 check-ins). ' +
+        'A check-in names no disaster, so both are for the whole municipality; test centers are left out. Null without access (as evacuees_recorded) or on SitReps saved before 25 Dec 2026',
+    }),
   detail: SitrepDetail.nullable().meta({
     description:
       'Breakdowns by barangay, type and center (sector counts of 1 to 4 as "<5"); a part is null when the person who generated it could not see it; the whole is null on SitReps saved before 20 Nov 2026 (SitRep exports)',
@@ -143,6 +156,7 @@ const out = (r: DisasterSitrepRow) => ({
   content: {
     ...(r.content as Content),
     evacuees_recorded: (r.content as Partial<Content>).evacuees_recorded ?? null,
+    evacuees_checked_in: (r.content as Partial<Content>).evacuees_checked_in ?? null,
     detail: (r.content as Partial<Content>).detail ?? null,
   },
 });
@@ -237,6 +251,11 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
             },
           };
         }
+        // Live test S2.51 (25 Dec 2026): the check-ins, not only the imported lists, so a SitRep filed upward counts the
+        // people in the centers tonight. Same access as the imported lists; counts only.
+        const checkedIn = canReadEvacueeRecords(p)
+          ? { inside_now: await insideNow(tx), since_start: await checkedInBetween(tx, manilaDays(d.started_on, d.ended_on)) }
+          : null;
         const schedule = await readSchedule(tx);
         const tier = tierOf(d);
         const content: Content = {
@@ -268,6 +287,7 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
           },
           relief: f.relief,
           evacuees_recorded: f.evacuees_recorded,
+          evacuees_checked_in: checkedIn,
           detail: {
             affected: aff ? { by_barangay: aff.by_barangay } : null,
             incidents: f.incidents ? { by_barangay: f.incidents.by_barangay, by_type: byType } : null,
