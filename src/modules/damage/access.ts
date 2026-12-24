@@ -23,6 +23,33 @@ export async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: str
     throw new AppError(403, 'OFFICE_OUT_OF_SCOPE', 'This assessment is outside your offices');
   return { ctx, row };
 }
+/**
+ * Live test 24 Dec 2026 (I31): damage reports of a disaster marked completed can no longer be added or changed. A report
+ * already sent can still be validated, so it is not left waiting for good. Older disasters have no state: not ended.
+ */
+export async function assertEventOpen(tx: RepositoryFactory, eventId: string) {
+  const event = await tx.repo(C.damageEvents).require(eventId);
+  if (event.state === 'completed')
+    throw new AppError(
+      409,
+      'EVENT_ENDED',
+      'This disaster has ended, so its damage reports can no longer be added or changed. Ask the MDRRMO to mark it active again first.',
+      { event_id: event.id },
+    );
+  return event;
+}
+/**
+ * Live test 24 Dec 2026 (C1.7, C1.7.r): the person who sent a damage report can't also validate it or return it while it
+ * waits for a decision; another person does. Everyone, a Super Admin too: the docs give no exemption. "Who sent it" is
+ * the last send in the report's history (the highest version, as the portal reads it), by acting person or by account,
+ * so viewing as someone else does not get round it.
+ */
+export async function assertNotSender(tx: RepositoryFactory, row: DamageRow, ctx: { person: { id: string }; user: { id: string } }) {
+  const sends = await tx.repo(C.damageHistory).find({ where: { assessment_id: row.id, action: 'submit' } });
+  const last = sends.sort((a, b) => a.snapshot.version - b.snapshot.version).at(-1);
+  if (last && (last.acting_person_id === ctx.person.id || last.actor_user_id === ctx.user.id))
+    throw new AppError(403, 'DAMAGE_SELF_REVIEW', 'You sent this damage report, so another person must validate it or return it.');
+}
 export async function filters(req: FastifyRequest, tx: RepositoryFactory) {
   const ctx = await permissions(req, tx);
   return { ...scopeIn<DamageRow>(ctx.person, 'sakuna'), ...(ctx.offices ? { office_id: ctx.offices } : {}) };

@@ -2,6 +2,20 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
+
+New refusals and additive fields only; nothing removed or renamed, no request field made required.
+
+- **Damage: a second person decides** (live test C1.7, C1.7.r). `POST /staff/damage-assessments/{id}/validate`, and
+  `/correction` while the report waits for a decision (`submitted`), refuse the person who sent it: 403
+  `DAMAGE_SELF_REVIEW`, "You sent this damage report, so another person must validate it or return it." The sender is
+  the last `submit` in the report's history (highest snapshot version, as the portal reads it), matched by acting person
+  or by signed-in account. A Super Admin too: the S08 docs give no exemption. Reopening a report someone else validated
+  stays open to the sender.
+- **Damage: an ended disaster** (I31). Creating a report, saving, sending and returning one for correction on a disaster
+  whose `state` is `completed` answer 409 `EVENT_ENDED` (`details.event_id`); validating a report already sent still
+  works, so none is left waiting. Marked active again, its reports open again. Disasters without a state are not ended.
+
 ## Unreleased: the resident's tracking lines in plain words (23 Dec 2026)
 
 No contract change; only the default tracking messages, used when staff write none:

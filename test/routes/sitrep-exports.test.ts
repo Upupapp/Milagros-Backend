@@ -15,6 +15,7 @@ import { emptyContent } from '../../src/modules/damage/schemas.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff } from '../request-helpers.ts';
 import { commandFixture } from '../command-fixtures.ts';
+import { damageSender } from '../damage-fixtures.ts';
 
 /** The text a pdf-lib PDF shows (its hex Tj strings), one string per page. */
 async function pdfPages(bytes: Buffer): Promise<string[]> {
@@ -96,7 +97,8 @@ describe('SitRep exports: CSV, Excel and PDF', () => {
       });
       assert.equal(r.statusCode, 201, r.body);
       const path = `/staff/damage-assessments/${r.json().assessment.id}`;
-      r = await call('POST', `${path}/submit`, sa, {
+      // The sender can't validate their own report (live test 24 Dec 2026, C1.7): MDRRMO Staff 1 sends it.
+      r = await call('POST', `${path}/submit`, await damageSender(app), {
         client_uuid: randomUUID(),
         expected_version: r.json().assessment.version,
         source: 'Synthetic submit',

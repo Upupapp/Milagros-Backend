@@ -11,7 +11,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { bearer, buildDemoApp, multipart, signIn, PERLITA } from '../helpers.ts';
 import { caller, staff } from '../request-helpers.ts';
-import { damageFixture } from '../damage-fixtures.ts';
+import { damageFixture, damageSender } from '../damage-fixtures.ts';
 import type { ContentType } from '../../src/modules/damage/schemas.ts';
 import { CHILD_TIMEOUT_MS } from '../timeouts.ts';
 
@@ -41,8 +41,8 @@ describe('BE-S08 damage assessment lifecycle and isolation', () => {
     const r = await call('PUT', '/staff/damage-office-access/viewer', sa, { expected_version: old?.version ?? 0, office_ids: ids });
     assert.equal(r.statusCode, 200, r.body);
   }
-  async function action(path: string, name: string, version: number, extra: object = {}) {
-    return call('POST', `${path}/${name}`, sa, {
+  async function action(path: string, name: string, version: number, extra: object = {}, as = sa) {
+    return call('POST', `${path}/${name}`, as, {
       client_uuid: randomUUID(),
       expected_version: version,
       source: 'Synthetic review',
@@ -182,7 +182,7 @@ describe('BE-S08 damage assessment lifecycle and isolation', () => {
     assert.equal(r.statusCode, 200, r.body);
     let aggregate = await call('GET', `/staff/damage-events/${f.event.id}/consolidation`, sa);
     assert.equal(aggregate.json().sources.length, 0);
-    r = await action(f.path, 'submit', r.json().assessment.version);
+    r = await action(f.path, 'submit', r.json().assessment.version, {}, await damageSender(app));
     assert.equal(r.statusCode, 200, r.body);
     r = await action(f.path, 'validate', r.json().assessment.version, {
       evidence_attested: true,
@@ -294,7 +294,7 @@ describe('BE-S08 damage assessment lifecycle and isolation', () => {
       path = `/staff/damage-assessments/${r.json().assessment?.id}`;
     }
     assert.ok(r.statusCode < 300, r.body);
-    r = await action(path, 'submit', r.json().assessment.version);
+    r = await action(path, 'submit', r.json().assessment.version, {}, await damageSender(app));
     assert.equal(r.statusCode, 200, r.body);
     r = await action(path, 'validate', r.json().assessment.version, { evidence_attested: true, evidence_digest: r.json().evidence_digest });
     assert.equal(r.statusCode, 200, r.body);

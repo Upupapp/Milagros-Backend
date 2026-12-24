@@ -21,7 +21,7 @@ import {
 } from '../access/office-access.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
-import { filters, guard, permissions, scoped } from './access.ts';
+import { assertEventOpen, assertNotSender, filters, guard, permissions, scoped } from './access.ts';
 import { Assessment, Bundle, Category, Command, Create, Event, Hazard, History, Level, Save } from './schemas.ts';
 import { bundle, fileBytes, hash, history, identity, validateContent } from './service.ts';
 import { evidenceBundle } from './service.ts';
@@ -106,6 +106,8 @@ async function execute(
     return bundle(req, tx, prior.result);
   }
   assertVersion('damage_assessments', row, b.expected_version);
+  if (action !== 'validate') await assertEventOpen(tx, row.event_id);
+  if (action === 'validate' || (action === 'correction' && row.status === 'submitted')) await assertNotSender(tx, row, ctx);
   const next = structuredClone(row);
   const source = 'source' in b ? b.source : '';
   if (action === 'save') {
@@ -500,6 +502,7 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
           markNoChange(req);
           return bundle(req, tx, old);
         }
+        await assertEventOpen(tx, b.event_id);
         const row = await tx.repo(C.damageAssessments).insert({
           ...b,
           barangay: barangay.name,

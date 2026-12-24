@@ -1,0 +1,109 @@
+// Live test of the portal's Sakuna module, 24 Dec 2026: the sender of a damage report validated it (C1.7, C1.7.r), and a
+// report was saved on a disaster that had ended (I31).
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { afterEach, beforeEach, describe, it } from 'node:test';
+import type { FastifyInstance } from 'fastify';
+import { C } from '../../src/data/collections.ts';
+import { ManualClock } from '../../src/ports/clock.ts';
+import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { caller, staff } from '../request-helpers.ts';
+import { damageFixture, damageSender } from '../damage-fixtures.ts';
+
+describe('Damage reports: a second person decides, and an ended disaster takes no more reports', () => {
+  let app: FastifyInstance;
+  let call: ReturnType<typeof caller>;
+  let sa: Record<string, string>;
+  let head: Record<string, string>;
+  beforeEach(async () => {
+    app = await buildDemoApp({}, { clock: new ManualClock('2026-10-15T00:00:00.000Z') });
+    call = caller(app);
+    sa = bearer(await signIn(app, staff('sa')));
+    head = bearer(await signIn(app, staff('mdrrmo-head')));
+  });
+  afterEach(() => app.close());
+  const act = (as: Record<string, string>, path: string, name: string, b: { assessment: { version: number }; evidence_digest: string }) =>
+    call('POST', `${path}/${name}`, as, {
+      client_uuid: randomUUID(),
+      expected_version: b.assessment.version,
+      source: 'Synthetic review',
+      ...(name === 'validate' ? { evidence_attested: true, evidence_digest: b.evidence_digest } : {}),
+      ...(name === 'correction' ? { reason: 'Recheck the families' } : {}),
+    });
+
+  it('the person who sent it, a Super Admin too, can neither validate nor return it; another person can', async () => {
+    const f = await damageFixture(app, sa, 'draft');
+    const sent = await act(sa, f.path, 'submit', f.b);
+    assert.equal(sent.statusCode, 200, sent.body);
+    for (const name of ['validate', 'correction']) {
+      const r = await act(sa, f.path, name, sent.json());
+      assert.equal(r.statusCode, 403, r.body);
+      assert.equal(r.json().error.code, 'DAMAGE_SELF_REVIEW');
+      assert.match(r.json().error.message, /another person/);
+    }
+    assert.equal((await app.deps.store.repo(C.damageAssessments).require(sent.json().assessment.id)).status, 'submitted');
+    const validated = await act(head, f.path, 'validate', sent.json());
+    assert.equal(validated.statusCode, 200, validated.body);
+    assert.equal(validated.json().assessment.status, 'validated');
+    // Once another person validated it, reopening it for correction is not a decision on one's own report.
+    const reopened = await act(sa, f.path, 'correction', validated.json());
+    assert.equal(reopened.statusCode, 200, reopened.body);
+  });
+
+  it('the last send counts: a report the Super Admin returned and someone else sent again is the Super Admin’s to decide', async () => {
+    const f = await damageFixture(app, sa, 'draft');
+    let r = await act(sa, f.path, 'submit', f.b);
+    assert.equal(r.statusCode, 200, r.body);
+    r = await act(head, f.path, 'correction', r.json());
+    assert.equal(r.statusCode, 200, r.body);
+    r = await act(await damageSender(app), f.path, 'submit', r.json());
+    assert.equal(r.statusCode, 200, r.body);
+    r = await act(sa, f.path, 'validate', r.json());
+    assert.equal(r.statusCode, 200, r.body);
+  });
+
+  it('a completed disaster refuses a new report, a change and a send with EVENT_ENDED; a sent one can still be validated', async () => {
+    const draft = await damageFixture(app, sa, 'draft');
+    const waiting = await damageFixture(app, sa, 'submitted');
+    const end = async (eventId: string, state: 'completed' | 'active') => {
+      const event = await app.deps.store.repo(C.damageEvents).require(eventId);
+      const r = await call('PATCH', `/staff/disasters/${eventId}`, sa, { expected_version: event.version, state });
+      assert.equal(r.statusCode, 200, r.body);
+    };
+    await end(draft.event.id, 'completed');
+    await end(waiting.event.id, 'completed');
+    const refused = (r: Awaited<ReturnType<typeof call>>) => {
+      assert.equal(r.statusCode, 409, r.body);
+      assert.equal(r.json().error.code, 'EVENT_ENDED');
+    };
+    const saved = await call('PATCH', draft.path, sa, {
+      client_uuid: randomUUID(),
+      expected_version: draft.b.assessment.version,
+      data: { ...draft.b.assessment.data, method: 'Changed after the end' },
+    });
+    refused(saved);
+    assert.deepEqual(saved.json().error.details, { event_id: draft.event.id });
+    refused(await act(sa, draft.path, 'submit', draft.b));
+    const other = (await app.deps.store.repo(C.barangays).find({})).find((b) => b.id !== draft.barangay.id)!;
+    refused(
+      await call('POST', '/staff/damage-assessments', sa, {
+        client_uuid: randomUUID(),
+        event_id: draft.event.id,
+        barangay_id: other.id,
+        office_id: draft.office.id,
+      }),
+    );
+    assert.equal((await app.deps.store.repo(C.damageAssessments).find({ where: { event_id: draft.event.id } })).length, 1);
+    refused(await act(sa, waiting.path, 'correction', waiting.b));
+    const validated = await act(sa, waiting.path, 'validate', waiting.b);
+    assert.equal(validated.statusCode, 200, validated.body);
+    // Marked active again, its reports can be changed again.
+    await end(draft.event.id, 'active');
+    const again = await call('PATCH', draft.path, sa, {
+      client_uuid: randomUUID(),
+      expected_version: draft.b.assessment.version,
+      data: { ...draft.b.assessment.data, method: 'Changed after reopening' },
+    });
+    assert.equal(again.statusCode, 200, again.body);
+  });
+});

@@ -8,6 +8,13 @@ import { manilaDate } from '../src/lib/time.ts';
 import { emptyContent, type Bundle } from '../src/modules/damage/schemas.ts';
 import type { ContentType } from '../src/modules/damage/schemas.ts';
 import { storeUpload } from '../src/modules/files/service.ts';
+import { bearer, signIn } from './helpers.ts';
+import { staff } from './request-helpers.ts';
+
+/** MDRRMO Staff 1: records and sends damage reports for every office, never validates (owner ruling, 17 Dec 2026). */
+export async function damageSender(app: FastifyInstance): Promise<Record<string, string>> {
+  return bearer(await signIn(app, staff('mdrrmo1')));
+}
 
 export async function damageFixture(
   app: FastifyInstance,
@@ -15,8 +22,8 @@ export async function damageFixture(
   stage: 'draft' | 'submitted' | 'validated' = 'draft',
   patch: Partial<ContentType> = {},
 ) {
-  const call = async (method: 'POST' | 'GET', url: string, payload?: unknown) => {
-    const r = await app.inject({ method, url: `/api/v1${url}`, headers: sa, ...(payload ? { payload } : {}) });
+  const call = async (method: 'POST' | 'GET', url: string, payload?: unknown, headers = sa) => {
+    const r = await app.inject({ method, url: `/api/v1${url}`, headers, ...(payload ? { payload } : {}) });
     assert.ok(r.statusCode === 200 || r.statusCode === 201, r.body);
     return r.json();
   };
@@ -53,12 +60,15 @@ export async function damageFixture(
     data,
   })) as z.infer<typeof Bundle>;
   const path = `/staff/damage-assessments/${b.assessment.id}`;
+  // Live test 24 Dec 2026 (C1.7): the sender can't validate or return their own report, so MDRRMO Staff 1 sends it and
+  // the caller (usually the Super Admin) can then decide it.
   if (stage !== 'draft')
-    b = (await call('POST', `${path}/submit`, {
-      client_uuid: randomUUID(),
-      expected_version: b.assessment.version,
-      source: 'Synthetic submit',
-    })) as typeof b;
+    b = (await call(
+      'POST',
+      `${path}/submit`,
+      { client_uuid: randomUUID(), expected_version: b.assessment.version, source: 'Synthetic submit' },
+      await damageSender(app),
+    )) as typeof b;
   if (stage === 'validated')
     b = (await call('POST', `${path}/validate`, {
       client_uuid: randomUUID(),
