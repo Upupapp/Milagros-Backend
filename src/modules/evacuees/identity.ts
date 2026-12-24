@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { C, type FamilyRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { foldText } from '../../lib/fold-text.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { QrInvalidError, type IdSigner } from '../../ports/id-signer.ts';
 import { NotFoundError, type RepositoryFactory } from '../../ports/repository.ts';
@@ -135,11 +136,6 @@ export async function registrations(tx: RepositoryFactory, familyIds: string[], 
   );
 }
 
-/** Lower case, without accents or repeated spaces: the picker's name search ("PEÑA" finds "Pena"). */
-function foldName(s: string): string {
-  return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
-}
-
 /**
  * The families among `families` (in their order) whose family name, head (as "First Middle Last" or "Last, First") or
  * any member's name contains `needle` (already folded). Two indexed reads for the whole batch: the heads by id and the
@@ -159,7 +155,7 @@ async function familiesNamed(tx: RepositoryFactory, families: readonly FamilyRow
   for (const m of members) memberNames.set(m.family_id, [...(memberNames.get(m.family_id) ?? []), m.full_name]);
   return families.filter((f) =>
     [f.family_name, ...(names.get(f.head_individual_id) ?? []), ...(memberNames.get(f.id) ?? [])].some((n) =>
-      foldName(n ?? '').includes(needle),
+      foldText(n ?? '').includes(needle),
     ),
   );
 }
@@ -167,7 +163,7 @@ async function familiesNamed(tx: RepositoryFactory, families: readonly FamilyRow
 /** Of these families, the ids of those `q` names, by the picker's rule (family name, head or any member). */
 export async function familyIdsNamed(tx: RepositoryFactory, familyIds: readonly string[], q: string): Promise<Set<string>> {
   const families = familyIds.length ? await tx.repo(C.families).find({ in: { id: familyIds } }) : [];
-  return new Set((await familiesNamed(tx, families, foldName(q))).map((f) => f.id));
+  return new Set((await familiesNamed(tx, families, foldText(q))).map((f) => f.id));
 }
 
 /** Families of the office a name search reads at most per request (E2E 11 Dec 2026), in pages of 50. */
@@ -188,7 +184,7 @@ export async function searchFamilies(
   limit: number,
   cursor: string | undefined,
 ): Promise<{ families: FamilyRow[]; next_cursor: string | null }> {
-  const needle = foldName(q);
+  const needle = foldText(q);
   const repo = tx.repo(C.families);
   const scope = { barangay_id: barangayIds };
   const families: FamilyRow[] = [];

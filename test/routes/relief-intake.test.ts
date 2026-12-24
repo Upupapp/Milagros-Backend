@@ -414,7 +414,7 @@ it('the request list opens past 500 requests: every page to the true end, and ea
     await copyRequests(x, d.id, 505);
     const far = await otherFamily(x);
     x.clock.advance(1000);
-    const last = (await copyRequests(x, d.id, 1, { ...far.owner, need: 'Synthetic roofing sheets' }))[0]!;
+    const last = (await copyRequests(x, d.id, 1, { ...far.owner, need: 'Synthetic roofing sheets, Sitio  Santo Niño' }))[0]!;
     type Page = { items: { intake: { id: string } }[]; next_cursor: string | null };
     const list = async (query: string) => {
       const r = await call('GET', '/staff/relief-intakes?contract=' + ASSESS + query, reviewer);
@@ -442,6 +442,8 @@ it('the request list opens past 500 requests: every page to the true end, and ea
       '&barangay=' + place,
       '&barangay_id=' + far.barangay.id,
       '&q=ROOFING',
+      '&q=' + encodeURIComponent('  santo NINO'),
+      '&q=' + encodeURIComponent('Niñó'),
       '&q=' + encodeURIComponent(head.last_name),
       '&q=' + last,
       '&stage=requested&q=roofing&barangay=' + place,

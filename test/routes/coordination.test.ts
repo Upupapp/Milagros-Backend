@@ -610,6 +610,14 @@ describe('BE-S10 managed canonical contact lifecycle, privacy and explicit scope
     } while (cursor);
     assert.deepEqual(new Set(seen), new Set([f.id, g.id]));
     assert.equal((await f.call('GET', '/coordination-contacts?cursor=bad')).statusCode, 400);
+    // 25 Dec 2026: the search ignores accents, capitals and extra spaces, for staff and in the app.
+    const found = async (path: string, headers?: Record<string, string>) => {
+      const r = await f.call('GET', `${path}?search=${encodeURIComponent('  sýnthetic   AGENCY')}`, headers);
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json().items.map((x: { id: string }) => x.id) as string[];
+    };
+    assert.deepEqual(new Set(await found('/coordination-contacts')), new Set([f.id, g.id]));
+    assert.ok((await found('/staff/coordination-contacts', f.sa)).includes(f.id));
     const empty = await f.call('GET', '/coordination-contacts?search=not-a-contact');
     assert.equal(empty.json().items.length, 0);
     assert.equal(empty.json().availability, 'available', 'no search results is distinct from unavailable directory');

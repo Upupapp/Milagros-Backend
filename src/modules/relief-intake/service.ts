@@ -5,6 +5,7 @@ import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { C, type IndividualRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { foldText } from '../../lib/fold-text.ts';
 import { anchorCursor, anchorId, listChanged, pageAfterId, scanPage } from '../../lib/pagination.ts';
 import { cursorAfter, NotFoundError, type RepositoryFactory, type Row } from '../../ports/repository.ts';
 import { requireUser } from '../../plugins/auth.ts';
@@ -712,8 +713,8 @@ export async function queue(
   const names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name])),
     mine = (id: string | undefined) => inScope(ctx.person, 'sakuna', id && names.get(id)),
     listed = (id: string | undefined) => barangay === undefined || (!!id && names.get(id) === barangay),
-    text = q.q?.trim().toLowerCase(),
-    holds = (...x: string[]) => !text || x.some((v) => v.toLowerCase().includes(text)),
+    text = foldText(q.q ?? ''),
+    holds = (...x: string[]) => !text || x.some((v) => foldText(v).includes(text)),
     group = q.stage ?? 'open';
   const page = await scanPage(
     tx.repo(C.reliefIntakes),

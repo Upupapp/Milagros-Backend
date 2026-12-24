@@ -4,6 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { C, type HotlineRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { foldText } from '../../lib/fold-text.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can } from '../access/engine.ts';
@@ -427,6 +428,9 @@ export async function operate(
   await record(req, tx, ctx, saved, op, 'reason' in body ? body.reason : null);
   return remember(req, tx, ctx, body.client_uuid, cmd.digest, saved);
 }
+/** Whether a contact's name or organization holds the searched text, whatever its accents, capitals or spacing. */
+const named = (d: { name: string; organization: string }, search: string | undefined) =>
+  !search || foldText(`${d.name} ${d.organization}`).includes(foldText(search));
 export async function staffList(req: FastifyRequest, tx: RepositoryFactory, q: z.infer<typeof Query>) {
   const ctx = await access(req, tx);
   const rows = await tx.repo(C.hotlines).find({ where: { managed_directory: true }, limit: 501 });
@@ -440,8 +444,7 @@ export async function staffList(req: FastifyRequest, tx: RepositoryFactory, q: z
       throw e;
     }
     const d = state(row).data;
-    if ((q.group && d.group !== q.group) || (q.search && !`${d.name} ${d.organization}`.toLowerCase().includes(q.search.toLowerCase())))
-      continue;
+    if ((q.group && d.group !== q.group) || !named(d, q.search)) continue;
     visible.push(row);
   }
   const page = pageAfterId(visible, q.cursor, q.limit, 'coord-staff:');
@@ -510,9 +513,7 @@ export async function publicList(req: FastifyRequest, tx: RepositoryFactory, q: 
     const p = await publicDto(req, tx, r);
     if (p) eligible.push(p);
   }
-  const safe = eligible.filter(
-    (p) => (!q.group || p.group === q.group) && (!q.search || `${p.name} ${p.organization}`.toLowerCase().includes(q.search.toLowerCase())),
-  );
+  const safe = eligible.filter((p) => (!q.group || p.group === q.group) && named(p, q.search));
   const page = pageAfterId(safe, q.cursor, q.limit, 'coord-public:');
   return {
     ...page,
