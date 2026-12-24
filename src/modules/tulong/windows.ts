@@ -5,7 +5,7 @@ import { VersionConflictError } from '../../ports/repository.ts';
 import { closedReason, type ServiceDefinition } from '../catalog/portal/service-def.ts';
 
 /** Statuses that give a slot back. Everything else (open, approved, released, completed) holds one: slots are beneficiaries. */
-export const SLOT_FREE = new Set(['Cancelled', 'Rejected']);
+const SLOT_FREE = new Set(['Cancelled', 'Rejected']);
 
 export const windowRowFor = (tx: RepositoryFactory, key: string) => tx.repo(C.programWindows).findOne({ service_key: key });
 
@@ -16,7 +16,7 @@ export const approvalsByState = (tx: RepositoryFactory, key: string) =>
  * The approvals that hold a slot: every one but the cancelled. Any number of them (25 Dec 2026: past 500 in a program's
  * life, its page, applying to it and approving for it were refused).
  */
-export async function approvalsStanding(tx: RepositoryFactory, key: string): Promise<number> {
+async function approvalsStanding(tx: RepositoryFactory, key: string): Promise<number> {
   return Object.entries(await approvalsByState(tx, key)).reduce((n, [state, count]) => n + (state === 'cancelled' ? 0 : count), 0);
 }
 
