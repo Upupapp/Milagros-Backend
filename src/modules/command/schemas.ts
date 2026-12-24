@@ -175,7 +175,12 @@ const FileInfo = z.object({
   representation: z.enum(['original', 'legacy_normalized_copy']),
 });
 export const Bundle = z.object({
-  incident: Case,
+  incident: Case.extend({
+    seen_at: z.iso.datetime({ offset: true }).nullable().optional().meta({
+      description:
+        'Only on a report a resident sent from the app: when staff first opened it while it was still Submitted (received), the same value the resident’s app shows as "Seen by the MDRRMO"; null when nobody did. Absent on a report staff wrote down or imported. Opening the incident is what sets it (never while viewing as someone else); an action’s reply only repeats it.',
+    }),
+  }),
   evidence: z.array(FileInfo),
   evidence_digest: z.string(),
   dependencies: z.object({

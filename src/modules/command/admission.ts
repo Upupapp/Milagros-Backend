@@ -19,7 +19,7 @@ import { Original as ArrivalOriginal } from '../normal-arrival/schemas.ts';
 import { Original as TransferOriginal } from '../normal-transfer/schemas.ts';
 import { access, scoped, officeAllowed, eventAllowed } from './access.ts';
 import { record, legacySync } from './cases.ts';
-import { staffBundle, citizenDto } from './media.ts';
+import { staffBundle, citizenDto, seenAt } from './media.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { type ConfirmAdmission, type AdmissionQuery, type AdmissionContext, OwnAdmission } from './admission-schemas.ts';
@@ -781,7 +781,7 @@ export async function ownAdmission(req: FastifyRequest, tx: RepositoryFactory, r
   )
     throw new AppError(401, 'SESSION_REVOKED', 'Current own session required');
   const link = await head(tx, row.id);
-  const seen_at = (await tx.repo(C.commandSeen).findOne({ incident_id: row.id }))?.seen_at ?? null;
+  const seen_at = await seenAt(tx, row);
   let valid = false;
   if (link)
     try {

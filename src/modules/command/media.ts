@@ -88,9 +88,13 @@ export async function evidence(req: FastifyRequest, tx: RepositoryFactory, row: 
   }
   return { evidence: result, evidence_digest: hash(result) };
 }
+/** When staff first opened the report while it was still Submitted; null until then. Reading it marks nothing. */
+export const seenAt = async (tx: RepositoryFactory, row: Pick<CommandCaseRow, 'id'>) =>
+  (await tx.repo(C.commandSeen).findOne({ incident_id: row.id }))?.seen_at ?? null;
 export async function staffBundle(req: FastifyRequest, tx: RepositoryFactory, row: CommandCaseRow) {
   return {
-    incident: row,
+    // Only a report a resident has in the app says when it was seen: the same value the app gets (ownAdmission).
+    incident: row.owner_user_id ? { ...row, seen_at: await seenAt(tx, row) } : row,
     ...(await evidence(req, tx, row)),
     dependencies: { centre_admission: 'unavailable' as const, relief: 'unavailable' as const, alerts: 'unavailable' as const },
   };

@@ -210,6 +210,11 @@ required.
   `POST /citizen/incidents` (older apps) also saves the report without a lone or out-of-range `lat`/`lng`. What staff send
   is still checked: 400 `LOCATION_COORDINATE_PAIR`, `DEVICE_LOCATION_EVIDENCE`, `MANUAL_LOCATION_NOT_GPS`,
   `LOCATION_STATE_MISMATCH`.
+- **Staff get the time the resident's app shows as "Seen by the MDRRMO".** New optional `incident.seen_at` on
+  `GET /staff/command-incidents/:id` and on the replies of the actions on an incident: the same value as on
+  `/citizen/command-reports`, null when nobody opened the report while it was Submitted. Only on a report a resident sent
+  from the app; absent on one staff wrote down or imported. What marks a report as seen has not changed: the first
+  opening of a Submitted report, never while viewing as someone else.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

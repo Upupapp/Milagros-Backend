@@ -6,7 +6,7 @@ import { ManualClock } from '../../src/ports/clock.ts';
 import { randomUUID } from 'node:crypto';
 import { bearer, buildDemoApp, PERLITA, signIn } from '../helpers.ts';
 import { caller, staff } from '../request-helpers.ts';
-import { commandData, commandFixture } from '../command-fixtures.ts';
+import { commandData, commandFixture, commandReviewer } from '../command-fixtures.ts';
 
 /**
  * Improvements (14 Dec 2026): a report that sits at Submitted tells the resident when staff first opened it ("Seen by the
@@ -61,6 +61,64 @@ describe('Seen by the MDRRMO', () => {
     );
   });
 
+  it('gives staff the same time as the resident’s app, and only opening the report sets it', async () => {
+    const citizen = bearer(await signIn(app, PERLITA));
+    const send = async () => {
+      const r = await call('POST', '/citizen/command-reports', citizen, { client_uuid: randomUUID(), event_id: null, data: commandData() });
+      assert.equal(r.statusCode, 201, r.body);
+      return `/staff/command-incidents/${r.json().id}`;
+    };
+    const inApp = async (path: string) =>
+      (await call('GET', path.replace('/staff/command-incidents', '/citizen/command-reports'), citizen)).json();
+    const edit = async (path: string, expected_version: number) => {
+      const r = await call('PATCH', path, sa, {
+        client_uuid: randomUUID(),
+        expected_version,
+        data: { ...commandData(), people: 2 },
+        reason: 'Count confirmed by phone',
+      });
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json().incident;
+    };
+
+    // An action's reply carries the time without setting it, and so does a look at the portal as someone else.
+    const path = await send();
+    const edited = await edit(path, 1);
+    assert.equal(edited.seen_at, null);
+    await commandReviewer(app, sa, edited.office_id);
+    const seenAs = await call('GET', path, { ...sa, 'x-view-as': 'viewer' });
+    assert.equal(seenAs.statusCode, 200, seenAs.body);
+    assert.equal(seenAs.json().incident.seen_at, null);
+    assert.equal((await inApp(path)).seen_at, null);
+
+    // The first real opening sets it, and its own reply already has it; a later opening or action keeps it.
+    clock.set('2026-12-14T01:05:00.000Z');
+    for (const later of ['2026-12-14T01:05:00.000Z', '2026-12-14T02:00:00.000Z']) {
+      clock.set(later);
+      assert.equal((await call('GET', path, sa)).json().incident.seen_at, '2026-12-14T01:05:00.000Z');
+      assert.equal((await inApp(path)).seen_at, '2026-12-14T01:05:00.000Z');
+    }
+    assert.equal((await edit(path, edited.version)).seen_at, '2026-12-14T01:05:00.000Z');
+  });
+
+  it('says nothing about being seen on a report staff wrote down, which is in nobody’s app', async () => {
+    const f = await commandFixture(app, sa);
+    const created = await call('POST', '/staff/command-incidents', sa, {
+      client_uuid: randomUUID(),
+      event_id: null,
+      office_id: f.office.id,
+      barangay_id: f.bundle.incident.barangay_id,
+      reporter: 'Synthetic caller',
+      source: 'hotline',
+      data: commandData(),
+    });
+    assert.equal(created.statusCode, 201, created.body);
+    assert.ok(!('seen_at' in created.json().incident));
+    const read = await call('GET', `/staff/command-incidents/${created.json().incident.id}`, sa);
+    assert.equal(read.statusCode, 200, read.body);
+    assert.ok(!('seen_at' in read.json().incident));
+  });
+
   it('keeps the Submitted-time mark after the report moves on; later reads change nothing', async () => {
     const f = await commandFixture(app, sa, 'validated');
     clock.set('2026-12-14T03:00:00.000Z');
@@ -68,5 +126,6 @@ describe('Seen by the MDRRMO', () => {
     assert.equal((await app.deps.store.repo(C.commandSeen).all({ incident_id: f.own.id })).length, 1);
     const r = await call('GET', `/citizen/command-reports/${f.own.id}`, f.citizen);
     assert.deepEqual([r.json().phase, r.json().seen_at], ['validated', '2026-12-14T01:00:00.000Z']);
+    assert.equal((await call('GET', f.path, sa)).json().incident.seen_at, '2026-12-14T01:00:00.000Z');
   });
 });
