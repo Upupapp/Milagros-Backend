@@ -147,6 +147,28 @@ export const ruleRoutes: FastifyPluginAsyncZod = async (app) => {
         F.writeRule(req, tx, req.params.program_key, 'publish', req.body),
       ),
   );
+  // Sakuna live test S7.11 (25 Dec 2026): the next-round page moves each program in one call, so it is never left half done.
+  app.post(
+    '/staff/relief-programs/:program_key/rules/move',
+    {
+      schema: {
+        ...base,
+        operationId: 'moveReliefProgramRule',
+        summary:
+          "Move the program's published allowance to another relief operation: its saved form, with only the operation changed, saved and published in one step",
+        description:
+          'Same access and checks as saving and publishing. Finishes a move left half done (a draft already naming the operation). ' +
+          '409 RELIEF_ALLOWANCE_DRAFT_PENDING when the saved form would change more than the operation (open the allowance and publish or undo those changes first); ' +
+          '409 RULE_NOT_ACTIVE when the program gives no relief yet; 409 RELIEF_OPERATION_DRAFT or RELIEF_OPERATION_ARCHIVED for such an operation; 409 RULE_VERSION_CONFLICT on stale versions. ' +
+          'The outcome original reads kind publish.',
+        params: program,
+        body: S.Move,
+        response: { 200: S.RuleOutcome, ...errors },
+      },
+    },
+    (req) =>
+      write(req, S.RULES, 'move', { program_key: req.params.program_key }, (tx) => F.moveRule(req, tx, req.params.program_key, req.body)),
+  );
   app.post(
     '/staff/relief-programs/:program_key/rules/revoke',
     {

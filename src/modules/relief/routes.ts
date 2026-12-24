@@ -476,7 +476,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'closeReliefOperation',
         summary:
-          'Relief plan 4.1 (owner, 18 Dec 2026): close a relief operation with a reason (Manage relief catalogue). It takes no new requests; approved packs stay valid until their hold ends. 409 RELIEF_OPERATION_CLOSED when already closed, RELIEF_OPERATION_ARCHIVED while archived',
+          'Relief plan 4.1 (owner, 18 Dec 2026): close a relief operation with a reason (Manage relief catalogue). It takes no new requests; approved packs stay valid until their hold ends. 409 RELIEF_OPERATION_CLOSED when already closed, RELIEF_OPERATION_ARCHIVED while archived, RELIEF_ALLOWANCE_DRAFT_PENDING while a program giving in it has an allowance change saved and not published (details.programs; S7.11, 25 Dec 2026)',
         params,
         body: CloseCycle,
         response: { 200: CycleView, ...errors },

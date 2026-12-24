@@ -155,7 +155,28 @@ export const ArchivedFilter = z.enum(['include', 'exclude', 'only']);
 export const CloseImpact = z.object({
   cycle_id: z.uuid(),
   open: z.boolean(),
-  programs: z.array(z.object({ key: z.string(), label: z.string() })),
+  programs: z.array(
+    z.object({
+      key: z.string(),
+      label: z.string(),
+      draft_pending: z.boolean().optional().meta({
+        description:
+          'Sakuna live test S7.11 (25 Dec 2026): an allowance change saved and not published; closing is refused with 409 RELIEF_ALLOWANCE_DRAFT_PENDING until it is published or undone',
+      }),
+      draft_cycle_id: z
+        .uuid()
+        .nullable()
+        .optional()
+        .meta({ description: 'The operation the unfinished draft names (another one: a move left half done)' }),
+    }),
+  ),
+  incoming: z
+    .array(z.object({ key: z.string(), label: z.string(), draft_version: z.number().int().positive() }))
+    .optional()
+    .meta({
+      description:
+        'Programs saved as moving into this operation whose move was not published: they give in another operation still. Finish with POST /staff/relief-programs/{program_key}/rules/move',
+    }),
   approved: z.number().int().nonnegative(),
   under_review: z.number().int().nonnegative(),
   waiting: z.number().int().nonnegative(),

@@ -21,6 +21,8 @@ import { displayName } from '../../lib/format-name.ts';
 import { operationOpen, publicationHolds } from './holds.ts';
 import { familyPacks, type FamilyPack } from '../relief-coverage/allowance.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
+import { pendingDraft } from './pending.ts';
+import { isDeepStrictEqual } from 'node:util';
 const now = (r: FastifyRequest) => r.server.deps.clock.now().toISOString();
 const bound = (n: number) => {
   assertWithin(n, 500, 'rule references', { message: 'Complete scoped references unavailable; narrow scope' });
@@ -221,6 +223,7 @@ export async function ruleContext(req: FastifyRequest, tx: RepositoryFactory, ke
     history: rows.map((r) => ({ ...r, draft_version: r.draft_version, publication_revision: r.publication_revision })),
     history_complete: true,
     server_time: now(req),
+    draft_pending: await pendingDraft(tx, h),
   });
 }
 export async function rulePrograms(req: FastifyRequest, tx: RepositoryFactory, q: z.infer<typeof S.RuleQuery>) {
@@ -415,6 +418,126 @@ export async function writeRule(
     recorded_at: now(req),
   });
   await remember(req, tx, S.RULES, kind, key, b, cmd.digest, original);
+  return { original, current: await ruleContext(req, tx, key) };
+}
+/** What a published allowance gives and how, leaving out the operation and the program and item versions it was bound to. */
+const policyOf = (m: z.infer<typeof S.Material>) => ({
+  ...m,
+  cycle_id: '',
+  eligibility: { ...m.eligibility, service_version: 0, window_version: 0 },
+  items: m.items.map((i) => ({ ...i, unit: { ...i.unit, item_version: 0 } })),
+});
+/**
+ * Sakuna live test S7.11 (25 Dec 2026): move a program's published allowance to another relief operation in one step.
+ * The next-round page saved the draft with the new operation and then published it, two calls; leaving between them
+ * left the draft unpublished and the program in the old round. Here the program's saved form, with only the operation
+ * changed, is saved and published in one unit of work (two history rows, save_draft then publish, as the two calls
+ * made; one command and one audit row). It also finishes a move left half done (a draft already naming the operation).
+ *
+ * Same access and checks as save and publish (program(), the operation not archived and not a draft, a complete
+ * preview, exact versions). Refused when the saved form would change anything else than the operation: 409
+ * RELIEF_ALLOWANCE_DRAFT_PENDING (open the allowance, publish or undo those changes first). 409 RULE_NOT_ACTIVE when
+ * the program gives no relief yet (publish its allowance first). Already giving in that operation with nothing waiting:
+ * no change.
+ */
+export async function moveRule(req: FastifyRequest, tx: RepositoryFactory, key: string, b: z.infer<typeof S.Move>) {
+  const p = await program(req, tx, key),
+    cmd = await command(req, tx, b, S.RULES, 'move', key);
+  if (cmd.old) return { original: S.RuleOriginal.parse(cmd.old.result), current: await ruleContext(req, tx, key) };
+  const before = await head(tx, key);
+  conflict(
+    b.expected_record_version === (before?.version ?? 0) &&
+      b.expected_active_revision === (before?.active?.revision ?? null) &&
+      b.expected_draft_version === (before?.draft?.version ?? 0),
+  );
+  if (!before?.active || !before.draft)
+    throw new AppError(409, 'RULE_NOT_ACTIVE', 'This program gives no relief yet. Publish its allowance first.', { program_key: key });
+  await assertOperationNotArchived(tx, b.cycle_id);
+  if (await draftOperation(tx, b.cycle_id)) throw new AppError(409, 'RELIEF_OPERATION_DRAFT', DRAFT_DETAIL, { cycle_id: b.cycle_id });
+  const o = await options(tx, p),
+    form = { ...before.draft.form, cycle_id: b.cycle_id },
+    review = await currentPreview(req, tx, key, form, o);
+  if (!review.material)
+    throw new AppError(422, 'RULE_CONFIGURATION_INCOMPLETE', 'Complete the explicit policy settings', { issues: review.issues });
+  if (!isDeepStrictEqual(policyOf(review.material), policyOf(before.active.material)))
+    throw new AppError(
+      409,
+      'RELIEF_ALLOWANCE_DRAFT_PENDING',
+      `${p.def.name} has allowance changes that were saved but not published. Open its allowance and publish or undo them, then move it.`,
+      { program_key: key, label: p.def.name },
+    );
+  const at = now(req);
+  let row = before;
+  // Already giving in that operation with nothing waiting: the command is kept (for a resend), nothing else changes.
+  const already =
+    before.active.material.cycle_id === b.cycle_id && before.draft.form.cycle_id === b.cycle_id && !(await pendingDraft(tx, before));
+  if (!already) {
+    const steps: Array<'save_draft' | 'publish'> = ['save_draft', 'publish'];
+    for (const kind of steps) {
+      const draft =
+          kind === 'save_draft'
+            ? {
+                id: row.draft!.id,
+                version: row.draft!.version + 1,
+                form,
+                form_hash: bodyHash(form),
+                preview: review,
+                updated_at: at,
+              }
+            : row.draft!,
+        sequence = row.publication_sequence + (kind === 'publish' ? 1 : 0),
+        active =
+          kind === 'publish'
+            ? {
+                id: req.server.deps.ids.uuid(),
+                revision: sequence,
+                material: review.material,
+                material_hash: review.material_hash!,
+                published_at: at,
+                actor: p.actor,
+              }
+            : row.active;
+      if (kind === 'publish')
+        await tx.repo(C.reliefRulePublications).insert({ id: active!.id, program_key: key, revision: sequence, material: active! });
+      row = await tx
+        .repo(C.reliefRuleHeads)
+        .update(
+          row.id,
+          { program_key: key, publication_sequence: sequence, active, draft, last_revocation: row.last_revocation },
+          row.version,
+        );
+      await tx.repo(C.reliefRuleHistory).insert({
+        program_key: key,
+        record_id: row.id,
+        record_version: row.version,
+        action: kind,
+        actor: p.actor,
+        actor_label: p.ctx.person.name,
+        recorded_at: at,
+        draft_version: draft.version,
+        publication_revision: active?.revision ?? null,
+      });
+    }
+  }
+  const original = S.RuleOriginal.parse({
+    namespace: S.RULES,
+    client_uuid: b.client_uuid,
+    attempt_id: b.attempt_id,
+    kind: 'publish',
+    actor_user_id: p.actor.user_id,
+    acting_person_id: p.actor.person_id,
+    program_key: key,
+    record_id: row.id,
+    before_version: before.version,
+    record_version: row.version,
+    draft_id: row.draft?.id ?? null,
+    draft_version: row.draft?.version ?? null,
+    publication_id: row.active?.id ?? null,
+    publication_revision: row.active?.revision ?? null,
+    material_hash: row.active?.material_hash ?? null,
+    recorded_at: at,
+  });
+  await remember(req, tx, S.RULES, 'move', key, b, cmd.digest, original);
   return { original, current: await ruleContext(req, tx, key) };
 }
 export async function operational(req: FastifyRequest, tx: RepositoryFactory, id: string, allowLaterRead = false) {

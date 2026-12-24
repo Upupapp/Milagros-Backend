@@ -1093,6 +1093,42 @@ const CASES: Record<string, Case> = {
       },
     };
   },
+  // Sakuna live test S7.11 (25 Dec 2026): save and publish in one step leave one audit row.
+  'POST /staff/relief-programs/{program_key}/rules/move': async ({ app }) => {
+    const f = await rulesAudit(app);
+    await f.save();
+    const p = await f.publish();
+    const now = app.deps.clock.now();
+    const next = await f.okay('POST', '/staff/relief-cycles', f.sa, {
+      client_uuid: randomUUID(),
+      data: {
+        office_id: f.office.id,
+        code: randomUUID(),
+        name: 'Generated next round',
+        opens_at: now.toISOString(),
+        closes_at: new Date(now.getTime() + 86400000).toISOString(),
+        event_id: null,
+        active: true,
+        provenance: {
+          source: 'Generated reference',
+          checked_at: now.toISOString(),
+          expires_at: new Date(now.getTime() + 86400000).toISOString(),
+        },
+      },
+    });
+    return {
+      method: 'POST',
+      url: f.path + '/move',
+      headers: f.reviewer,
+      payload: {
+        ...ruleKey(),
+        expected_record_version: p.current.head.version,
+        expected_draft_version: p.current.head.draft.version,
+        expected_active_revision: p.current.head.active.revision,
+        cycle_id: next.id,
+      },
+    };
+  },
   'POST /staff/relief-operations/{intake_id}/mapping': async ({ app }) => {
     const f = await rulesAudit(app);
     await f.save();

@@ -137,6 +137,13 @@ const Ledger = z.object({
   draft_version: v.nullable(),
   publication_revision: v.nullable(),
 });
+/** Sakuna live test S7.11 (25 Dec 2026): an allowance saved as a draft and not published (relief-rules/pending.ts). */
+export const PendingDraft = z.object({
+  draft_version: v,
+  saved_at: text,
+  cycle_id: id.nullable().meta({ description: 'The relief operation the draft names; null when it names none yet' }),
+  moves_operation: z.boolean().meta({ description: 'The draft names another operation than the published allowance: an unfinished move' }),
+});
 export const RuleContext = z.object({
   contract: z.literal(RULES),
   actor: Actor,
@@ -148,6 +155,13 @@ export const RuleContext = z.object({
   history: z.array(Ledger),
   history_complete: z.boolean(),
   server_time: text,
+  draft_pending: PendingDraft.nullable()
+    .optional()
+    .meta({
+      description:
+        'Sakuna live test S7.11 (25 Dec 2026): the saved draft is newer than the last publish and differs from what is published; null when nothing is waiting. ' +
+        'moves_operation: it moves the program to another operation (finish it with POST …/rules/move, or publish it)',
+    }),
 });
 export const RulePrograms = z.object({
   contract: z.literal(RULES),
@@ -164,6 +178,11 @@ export const Save = key.extend({ ...expectation, draft_form: Form }).strict();
 export const Publish = key
   .extend({ ...expectation, reviewed_form_hash: text.regex(/^[a-f0-9]{64}$/), reviewed_material_hash: text.regex(/^[a-f0-9]{64}$/) })
   .strict();
+/**
+ * Sakuna live test S7.11 (25 Dec 2026): move a program's published allowance to another relief operation in one step
+ * (the draft saved and published together), so leaving the page can not leave it half done.
+ */
+export const Move = key.extend({ ...expectation, cycle_id: id }).strict();
 export const Revoke = key
   .extend({ expected_record_version: zero, expected_active_revision: v, reason: text.trim().min(1).max(2000) })
   .strict();

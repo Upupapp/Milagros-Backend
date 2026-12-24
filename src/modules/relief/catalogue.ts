@@ -14,6 +14,7 @@ import type { WarehouseData, ItemData, CycleData, WarehouseRow, ItemRow, CycleRo
 import { assertWithin } from '../../lib/row-limits.ts';
 import { liveDefinition } from '../catalog/service.ts';
 import { planOnEdit, presentSite } from './plan.ts';
+import { pendingDraft } from '../relief-rules/pending.ts';
 
 /**
  * Catalogue reference edits (warehouses, items, cycles). Same action and scope as create ("Manage relief catalogue"
@@ -299,17 +300,39 @@ export async function listCycles(
  * Relief plan 4.1 (owner's decisions, 18 Dec 2026): who closing a relief operation affects, counted before it is closed.
  * Approved packs stay valid until their hold ends; requests in review or waiting need another open operation.
  */
+/**
+ * The programs whose published allowance is for this operation, each with its unfinished allowance draft (S7.11), and
+ * the programs being moved into it whose move was not published (`incoming`).
+ */
+async function operationPrograms(tx: RepositoryFactory, id: string) {
+  const heads = await tx.repo(C.reliefRuleHeads).find({ limit: 201 });
+  assertWithin(heads.length, 200, 'relief programs', { message: 'Too many relief programs to count here' });
+  const label = async (key: string) => {
+    const svc = await tx.repo(C.services).findOne({ kind: 'tulong', key }),
+      def = svc ? await liveDefinition(tx, svc) : null;
+    return def?.name ?? key;
+  };
+  const programs = [],
+    incoming = [];
+  for (const h of heads) {
+    const inHere = h.active?.material.cycle_id === id,
+      pending = inHere || h.draft?.form.cycle_id === id ? await pendingDraft(tx, h) : null;
+    if (inHere)
+      programs.push({
+        key: h.program_key,
+        label: await label(h.program_key),
+        draft_pending: !!pending,
+        draft_cycle_id: pending?.cycle_id ?? null,
+      });
+    else if (pending?.cycle_id === id)
+      incoming.push({ key: h.program_key, label: await label(h.program_key), draft_version: pending.draft_version });
+  }
+  return { programs, incoming };
+}
 export async function closeImpact(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   const ctx = await access(req, tx);
   const row = await current(tx, ctx, 'cycle', id);
-  const heads = await tx.repo(C.reliefRuleHeads).find({ limit: 201 });
-  assertWithin(heads.length, 200, 'relief programs', { message: 'Too many relief programs to count here' });
-  const programs = [];
-  for (const h of heads.filter((x) => x.active?.material.cycle_id === id)) {
-    const svc = await tx.repo(C.services).findOne({ kind: 'tulong', key: h.program_key }),
-      def = svc ? await liveDefinition(tx, svc) : null;
-    programs.push({ key: h.program_key, label: def?.name ?? h.program_key });
-  }
+  const { programs, incoming } = await operationPrograms(tx, id);
   const open = await tx
     .repo(C.reliefIntakes)
     .project({ in: { stage: ['under_review', 'waiting', 'make_up_pending', 'appeal_under_review', 'approved', 'reserved'] }, limit: 501 }, [
@@ -329,6 +352,7 @@ export async function closeImpact(req: FastifyRequest, tx: RepositoryFactory, id
     cycle_id: id,
     open: row.active && !row.closed_at && !row.draft,
     programs,
+    incoming,
     ...count,
     server_time: req.server.deps.clock.now().toISOString(),
   };
@@ -353,6 +377,17 @@ export async function closeCycle(
   assertVersion('relief_cycle', row, body.expected_version);
   assertNotArchived(row);
   if (!row.active || row.closed_at) throw new AppError(409, 'RELIEF_OPERATION_CLOSED', 'This relief operation is already closed');
+  // Sakuna live test S7.11 (25 Dec 2026): a program that gives in this operation with an allowance change saved and not
+  // published (a move to the next round left half done) would leave families no open operation to ask in once this
+  // closes. Finish or undo the change first.
+  const unfinished = (await operationPrograms(tx, id)).programs.filter((p) => p.draft_pending);
+  if (unfinished.length)
+    throw new AppError(
+      409,
+      'RELIEF_ALLOWANCE_DRAFT_PENDING',
+      `${unfinished.map((p) => p.label).join(', ')} ${unfinished.length === 1 ? 'has' : 'have'} an allowance change that was saved but not published. Publish it, or put back the published allowance, before closing this operation.`,
+      { programs: unfinished.map((p) => ({ key: p.key, label: p.label, draft_cycle_id: p.draft_cycle_id })) },
+    );
   const at = req.server.deps.clock.now().toISOString();
   const saved = await tx
     .repo(C.reliefCycles)
