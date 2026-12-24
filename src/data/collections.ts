@@ -911,7 +911,7 @@ export type ClaimedAccount = ResidentAccountRow & { user_id: string };
 export const isClaimed = (a: ResidentAccountRow): a is ClaimedAccount => typeof a.user_id === 'string' && a.user_id !== '';
 
 type DevicePlatform = 'android' | 'ios' | 'web';
-interface DeviceRow extends Row {
+export interface DeviceRow extends Row {
   user_id: string;
   /** Push token (FCM later). Stored only; the mock channel (Sprint 7) records what would be sent. */
   push_token: string;
