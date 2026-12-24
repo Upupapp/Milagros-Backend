@@ -4,6 +4,8 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { scanPage } from '../../lib/pagination.ts';
+import { cursorAfter } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { assertCan, assertInScope, requireStaff, staffGuard } from '../access/service.ts';
 import {
@@ -26,7 +28,7 @@ import {
   scoped,
   snapshotScope,
   visibleCommunityIds,
-  visibleIds,
+  visiblePage,
   withheldReason,
 } from './access.ts';
 import {
@@ -76,6 +78,8 @@ const base = { tags: ['sakuna'], security: [{ bearerAuth: [] }] };
 const errors = errorResponses(400, 401, 403, 404, 409, 503);
 const params = z.object({ id: z.uuid() });
 const paging = { limit: z.coerce.number().int().min(1).max(50).default(25), cursor: z.string().optional() };
+/** Rows one request of a list checked row by row reads at most; past it the page ends there, with a next one. */
+const SCAN_BUDGET = 5000;
 export const alertRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store } = app.deps;
   app.get(
@@ -554,12 +558,7 @@ export const alertRoutes: FastifyPluginAsyncZod = async (app) => {
         },
       },
     },
-    (req) =>
-      store.read(async (tx) => {
-        const ctx = await access(req, tx);
-        const page = await tx.repo(C.alertAdvisories).list({ ...req.query, in: { id: await visibleIds(req, tx, req.query) } });
-        return { ...page, withheld_reason: withheldReason(ctx.offices) };
-      }),
+    (req) => store.read((tx) => visiblePage(req, tx, req.query)),
   );
   app.get(
     '/staff/alert-advisories/:id',
@@ -917,23 +916,21 @@ export const alertRoutes: FastifyPluginAsyncZod = async (app) => {
       const ctx = await access(req, store);
       officeAllowed(ctx.offices, req.query.office_id);
       await store.repo(C.offices).require(req.query.office_id);
-      const rows = await store.repo(C.advisories).find({ limit: 501 });
-      if (rows.length > 500)
-        throw new AppError(
-          409,
-          'ALERT_LOCAL_SCAN_LIMIT',
-          'There are more than 500 older advisories to check. Narrow the list and try again.',
-        );
-      const ids = rows
-        .filter(
-          (a) =>
-            !a.alert_managed &&
-            (a.audience_barangays.length
-              ? a.audience_barangays.every((b) => ctx.person.scope === 'lgu' || ctx.person.scope.includes(b))
-              : ctx.person.scope === 'lgu'),
-        )
-        .map((a) => a.id);
-      const page = await store.repo(C.advisories).list({ ...req.query, in: { id: ids } });
+      const page = await scanPage(
+        store.repo(C.advisories),
+        {},
+        { limit: req.query.limit, cursor: req.query.cursor ?? null, budget: SCAN_BUDGET },
+        (rows) =>
+          Promise.resolve(
+            rows.filter(
+              (a) =>
+                !a.alert_managed &&
+                (ctx.person.scope === 'lgu' ||
+                  (a.audience_barangays.length > 0 && a.audience_barangays.every((b) => ctx.person.scope.includes(b)))),
+            ),
+          ),
+        (a) => Promise.resolve(a),
+      );
       return {
         items: page.items.map((a) => ({
           id: a.id,
@@ -943,7 +940,7 @@ export const alertRoutes: FastifyPluginAsyncZod = async (app) => {
           audience_barangays: a.audience_barangays,
           review: 'not_established' as const,
         })),
-        next_cursor: page.next_cursor,
+        next_cursor: page.after ? cursorAfter(page.after) : null,
       };
     },
   );
@@ -1039,32 +1036,42 @@ export const alertRoutes: FastifyPluginAsyncZod = async (app) => {
           const mine = new Set(
             who ? (await store.repo(C.alertMemberships).find({ where: { user_id: who.user.id } })).map((m) => m.community_id) : [],
           );
-          const received = new Set(
-            who ? (await store.repo(C.alertRecipients).find({ where: { user_id: who.user.id } })).map((r) => r.advisory_id) : [],
-          );
-          const rows = await store.repo(C.alertAdvisories).find({ in: { state: ['Published', 'Withdrawn', 'Superseded'] }, limit: 501 });
-          if (rows.length > 500) throw new AppError(409, 'ALERT_LOCAL_SCAN_LIMIT', 'Feed local500-advisory limit reached');
-          const ids = [];
-          for (const a of rows) {
-            if (
-              a.content.audience === 'municipality_public' ||
-              (!guest && (received.has(a.id) || a.content.community_ids.some((id) => mine.has(id))))
-            ) {
+          // Any number of advisories (edge check, 25 Dec 2026: the feed read them all for every page, and past 500 of them,
+          // expired ones included, no resident could list one). A community advisory is looked at only when it reached this
+          // resident or is meant for a community they are in; `publicDto` then decides, as for a single one.
+          const page = await scanPage(
+            store.repo(C.alertAdvisories),
+            { in: { state: ['Published', 'Withdrawn', 'Superseded'] } },
+            { limit: req.query.limit, cursor: req.query.cursor ?? null, budget: SCAN_BUDGET },
+            async (rows) => {
+              const targeted = guest ? [] : rows.filter((a) => a.content.audience !== 'municipality_public').map((a) => a.id);
+              const received = new Set(
+                who && targeted.length
+                  ? (
+                      await store
+                        .repo(C.alertRecipients)
+                        .project({ where: { user_id: who.user.id }, in: { advisory_id: targeted } }, ['advisory_id'])
+                    ).map((r) => r.advisory_id)
+                  : [],
+              );
+              return rows.filter(
+                (a) =>
+                  a.content.audience === 'municipality_public' || received.has(a.id) || a.content.community_ids.some((id) => mine.has(id)),
+              );
+            },
+            async (a) => {
               try {
-                await publicDto(req, store, a, guest);
-                ids.push(a.id);
+                return Public.parse(await publicDto(req, store, a, guest));
               } catch (error) {
-                if (!(error instanceof AppError && error.statusCode === 404)) throw error;
+                if (error instanceof AppError && error.statusCode === 404) return null;
+                throw error;
               }
-            }
-          }
-          const page = await store.repo(C.alertAdvisories).list({ ...req.query, in: { id: ids } });
-          const items = [];
-          for (const a of page.items) items.push(Public.parse(await publicDto(req, store, a, guest)));
+            },
+          );
           reply.header('Cache-Control', 'private, no-store');
           return {
-            items,
-            next_cursor: page.next_cursor,
+            items: page.items,
+            next_cursor: page.after ? cursorAfter(page.after) : null,
             server_time: app.deps.clock.now().toISOString(),
             complete_population: 'unknown' as const,
           };

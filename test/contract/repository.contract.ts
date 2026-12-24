@@ -29,6 +29,10 @@ const IndexedWidgets = defineCollection<Widget>('contract_indexed_widgets', [['s
   indexes: [['owner']],
   sorted: ['name'],
 });
+/** A row that keeps its state inside an object, as a relief approval does. */
+const Boxes = defineCollection<Row & { owner: string; label: { state?: string | null; n?: number } | null }>('contract_boxes', [], {
+  indexes: [['owner']],
+});
 const Notes = defineCollection<Row & { widget_id: string; text: string }>('contract_notes');
 
 type OpenStore = (clock: ManualClock, ids: SequentialIdGen) => Promise<DataStore> | DataStore;
@@ -152,6 +156,50 @@ export function repositoryContract(adapter: string, open: OpenStore) {
         );
         assert.ok(a.id && c.id);
       }
+    });
+
+    it('countBy counts by a field inside an object, over the rows the query matches', async () => {
+      const repo = store.repo(Boxes);
+      assert.deepEqual(await repo.countBy(['label', 'state']), {}, 'nothing stored yet');
+      for (const [owner, label] of [
+        ['u1', { state: 'approved' }],
+        ['u1', { state: 'approved', n: 2 }],
+        ['u1', { state: 'cancelled' }],
+        ['u1', { state: null }],
+        ['u1', {}],
+        ['u1', null],
+        ['u2', { state: 'approved' }],
+      ] as const)
+        await repo.insert({ owner, label });
+      assert.deepEqual(await repo.countBy(['label', 'state'], { where: { owner: 'u1' } }), { approved: 2, cancelled: 1, null: 3 });
+      assert.deepEqual(await repo.countBy(['label', 'state'], { in: { owner: ['u2'] } }), { approved: 1 });
+    });
+
+    it('insertMany stores every row in one write, in the order given, or none of them', async () => {
+      const repo = store.repo(Widgets);
+      assert.deepEqual(await repo.insertMany([]), []);
+      const skus = Array.from({ length: 1201 }, (_, i) => `M${1200 - i}`);
+      const saved = await repo.insertMany(skus.map((sku) => w(sku, { tags: [sku, '{"a"}'] })));
+      assert.deepEqual(
+        saved.map((r) => r.sku),
+        skus,
+        'answered in the order given',
+      );
+      assert.equal(saved[0]!.version, 1);
+      assert.equal(saved[0]!.created_at, '2026-10-04T01:00:00.000Z');
+      assert.equal(await repo.count(), 1201);
+      assert.deepEqual(await repo.get(saved[700]!.id), saved[700]);
+      // A row that breaks a unique key takes the rest of its write with it, and the unit around it goes on.
+      await store.run(async (tx) => {
+        await tx.repo(Widgets).insert(w('kept'));
+        await assert.rejects(
+          tx.repo(Widgets).insertMany([w('new-1'), w('new-2'), w('M7')]),
+          (e: unknown) => e instanceof UniqueViolationError && e.fields.join() === 'sku',
+        );
+        await tx.repo(Widgets).insertMany([w('new-2')]);
+      });
+      assert.equal(await repo.count(), 1203);
+      assert.equal(await repo.findOne({ sku: 'new-1' }), null);
     });
 
     it('findOne / all / count filter by equality, including arrays', async () => {
@@ -330,6 +378,7 @@ export function repositoryContract(adapter: string, open: OpenStore) {
       const outside = store.repo(Notes);
       await store.read(async (tx) => {
         await assert.rejects(tx.repo(Widgets).insert(w('B')), ReadOnlyUnitError);
+        await assert.rejects(tx.repo(Widgets).insertMany([w('B')]), ReadOnlyUnitError);
         await assert.rejects(tx.repo(Widgets).update(a.id, { name: 'changed' }), ReadOnlyUnitError);
         await assert.rejects(tx.repo(Widgets).delete(a.id), ReadOnlyUnitError);
         await assert.rejects(outside.insert({ widget_id: a.id, text: 'x' }), ReadOnlyUnitError);

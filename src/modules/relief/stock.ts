@@ -24,6 +24,7 @@ import {
   type StockLotType,
 } from './stock-schemas.ts';
 import type { ItemRow, LotRow } from './schemas.ts';
+import { ReadAhead } from '../../lib/read-ahead.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 import { manilaDate } from '../../lib/time.ts';
 
@@ -164,6 +165,22 @@ export async function stockLot(req: FastifyRequest, tx: RepositoryFactory, id: s
     receive: { allowed: reasons.length === 0, reasons },
     server_time: now(req),
   };
+}
+/** What `stockLot` reads of each of these batches, read together, for a figure over many of them. */
+export async function lotsAhead(tx: RepositoryFactory, lots: readonly LotRow[]) {
+  const ahead = new ReadAhead(tx);
+  ahead.keep(C.reliefLots, lots);
+  await ahead.byId(
+    C.reliefItems,
+    lots.map((l) => l.item_id),
+  );
+  await ahead.oneEach(
+    C.reliefStockMovements,
+    'lot_id',
+    lots.map((l) => l.id),
+    { kind: 'stock_opening' },
+  );
+  return ahead;
 }
 export async function stockContext(req: FastifyRequest, tx: RepositoryFactory) {
   const ctx = await access(req, tx),

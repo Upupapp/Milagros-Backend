@@ -210,6 +210,10 @@ describe('S05-O configuration-only canonical resources, privacy and recovery', (
     assert.equal(await app.deps.store.repo(C.centreConfigHistory).count(), before);
     assert.deepEqual((await f.call('POST', path + '/inventory', f.sa, body)).json(), r.json());
     assert.equal((await f.call('POST', path + '/inventory', f.sa, { ...body, inventory: { zones: [], rooms: [] } })).statusCode, 409);
+    const crowded = { ...value, rooms: value.rooms.map((room) => ({ ...room, people: 10_000_001 })) };
+    const refused = await f.call('POST', path + '/inventory', f.sa, { ...body, client_uuid: randomUUID(), inventory: crowded });
+    assert.equal(refused.statusCode, 400, refused.body);
+    assert.equal(refused.json().error.details[0].path, '/inventory/rooms/0/people');
     assert.equal(
       (await f.call('POST', path + '/inventory', f.sa, { ...body, client_uuid: randomUUID(), expected_version: 1 })).statusCode,
       409,

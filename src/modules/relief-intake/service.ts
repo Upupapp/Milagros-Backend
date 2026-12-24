@@ -3,16 +3,17 @@ import { noticeAccessChanged } from '../staff-notices/service.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
-import { C } from '../../data/collections.ts';
+import { C, type IndividualRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import { pageAfterId } from '../../lib/pagination.ts';
-import { NotFoundError, type RepositoryFactory, type Row } from '../../ports/repository.ts';
+import { foldText } from '../../lib/fold-text.ts';
+import { anchorCursor, anchorId, listChanged, pageAfterId, scanPage } from '../../lib/pagination.ts';
+import { cursorAfter, NotFoundError, type RepositoryFactory, type Row } from '../../ports/repository.ts';
 import { requireUser } from '../../plugins/auth.ts';
 import { isSessionRevoked } from '../identity/sessions.ts';
 import { loadPerson, assertSub, assertCan, assertInScope, type StaffContext as AccessContext } from '../access/service.ts';
-import { can, canOpenSub } from '../access/engine.ts';
+import { can, canOpenSub, inScope } from '../access/engine.ts';
 import { assertEditable, findTarget } from '../access/admin.ts';
-import { canonicalFamily } from '../evacuees/identity.ts';
+import { canonicalFamily, familyRecordFault } from '../evacuees/identity.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { advancePublicTracking } from './tracking.ts';
 import { liveDefinition } from '../catalog/service.ts';
@@ -120,6 +121,7 @@ async function staff(req: FastifyRequest, tx: RepositoryFactory): Promise<Access
   req.staffCtx = ctx;
   return ctx;
 }
+const familyName = (head: Pick<IndividualRow, 'first_name' | 'middle_name' | 'last_name' | 'suffix'>) => `${displayName(head)} family`;
 const actor = (ctx: AccessContext) => ({ user_id: ctx.user.id, person_id: ctx.person.id });
 const capability = (allowed: boolean, code = 'INTAKE_PERMISSION_REQUIRED', detail = 'Current assignment and action required') => ({
   allowed,
@@ -309,7 +311,7 @@ export async function ownContext(req: FastifyRequest, tx: RepositoryFactory): Pr
       actor: { user_id: who.user.id },
       availability: 'available',
       // Relief plan 6.2: the family size the app shows above the form ("Your family: 6 members").
-      family: { id: f.id, label: `${displayName(head)} family`, members: o.identity.member_ids.length },
+      family: { id: f.id, label: familyName(head), members: o.identity.member_ids.length },
       can_create: true,
       reasons: [],
       server_time: now(req),
@@ -544,6 +546,9 @@ async function mappedOperations(tx: RepositoryFactory, ids: readonly string[]) {
     byId = new Map(cycles.map((c) => [c.id, { id: c.id, code: c.code, name: c.name }]));
   return new Map([...cycleOf].flatMap(([intake, cycle]) => (byId.has(cycle) ? [[intake, byId.get(cycle)!] as const] : [])));
 }
+/** The assignment a request is reviewed under: an overall one, or one for its program. */
+const bindingFor = (rows: Binding[], row: Intake) =>
+  rows.find((a) => a.program_key === null || (row.program_key !== null && a.program_key === row.program_key));
 /** `operation: false` leaves `operation` null for the caller to fill in (the queue reads it for its page only). */
 async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, approve = false, operation = true) {
   const ctx = await staff(req, tx);
@@ -552,9 +557,7 @@ async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, ap
   if (approve) assertCan(ctx.person, 'sakuna', 'Relief & logistics', 'Approve relief');
   const row = await tx.repo(C.reliefIntakes).get(id);
   if (!row || row.stage === 'draft') throw new AppError(404, 'NOT_FOUND', 'No visible submitted intake');
-  const binding = (await bindings(tx, ctx.person.id)).find(
-    (a) => a.program_key === null || (row.program_key !== null && a.program_key === row.program_key),
-  );
+  const binding = bindingFor(await bindings(tx, ctx.person.id), row);
   if (!binding) throw new AppError(403, 'INTAKE_ASSIGNMENT_REQUIRED', 'Current program or overall Tulong assignment required');
   const identity = await canonicalFamily(tx, row.family_id);
   if (identity.owner_user_id !== row.owner_user_id || identity.owner_account_id !== row.owner_account_id)
@@ -567,7 +570,7 @@ async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, ap
   limit(members.length);
   const family = {
     family_id: f.id,
-    family_name: `${displayName(head)} family`,
+    family_name: familyName(head),
     members: [
       { member_id: head.id, name: displayName(head), is_head: true },
       ...members.map((m) => ({ member_id: m.id, name: m.full_name, is_head: false })),
@@ -601,6 +604,53 @@ async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, ap
     }),
   };
 }
+/**
+ * Edge check X5 (25 Dec 2026): a request in the list whose family's household record can't be read as it stands. It made
+ * the whole list fail, for every reviewer. It is listed with what the request itself holds (its need, stage, program and
+ * the barangay it was sent from), no name or members, and why; opening it gives the same reason. Null, so not listed, for
+ * a person who doesn't cover every barangay the parts of that record name.
+ */
+async function toCheck(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  ctx: AccessContext,
+  row: Intake,
+  binding: Binding,
+  fault: NonNullable<ReturnType<typeof familyRecordFault>>,
+  barangays: ReadonlyMap<string, string>,
+) {
+  const family = await tx.repo(C.families).get(row.family_id);
+  const parts = [
+    row,
+    family,
+    await tx.repo(C.residentAccounts).get(row.owner_account_id),
+    family && (await tx.repo(C.residentAccounts).get(family.owner_account_id)),
+    family && (await tx.repo(C.households).get(family.household_id)),
+    family && (await tx.repo(C.individuals).get(family.head_individual_id)),
+  ];
+  if (!parts.every((p) => !p || inScope(ctx.person, 'sakuna', barangays.get(p.barangay_id)))) return null;
+  return S.StaffDetail.parse({
+    contract: S.ASSESS,
+    actor: actor(ctx),
+    intake: await view(req, tx, row, false),
+    family: {
+      family_id: row.family_id,
+      family_name: 'Family record needs checking',
+      members: [],
+      barangay: barangays.get(row.barangay_id),
+      barangay_id: row.barangay_id,
+    },
+    family_check: fault,
+    program: await programLabel(tx, row.program_key, row.program_label),
+    operation: null,
+    applicable_assignment: await bindingDto(tx, binding),
+    assessment: row.assessment,
+    capabilities: { start_assessment: capability(false, 'INTAKE_FAMILY_CHECK', 'Correct the household record first') },
+    rules_evaluated: false,
+    stock_effect: 'none',
+    server_time: now(req),
+  });
+}
 export async function staffDetail(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   return (await scoped(req, tx, id)).value;
 }
@@ -630,6 +680,13 @@ const QUEUE_STAGES: Record<NonNullable<z.infer<typeof S.QueueQuery>['stage']>, I
     'cancelled',
   ],
 };
+/** Requests one page of the staff list reads at most. */
+export const QUEUE_READS = 10_000;
+/**
+ * The staff list, oldest first, a page at a time at any size (edge check X4, 25 Dec 2026: it read every request of the
+ * group first and refused past 500, and Handed out and Closed only grow). Every filter comes before the page; each
+ * request on it still passes the full check (`scoped`).
+ */
 export async function queue(
   req: FastifyRequest,
   tx: RepositoryFactory,
@@ -647,51 +704,83 @@ export async function queue(
   // Live test 24 Dec 2026 (M11): one barangay's requests; a barangay the person may not see is refused, not emptied.
   const barangay = await barangayFilter(tx, { barangay: q.barangay, barangay_id: q.barangay_id });
   if (barangay !== undefined) assertInScope(ctx.person, 'sakuna', barangay);
-  const rows = await tx.repo(C.reliefIntakes).find({
-    in: { stage: QUEUE_STAGES[q.stage ?? 'open'], ...(!overall ? { program_key: keys } : {}) },
-    ...(q.program_key ? { where: { program_key: q.program_key } } : q.unassigned_only ? { where: { program_key: null } } : {}),
-    limit: 501,
-  });
-  limit(rows.length);
-  // 22 Dec 2026: by relief operation, through each request's current mapping (one read for the whole list, at most 500).
-  const mapped = q.cycle_id
-    ? await mappings(
-        tx,
-        rows.map((r) => r.id),
-      )
-    : null;
-  const result = [];
-  for (const row of rows) {
-    if (mapped && mapped.get(row.id) !== q.cycle_id) continue;
-    let d;
-    try {
-      d = (await scoped(req, tx, row.id, false, false)).value;
-    } catch (e) {
-      if (e instanceof AppError && e.statusCode === 403) continue;
-      throw e;
-    }
-    if (q.q && ![d.family.family_name, row.id, row.need].some((x) => x.toLowerCase().includes(q.q!.trim().toLowerCase()))) continue;
-    if (barangay !== undefined && d.family.barangay !== barangay) continue;
-    // A waiting request belongs to To review (and Under review) only once its date has come, and to Waiting until then.
-    if (row.stage === 'waiting') {
-      const due = effectiveStage(row, req.server.deps.clock.now()) !== 'waiting',
-        f = q.stage ?? 'open';
-      if (f === 'waiting' ? due : ['open', 'under_review'].includes(f) && !due) continue;
-    }
-    result.push({ id: row.id, value: d });
-  }
-  const { cursor, ...filters } = q;
-  void cursor;
-  const page = pageAfterId(result, q.cursor, q.limit, bodyHash({ actor: actor(ctx), person: ctx.person, assignments, filters }) + ':');
+  const { cursor, ...filters } = q,
+    prefix = bodyHash({ actor: actor(ctx), person: ctx.person, assignments, filters }) + ':';
+  // The cursor names the last request of the page before; the next page goes on from its place in the queue, even when
+  // that request has moved to another list since.
+  const last = cursor ? anchorId(cursor, prefix) : '',
+    from = last ? await tx.repo(C.reliefIntakes).get(last) : null;
+  if (cursor && !from) throw listChanged();
+  const names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name])),
+    mine = (id: string | undefined) => inScope(ctx.person, 'sakuna', id && names.get(id)),
+    listed = (id: string | undefined) => barangay === undefined || (!!id && names.get(id) === barangay),
+    text = foldText(q.q ?? ''),
+    holds = (...x: string[]) => !text || x.some((v) => foldText(v).includes(text)),
+    group = q.stage ?? 'open';
+  const page = await scanPage(
+    tx.repo(C.reliefIntakes),
+    {
+      in: { stage: QUEUE_STAGES[group], ...(!overall ? { program_key: keys } : {}) },
+      ...(q.program_key ? { where: { program_key: q.program_key } } : q.unassigned_only ? { where: { program_key: null } } : {}),
+    },
+    { limit: q.limit, cursor: from && cursorAfter(from), budget: QUEUE_READS },
+    async (rows) => {
+      // A waiting request belongs to To review (and Under review) only once its date has come, and to Waiting until then.
+      let left = rows.filter((row) => {
+        if (row.stage !== 'waiting') return true;
+        const due = effectiveStage(row, req.server.deps.clock.now()) !== 'waiting';
+        return group === 'waiting' ? !due : due || !['open', 'under_review'].includes(group);
+      });
+      // 22 Dec 2026: by relief operation, through each request's current mapping.
+      if (q.cycle_id) {
+        const mapped = await mappings(
+          tx,
+          left.map((r) => r.id),
+        );
+        left = left.filter((r) => mapped.get(r.id) === q.cycle_id);
+      }
+      if (!left.length) return left;
+      const families = await tx
+        .repo(C.families)
+        .project({ in: { id: [...new Set(left.map((r) => r.family_id))] } }, ['id', 'barangay_id', 'head_individual_id']);
+      const heads = text
+        ? await tx
+            .repo(C.individuals)
+            .project({ in: { id: families.map((f) => f.head_individual_id) } }, ['id', 'first_name', 'middle_name', 'last_name', 'suffix'])
+        : [];
+      const familyOf = new Map(families.map((f) => [f.id, f])),
+        nameOf = new Map(heads.map((h) => [h.id, familyName(h)]));
+      return left.filter((row) => {
+        const family = familyOf.get(row.family_id);
+        return (
+          mine(family?.barangay_id ?? row.barangay_id) &&
+          (listed(family?.barangay_id) || listed(row.barangay_id)) &&
+          holds(row.id, row.need, (family && nameOf.get(family.head_individual_id)) ?? '')
+        );
+      });
+    },
+    async (row) => {
+      let value;
+      try {
+        value = (await scoped(req, tx, row.id, false, false)).value;
+      } catch (e) {
+        if (e instanceof AppError && e.statusCode === 403) return null;
+        const fault = familyRecordFault(e, ['EVAC_IDENTITY_INCONSISTENT', 'INTAKE_FAMILY_CHANGED']);
+        if (!fault) throw e;
+        return listed(row.barangay_id) ? toCheck(req, tx, ctx, row, bindingFor(assignments, row)!, fault, names) : null;
+      }
+      return listed(value.family.barangay_id) ? value : null;
+    },
+  );
   const operations = await mappedOperations(
     tx,
-    page.items.map((r) => r.id),
+    page.items.map((d) => d.intake.id),
   );
   return {
     contract: S.ASSESS,
     actor: actor(ctx),
-    ...page,
-    items: page.items.map((r) => ({ ...r.value, operation: operations.get(r.id) ?? null })),
+    items: page.items.map((d) => ({ ...d, operation: operations.get(d.intake.id) ?? null })),
+    next_cursor: page.after && anchorCursor(page.after.id, prefix),
     complete_page: true,
     server_time: now(req),
     stages: QUEUE_STAGES[q.stage ?? 'open'],

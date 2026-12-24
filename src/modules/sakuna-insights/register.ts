@@ -1,6 +1,7 @@
 import type { FastifyRequest } from 'fastify';
 import { C, type CommandCaseRow, type IncidentRow, type IncidentStatus } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { foldText } from '../../lib/fold-text.ts';
 import { manilaDate, manilaDays } from '../../lib/time.ts';
 import { keysetPageDesc, byKeyDesc } from '../../lib/pagination.ts';
 import type { Person } from '../access/engine.ts';
@@ -169,8 +170,8 @@ function legacyItem(r: IncidentRow, barangayId: string | null): RegisterItem {
 
 function matchesText(item: RegisterItem, q: string | undefined) {
   if (!q) return true;
-  const n = q.toLowerCase();
-  return [item.ref, item.title, item.location.description ?? '', item.reporter_name ?? ''].some((v) => v.toLowerCase().includes(n));
+  const n = foldText(q);
+  return [item.ref, item.title, item.location.description ?? '', item.reporter_name ?? ''].some((v) => foldText(v).includes(n));
 }
 
 const tooMany = (source: string) => {

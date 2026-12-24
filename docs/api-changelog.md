@@ -252,6 +252,73 @@ New routes, refusals and additive fields only; nothing removed or renamed, no re
   quantity). Only the same words (any case or spacing) in the same unit add up.
 - **Damage needs: households** (S1/S7 data note). A damage assessment need's `unit` also takes `households`.
 
+## Unreleased: lists that stopped as records grew, and uploads by barangay (edge checks, 25 Dec 2026)
+
+Optional query parameters, additive fields and refusals only; nothing removed or renamed, no request field made required.
+
+- **Registered evacuee families, at any size** (edge check X3). `GET /staff/evacuation-families` no longer answers 409
+  `TOO_MANY_RECORDS` once more than 500 families were ever registered. Order (oldest first), default page (25) and cursor
+  are as before; `next_cursor` is null only at the true end. New optional filters, all applied before the page:
+  `centre_id` (a member is checked in there now), `barangay` or `barangay_id` (the barangay it was registered from; 403
+  `OUT_OF_SCOPE` outside the person's barangays, 400 for an unknown one), `status` (`inside`, `transit`, `left`, `none`)
+  and `q` (at least 2 letters: the family name, its head's or any member's). One request reads at most 2,000 families, so
+  with a filter that few families match a page can be short or empty with `next_cursor` set: follow it. Keep the filters
+  the same while following a cursor. One family whose household record can't be read (its parts disagree, one is missing,
+  or the account is blocked) made the whole list fail; it is now listed with optional `family_check: { code, message }`,
+  no members named, `private_needs` null and `identity_current` false. Opening that family is still refused, with the
+  same reason.
+- **Relief requests, at any size** (edge check X4). `GET /staff/relief-intakes` no longer answers 409 `TOO_MANY_RECORDS`
+  once a status group holds more than 500 requests (Handed out and Closed only grow). Order (oldest first), default page
+  (10), filters and the cursor's format are as before; the filters (barangay, name, operation, program) now apply before
+  the page, and `next_cursor` is null only at the true end. A cursor still belongs to its filters, assignments and access
+  (400 `INVALID_CURSOR` with others), but goes on from its place when the request it names has moved to another list in the
+  meantime (it answered 400). One request reads at most 10,000 requests: past that a page can be short or empty with
+  `next_cursor` set.
+- **A relief request whose family record needs checking** (edge check X5). One such request (the parts of the household
+  record disagree, one is missing, or the family now belongs to another account) made `GET /staff/relief-intakes` fail
+  for every reviewer. It is now listed with optional `family_check: { code, message }`, `family.family_name` "Family
+  record needs checking", no members, `family.barangay` the one the request was sent from, and `start_assessment` not
+  allowed; staff limited to some barangays see it only when every barangay that record names is theirs. Opening the
+  request answers 409 with the same reason, as before. A request whose resident account is blocked still leaves the list.
+- **Imports are for staff who cover the whole municipality** (edge check X1, privacy). A person limited to some barangays,
+  with an import action, could open every past upload of that kind (`GET /staff/imports`, `/:id`, `/:id/rows`,
+  `/:id/rows.csv`), whose rows keep the file's own names and birth dates. Those four, and every step of an upload
+  (template, parse, check, start, rows, finish, undo), now answer 403 `NO_ACCESS` with `details.tab`. No role gives a
+  barangay an import action; only one granted by hand is affected.
+- **Family profiling leaves out a family that moved away** (edge check X2, privacy). The centers list, the summary and the
+  export looked only at the barangay a family was registered from. They now also ask for the barangay it lives in today,
+  as the evacuee screens do: otherwise the family counts in `withheld_families` and is not in the file. Same response.
+- **A relief program past 500 approvals.** Once a program had more than 500 approvals in its life, approving for it
+  (the `/decision` route), `GET /staff/programs` (the whole list), its window, and a resident applying to it were refused (409
+  `TOO_MANY_RECORDS`, 503 `PROGRAMME_CLAIM_LIMIT`). Its approvals are now counted by state in the database, and only the
+  family's own earlier approvals are read. The answers are the same: cancelled approvals hold no slot, and the
+  once-per-period rule, the allowance and the check at the moment of approving are unchanged.
+  `GET /staff/relief-programs/{key}/rules/revoke-impact` counts approvals the same way.
+- **Advisories for the whole town, at any size.** Past 5,000 registered accounts, reviewing, approving and publishing an
+  advisory answered 409, and so did every read of one, by staff (`GET /staff/alert-advisories/{id}`) and by residents and
+  guests (`/citizen/alert-advisories`, `/public/alert-advisories`). None of them has that limit now, and reading a
+  published advisory no longer reads its audience. Publishing writes the first 200 inbox notices with the publication and
+  queues the rest, 200 to a job: they arrive within moments, not in the same answer. `recipient_count` is the full number
+  at once. `POST /staff/alert-advisories/{id}/send` no longer refuses more than 500 messages, or an advisory with more
+  than 1,000 attempts in its life: it answers every attempt as before, and one job sends them in batches of 10. A message
+  is claimed before the provider is called, so a retried job never sends one twice. Semaphore's limit of 120 calls a
+  minute is kept to (17 in each 10 seconds). Withdrawing cancels up to 500 waiting messages at once and the job cancels
+  the rest. Shapes, codes, the daily SMS cap and the 100 attempts of one retry are as they were.
+- **The current executive report, at any size.** `POST /staff/disaster-reports` with `source_basis: current_scoped` gave
+  a source as `unavailable` (`CURRENT_REPORT_SOURCE_LIMIT`) past 500 incidents, 500 families or 500 batches in one
+  warehouse. It counts them all now, and the code is no longer given. Figures, digests and `record_count` are made as
+  before. A saved report made from more than 10,000 records keeps beside it, privately, only the ones that opening it
+  later checks again (incidents, families, centers, warehouses, batches, items); those checks are the same.
+- **Previews and the waiting count, past 500 open relief requests.** `GET /staff/relief-cycles/{id}/close-impact` and
+  `GET /staff/relief-programs/{key}/rules/revoke-impact` answered 409 `TOO_MANY_RECORDS`, and `relief.data.pending_review`
+  of `GET /staff/sakuna-analytics/summary` was null (`ANALYTICS_LOCAL_LIMIT`), once more than 500 requests were open in the
+  whole municipality. They count them all now.
+- **Advisory lists of any size.** Past 500 advisories, expired ones included, `GET /citizen/alert-feed`, `GET /public/alert-feed`, `GET /staff/alert-advisories` and `GET /staff/alert-legacy-advisories` answered 409 `ALERT_LOCAL_SCAN_LIMIT`: nobody could list an advisory in the app, and the dashboard's advisory figures, the advisory export and the command overview were unavailable. All of them now read every advisory in batches, so every one in effect now is always on the resident's list. Same order (oldest first), same cursors, same shapes, same rules on who sees what. A page may come short, or empty, with a `next_cursor`: read until it is null, as the app does. `ALERT_LOCAL_SCAN_LIMIT` is no longer given.
+- **An operation's site plan and the command overview's stock, at any size.** `GET /staff/relief-cycles/{id}/plan` answered 409 `TOO_MANY_RECORDS` once the plan's barangays had more than 2,000 approved or given-out requests, and the stock card of `GET /staff/command-overview` was unavailable (`OVERVIEW_STOCK_LOCAL_LIMIT`) past 500 stock batches. Both now count every record, read in batches. Same shapes; the portal may keep reading `OVERVIEW_STOCK_LOCAL_LIMIT`, which is no longer given.
+- **Searches ignore accents, capitals and extra spaces.** `q` on `GET /staff/incident-register` (and its export) and `GET /staff/relief-intakes`, and `search` on `GET /staff/coordination-contacts` and `GET /coordination-contacts`: "nino" finds "Niño", "  santo  NINO" finds "Santo Niño". The evacuee family search already did. Nothing else about the lists changes; no migration.
+- **A report period says which date is wrong.** `POST /staff/disaster-reports` refused every bad period with one 400 `INVALID_REPORT_PERIOD` and no field. A period that ends before it starts is now 400 `REPORT_PERIOD_REVERSED` (`details.field: through`), and one that starts or ends in the future 400 `REPORT_PERIOD_IN_FUTURE` (`from` or `through`). `INVALID_REPORT_PERIOD` stays for the rest (longer than 366 days, after the cut-off, a cut-off in the future, ended before the disaster started), each with its own message and `details.field`. What is refused does not change.
+- **Maximums on people counts, and clearer sharing dates.** What staff send for a center's capacity (typed or imported), a center configuration's rooms and evidence limit, the readiness figures (center and room limits, people still present or reserved) and a preparedness assessment's exposed households and capacity can be at most 10,000,000, as in damage reports: 400 `VALIDATION_FAILED` naming the field, "Enter a whole number up to 10,000,000" (a larger one saved before still reads). `POST /staff/centre-profiles/{id}/share` answered every wrong date with one 422 `CENTRE_SHARING_WINDOW`, saying that the source had expired. Now: 422 `CENTRE_SHARING_CHECKED_IN_FUTURE` (`details.field: checked_at`), `CENTRE_SHARING_ENDED` (`expires_at`: "Share until" has passed) and the new `CENTRE_SHARING_TOO_LONG` (`expires_at`: more than 366 days from now). `CENTRE_SHARING_WINDOW` is no longer given.
+
 ## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
 
 New refusals and additive fields only; nothing removed or renamed, no request field made required.

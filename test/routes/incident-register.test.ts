@@ -168,6 +168,19 @@ describe('incident register (Sakuna v2 §2)', () => {
     }
   });
 
+  it('finds a report whatever the accents, capitals and spaces typed (25 Dec 2026)', async () => {
+    const f = await commandFixture(app, sa);
+    const legacy = await legacyReport(f.citizen);
+    await app.deps.store.repo(C.incidents).update(legacy.id, { reporter_name: 'Señor Sample  Peña', sitio: 'Sitio Santo Niño' });
+    for (const q of ['nino', 'SANTO  NIÑO', 'sample pena', ' Peñá ', legacy.ref.toLowerCase()])
+      assert.deepEqual(
+        (await list(sa, '?q=' + encodeURIComponent(q))).items.map((i) => i.id),
+        [legacy.id],
+        q,
+      );
+    assert.deepEqual((await list(sa, '?q=ninong')).items, []);
+  });
+
   it('filters by source, phase, legacy status, type, event and dates, saying which store a filter rules out', async () => {
     const f = await commandFixture(app, sa);
     const legacy = await legacyReport(f.citizen);

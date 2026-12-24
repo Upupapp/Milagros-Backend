@@ -6,16 +6,29 @@ import {
   type UserRow,
   type ResidentAccountRow,
   type ClaimedAccount,
-  isClaimed,
 } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
 import { hash } from '../damage/service.ts';
 import { phoneDevices } from '../identity/devices.ts';
 import type { ContentType } from './schemas.ts';
-import { assertWithin, findWithin, within } from '../../lib/row-limits.ts';
-/** The residents one advisory reaches, at most (as for its audience): past it, 409 TOO_MANY_RECORDS, never a partial list. */
-const REACH_MAX = 5000;
+/**
+ * What an audience needs of each resident account, its user and its memberships. An advisory reaches everyone it is
+ * addressed to however many they are (it used to be refused past 5,000 accounts), so only these fields are read, in a
+ * fixed number of queries, never one per resident.
+ */
+const ACCOUNT_FIELDS = ['id', 'version', 'user_id', 'barangay_id', 'barangay', 'mobile', 'blocked', 'status'] as const;
+type AccountFacts = Pick<ResidentAccountRow, (typeof ACCOUNT_FIELDS)[number]>;
+export type Reached = Pick<ClaimedAccount, (typeof ACCOUNT_FIELDS)[number]>;
+const USER_FIELDS = ['id', 'kind', 'disabled_at'] as const;
+type UserFacts = Pick<UserRow, (typeof USER_FIELDS)[number]>;
+const MEMBERSHIP_FIELDS = ['id', 'version', 'community_id', 'user_id', 'active', 'provenance', 'account_fingerprint'] as const;
+type MembershipFacts = Pick<AlertMembershipRow, (typeof MEMBERSHIP_FIELDS)[number]>;
+const collator = new Intl.Collator();
+/** `a.localeCompare(b)`, with the collator made once: an audience compares tens of thousands of strings. */
+const compare = (a: string, b: string) => collator.compare(a, b);
+/** `isClaimed` for the fields read here: an account someone signs in with. */
+const claimed = (a: AccountFacts): a is Reached => typeof a.user_id === 'string' && a.user_id !== '';
 export const normalizedContent = (c: ContentType): ContentType => ({
   ...c,
   // Owner (13 Dec 2026): left out or blank is stored as null, so a draft's content has one shape.
@@ -33,7 +46,7 @@ export function validateProvenance(p: { checked_at: string; expires_at: string }
   if (!currentProvenance(p, now) || p.expires_at <= p.checked_at || Date.parse(p.expires_at) - Date.parse(p.checked_at) > 366 * 86400000)
     throw new AppError(400, 'INVALID_TARGETING_TIME', 'Targeting source must be checked, nonfuture, currently valid and at most366 days');
 }
-export const accountFingerprint = (u: UserRow, a: ResidentAccountRow) =>
+export const accountFingerprint = (u: UserFacts, a: AccountFacts) =>
   hash({
     user_id: u.id,
     disabled_at: u.disabled_at,
@@ -46,7 +59,11 @@ export const accountFingerprint = (u: UserRow, a: ResidentAccountRow) =>
 export async function currentMembership(tx: RepositoryFactory, m: AlertMembershipRow, c: AlertCommunityRow, now: string) {
   const user = await tx.repo(C.users).get(m.user_id);
   const account = await tx.repo(C.residentAccounts).findOne({ user_id: m.user_id });
-  const current = !!(
+  return { current: holds(m, c, user, account, now), user, account };
+}
+/** Whether a membership is current, on rows already read. */
+function holds(m: MembershipFacts, c: AlertCommunityRow, user: UserFacts | null, account: AccountFacts | null, now: string) {
+  return !!(
     c.active &&
     m.active &&
     currentProvenance(c.provenance, now) &&
@@ -59,32 +76,35 @@ export async function currentMembership(tx: RepositoryFactory, m: AlertMembershi
     account.barangay_id === c.barangay_id &&
     m.account_fingerprint === accountFingerprint(user, account)
   );
-  return { current, user, account };
 }
+/** The users of these accounts, by id. */
+async function usersOf(tx: RepositoryFactory, accounts: readonly Reached[]) {
+  const rows = accounts.length ? await tx.repo(C.users).project({ in: { id: accounts.map((a) => a.user_id) } }, USER_FIELDS) : [];
+  return new Map<string, UserFacts>(rows.map((u) => [u.id, u]));
+}
+/** An account a notice can go to: a citizen's, neither disabled nor blocked. */
+const reachable = (a: Reached, u: UserFacts | undefined): u is UserFacts => !!u && u.kind === 'citizen' && !u.disabled_at && !a.blocked;
 export async function audience(tx: RepositoryFactory, c: ContentType, now: string) {
   const communities: AlertCommunityRow[] = [];
   for (const id of c.community_ids) communities.push(await tx.repo(C.alertCommunities).require(id));
   const bs = await tx.repo(C.barangays).find({});
   const barangays = c.audience === 'municipality_public' ? bs : bs.filter((b) => communities.some((x) => x.barangay_id === b.id));
   const accounts = (
-    await tx.repo(C.residentAccounts).find({ in: { barangay_id: barangays.map((b) => b.id), import_id: [undefined] }, limit: 5001 })
-  ).filter(isClaimed);
-  assertWithin(accounts.length, 5000, 'resident accounts', {
-    message: 'Local bounded audience supports5000 registered accounts; unavailable is not zero reach',
-  });
-  const users = await tx.repo(C.users).find({ in: { id: accounts.map((a) => a.user_id) } });
-  const userMap = new Map(users.map((u) => [u.id, u]));
-  const memberships = await tx.repo(C.alertMemberships).find({ in: { community_id: c.community_ids }, limit: 5001 });
-  assertWithin(memberships.length, 5000, 'resident accounts', { message: 'Local membership limit5000 reached' });
+    await tx.repo(C.residentAccounts).project({ in: { barangay_id: barangays.map((b) => b.id), import_id: [undefined] } }, ACCOUNT_FIELDS)
+  ).filter(claimed);
+  const userMap = await usersOf(tx, accounts);
+  const memberships = c.community_ids.length
+    ? await tx.repo(C.alertMemberships).project({ in: { community_id: c.community_ids } }, MEMBERSHIP_FIELDS)
+    : [];
   // BE-21: a resident may hold memberships of several targeted communities. Each account is still read once, so the
   // eligible list (inbox notice, push, SMS) and the totals count a resident once; a community's own coverage counts its
   // current members. A resident with one targeted membership keeps the fingerprint entry it had before BE-21, so
   // advisories approved earlier stay approved; a second targeted membership adds to it (and needs approving again).
-  const membershipsByUser = new Map<string, AlertMembershipRow[]>();
-  for (const m of [...memberships].sort((a, b) => a.id.localeCompare(b.id)))
+  const membershipsByUser = new Map<string, MembershipFacts[]>();
+  for (const m of [...memberships].sort((a, b) => compare(a.id, b.id)))
     membershipsByUser.set(m.user_id, [...(membershipsByUser.get(m.user_id) ?? []), m]);
   const communityMap = new Map(communities.map((x) => [x.id, x]));
-  const eligible: ClaimedAccount[] = [];
+  const eligible: Reached[] = [];
   const fingerprints: unknown[] = [];
   const currentMemberships = new Set<string>();
   const heldBy = new Map<string, string[]>();
@@ -93,7 +113,7 @@ export async function audience(tx: RepositoryFactory, c: ContentType, now: strin
   const unresolvedIn = new Map<string, number>();
   for (const a of accounts) {
     const u = userMap.get(a.user_id);
-    if (!u || u.kind !== 'citizen' || u.disabled_at || a.blocked) continue;
+    if (!reachable(a, u)) continue;
     if (c.audience === 'municipality_public') {
       eligible.push(a);
       continue;
@@ -102,7 +122,7 @@ export async function audience(tx: RepositoryFactory, c: ContentType, now: strin
     const states: boolean[] = [];
     for (const m of held) {
       const community = communityMap.get(m.community_id);
-      const ok = !!(community && (await currentMembership(tx, m, community, now)).current);
+      const ok = !!community && holds(m, community, u, a, now);
       states.push(ok);
       if (ok) currentMemberships.add(m.id);
     }
@@ -128,9 +148,9 @@ export async function audience(tx: RepositoryFactory, c: ContentType, now: strin
       unresolvedIn.set(a.barangay_id, (unresolvedIn.get(a.barangay_id) ?? 0) + 1);
     }
   }
-  const { muted, deviceUsers } = await channels(tx, eligible);
-  const template = await tx.repo(C.notificationTemplates).findOne({ key: 'advisory.published' });
-  const templatePaused = c.level !== 'danger' && template?.status === 'Paused';
+  // Only a community's coverage needs these here. Whoever publishes or sends asks for the people it is writing to.
+  const { muted, deviceUsers } = await channels(tx, communities.length ? eligible.map((a) => a.user_id) : []);
+  const templatePaused = await pushPaused(tx, c);
   const coverage = communities.map((community) => {
     const members = memberships.filter((m) => m.community_id === community.id && currentMemberships.has(m.id));
     const ids = new Set(members.map((m) => m.user_id));
@@ -156,7 +176,11 @@ export async function audience(tx: RepositoryFactory, c: ContentType, now: strin
     communities: communities
       .map((x) => [x.id, x.version, x.active, currentProvenance(x.provenance, now)])
       .sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
-    memberships: fingerprints.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))),
+    // Each entry's text is made once (not at every comparison); the order, and so the fingerprint, is as it always was.
+    memberships: fingerprints
+      .map((entry) => ({ entry, text: JSON.stringify(entry) }))
+      .sort((a, b) => compare(a.text, b.text))
+      .map((x) => x.entry),
   });
   return {
     dto: {
@@ -173,99 +197,95 @@ export async function audience(tx: RepositoryFactory, c: ContentType, now: strin
       provider: 'unavailable' as const,
     },
     eligible,
-    muted,
-    deviceUsers,
     templatePaused,
     heldBy,
   };
 }
+type Audience = Awaited<ReturnType<typeof audience>>;
+/** Whether the paused `advisory.published` template holds this advisory's push (never a danger advisory's). */
+async function pushPaused(tx: RepositoryFactory, c: ContentType) {
+  return c.level !== 'danger' && (await tx.repo(C.notificationTemplates).findOne({ key: 'advisory.published' }))?.status === 'Paused';
+}
 /** Who of these residents muted general advisories, and who has a phone registered for push. */
-async function channels(tx: RepositoryFactory, eligible: readonly ClaimedAccount[]) {
-  const prefs = await tx.repo(C.notificationPreferences).find({ in: { user_id: eligible.map((a) => a.user_id) } });
-  const muted = new Set(prefs.filter((p) => p.channels.general_advisories === false).map((p) => p.user_id));
-  const devices = phoneDevices(await tx.repo(C.devices).find({ in: { user_id: eligible.map((a) => a.user_id) } }));
-  const deviceUsers = new Set(devices.map((d) => d.user_id));
-  return { muted, deviceUsers };
+export async function channels(tx: RepositoryFactory, userIds: readonly string[]) {
+  const theirs = { in: { user_id: userIds } };
+  const prefs = userIds.length ? await tx.repo(C.notificationPreferences).project(theirs, ['user_id', 'channels']) : [];
+  const devices = userIds.length ? await tx.repo(C.devices).project(theirs, ['user_id', 'push_token']) : [];
+  return {
+    muted: new Set(prefs.filter((p) => p.channels.general_advisories === false).map((p) => p.user_id)),
+    deviceUsers: new Set(phoneDevices(devices).map((d) => d.user_id)),
+  };
 }
 /**
- * BE-24 (owner, 19 Nov 2026): the residents a published advisory reached, read from its recipient snapshot. An account
- * that has since been disabled, blocked or is no longer a citizen account is left out (as it is from any audience).
- * Audience changes after publication do not take the advisory away from anyone, but `left` lists the recipients who
- * hold no active membership of any targeted audience now (removed since): a later send does not text them (owner,
- * 19 Nov 2026). Municipality-wide advisories have no memberships, so nobody leaves them.
+ * BE-24 (owner, 19 Nov 2026): the residents a published advisory reached, read from its recipient snapshot (`only` these
+ * when given, so a batch of messages reads its own residents and no more). An account that has since been disabled,
+ * blocked or is no longer a citizen account is left out (as it is from any audience). Audience changes after publication
+ * do not take the advisory away from anyone, but `left` lists the recipients who hold no active membership of any
+ * targeted audience now (removed since): a later send does not text them (owner, 19 Nov 2026). Municipality-wide
+ * advisories have no memberships, so nobody leaves them.
  */
-async function publishedRecipients(tx: RepositoryFactory, a: AlertRow) {
-  // Round 2 item 8: every recipient or a refusal. These reads used to stop at 5,001 rows without a word, so a later send
-  // could miss residents the advisory had reached.
-  const rows = await findWithin(tx.repo(C.alertRecipients), { where: { advisory_id: a.id } }, REACH_MAX, 'advisory recipients');
-  const accounts = (
-    rows.length
-      ? await findWithin(tx.repo(C.residentAccounts), { in: { user_id: rows.map((r) => r.user_id) } }, REACH_MAX, 'resident accounts')
-      : []
-  ).filter(isClaimed);
-  const users = new Map(
-    (accounts.length ? await tx.repo(C.users).find({ in: { id: accounts.map((x) => x.user_id) } }) : []).map((u) => [u.id, u]),
-  );
-  const eligible = accounts.filter((x) => {
-    const u = users.get(x.user_id);
-    return !!u && u.kind === 'citizen' && !u.disabled_at && !x.blocked;
-  });
+async function publishedRecipients(tx: RepositoryFactory, a: AlertRow, only?: readonly string[]) {
+  const these: { user_id?: readonly string[] } = only ? { user_id: only } : {};
+  const rows = await tx.repo(C.alertRecipients).project({ where: { advisory_id: a.id }, in: these }, ['user_id']);
+  const accounts = rows.length
+    ? (await tx.repo(C.residentAccounts).project({ in: { user_id: rows.map((r) => r.user_id) } }, ACCOUNT_FIELDS)).filter(claimed)
+    : [];
+  const users = await usersOf(tx, accounts);
+  const eligible = accounts.filter((x) => reachable(x, users.get(x.user_id)));
   const left = new Set<string>();
   if (a.content.audience === 'communities' && eligible.length) {
     const active = new Set(
-      within(
+      (
         await tx
           .repo(C.alertMemberships)
-          .find({ in: { user_id: eligible.map((x) => x.user_id), community_id: a.content.community_ids }, limit: REACH_MAX * 27 + 1 }),
-        REACH_MAX * 27,
-        'audience memberships',
-      )
-        .filter((m) => m.active)
-        .map((m) => m.user_id),
+          .project({ where: { active: true }, in: { community_id: a.content.community_ids, ...these } }, ['user_id'])
+      ).map((m) => m.user_id),
     );
     for (const x of eligible) if (!active.has(x.user_id)) left.add(x.user_id);
   }
-  return { eligible, left, ...(await channels(tx, eligible)) };
+  return { eligible, left };
 }
 /**
- * Whether the advisory may be read as current, and who it reaches.
+ * Whether the advisory may be read as current.
  *
  * Not yet published (BE-21 rule, unchanged): its approval holds only while the audience still has the fingerprint it
- * was approved with, so any audience change needs approving again before it is published.
+ * was approved with, so any audience change needs approving again before it is published. `current` is the audience as
+ * it is now, when the caller has just read it.
  * Published (BE-24, owner 19 Nov 2026): it keeps the approval it was published with whatever happens to its audiences
- * afterwards, and it reaches the residents it reached at publication (`alert_recipients`), not the audience as it is now.
- * Withdrawal and expiry end it as before.
+ * afterwards, so its audience is not read at all: residents open and list advisories all day, and that must not depend
+ * on how many people are registered. Withdrawal and expiry end it as before.
  */
-export async function applicable(tx: RepositoryFactory, a: AlertRow, now: string) {
-  const result = await audience(tx, a.content, now);
+export async function standing(tx: RepositoryFactory, a: AlertRow, now: string, current?: Audience) {
   const valid = a.content.issued_at <= now && a.content.expires_at > now && !['Withdrawn', 'Superseded'].includes(a.state);
+  const approval = a.approval?.content_revision === a.content_revision ? a.approval : null;
   if (a.state === 'Published' && a.publication) {
     const fingerprint = a.publication.audience_fingerprint;
-    return {
-      ...result,
-      ...(await publishedRecipients(tx, a)),
-      fingerprint,
-      snapshot: true,
-      approved: !!(
-        a.approval &&
-        a.approval.content_revision === a.content_revision &&
-        a.approval.audience_fingerprint === fingerprint &&
-        valid
-      ),
-    };
+    return { fingerprint, approved: valid && approval?.audience_fingerprint === fingerprint };
   }
+  if (!current && !(valid && approval)) return { fingerprint: null, approved: false };
+  const { dto } = current ?? (await audience(tx, a.content, now));
+  return { fingerprint: dto.fingerprint, approved: valid && dto.current && approval?.audience_fingerprint === dto.fingerprint };
+}
+/**
+ * The residents a send of this published advisory may go to (`only` these when given), with what each channel needs to
+ * know about them: the ones it reached at publication (`alert_recipients`), or the audience as it is now for one
+ * published before that was recorded.
+ */
+export async function sendTargets(tx: RepositoryFactory, a: AlertRow, now: string, only?: readonly string[]) {
+  const { eligible, left } = a.publication
+    ? await publishedRecipients(tx, a, only)
+    : {
+        eligible: (await audience(tx, a.content, now)).eligible.filter((x) => !only || only.includes(x.user_id)),
+        left: new Set<string>(),
+      };
   return {
-    ...result,
-    left: new Set<string>(),
-    fingerprint: result.dto.fingerprint,
-    snapshot: false,
-    approved: !!(
-      a.approval &&
-      a.approval.content_revision === a.content_revision &&
-      a.approval.audience_fingerprint === result.dto.fingerprint &&
-      result.dto.current &&
-      valid
-    ),
+    eligible,
+    left,
+    templatePaused: await pushPaused(tx, a.content),
+    ...(await channels(
+      tx,
+      eligible.map((x) => x.user_id),
+    )),
   };
 }
 /**
@@ -276,21 +296,25 @@ export async function applicable(tx: RepositoryFactory, a: AlertRow, now: string
 export async function recordPublication(
   tx: RepositoryFactory,
   a: AlertRow,
-  scope: { eligible: readonly ClaimedAccount[]; heldBy: ReadonlyMap<string, string[]>; dto: { fingerprint: string } },
+  scope: { eligible: readonly Reached[]; heldBy: ReadonlyMap<string, string[]>; dto: { fingerprint: string } },
   at: string,
 ) {
   const repo = tx.repo(C.alertRecipients);
-  const known = new Set((await findWithin(repo, { where: { advisory_id: a.id } }, REACH_MAX, 'advisory recipients')).map((r) => r.user_id));
-  for (const x of scope.eligible)
-    if (!known.has(x.user_id)) {
-      await repo.insert({
-        advisory_id: a.id,
-        content_revision: a.content_revision,
-        user_id: x.user_id,
-        community_ids: [...(scope.heldBy.get(x.user_id) ?? [])].sort(),
-        published_at: at,
-      });
-      known.add(x.user_id);
-    }
-  return { audience_fingerprint: scope.dto.fingerprint, recipient_count: known.size, captured_at: at, source: 'publish' as const };
+  const known = new Set((await repo.project({ where: { advisory_id: a.id } }, ['user_id'])).map((r) => r.user_id));
+  const added = scope.eligible.filter((x) => !known.has(x.user_id));
+  await repo.insertMany(
+    added.map((x) => ({
+      advisory_id: a.id,
+      content_revision: a.content_revision,
+      user_id: x.user_id,
+      community_ids: [...(scope.heldBy.get(x.user_id) ?? [])].sort(),
+      published_at: at,
+    })),
+  );
+  return {
+    audience_fingerprint: scope.dto.fingerprint,
+    recipient_count: known.size + added.length,
+    captured_at: at,
+    source: 'publish' as const,
+  };
 }

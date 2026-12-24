@@ -163,6 +163,8 @@ describe('BE-S02 preparedness contracts', () => {
       { assessed_on: '2026-10-15', expires_on: '2026-10-14' },
       { exposed_households: -1 },
       { capacity: -1 },
+      { exposed_households: 10_000_001 },
+      { capacity: 10_000_001 },
       { household_refs: ['fixture-id'] },
     ]) {
       r = await call('PATCH', path(), sa, { expected_version: s.assessment.version, fields });

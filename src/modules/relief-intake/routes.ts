@@ -225,7 +225,13 @@ export const intakeRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listAssignedReliefIntakes',
-        summary: 'Complete scoped submitted intake queue; resident drafts excluded',
+        summary:
+          'Complete scoped submitted intake queue, oldest first, filtered before the page; resident drafts excluded; no limit on their number',
+        description:
+          'A page holds `limit` requests unless the list ends: `next_cursor` is null only at the end, whatever the size of the list. One request reads at most ' +
+          `${F.QUEUE_READS} intakes, so with a filter that few of them match a page can hold fewer, or none, with \`next_cursor\` set: follow it to go on. ` +
+          'A cursor belongs to its filters, assignments and access: with others, 400 INVALID_CURSOR. A request whose family record needs correcting is listed ' +
+          'with `family_check`, without naming the family; opening it gives the same reason.',
         querystring: S.QueueQuery,
         response: { 200: S.StaffQueue, ...errors },
       },

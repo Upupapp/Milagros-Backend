@@ -207,7 +207,26 @@ describe('S05-A1 durable reported centre profile and explicit sharing', () => {
     ])
       assert.equal((await f.call('POST', f.base, f.sa, { client_uuid: randomUUID(), profile })).statusCode, 400);
     const b = await f.shareBody();
-    assert.equal((await f.call('POST', f.path + '/share', f.sa, { ...b, checked_at: b.expires_at })).statusCode, 422);
+    // 25 Dec 2026: a capacity has a maximum, and each sharing date mistake its own answer.
+    const crowded = await f.call('POST', f.base, f.sa, {
+      client_uuid: randomUUID(),
+      profile: { ...f.profile, reported_capacity: 10_000_001 },
+    });
+    assert.equal(crowded.statusCode, 400, crowded.body);
+    assert.deepEqual(
+      crowded.json().error.details.map((d: { path: string; message: string }) => [d.path, d.message]),
+      [['/profile/reported_capacity', 'Enter a whole number up to 10,000,000']],
+    );
+    const from = (days: number) => new Date(app.deps.clock.now().getTime() + days * 86_400_000).toISOString();
+    for (const [dates, code, field] of [
+      [{ checked_at: b.expires_at }, 'CENTRE_SHARING_CHECKED_IN_FUTURE', 'checked_at'],
+      [{ checked_at: from(-3), expires_at: from(-1) }, 'CENTRE_SHARING_ENDED', 'expires_at'],
+      [{ expires_at: from(367) }, 'CENTRE_SHARING_TOO_LONG', 'expires_at'],
+    ] as const) {
+      const refused = await f.call('POST', f.path + '/share', f.sa, { ...b, ...dates });
+      assert.equal(refused.statusCode, 422, refused.body);
+      assert.deepEqual([refused.json().error.code, refused.json().error.details.field], [code, field]);
+    }
     assert.equal((await f.raw()).version, 1);
   });
   it('concurrent same create commits once; withdrawal never resurrects through old sharing receipt', async () => {

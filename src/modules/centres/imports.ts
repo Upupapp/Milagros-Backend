@@ -7,7 +7,7 @@ import { NotFoundError, VersionConflictError, type RepositoryFactory } from '../
 import { assertCan, assertInScope } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
-import { Profile } from './schemas.ts';
+import { ProfileWrite } from './schemas.ts';
 import { access, item, scoped, create, edit, digest } from './service.ts';
 import { parseCsv, type CsvFields } from './csv.ts';
 import { Ticket, type ImportTicket, type ImportResult, type PreviewInput, type Commit } from './import-schemas.ts';
@@ -101,7 +101,7 @@ async function profile(tx: RepositoryFactory, fields: CsvFields) {
   if (!bar) throw new AppError(400, 'CENTRE_IMPORT_FIELDS', 'Use a barangay name exactly as it appears in the barangay list.');
   const integer = (v: string) => (v === '' ? null : /^\d+$/.test(v) && Number.isSafeInteger(Number(v)) ? Number(v) : NaN);
   const number = (v: string) => (v === '' ? null : /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(v) ? Number(v) : NaN);
-  const parsed = Profile.safeParse({
+  const parsed = ProfileWrite.safeParse({
     name: fields.name,
     barangay_id: bar.id,
     address: fields.address,

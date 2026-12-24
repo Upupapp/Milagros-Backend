@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { C, type FamilyRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { foldText } from '../../lib/fold-text.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { QrInvalidError, type IdSigner } from '../../ports/id-signer.ts';
-import type { RepositoryFactory } from '../../ports/repository.ts';
+import { NotFoundError, type RepositoryFactory } from '../../ports/repository.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { cardStatus } from '../residentid/service.ts';
 import { fullName, sortedName } from '../../lib/format-name.ts';
+import type { FamilyCheck } from './schemas.ts';
 
 /** Internal resolver. Caller must establish current staff scope or exact citizen ownership BEFORE returning data.
  * It performs no writes/household creation, issues no arrival pass, and never confers admission authority.
@@ -96,6 +98,22 @@ export async function evacuationFamily(tx: RepositoryFactory, familyId: string) 
   };
 }
 
+const FAMILY_RECORDS = new Set([C.families, C.households, C.individuals, C.residentAccounts, C.users].map((c) => c.name));
+/**
+ * Why a family's household record can't be read as it stands, or null when `error` is about something else. Lists use
+ * it so one such family is marked for checking instead of stopping the list for everyone (edge check X5, 25 Dec 2026).
+ * `codes`: the refusals the caller marks that way.
+ */
+export function familyRecordFault(error: unknown, codes: readonly string[]): z.infer<typeof FamilyCheck> | null {
+  if (error instanceof AppError && codes.includes(error.code)) return { code: error.code, message: error.message };
+  if (error instanceof NotFoundError && FAMILY_RECORDS.has(error.collection))
+    return {
+      code: 'EVAC_IDENTITY_INCONSISTENT',
+      message: 'Part of the household record is missing. Correct the household record first.',
+    };
+  return null;
+}
+
 /**
  * A family's evacuation registration as the check-in search shows it (Kim, 16 Dec 2026): who is already checked in, and
  * the record to check the others in on. Null when the family isn't registered yet. `id` is null when another office
@@ -118,11 +136,6 @@ export async function registrations(tx: RepositoryFactory, familyIds: string[], 
   );
 }
 
-/** Lower case, without accents or repeated spaces: the picker's name search ("PEÑA" finds "Pena"). */
-function foldName(s: string): string {
-  return s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
-}
-
 /**
  * The families among `families` (in their order) whose family name, head (as "First Middle Last" or "Last, First") or
  * any member's name contains `needle` (already folded). Two indexed reads for the whole batch: the heads by id and the
@@ -142,9 +155,15 @@ async function familiesNamed(tx: RepositoryFactory, families: readonly FamilyRow
   for (const m of members) memberNames.set(m.family_id, [...(memberNames.get(m.family_id) ?? []), m.full_name]);
   return families.filter((f) =>
     [f.family_name, ...(names.get(f.head_individual_id) ?? []), ...(memberNames.get(f.id) ?? [])].some((n) =>
-      foldName(n ?? '').includes(needle),
+      foldText(n ?? '').includes(needle),
     ),
   );
+}
+
+/** Of these families, the ids of those `q` names, by the picker's rule (family name, head or any member). */
+export async function familyIdsNamed(tx: RepositoryFactory, familyIds: readonly string[], q: string): Promise<Set<string>> {
+  const families = familyIds.length ? await tx.repo(C.families).find({ in: { id: familyIds } }) : [];
+  return new Set((await familiesNamed(tx, families, foldText(q))).map((f) => f.id));
 }
 
 /** Families of the office a name search reads at most per request (E2E 11 Dec 2026), in pages of 50. */
@@ -165,7 +184,7 @@ export async function searchFamilies(
   limit: number,
   cursor: string | undefined,
 ): Promise<{ families: FamilyRow[]; next_cursor: string | null }> {
-  const needle = foldName(q);
+  const needle = foldText(q);
   const repo = tx.repo(C.families);
   const scope = { barangay_id: barangayIds };
   const families: FamilyRow[] = [];

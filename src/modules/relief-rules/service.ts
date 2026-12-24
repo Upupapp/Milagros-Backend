@@ -9,10 +9,12 @@ import { assertCan, assertSub, assertInScope } from '../access/service.ts';
 import { can } from '../access/engine.ts';
 import { staffContext, staffDetail, bodyHash } from '../relief-intake/service.ts';
 import { liveDefinition } from '../catalog/service.ts';
+import { approvalsByState } from '../tulong/windows.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { atoms, positive } from '../relief/quantity.ts';
+import { requestsIn } from '../relief/open-requests.ts';
 import { provenance } from '../relief/service.ts';
 import { preview } from './preview.ts';
 import * as S from './schemas.ts';
@@ -844,16 +846,12 @@ export async function revokeImpact(req: FastifyRequest, tx: RepositoryFactory, k
   await program(req, tx, key);
   // Approvals are the program's claims (indexed by program); requests in review are found by stage, then by the
   // program staff chose for them (the request itself keeps the resident's choice, usually none).
-  const claims = await tx.repo(C.reliefCoverageClaims).find({ where: { program_key: key }, limit: 501 });
-  assertWithin(claims.length, 500, 'relief claims', { message: 'Too many relief approvals to count here' });
-  const claimed = (...states: string[]) => claims.filter((c) => states.includes(c.claim.state)).length;
-  const reviewing = await tx.repo(C.reliefIntakes).find({ in: { stage: ['under_review', 'waiting'] }, limit: 501 });
-  assertWithin(reviewing.length, 500, 'relief requests', { message: 'Too many relief requests in review to count here' });
+  const claims = await approvalsByState(tx, key);
+  const claimed = (...states: string[]) => states.reduce((n, state) => n + (claims[state] ?? 0), 0);
   let under_review = 0,
     waiting = 0;
-  for (const row of reviewing) {
-    const op = await tx.repo(C.reliefOperations).findOne({ intake_id: row.id });
-    if ((op?.mapping.program.key ?? row.program_key) !== key) continue;
+  for (const row of await requestsIn(tx, ['under_review', 'waiting'])) {
+    if ((row.chosen?.program_key ?? row.program_key) !== key) continue;
     if (row.stage === 'waiting') waiting++;
     else under_review++;
   }

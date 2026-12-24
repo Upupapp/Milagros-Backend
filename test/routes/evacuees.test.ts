@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
-import { evacuationFixture, SyntheticEvacuationAuthority, syntheticCentres } from '../evacuation-fixtures.ts';
+import { copyRegisteredFamilies, evacuationFixture, SyntheticEvacuationAuthority, syntheticCentres } from '../evacuation-fixtures.ts';
 import { ensureVulnerability } from '../../src/modules/residents/vulnerability.ts';
 import { safeEvacuationExport } from '../../src/modules/evacuees/service.ts';
 import { createDeps } from '../../src/container.ts';
@@ -608,5 +608,115 @@ describe('BE-S06 HTTP, atomic commands and own-family projection', () => {
     assert.equal(unavailable.body.includes(f.b.id), false);
     const own = await f.call('GET', '/citizen/own-evacuation', f.citizen);
     assert.equal(own.statusCode, 200, own.body);
+  });
+
+  // Edge check X3 (25 Dec 2026): the list read every registered family first and refused past 500, for good.
+  it('the family list opens past 500 families: every page to the true end, and each filter before the page', async () => {
+    await copyRegisteredFamilies(app, f.id, 510);
+    type Page = { items: { aggregate: { id: string } }[]; next_cursor: string | null };
+    const list = async (query: string, headers = f.sa) => {
+      const r = await f.call('GET', '/staff/evacuation-families?' + query, headers);
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json() as Page;
+    };
+    const first = await list('');
+    assert.equal(first.items.length, 25, 'the default page is as before');
+    const seen: string[] = [];
+    let page = await list('limit=50');
+    // Registered while the list is being read: it comes at the end, and nothing already read comes again.
+    clock.advance(1000);
+    await app.deps.store.repo(syntheticCentres).update(f.b.id, {
+      barangay_id: (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!.id,
+    });
+    const late = (await copyRegisteredFamilies(app, f.id, 1, { last_name: 'Zaragosa', barangay: 'Tawad', centre: f.place(f.b) }))[0]!;
+    for (;;) {
+      seen.push(...page.items.map((i) => i.aggregate.id));
+      if (!page.next_cursor) break;
+      assert.equal(page.items.length, 50, 'a page before the last is full');
+      page = await list('limit=50&cursor=' + encodeURIComponent(page.next_cursor));
+    }
+    assert.equal(seen.length, 512);
+    assert.equal(new Set(seen).size, 512);
+    assert.equal(seen.at(-1), late.id);
+
+    const tawad = `barangay_id=${late.barangay_id}`;
+    for (const filter of [
+      `centre_id=${f.b.id}`,
+      'barangay=Tawad',
+      tawad,
+      'status=inside',
+      'q=' + encodeURIComponent('ZARAGÓSA'),
+      `${tawad}&status=inside&q=zara`,
+    ]) {
+      const p = await list('limit=1&' + filter);
+      assert.deepEqual([p.items.map((i) => i.aggregate.id), p.next_cursor], [[late.id], null], filter);
+    }
+    const waiting = await list('limit=50&status=none');
+    assert.equal(waiting.items.length, 50);
+    assert.ok(waiting.next_cursor);
+    assert.deepEqual(await list(`centre_id=${f.a.id}`), { items: [], next_cursor: null });
+    assert.deepEqual(await list('barangay=Tawad&status=left'), { items: [], next_cursor: null });
+    for (const [filter, code] of [
+      ['barangay=Nowhere', 'VALIDATION_FAILED'],
+      ['q=z', 'VALIDATION_FAILED'],
+      ['status=lost', 'VALIDATION_FAILED'],
+      ['cursor=nope', 'INVALID_CURSOR'],
+    ] as const) {
+      const r = await f.call('GET', '/staff/evacuation-families?' + filter, f.sa);
+      assert.deepEqual([r.statusCode, r.json().error.code], [400, code], filter);
+    }
+
+    // Someone limited to one barangay reads only its families, and may not ask for another one's.
+    const viewer = bearer(await signIn(app, 'viewer@milagros-admin.test'));
+    const granted = await f.call('PUT', '/staff/users/viewer/grants', f.sa, {
+      scope: ['Tawad'],
+      tabs: { sakuna: { subs: ['evacuee-monitoring'], items: { 'Evacuee monitoring': ['View'] } } },
+    });
+    assert.equal(granted.statusCode, 200, granted.body);
+    const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!;
+    const acl = await f.call('PUT', '/staff/evacuation-office-access/' + profile.id, f.sa, {
+      expected_version: 0,
+      office_ids: [f.office.id],
+      receiving_centre_ids: [],
+    });
+    assert.equal(acl.statusCode, 200, acl.body);
+    const own = await list('limit=1', viewer);
+    assert.deepEqual([own.items.map((i) => i.aggregate.id), own.next_cursor], [[late.id], null]);
+    const home = await app.deps.store.repo(C.barangays).require(f.identity.barangay_id);
+    const refused = await f.call('GET', '/staff/evacuation-families?barangay=' + encodeURIComponent(home.name), viewer);
+    assert.deepEqual([refused.statusCode, refused.json().error.code], [403, 'OUT_OF_SCOPE']);
+  });
+  it('a family whose household record can not be read is marked in the list, and the others stay', async () => {
+    const [mixed, blocked] = await copyRegisteredFamilies(app, f.id, 2);
+    const tawad = (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!;
+    await app.deps.store.repo(C.households).update(mixed!.household_id, { barangay: tawad.name, barangay_id: tawad.id });
+    await app.deps.store.repo(C.residentAccounts).update(blocked!.owner_account_id, { blocked: true });
+    const r = await f.call('GET', '/staff/evacuation-families', f.sa);
+    assert.equal(r.statusCode, 200, r.body);
+    const items = new Map(
+      (
+        r.json().items as {
+          aggregate: { id: string };
+          display: { family_name: string; members: unknown[] };
+          identity_current: boolean;
+          private_needs: unknown;
+          family_check?: { code: string; message: string };
+        }[]
+      ).map((i) => [i.aggregate.id, i]),
+    );
+    assert.equal(items.size, 3);
+    assert.equal(items.get(f.id)!.family_check, undefined);
+    assert.ok(items.get(f.id)!.display.members.length);
+    for (const [row, code, status] of [
+      [mixed!, 'EVAC_IDENTITY_INCONSISTENT', 409],
+      [blocked!, 'EVAC_ACCOUNT_BLOCKED', 403],
+    ] as const) {
+      const item = items.get(row.id)!;
+      assert.equal(item.family_check?.code, code);
+      assert.ok(item.family_check?.message);
+      assert.deepEqual([item.display.members, item.identity_current, item.private_needs], [[], false, null]);
+      const open = await f.call('GET', '/staff/evacuation-families/' + row.id, f.sa);
+      assert.deepEqual([open.statusCode, open.json().error.code], [status, code]);
+    }
   });
 });

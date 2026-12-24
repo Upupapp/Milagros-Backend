@@ -3,7 +3,19 @@ import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { errorResponses } from '../../lib/errors.ts';
 import { can } from '../access/engine.ts';
-import { Create, Edit, EditReceipt, Key, Sharing, StatusChange, Profile, Receipt, StaffCentre, PublicCentre, Query } from './schemas.ts';
+import {
+  Create,
+  Edit,
+  EditReceipt,
+  Key,
+  Sharing,
+  StatusChange,
+  ProfileWrite,
+  Receipt,
+  StaffCentre,
+  PublicCentre,
+  Query,
+} from './schemas.ts';
 import { access, item, audit, create, edit, setStatus, share, scoped, dto, staffList, publicList, publicDetail } from './service.ts';
 const tags = ['centres'];
 const base = { tags, security: [{ bearerAuth: [] }] };
@@ -139,7 +151,7 @@ export const centreProfileRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'adoptLegacyCentreProfile',
         summary: 'Actual Super Admin explicitly adopts canonical legacy ID without promoting sample authority',
         params,
-        body: Key.extend({ profile: Profile }).strict(),
+        body: Key.extend({ profile: ProfileWrite }).strict(),
         response: { 200: Receipt, ...errors },
       },
     },

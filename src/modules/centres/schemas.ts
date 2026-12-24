@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PeopleCount } from '../../lib/people-count.ts';
 
 const text = z.string().trim().min(1).max(1000);
 const ServiceStatus = z.enum(['unknown', 'available', 'unavailable']);
@@ -37,6 +38,8 @@ export const Profile = z
     if (p.latitude !== null && !p.location_source)
       c.addIssue({ code: 'custom', path: ['location_source'], message: 'Supplied coordinates require a source' });
   });
+/** A profile as staff send it, typed or imported. */
+export const ProfileWrite = Profile.safeExtend({ reported_capacity: PeopleCount.nullable() });
 const Share = z
   .object({
     content_revision: z.number().int().positive(),
@@ -56,8 +59,8 @@ export const State = z.object({
   sharing: Share.nullable(),
 });
 export const Key = z.object({ client_uuid: z.uuid(), expected_version: z.number().int().positive() }).strict();
-export const Create = z.object({ client_uuid: z.uuid(), profile: Profile }).strict();
-export const Edit = Key.extend({ profile: Profile }).strict();
+export const Create = z.object({ client_uuid: z.uuid(), profile: ProfileWrite }).strict();
+export const Edit = Key.extend({ profile: ProfileWrite }).strict();
 /** Kim, 16 Dec 2026: the reported status alone. Sharing, the content revision and so the readiness approval stay as they are. */
 export const StatusChange = Key.extend({ reported_status: z.enum(['Standby', 'Open', 'Full', 'Closed']) }).strict();
 export const Sharing = Key.extend({

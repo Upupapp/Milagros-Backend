@@ -41,7 +41,12 @@ describe('S05-A2 durable CSV partial commits and recovery', () => {
       (await f.call('POST', '/staff/centre-import-preview', f.sa, { job_id: randomUUID(), csv: 'wrong,columns\nx,y' })).statusCode,
       400,
     );
-    for (const rows of [[{ ...f.fields, capacity: '-1' }], [{ ...f.fields, latitude: '12' }], [f.fields, f.fields]]) {
+    for (const rows of [
+      [{ ...f.fields, capacity: '-1' }],
+      [{ ...f.fields, capacity: '10000001' }],
+      [{ ...f.fields, latitude: '12' }],
+      [f.fields, f.fields],
+    ]) {
       const invalid = await f.preview(rows);
       assert.ok(invalid.rows.every((r: { errors: string[]; row_token: null }) => r.errors.length && r.row_token === null));
     }

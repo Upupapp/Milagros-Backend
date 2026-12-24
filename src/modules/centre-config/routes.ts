@@ -4,7 +4,7 @@ import { C } from '../../data/collections.ts';
 import { errorResponses, AppError } from '../../lib/errors.ts';
 import { can } from '../access/engine.ts';
 import { actions, access, centre, scoped, view, create, change, recover, item } from './service.ts';
-import { BoundKey, EvidenceFields, Inventory, Policy, Receipt, View, Page } from './schemas.ts';
+import { BoundKey, EvidenceWrite, InventoryWrite, Policy, Receipt, View, Page } from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 const base = { tags: ['sakuna'], security: [{ bearerAuth: [] }] },
   errors = errorResponses(400, 401, 403, 404, 409, 422, 503),
@@ -204,7 +204,7 @@ export const centreConfigurationRoutes: FastifyPluginAsyncZod = async (app) => {
       }),
   );
   const bodies = {
-    inventory: BoundKey.extend({ inventory: Inventory }).strict(),
+    inventory: BoundKey.extend({ inventory: InventoryWrite }).strict(),
     policy: BoundKey.extend({ policy: Policy }).strict(),
     submit: BoundKey,
     withdraw: BoundKey,
@@ -233,7 +233,7 @@ export const centreConfigurationRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'createCentreConfigurationEvidence',
         summary: 'Private text-reference evidence only, expected configuration version, actual recorder and unverified claimed authority',
         params,
-        body: BoundKey.extend({ fields: EvidenceFields }).strict(),
+        body: BoundKey.extend({ fields: EvidenceWrite }).strict(),
         response: { 200: Receipt, ...errors },
       },
     },
@@ -247,7 +247,7 @@ export const centreConfigurationRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'editCentreConfigurationEvidence',
         summary: 'Expected evidence and configuration versions; revision change invalidates proposal',
         params: params.extend({ evidence_id: z.uuid() }),
-        body: BoundKey.extend({ expected_configuration_version: z.number().int().positive(), fields: EvidenceFields }).strict(),
+        body: BoundKey.extend({ expected_configuration_version: z.number().int().positive(), fields: EvidenceWrite }).strict(),
         response: { 200: Receipt, ...errors },
       },
     },

@@ -6,13 +6,13 @@ import { AppError } from '../../lib/errors.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { access as readinessAccess } from '../centre-readiness/basis.ts';
 import { centres, view } from '../centre-readiness/service.ts';
-import { stockContext, stockLot } from '../relief/stock.ts';
+import { lotsAhead, stockContext, stockLot } from '../relief/stock.ts';
 import { atoms, decimal } from '../relief/quantity.ts';
-import { access as alertAccess, visibleCommunityIds, visibleIds, snapshotScope } from '../alerts/access.ts';
-import { applicable, currentProvenance } from '../alerts/audience.ts';
+import { access as alertAccess, visibleAdvisories, visibleCommunityIds, snapshotScope } from '../alerts/access.ts';
+import { currentProvenance, standing } from '../alerts/audience.ts';
 import { filters } from './access.ts';
 import type { CentreOverview, StockOverview, AdvisoryOverview, OverviewSource } from './overview-schemas.ts';
-import { assertWithin } from '../../lib/row-limits.ts';
+import { ReadAhead } from '../../lib/read-ahead.ts';
 
 // A request-local view of the clock: source services share one evaluation cutoff,
 // without moving the application clock or changing another request's time.
@@ -147,11 +147,15 @@ async function stockData(req: FastifyRequest, tx: RepositoryFactory, at: string)
   const context = await stockContext(req, tx),
     stamp = times(),
     reasons: string[] = [];
-  const candidates = await tx.repo(C.reliefLots).find({ in: { warehouse_id: context.warehouses.map((w) => w.id) }, limit: 501 });
-  assertWithin(candidates.length, 500, 'stock lots', {
-    message: 'Overview supports500 scoped lots; narrow source scope',
-    legacy: { code: 'OVERVIEW_STOCK_LOCAL_LIMIT', status: 503 },
-  });
+  // Every batch, whatever their number, with what each one's balance reads read together (edge check, 25 Dec 2026: the
+  // whole card was unavailable past 500 batches; OVERVIEW_STOCK_LOCAL_LIMIT, still a valid reason, is no longer given).
+  const candidates = await tx.repo(C.reliefLots).find({ in: { warehouse_id: context.warehouses.map((w) => w.id) } });
+  const ahead = await lotsAhead(tx, candidates),
+    stockReq = ahead.request(req);
+  await ahead.byId(
+    C.reliefWarehouses,
+    context.warehouses.map((w) => w.id),
+  );
   const data: StockOverview = {
       scoped_warehouses: context.warehouses.length,
       evaluated_warehouses: 0,
@@ -161,12 +165,12 @@ async function stockData(req: FastifyRequest, tx: RepositoryFactory, at: string)
     },
     failed = new Set<string>();
   for (const w of context.warehouses) {
-    const row = await tx.repo(C.reliefWarehouses).require(w.id);
+    const row = await ahead.repo(C.reliefWarehouses).require(w.id);
     stamp.add(row, row.provenance.expires_at);
   }
   for (const row of candidates) {
     try {
-      const i = await tx.repo(C.reliefItems).require(row.item_id);
+      const i = await ahead.repo(C.reliefItems).require(row.item_id);
       if (i.unit_code === row.unit_code && i.precision === row.precision) {
         try {
           atoms(i.low_buffer, row.precision);
@@ -176,9 +180,9 @@ async function stockData(req: FastifyRequest, tx: RepositoryFactory, at: string)
           throw e;
         }
       }
-      const v = await stockLot(req, tx, row.id),
-        w = await tx.repo(C.reliefWarehouses).require(row.warehouse_id),
-        op = await tx.repo(C.reliefStockMovements).findOne({ lot_id: row.id, kind: 'stock_opening' });
+      const v = await stockLot(stockReq, ahead, row.id),
+        w = await ahead.repo(C.reliefWarehouses).require(row.warehouse_id),
+        op = await ahead.repo(C.reliefStockMovements).findOne({ lot_id: row.id, kind: 'stock_opening' });
       stamp.add(row);
       stamp.add(i, i.provenance.expires_at);
       stamp.add(op);
@@ -259,9 +263,12 @@ async function advisoryData(req: FastifyRequest, tx: RepositoryFactory, at: stri
     stamp = times(),
     reasons: string[] = [],
     current = new Set<string>(),
-    targeted = new Set<string>();
+    targeted = new Set<string>(),
+    ahead = new ReadAhead(tx);
+  // Each community is read once, whatever the number of advisories that name it.
+  await ahead.byId(C.alertCommunities, ids);
   for (const id of ids) {
-    const c = await tx.repo(C.alertCommunities).require(id);
+    const c = await ahead.repo(C.alertCommunities).require(id);
     stamp.add(c, c.provenance.expires_at);
     if (c.active && currentProvenance(c.provenance, at)) current.add(id);
   }
@@ -276,12 +283,11 @@ async function advisoryData(req: FastifyRequest, tx: RepositoryFactory, at: stri
     source_times: stamp.value(),
   };
   if (data.unknown_source_communities) reasons.push('COMMUNITY_SOURCE_UNAVAILABLE_OR_EXPIRED');
-  for (const id of await visibleIds(req, tx, { state: 'Published' })) {
+  for (const a of await visibleAdvisories(req, tx, { state: 'Published' })) {
     try {
-      const a = await tx.repo(C.alertAdvisories).require(id);
-      await snapshotScope(ctx, tx, a);
+      await snapshotScope(ctx, ahead, a);
       stamp.add(a, a.content.expires_at);
-      const result = await applicable(tx, a, at);
+      const result = await standing(tx, a, at);
       if (result.approved) {
         data.current_published_advisories++;
         if (a.content.audience === 'municipality_public') data.current_municipality_public_advisories++;

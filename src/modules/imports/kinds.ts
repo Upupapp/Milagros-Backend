@@ -79,7 +79,10 @@ export interface ImportHandler {
   tab: string;
   sub: string;
   action: string;
-  /** May this person import this kind at all (rows can still be refused one by one, e.g. outside their barangays). */
+  /**
+   * May this person import this kind at all. The engine also asks for whole-municipality access (./routes.ts); rows can
+   * still be refused one by one.
+   */
   allowed(p: Person): boolean;
   fields(tx: RepositoryFactory): Promise<FieldDef[]>;
   /** Two example rows for the template, one cell per field in `fields` order. */

@@ -7,8 +7,10 @@ import {
   ReadOnlyUnitError,
   UniqueViolationError,
   VersionConflictError,
+  cursorAfter,
   type CollectionSpec,
   type DataStore,
+  type CountField,
   type FindQuery,
   type InsertOptions,
   type ListQuery,
@@ -536,10 +538,12 @@ class EngineRepository<T extends Row> implements Repository<T> {
     return this.select({ where }).rows.length;
   }
 
-  async countBy(field: keyof T & string, query: FindQuery<T> = {}): Promise<Record<string, number>> {
+  async countBy(field: CountField<T>, query: FindQuery<T> = {}): Promise<Record<string, number>> {
+    const [top, inner] = typeof field === 'string' ? [field, null] : field;
     const out: Record<string, number> = {};
     for (const row of this.select(query).rows) {
-      const v = (row as unknown as Record<string, unknown>)[field];
+      const at = (row as unknown as Record<string, unknown>)[top];
+      const v = inner === null ? at : (at as Record<string, unknown> | null | undefined)?.[inner];
       const k = v === null || v === undefined ? 'null' : typeof v === 'object' ? JSON.stringify(v) : String(v);
       out[k] = (out[k] ?? 0) + 1;
     }
@@ -569,19 +573,35 @@ class EngineRepository<T extends Row> implements Repository<T> {
     }
     const items = rows.slice(0, limit);
     const last = items[items.length - 1];
-    return { items: items.map((r) => clone(r) as T), next_cursor: rows.length > limit && last ? encodeCursor(last) : null };
+    return { items: items.map((r) => clone(r) as T), next_cursor: rows.length > limit && last ? cursorAfter(last) : null };
   }
 
   insert(data: NewRow<T>, opts?: InsertOptions): Promise<T> {
+    return this.write((d) => this.add(d, data, opts));
+  }
+
+  insertMany(rows: ReadonlyArray<NewRow<T>>): Promise<T[]> {
     return this.write((d) => {
-      const now = this.engine.clock.now().toISOString();
-      const id = data.id ?? this.engine.ids.uuid();
-      if (this.rowOf(id, d)) throw new UniqueViolationError(this.spec.name, ['id']);
-      const row = { ...clone(data), id, version: 1, created_at: opts?.created_at ?? now, updated_at: now } as T;
-      this.checkUnique(d, row);
-      this.put(d, row);
-      return clone(row);
+      const before = new Map(d.changes);
+      try {
+        return rows.map((data) => this.add(d, data));
+      } catch (err) {
+        // One write: a refused row takes the ones added before it with it, even when the caller catches the error.
+        d.changes.clear();
+        for (const [id, row] of before) d.changes.set(id, row);
+        throw err;
+      }
     });
+  }
+
+  private add(d: Delta, data: NewRow<T>, opts?: InsertOptions): T {
+    const now = this.engine.clock.now().toISOString();
+    const id = data.id ?? this.engine.ids.uuid();
+    if (this.rowOf(id, d)) throw new UniqueViolationError(this.spec.name, ['id']);
+    const row = { ...clone(data), id, version: 1, created_at: opts?.created_at ?? now, updated_at: now } as T;
+    this.checkUnique(d, row);
+    this.put(d, row);
+    return clone(row);
   }
 
   update(id: string, patch: Patch<T>, expectedVersion?: number): Promise<T> {
@@ -639,9 +659,6 @@ function isEqual(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function encodeCursor(r: Row): string {
-  return Buffer.from(JSON.stringify({ c: r.created_at, i: r.id })).toString('base64url');
-}
 function decodeCursor(cursor: string): OrderKey {
   try {
     const k = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as OrderKey;

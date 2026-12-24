@@ -56,6 +56,14 @@ export interface ListQuery<T extends Row> {
 }
 
 /**
+ * The cursor `list` answers for a page that ends at `row`: the next page starts right after it, by (created_at, id).
+ * Both adapters use it, and so does a list that decides row by row where its page ends (lib/pagination.ts `scanPage`).
+ */
+export function cursorAfter(row: Pick<Row, 'id' | 'created_at'>): string {
+  return Buffer.from(JSON.stringify({ c: row.created_at, i: row.id })).toString('base64url');
+}
+
+/**
  * A portable filtered read: `WHERE a = $1 AND b = ANY($2) AND c >= $3 AND c < $4 ORDER BY created_at, id LIMIT n`.
  * Declared indexes make it cheap; without one the adapter scans (still correct).
  */
@@ -70,6 +78,8 @@ export interface FindQuery<T extends Row> {
   /** Default: no limit (internal reads only; routes paginate). */
   limit?: number;
 }
+
+export type CountField<T extends Row> = (keyof T & string) | readonly [keyof T & string, string];
 
 export interface Page<T> {
   items: T[];
@@ -90,13 +100,21 @@ export interface Repository<T extends Row> {
   find(query: FindQuery<T>): Promise<T[]>;
   /** Like find, but only `fields` of each row (SQL column projection): cheaper for counts and read models. */
   project<K extends keyof T & string>(query: FindQuery<T>, fields: readonly K[]): Promise<Array<Pick<T, K>>>;
-  /** `SELECT field, count(*) … GROUP BY field` over the rows the query matches. Keys are String(value); null → "null". */
-  countBy(field: keyof T & string, query?: FindQuery<T>): Promise<Record<string, number>>;
+  /**
+   * `SELECT field, count(*) … GROUP BY field` over the rows the query matches. Keys are String(value); null → "null".
+   * `['claim', 'state']` counts by a field inside a top-level object, so no row is read to be counted.
+   */
+  countBy(field: CountField<T>, query?: FindQuery<T>): Promise<Record<string, number>>;
   /**
    * `opts.created_at`: a historical row's own time (historical imports, Kim, 20 Nov 2026: a past incident report keeps
    * the day it was received). Without it, now. `updated_at` is always now.
    */
   insert(data: NewRow<T>, opts?: InsertOptions): Promise<T>;
+  /**
+   * Inserts many rows as one write: all of them or none, answered in the order given (they share one `created_at`). For
+   * a list as long as the people an advisory reaches, where a statement per row would hold the write lock for minutes.
+   */
+  insertMany(rows: ReadonlyArray<NewRow<T>>): Promise<T[]>;
   /** Throws VersionConflictError when `expectedVersion` is given and does not match. */
   update(id: string, patch: Patch<T>, expectedVersion?: number): Promise<T>;
   delete(id: string, expectedVersion?: number): Promise<void>;

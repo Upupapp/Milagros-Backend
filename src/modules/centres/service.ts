@@ -306,6 +306,8 @@ export async function setStatus(req: FastifyRequest, tx: RepositoryFactory, id: 
   await record(req, tx, ctx, saved, 'status');
   return receipt(req, tx, ctx, body.client_uuid, cmd.hash, saved);
 }
+/** The longest a center's details are shared before someone checks them again, as an advisory or a contact at most. */
+const MAX_SHARE_DAYS = 366;
 export async function share(
   req: FastifyRequest,
   tx: RepositoryFactory,
@@ -331,9 +333,15 @@ export async function share(
   if (!withdraw) {
     if (!('attested' in body))
       throw new AppError(422, 'CENTRE_SHARING_ATTESTATION', 'Confirm that the center’s details can be shared with residents.');
-    const t = Date.parse(time(req));
-    if (Date.parse(body.checked_at) > t || Date.parse(body.expires_at) <= t || Date.parse(body.checked_at) >= Date.parse(body.expires_at))
-      throw new AppError(422, 'CENTRE_SHARING_WINDOW', 'The source for these details has expired. Update the source before sharing.');
+    // Each date mistake has its own answer (portal desk check, 25 Dec 2026: every one said that the source had expired).
+    const t = Date.parse(time(req)),
+      until = Date.parse(body.expires_at),
+      refuse = (code: string, field: 'checked_at' | 'expires_at', message: string) => new AppError(422, code, message, { field });
+    if (Date.parse(body.checked_at) > t)
+      throw refuse('CENTRE_SHARING_CHECKED_IN_FUTURE', 'checked_at', '“Details checked on” can’t be in the future.');
+    if (until <= t) throw refuse('CENTRE_SHARING_ENDED', 'expires_at', '“Share until” has already passed. Choose a later date.');
+    if (until - t > MAX_SHARE_DAYS * 86_400_000)
+      throw refuse('CENTRE_SHARING_TOO_LONG', 'expires_at', `“Share until” can be at most ${MAX_SHARE_DAYS} days from now.`);
     sharing = {
       content_revision: s.content_revision,
       shared_by: ctx.user.id,

@@ -249,9 +249,9 @@ describe('independently authorized command operational overview', () => {
     assert.equal(x.data.targeted_current_communities, 0);
     assert.equal(x.data.untargeted_current_communities, 2);
   });
-  it('stock local bound is unavailable, not a truncated zero, while other sources remain valid', async () => {
+  it('counts every stock batch past the old limit of 500, while other sources remain valid', async () => {
     const f = await reliefFixture(app);
-    // Deliberately seeded technical-bound fixture; no operational authority claim.
+    // Deliberately seeded past the old limit (edge check, 25 Dec 2026); no operational authority claim.
     await app.deps.store.run(async (tx) => {
       for (let k = 0; k < 500; k++)
         await tx.repo(C.reliefLots).insert({
@@ -267,9 +267,13 @@ describe('independently authorized command operational overview', () => {
     });
     const before = await app.deps.store.repo(C.reliefStockMovements).count(),
       x = await read();
-    assert.equal(x.stock.status, 'unavailable');
-    assert.equal(x.stock.data, null);
-    assert.deepEqual(x.stock.reasons, ['OVERVIEW_STOCK_LOCAL_LIMIT']);
+    const lots = await app.deps.store.repo(C.reliefLots).count();
+    assert.ok(lots > 500);
+    assert.equal(x.stock.status, 'partial', 'their openings are unknown');
+    assert.equal(x.stock.data.evaluated_lots, lots);
+    const group = x.stock.data.groups.find((g: { item_id: string }) => g.item_id === f.i.id);
+    assert.equal(group.lots.length, group.lot_count);
+    assert.ok(group.unknown_opening_lots >= 500);
     assert.equal(x.centres.status, 'available');
     assert.equal(x.advisory_coverage.status, 'available');
     assert.equal(await app.deps.store.repo(C.reliefStockMovements).count(), before);

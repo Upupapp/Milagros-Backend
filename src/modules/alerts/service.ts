@@ -12,7 +12,8 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
 import { access, actor, communityScope, officeAllowed, scoped, snapshotScope } from './access.ts';
-import { applicable, audience, currentMembership, normalizedContent, recordPublication, validateProvenance } from './audience.ts';
+import { cancelWaiting } from './attempts.ts';
+import { audience, currentMembership, normalizedContent, recordPublication, standing, validateProvenance } from './audience.ts';
 import { noticePublished, queueRetireNotices } from './push.ts';
 import type {
   AdvisoryLinkType,
@@ -365,7 +366,8 @@ async function wroteIt(tx: RepositoryFactory, a: AlertRow, ctx: { person: { id: 
 export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: AlertRow) {
   const ctx = await access(req, tx);
   await snapshotScope(ctx, tx, row);
-  const current = await applicable(tx, row, now(req));
+  const current = await audience(tx, row.content, now(req));
+  const { approved } = await standing(tx, row, now(req), current);
   const allOutreach = await tx.repo(C.alertOutreach).find({ where: { advisory_id: row.id }, limit: 1001 });
   assertWithin(allOutreach.length, 1000, 'advisory history records', {
     message: 'There are too many outreach records to show at once. Narrow the list and try again.',
@@ -397,7 +399,7 @@ export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: Al
   return {
     advisory: row,
     audience: current.dto,
-    approval_current: current.approved,
+    approval_current: approved,
     outreach: outreach.map((o) => ({
       ...o,
       applicable:
@@ -516,8 +518,8 @@ export async function mutate(
   } else if (action === 'publish') {
     if (a.state !== 'Approved')
       throw new AppError(409, 'APPROVED_ADVISORY_REQUIRED', 'Explicit current approval required before publication');
-    const scope = await applicable(tx, a, at);
-    if (!scope.approved || a.content.issued_at > at || a.content.expires_at <= at)
+    const scope = await audience(tx, a.content, at);
+    if (!(await standing(tx, a, at, scope)).approved || a.content.issued_at > at || a.content.expires_at <= at)
       throw new AppError(409, 'ADVISORY_APPROVAL_STALE', 'Review current content/audience/validity before publication');
     const followups = await tx.repo(C.alertFollowups).find({ where: { advisory_id: id } });
     for (const c of scope.dto.communities) {
@@ -558,7 +560,7 @@ export async function mutate(
       const b = body as z.infer<typeof Supersede>;
       if (b.replacement_id === id) throw new AppError(400, 'INVALID_SUPERSESSION', 'Replacement must be another advisory');
       const replacement = (await scoped(req, tx, b.replacement_id)).advisory;
-      const ready = await applicable(tx, replacement, at);
+      const ready = await standing(tx, replacement, at);
       if (
         replacement.state !== 'Published' ||
         !ready.approved ||
@@ -573,16 +575,7 @@ export async function mutate(
     // BE-05: rewrite the resident inbox rows made from this advisory (no push), in chunks, in a job queued in this unit of work. See ./push.ts.
     await queueRetireNotices(req.server.deps.jobs, tx, id, action === 'withdraw' ? 'withdrawn' : 'superseded');
     next.withdrawal_reason = (body as z.infer<typeof Decision>).reason;
-    const deliveries = await tx.repo(C.alertDeliveries).find({ where: { advisory_id: id } });
-    for (const d of deliveries)
-      if (d.state === 'queued') {
-        const cancelled = await tx
-          .repo(C.alertDeliveries)
-          .update(d.id, { state: 'cancelled', retry_eligible: false, error: 'Advisory withdrawn or superseded' }, d.version);
-        await tx
-          .repo(C.alertDeliveryHistory)
-          .insert({ delivery_id: d.id, attempt_id: d.attempt_id, recorded_at: at, action: 'withdrawal_cancel', snapshot: cancelled });
-      }
+    await cancelWaiting(tx, id, at);
   } else if (action === 'outreach') {
     if (['Withdrawn', 'Superseded'].includes(a.state) || a.content.expires_at <= at)
       throw new AppError(409, 'ADVISORY_NOT_CURRENT', 'Cannot confirm current outreach for withdrawn/superseded/expired content');
@@ -701,7 +694,6 @@ export async function publicDto(req: FastifyRequest, tx: RepositoryFactory, a: A
     if (!names.length) throw new AppError(404, 'NOT_FOUND', 'Advisory unavailable');
     audienceLabel = names.sort((x, y) => x.localeCompare(y, 'en')).join(', ');
   } else if (!guest && req.auth) await requireCitizen(req);
-  const current = await applicable(tx, a, at);
   const state =
     a.state === 'Withdrawn'
       ? 'withdrawn'
@@ -711,7 +703,7 @@ export async function publicDto(req: FastifyRequest, tx: RepositoryFactory, a: A
           ? 'scheduled'
           : a.content.expires_at <= at
             ? 'expired'
-            : !current.approved
+            : !(await standing(tx, a, at)).approved
               ? 'unverified'
               : 'current';
   const hidden = ['withdrawn', 'superseded'].includes(state);
@@ -723,7 +715,7 @@ export async function publicDto(req: FastifyRequest, tx: RepositoryFactory, a: A
       next &&
       next.content.audience === 'municipality_public' &&
       next.state === 'Published' &&
-      (await applicable(tx, next, at)).approved &&
+      (await standing(tx, next, at)).approved &&
       next.content.expires_at > at
     )
       replacement = next.id;

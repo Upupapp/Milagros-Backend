@@ -9,17 +9,24 @@ export const SLOT_FREE = new Set(['Cancelled', 'Rejected']);
 
 export const windowRowFor = (tx: RepositoryFactory, key: string) => tx.repo(C.programWindows).findOne({ service_key: key });
 
+/** The program's relief approvals by state (approved, reserved, released, received, cancelled), counted, never read. */
+export const approvalsByState = (tx: RepositoryFactory, key: string) =>
+  tx.repo(C.reliefCoverageClaims).countBy(['claim', 'state'], { where: { program_key: key } });
+/**
+ * The approvals that hold a slot: every one but the cancelled. Any number of them (25 Dec 2026: past 500 in a program's
+ * life, its page, applying to it and approving for it were refused).
+ */
+export async function approvalsStanding(tx: RepositoryFactory, key: string): Promise<number> {
+  return Object.entries(await approvalsByState(tx, key)).reduce((n, [state, count]) => n + (state === 'cancelled' ? 0 : count), 0);
+}
+
 /** Historical imports: past records staff imported are history, not this window's beneficiaries, so they take no slot. */
 export async function slotsTaken(tx: RepositoryFactory, key: string): Promise<number> {
   const all = await tx.repo(C.requests).countBy('status', { where: { service_key: key } }),
     imported = await tx.repo(C.requests).countBy('status', { where: { service_key: key, source: 'Imported' } });
   const statuses = Object.fromEntries(Object.entries(all).map(([s, n]) => [s, n - (imported[s] ?? 0)]));
-  const claims = await tx.repo(C.reliefCoverageClaims).find({ where: { program_key: key }, limit: 501 });
-  if (claims.length > 500)
-    throw new AppError(503, 'PROGRAMME_CLAIM_LIMIT', 'Complete current program beneficiary count requires a narrower supported source');
   return (
-    Object.entries(statuses).reduce((n, [status, count]) => n + (SLOT_FREE.has(status) ? 0 : count), 0) +
-    claims.filter((r) => r.claim.state !== 'cancelled').length
+    Object.entries(statuses).reduce((n, [status, count]) => n + (SLOT_FREE.has(status) ? 0 : count), 0) + (await approvalsStanding(tx, key))
   );
 }
 

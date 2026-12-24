@@ -28,7 +28,9 @@ import {
   confirmDraft,
   createDraft,
   editDraft,
+  FAMILY_LIST_READS,
   item,
+  listFamilies,
   office,
   operate,
   ownBundle,
@@ -46,6 +48,7 @@ import {
   CommandReceipt,
   OwnRequest,
   FamilyDisplay,
+  FamilyListQuery,
   Cancel,
   CompleteInput,
   ConfirmInput,
@@ -61,7 +64,6 @@ import {
   Reserve,
   StaffBundle,
 } from './schemas.ts';
-import { assertWithin } from '../../lib/row-limits.ts';
 
 const base = { tags: ['sakuna'], security: [{ bearerAuth: [] }] };
 const errors = errorResponses(400, 401, 403, 404, 409, 422, 426, 429, 503);
@@ -433,34 +435,16 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listScopedEvacuationFamilies',
-        summary: 'Full current and recorded scope before pagination; no hidden partial history',
-        querystring: paging,
+        summary: 'Registered families in current and recorded scope, oldest first, filtered before the page; no limit on their number',
+        description:
+          'A page holds `limit` families unless the list ends: `next_cursor` is null only at the end, whatever the size of the list. One request reads at most ' +
+          `${FAMILY_LIST_READS} families, so with a filter that few of them match a page can hold fewer, or none, with \`next_cursor\` set: follow it to go on. ` +
+          'Keep the filters the same while following a cursor. A family whose household record needs correcting is listed with `family_check`.',
+        querystring: FamilyListQuery,
         response: { 200: z.object({ items: z.array(StaffBundle), next_cursor: z.string().nullable() }), ...errors },
       },
     },
-    (req) =>
-      store.read(async (tx) => {
-        const ctx = await access(req, tx);
-        const bars = (await tx.repo(C.barangays).find({})).filter((b) => ctx.person.scope === 'lgu' || ctx.person.scope.includes(b.name));
-        const candidates = await tx
-          .repo(C.evacuationFamilies)
-          .find({ in: { barangay_id: bars.map((b) => b.id), ...(ctx.offices ? { office_id: ctx.offices } : {}) }, limit: 501 });
-        assertWithin(candidates.length, 500, 'evacuation records', { message: 'Narrow registry scope; local500 limit' });
-        const ids = [];
-        for (const row of candidates) {
-          const f = await tx.repo(C.families).get(row.family_id);
-          if (f && bars.some((b) => b.id === f.barangay_id)) {
-            try {
-              await scoped(req, tx, row.id);
-              ids.push(row.id);
-            } catch (error) {
-              if (!(error instanceof AppError && error.statusCode === 403)) throw error;
-            }
-          }
-        }
-        const page = await tx.repo(C.evacuationFamilies).list({ ...req.query, in: { id: ids } });
-        return { items: await Promise.all(page.items.map((row) => bundle(req, tx, row))), next_cursor: page.next_cursor };
-      }),
+    (req) => store.read((tx) => listFamilies(req, tx, req.query)),
   );
   app.get(
     '/staff/evacuation-families/:id',

@@ -9,8 +9,10 @@ import {
   ReadOnlyUnitError,
   UniqueViolationError,
   VersionConflictError,
+  cursorAfter,
   type CollectionSpec,
   type DataStore,
+  type CountField,
   type FindQuery,
   type ListQuery,
   type InsertOptions,
@@ -65,6 +67,8 @@ import { migrate, migrationStatus, MigrationError } from './migrations.ts';
 const MAX_LIMIT = 500;
 
 type Queryable = Pick<pg.PoolClient, 'query'>;
+/** Rows in one INSERT statement of `insertMany`. */
+const INSERT_ROWS = 500;
 
 interface Tx {
   client: pg.PoolClient;
@@ -453,10 +457,11 @@ class PgRepository<T extends Row> implements Repository<T> {
     });
   }
 
-  async countBy(field: keyof T & string, query: FindQuery<T> = {}): Promise<Record<string, number>> {
+  async countBy(field: CountField<T>, query: FindQuery<T> = {}): Promise<Record<string, number>> {
+    const [top, inner] = typeof field === 'string' ? [field, null] : field;
     return this.read({}, async (db) => {
       const q = buildWhere(query, this.keyed);
-      const expr = SYSTEM.has(field) ? `to_jsonb(${field})` : `data->${lit(field)}`;
+      const expr = (SYSTEM.has(top) ? `to_jsonb(${top})` : `data->${lit(top)}`) + (inner === null ? '' : `->${lit(inner)}`);
       const r = await db.query<{ v: unknown; n: string }>(`SELECT ${expr} AS v, count(*) AS n FROM ${this.t}${q.sql} GROUP BY 1`, q.params);
       const out: Record<string, number> = {};
       for (const { v, n } of r.rows) {
@@ -485,7 +490,7 @@ class PgRepository<T extends Row> implements Repository<T> {
       const rows = r.rows.map((row) => toRow<T>(row));
       const items = rows.slice(0, limit);
       const last = items[items.length - 1];
-      return { items, next_cursor: rows.length > limit && last ? encodeCursor(last) : null };
+      return { items, next_cursor: rows.length > limit && last ? cursorAfter(last) : null };
     });
   }
 
@@ -506,6 +511,34 @@ class PgRepository<T extends Row> implements Repository<T> {
       } catch (err) {
         throw this.mapError(err);
       }
+    });
+  }
+
+  async insertMany(rows: ReadonlyArray<NewRow<T>>): Promise<T[]> {
+    if (!rows.length) return [];
+    return this.write(async (db, tx) => {
+      await this.store.ensure(db, tx, this.spec as unknown as CollectionSpec<Row>);
+      const now = this.store.clock.now().toISOString();
+      const saved: T[] = [];
+      try {
+        for (let from = 0; from < rows.length; from += INSERT_ROWS) {
+          const part = rows.slice(from, from + INSERT_ROWS).map((data) => {
+            const { id: given, ...rest } = data as NewRow<T> & { id?: string };
+            return { id: given ?? this.store.ids.uuid(), body: JSON.stringify(stripSystem(rest as Record<string, unknown>)) };
+          });
+          const r = await db.query(
+            `INSERT INTO ${this.t} (id, version, created_at, updated_at, data) ` +
+              'SELECT x.id, 1, $2::text, $2::text, x.data FROM unnest($1::text[], $3::jsonb[]) AS x(id, data) ' +
+              'RETURNING id, version, created_at, updated_at, data',
+            [part.map((p) => p.id), now, part.map((p) => p.body)],
+          );
+          const byId = new Map(r.rows.map((row) => [String(row.id), toRow<T>(row)]));
+          for (const p of part) saved.push(byId.get(p.id)!);
+        }
+      } catch (err) {
+        throw this.mapError(err);
+      }
+      return saved;
     });
   }
 
@@ -597,10 +630,6 @@ function toRow<T extends Row>(r: {
   data: Record<string, unknown>;
 }): T {
   return { ...r.data, id: r.id, version: r.version, created_at: r.created_at, updated_at: r.updated_at } as unknown as T;
-}
-
-function encodeCursor(r: Row): string {
-  return Buffer.from(JSON.stringify({ c: r.created_at, i: r.id })).toString('base64url');
 }
 
 function decodeCursor(cursor: string): { c: string; i: string } {

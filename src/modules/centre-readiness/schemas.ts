@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { PeopleCount } from '../../lib/people-count.ts';
 const id = z.uuid(),
   n = z.number().int().nonnegative().safe(),
   v = z.number().int().positive().safe(),
@@ -47,6 +48,17 @@ export const Material = z
       .strict(),
   })
   .strict();
+/** The readiness figures as staff send them. */
+const MaterialWrite = Material.extend({
+  centre_limit: PeopleCount.nullable(),
+  rooms: z
+    .array(Material.shape.rooms.element.extend({ limit: PeopleCount.nullable() }).strict())
+    .min(1)
+    .max(200),
+  opening: Material.shape.opening
+    .extend({ remaining_present: PeopleCount.nullable(), remaining_reserved: PeopleCount.nullable() })
+    .strict(),
+}).strict();
 const Person = z.object({
   member_id: id,
   family_id: id,
@@ -216,7 +228,7 @@ export const View = z.object({
 });
 export const Outcome = z.object({ original: Receipt, current: View });
 const Key = z.object({ client_uuid: id, expected_version: n }).strict();
-export const SaveBody = Key.extend({ expected_material_version: n, expected_basis_hash: sha, material: Material }).strict();
+export const SaveBody = Key.extend({ expected_material_version: n, expected_basis_hash: sha, material: MaterialWrite }).strict();
 export const SubmitBody = Key.extend({ expected_material_version: v, expected_basis_hash: sha }).strict();
 export const DecideBody = SubmitBody.extend({
   submission_id: id,

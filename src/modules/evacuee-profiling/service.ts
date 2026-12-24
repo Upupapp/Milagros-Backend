@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { FastifyRequest } from 'fastify';
-import { C, type FamilyMemberRow, type IndividualRow } from '../../data/collections.ts';
+import { C, type EvacuationRow, type FamilyMemberRow, type IndividualRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { exportFileName, fileSlug } from '../../lib/file-names.ts';
@@ -152,6 +152,21 @@ async function gate(req: FastifyRequest, tx: RepositoryFactory, centreId: string
   return { ctx, centre };
 }
 
+/**
+ * Whether the person may see a family today, as the evacuee screens decide it: its office, the barangay it was registered
+ * from and the one it lives in now (edge check X2, 25 Dec 2026: a family that moved away was still named in the file).
+ */
+async function maySee(tx: RepositoryFactory, ctx: Ctx, barangays: ReadonlyMap<string, string>, a: EvacuationRow) {
+  const covers = (id: string | undefined) => inScope(ctx.person, 'sakuna', id && barangays.get(id));
+  return (
+    barangays.has(a.barangay_id) &&
+    covers(a.barangay_id) &&
+    (!ctx.offices || ctx.offices.includes(a.office_id)) &&
+    // A family record that is missing leaves only staff who cover the whole municipality.
+    covers((await tx.repo(C.families).get(a.family_id))?.barangay_id)
+  );
+}
+
 interface Person {
   row: PersonRow;
   family_id: string;
@@ -188,12 +203,9 @@ async function roster(
     return tx.repo(C.evacuationFamilies).get(id);
   }
   for (const id of new Set(present.map((m) => m.aggregate_id))) aggregates.set(id, await getAggregate(id));
-  const visible = (id: string) => {
-    const a = aggregates.get(id);
-    if (!a) return false;
-    const name = barangays.get(a.barangay_id);
-    return !!name && inScope(ctx.person, 'sakuna', name) && (!ctx.offices || ctx.offices.includes(a.office_id));
-  };
+  const shown = new Set<string>();
+  for (const [id, a] of aggregates) if (a && (await maySee(tx, ctx, barangays, a))) shown.add(id);
+  const visible = (id: string) => shown.has(id);
   const withheld = [...aggregates.keys()].filter((id) => !visible(id));
   const people: Person[] = [];
   for (const [aggregateId, a] of aggregates) {
@@ -440,11 +452,7 @@ export async function profilingCentres(req: FastifyRequest) {
     const inMyScope = async (aggregateId: string) => {
       if (!visible.has(aggregateId)) {
         const a = await tx.repo(C.evacuationFamilies).get(aggregateId);
-        const name = a ? barangays.get(a.barangay_id) : undefined;
-        visible.set(
-          aggregateId,
-          !!a && !!name && inScope(ctx.person, 'sakuna', name) && (!ctx.offices || ctx.offices.includes(a.office_id)),
-        );
+        visible.set(aggregateId, !!a && (await maySee(tx, ctx, barangays, a)));
       }
       return visible.get(aggregateId)!;
     };
