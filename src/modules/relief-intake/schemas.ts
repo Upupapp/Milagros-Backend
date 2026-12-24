@@ -236,6 +236,10 @@ export const StaffQueue = z.object({
   next_cursor: text.nullable(),
   complete_page: z.literal(true),
   server_time: text,
+  stages: z.array(OwnIntake.shape.stage).optional().meta({
+    description:
+      'The request stages this list covers (the stage filter asked for, or the default one), so a client knows whether approved still holds released packs. A waiting request is listed by its next pack date, as before (25 Dec 2026)',
+  }),
 });
 export const AssessmentOriginal = z.object({
   namespace: z.literal(ASSESS),

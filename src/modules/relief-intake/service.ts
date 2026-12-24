@@ -694,6 +694,7 @@ export async function queue(
     items: page.items.map((r) => ({ ...r.value, operation: operations.get(r.id) ?? null })),
     complete_page: true,
     server_time: now(req),
+    stages: QUEUE_STAGES[q.stage ?? 'open'],
   };
 }
 export async function start(req: FastifyRequest, tx: RepositoryFactory, id: string, b: z.infer<typeof S.Start>) {

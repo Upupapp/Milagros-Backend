@@ -589,7 +589,15 @@ it('a released or delivered pack is still listed as approved; given out is only 
     const list = (stage: string) =>
       f.okay('GET', '/staff/relief-intakes?contract=S07-ASSESSMENT-1&stage=' + stage, f.reviewer) as Promise<{
         items: { intake: { id: string; stage: string } }[];
+        stages: string[];
       }>;
+    // The reply names the stages it covers, with or without rows.
+    assert.deepEqual((await list('approved')).stages, ['approved', 'reserved', 'released', 'delivery_recorded']);
+    assert.deepEqual((await list('given_out')).stages, ['received']);
+    assert.deepEqual((await list('closed')).stages, ['declined', 'cancelled']);
+    const open = ['requested', 'under_review', 'waiting', 'make_up_pending', 'appeal_under_review'];
+    assert.deepEqual((await list('open')).stages, open);
+    assert.deepEqual((await f.okay('GET', '/staff/relief-intakes?contract=S07-ASSESSMENT-1', f.reviewer)).stages, open, 'the default');
     const where = async () => {
       const seen: Record<string, string | undefined> = {};
       for (const g of ['open', 'approved', 'given_out', 'closed'])

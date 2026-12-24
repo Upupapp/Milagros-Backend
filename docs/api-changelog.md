@@ -144,8 +144,12 @@ required.
   - `GET /staff/relief-cycles/{id}/close-impact`: `approved` counts the approved group (released packs were in no figure
     before). New `released`: those of `approved` whose pack already left the warehouse.
   - Unchanged, because they already name what they count: `approved` and `released` are two separate figures in
-    `GET /staff/relief-programs/{program_key}/revoke-impact`, and `releases_in_range` and the relief distribution report
+    `GET /staff/relief-programs/{program_key}/rules/revoke-impact`, and `releases_in_range` and the relief distribution report
     count packs released, whether or not they were received.
+- **Relief requests: the list says which stages it covers.** The reply of `GET /staff/relief-intakes` gains `stages`, the
+  request stages behind the `stage` asked for (or behind the default, `open`), for example `["approved", "reserved",
+  "released", "delivery_recorded"]`. A client can tell from it whether a released pack is still in the approved list;
+  an older server sends no `stages`.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 
