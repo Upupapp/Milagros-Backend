@@ -2645,7 +2645,10 @@ export const C = {
   }),
   evacuationRequests: defineCollection<EvacuationRequestRow>('evacuation_requests', [], { indexes: [['aggregate_id'], ['owner_user_id']] }),
   evacuationAccess: defineCollection<EvacuationAccessRow>('evacuation_office_access', [['person_id']]),
-  alertAdvisories: defineCollection<AlertRow>('alert_advisories', [['advisory_id']], { indexes: [['office_id'], ['state']] }),
+  alertAdvisories: defineCollection<AlertRow>('alert_advisories', [['advisory_id']], {
+    // Server items (25 Dec 2026): the last two find what an advisory replaces and what replaces it.
+    indexes: [['office_id'], ['state'], ['replaces_id'], ['superseded_by']],
+  }),
   alertCommunities: defineCollection<AlertCommunityRow>('alert_communities', [], { indexes: [['office_id'], ['barangay_id']] }),
   // BE-21 (owner, 18 Nov 2026, "Allow overlapping groups"): one membership per (community, resident), so a resident can
   // be in several communities. Existing rows already carry both fields, so no row changes; only the key does.

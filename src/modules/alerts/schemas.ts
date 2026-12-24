@@ -147,7 +147,16 @@ export const AlertData = z.object({
   published_at: z.string().nullable(),
   published_by_user_id: z.string().nullable(),
   withdrawal_reason: z.string().nullable(),
-  superseded_by: z.uuid().nullable(),
+  superseded_by: z.uuid().nullable().meta({ description: 'The advisory this one was replaced with (POST …/supersede); null until then' }),
+  replaces_id: z
+    .uuid()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        'Server items (25 Dec 2026): the published advisory this one was written to replace. A note for the people doing it: ' +
+        'publishing this one ends nothing; the old one ends with its own replace or withdraw step. Null or absent when none.',
+    }),
   legacy_origin: z.enum(['Draft', 'Published', 'Archived']).nullable(),
   publication: Publication.nullable()
     .optional()
@@ -155,12 +164,21 @@ export const AlertData = z.object({
 });
 export const Alert = AlertData.extend(row);
 export type AlertDataType = z.infer<typeof AlertData>;
-export const Create = z.object({ client_uuid: z.uuid(), content: Content }).strict();
+const Replaces = z.uuid({ error: 'Choose the advisory this one replaces, or none' }).nullable().optional().meta({
+  description:
+    'Server items (25 Dec 2026): the advisory this one is written to replace, one of the same office that was published. Null: none',
+});
+export const Create = z.object({ client_uuid: z.uuid(), content: Content, replaces_id: Replaces }).strict();
 /**
  * Owner (14 Dec 2026): a draft nobody has reviewed yet can be edited without a correction reason; once a review or
  * approval is recorded, an edit that changes the content needs one (VALIDATION_FAILED at /reason otherwise, from mutate).
  */
-export const Edit = Key.extend({ content: Content, reason: optionalText('Correction reason', 1000) }).strict();
+export const Edit = Key.extend({
+  content: Content,
+  reason: optionalText('Correction reason', 1000),
+  /** Left out, the link stays as it is. */
+  replaces_id: Replaces,
+}).strict();
 /** Adopting a legacy advisory still says why. */
 export const Adopt = Key.extend({ content: Content, reason: told('Correction reason', 1000) }).strict();
 /** Owner (14 Dec 2026): review and approval are one tick in the portal; the evidence source may be left out. */
@@ -303,6 +321,19 @@ export const Public = z.object({
   freshness: z.literal('server_rechecked'),
   delivery: z.literal('not_proven'),
 });
+/** Server items (25 Dec 2026): one end of a "replaces" link, enough to name it and to send its replace step. */
+const AdvisoryLink = z.object({
+  id: z.uuid(),
+  version: z.number().int(),
+  title: z.string().nullable().meta({ description: 'Null when that advisory is outside your offices or barangays' }),
+  state: Alert.shape.state,
+  published_at: z.string().nullable(),
+  expires_at: z.string().nullable().meta({ description: 'Null when that advisory is outside your offices or barangays' }),
+  replaced: z
+    .boolean()
+    .meta({ description: 'True once the replace step was done between the two (the older one is Superseded by the newer)' }),
+});
+export type AdvisoryLinkType = z.infer<typeof AdvisoryLink>;
 export const Bundle = z.object({
   advisory: Alert,
   audience: Audience,
@@ -314,5 +345,11 @@ export const Bundle = z.object({
   written_by_me: z.boolean().optional().meta({
     description:
       'Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)',
+  }),
+  replaces: z.array(AdvisoryLink).optional().meta({
+    description: 'The advisory this one was written to replace (advisory.replaces_id), and any already replaced with it',
+  }),
+  replaced_by: z.array(AdvisoryLink).optional().meta({
+    description: 'The advisory this one was replaced with, and any written to replace it, drafts too',
   }),
 });

@@ -23,6 +23,18 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   and an improvement's date. Linked incidents are not counted (an incident may be linked whatever day it came in). The
   other date refusals of the two disaster routes name their box in `details.field` (`started_on` or `ended_on`).
   Reports and SitReps already saved keep the start date they were made with.
+- **Advisories: which one a new advisory replaces** (live test S2.75). `POST /staff/alert-advisories` and `PATCH
+  /staff/alert-advisories/{id}` take optional `replaces_id`: a published advisory of the same office that the person can
+  open (left out on an edit: no change; null: none). An advisory row carries it (`replaces_id`), and every answer with
+  one advisory gains optional `replaces` and `replaced_by`: `[{ id, version, title, state, published_at, expires_at,
+  replaced }]`, the links written on drafts and the ones made by `POST …/supersede`, old ones too. `replaced` is true
+  once the supersede step was done between the two; `version` is what that step needs as `expected_version`. `title` and
+  `expires_at` are null for an advisory outside the reader's offices or barangays. The link is a note: publishing the new
+  advisory ends nothing, and the old one still ends with its own supersede or withdraw step. Changing only the link keeps
+  a review or approval, counts as writing the advisory (that person can't approve it), and is refused once it was
+  published (409 `ADVISORY_CONTENT_LOCKED`). Refused with 400 `INVALID_REPLACED_ADVISORY` (`details: { field:
+  'replaces_id', reason }`, reason `SAME_ADVISORY`, `OTHER_OFFICE` or `NEVER_PUBLISHED`). Two new indexes (migration
+  0020).
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

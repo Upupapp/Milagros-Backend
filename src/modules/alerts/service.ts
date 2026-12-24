@@ -14,7 +14,19 @@ import { hash } from '../damage/service.ts';
 import { access, actor, communityScope, officeAllowed, scoped, snapshotScope } from './access.ts';
 import { applicable, audience, currentMembership, normalizedContent, recordPublication, validateProvenance } from './audience.ts';
 import { noticePublished, queueRetireNotices } from './push.ts';
-import type { ContentType, Create, Edit, Adopt, Review, Publish, Decision, Supersede, OutreachInput, FollowupInput } from './schemas.ts';
+import type {
+  AdvisoryLinkType,
+  ContentType,
+  Create,
+  Edit,
+  Adopt,
+  Review,
+  Publish,
+  Decision,
+  Supersede,
+  OutreachInput,
+  FollowupInput,
+} from './schemas.ts';
 import { assertWithin, findWithin } from '../../lib/row-limits.ts';
 
 const now = (req: FastifyRequest) => req.server.deps.clock.now().toISOString();
@@ -156,6 +168,46 @@ async function contentReferences(req: FastifyRequest, tx: RepositoryFactory, c: 
     throw new AppError(400, 'INVALID_ADVISORY_VALIDITY', 'Expiry must follow issue within366 days');
   return ctx;
 }
+/** The advisory a draft says it replaces: one the person can open, of the same office, that residents have been sent. */
+async function assertReplaceable(req: FastifyRequest, tx: RepositoryFactory, replacesId: string, officeId: string, ownId?: string) {
+  const refuse = (reason: string, message: string) =>
+    new AppError(400, 'INVALID_REPLACED_ADVISORY', message, { field: 'replaces_id', reason });
+  if (replacesId === ownId) throw refuse('SAME_ADVISORY', 'An advisory can’t replace itself. Choose another one.');
+  const { advisory: old } = await scoped(req, tx, replacesId);
+  if (old.office_id !== officeId) throw refuse('OTHER_OFFICE', 'An advisory can only replace one from the same office.');
+  if (old.published_at === null && !old.legacy_origin)
+    throw refuse('NEVER_PUBLISHED', 'That advisory was never published, so there is nothing to replace. Edit it instead.');
+}
+/** Both ends of the "replaces" links of one advisory: what it replaces and what replaces it, done or still to do. */
+async function replaceLinks(tx: RepositoryFactory, row: AlertRow, ctx: Awaited<ReturnType<typeof access>>) {
+  const repo = tx.repo(C.alertAdvisories);
+  const named = async (id: string | null | undefined) => (id ? [await repo.get(id)].filter((a) => a !== null) : []);
+  const link = async (a: AlertRow, replaced: boolean): Promise<AdvisoryLinkType> => {
+    let visible = true;
+    try {
+      await snapshotScope(ctx, tx, a);
+    } catch (error) {
+      if (!(error instanceof AppError && error.statusCode === 403)) throw error;
+      visible = false;
+    }
+    return {
+      id: a.id,
+      version: a.version,
+      title: visible ? a.content.title : null,
+      state: a.state,
+      published_at: a.published_at,
+      expires_at: visible ? a.content.expires_at : null,
+      replaced,
+    };
+  };
+  const once = (rows: AlertRow[]) => [...new Map(rows.map((a) => [a.id, a])).values()];
+  const older = once([...(await named(row.replaces_id)), ...(await repo.find({ where: { superseded_by: row.id }, limit: 50 }))]);
+  const newer = once([...(await named(row.superseded_by)), ...(await repo.find({ where: { replaces_id: row.id }, limit: 50 }))]);
+  return {
+    replaces: await Promise.all(older.map((a) => link(a, a.superseded_by === row.id))),
+    replaced_by: await Promise.all(newer.map((a) => link(a, row.superseded_by === a.id))),
+  };
+}
 async function areas(tx: RepositoryFactory, a: AlertRow) {
   const old = await tx.repo(C.alertAreas).find({ where: { advisory_id: a.id } });
   for (const row of old) await tx.repo(C.alertAreas).delete(row.id);
@@ -173,6 +225,7 @@ export async function create(req: FastifyRequest, tx: RepositoryFactory, body: z
     await scoped(req, tx, prior.result.id, 'Edit advisory');
     return bundle(req, tx, prior.result);
   }
+  if (body.replaces_id) await assertReplaceable(req, tx, body.replaces_id, c.office_id);
   const bs = await tx.repo(C.barangays).find({});
   const names = c.community_ids.length
     ? await Promise.all(
@@ -208,6 +261,7 @@ export async function create(req: FastifyRequest, tx: RepositoryFactory, body: z
     published_by_user_id: null,
     withdrawal_reason: null,
     superseded_by: null,
+    replaces_id: body.replaces_id ?? null,
     legacy_origin: null,
   });
   await areas(tx, row);
@@ -349,6 +403,7 @@ export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: Al
     provider: { state: req.server.deps.alertTransport.kind, delivery_proven: false as const },
     server_time: now(req),
     written_by_me: await wroteIt(tx, row, ctx),
+    ...(await replaceLinks(tx, row, ctx)),
   };
 }
 type Mutation =
@@ -397,6 +452,11 @@ export async function mutate(
           { path: '/reason', message: 'Correction reason is required' },
         ]);
       next = { ...next, content, content_revision: a.content_revision + 1, state: 'Draft', review: null, approval: null };
+    }
+    // The link is not part of what residents read, so changing only it keeps a review or approval.
+    if (b.replaces_id !== undefined && b.replaces_id !== (a.replaces_id ?? null)) {
+      if (b.replaces_id) await assertReplaceable(req, tx, b.replaces_id, a.office_id, a.id);
+      next = { ...next, replaces_id: b.replaces_id };
     }
   } else if (action === 'review' || action === 'approve') {
     if (['Withdrawn', 'Superseded'].includes(a.state))
