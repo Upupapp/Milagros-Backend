@@ -557,7 +557,7 @@ interface ReportAccessRow extends Row {
   person_id: string;
   office_ids: string[];
 }
-interface ImprovementHistoryRow extends Row {
+export interface ImprovementHistoryRow extends Row {
   improvement_id: string;
   event_id: string;
   report_id: string;

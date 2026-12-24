@@ -259,7 +259,22 @@ describe('BE-S09 frozen reports, privacy and accountable plans', () => {
     r = await call('PATCH', path, sa, { client_uuid: randomUUID(), expected_version: r.json().version, plan: f.plan });
     assert.equal(r.statusCode, 200, r.body);
     assert.equal(r.json().stage, 'in_progress');
-    assert.equal((await call('GET', `${path}/history`, sa)).json().items.length, 4);
+    const history = async () => (await call('GET', `${path}/history`, sa)).json().items as { id: string; by_name: string }[];
+    assert.deepEqual(
+      (await history()).map((h) => h.by_name),
+      ['Super Admin', 'Super Admin', 'Super Admin', 'Super Admin'],
+      'live test F4.20: each entry names who made it',
+    );
+    // A change made while viewing as someone names the signed-in person first, as the audit log does; a removed account has no name.
+    const rows = app.deps.store.repo(C.improvementHistory);
+    const viewer = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!;
+    const [first, second] = await history();
+    await rows.update(first!.id, { acting_person_id: 'viewer' }, 1);
+    await rows.update(second!.id, { actor_user_id: randomUUID(), acting_person_id: 'nobody' }, 1);
+    assert.deepEqual(
+      (await history()).slice(0, 2).map((h) => h.by_name),
+      [`Super Admin (viewing as ${viewer.display_name})`, 'Unknown staff'],
+    );
     const generated = await call('POST', '/staff/disaster-reports', sa, { ...f.body, client_uuid: randomUUID(), kind: 'afteraction' });
     assert.equal(generated.statusCode, 201, generated.body);
     const exported = await call('GET', `/staff/disaster-reports/${generated.json().id}/export?format=json`, sa);

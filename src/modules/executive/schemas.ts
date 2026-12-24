@@ -191,6 +191,10 @@ export const ImprovementHistory = z.object({
   barangay_id: z.uuid(),
   actor_user_id: z.string(),
   acting_person_id: z.string(),
+  by_name: z.string().meta({
+    description:
+      'Who made the change: the staff member’s name now, “Super Admin (viewing as MDRRMO Staff 1)” for a change made while viewing as someone, or “Unknown staff” when the account is gone',
+  }),
   action: z.string(),
   recorded_at: z.string(),
   snapshot: Improvement,

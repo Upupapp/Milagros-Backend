@@ -65,6 +65,10 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   three). `GET /staff/disasters/{id}/teams`, its export and a new SitRep's `teams` count the centers with a managed
   profile; an older center without one only while it has a team for that disaster, or where no center has a profile yet.
   SitReps already made do not change.
+- **An improvement's history names who made each change** (live test F4.20). `GET /staff/report-improvements/{id}/history`
+  gains `by_name` on every entry, old ones too: the staff member's name, `Super Admin (viewing as …)` for a change made
+  while viewing as someone, `Unknown staff` when the account is gone. Same access as the history; names stay out of
+  reports and their exports.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

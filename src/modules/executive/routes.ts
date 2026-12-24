@@ -23,7 +23,7 @@ import { hash } from '../damage/service.ts';
 import { scoped as damageScoped } from '../damage/access.ts';
 import { DisasterStatus, disasterStatus } from '../damage/schemas.ts';
 import { access, guard, reportAccess, reportDto, scope, scopeKey } from './access.ts';
-import { writeImprovement } from './improvements.ts';
+import { namedHistory, writeImprovement } from './improvements.ts';
 import { Close, Generate, Improvement, ImprovementCreate, ImprovementHistory, ImprovementSave, Report } from './schemas.ts';
 import { compare, exportBytes, makeManifest, normalize, validPeriod } from './service.ts';
 import { makeCurrentManifest } from './current.ts';
@@ -410,7 +410,7 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'listReportImprovementHistory',
-        summary: 'Immutable authorized plan revisions; private notes never included in report exports',
+        summary: 'Every change to an improvement and who made it; private notes never included in report exports',
         params,
         querystring: z.object(paging),
         response: { 200: z.object({ items: z.array(ImprovementHistory), next_cursor: z.string().nullable() }), ...responseErrors },
@@ -419,7 +419,8 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const row = await store.repo(C.improvements).require(req.params.id);
       await reportAccess(req, store, row.report_id);
-      return store.repo(C.improvementHistory).list({ ...req.query, where: { improvement_id: row.id } });
+      const page = await store.repo(C.improvementHistory).list({ ...req.query, where: { improvement_id: row.id } });
+      return { ...page, items: await namedHistory(store, page.items) };
     },
   );
   app.get(

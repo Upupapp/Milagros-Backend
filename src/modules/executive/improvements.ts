@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
-import { C, type ImprovementRow } from '../../data/collections.ts';
+import { C, type ImprovementHistoryRow, type ImprovementRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
@@ -27,6 +27,25 @@ async function validatePlan(req: FastifyRequest, tx: RepositoryFactory, eventId:
   const role = await tx.repo(C.roles).require(plan.owner_role_id);
   const office = await tx.repo(C.offices).require(officeId);
   if (role.office !== office.name) throw new AppError(400, 'INVALID_ACCOUNTABLE_ROLE', 'Choose a role from the office you selected.');
+}
+/**
+ * Live test F4.20 (25 Dec 2026): each history entry names who made it. The name only, as the center team history shows it,
+ * to whoever may read the history; the signed-in person comes first, as in the audit log, when they were viewing as someone.
+ */
+export async function namedHistory(tx: RepositoryFactory, rows: ImprovementHistoryRow[]) {
+  if (!rows.length) return [];
+  const profiles = tx.repo(C.staffProfiles),
+    fields = ['user_id', 'person_id', 'display_name'] as const;
+  const [actors, acting] = await Promise.all([
+    profiles.project({ in: { user_id: [...new Set(rows.map((r) => r.actor_user_id))] } }, fields),
+    profiles.project({ in: { person_id: [...new Set(rows.map((r) => r.acting_person_id))] } }, fields),
+  ]);
+  return rows.map((r) => {
+    const actor = actors.find((p) => p.user_id === r.actor_user_id),
+      as = acting.find((p) => p.person_id === r.acting_person_id);
+    const name = actor?.display_name ?? 'Unknown staff';
+    return { ...r, by_name: r.acting_person_id === actor?.person_id || !as ? name : `${name} (viewing as ${as.display_name})` };
+  });
 }
 export async function writeImprovement(
   req: FastifyRequest,
