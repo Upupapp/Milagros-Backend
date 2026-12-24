@@ -115,6 +115,27 @@ export function familyRecordFault(error: unknown, codes: readonly string[]): z.i
 }
 
 /**
+ * Every barangay the parts of a family's household record name: the listed `row`, the family, its household and head, and
+ * its account now and when the row was made. In a record that can't be read they can differ, so a list marks such a family
+ * only for a person who covers them all.
+ */
+export async function recordBarangays(
+  tx: RepositoryFactory,
+  row: { family_id: string; owner_account_id: string; barangay_id: string },
+): Promise<string[]> {
+  const family = await tx.repo(C.families).get(row.family_id);
+  const parts = [
+    row,
+    family,
+    await tx.repo(C.residentAccounts).get(row.owner_account_id),
+    family && (await tx.repo(C.residentAccounts).get(family.owner_account_id)),
+    family && (await tx.repo(C.households).get(family.household_id)),
+    family && (await tx.repo(C.individuals).get(family.head_individual_id)),
+  ];
+  return [...new Set(parts.flatMap((p) => (p ? [p.barangay_id] : [])))];
+}
+
+/**
  * A family's evacuation registration as the check-in search shows it (Kim, 16 Dec 2026): who is already checked in, and
  * the record to check the others in on. Null when the family isn't registered yet. `id` is null when another office
  * registered it and `offices` (the person's own; null for every office) doesn't include that one: they are told so, and

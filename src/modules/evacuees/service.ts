@@ -10,7 +10,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
-import { canonicalFamily, evacuationFamily, familyIdsNamed, familyRecordFault, qrFamily } from './identity.ts';
+import { canonicalFamily, evacuationFamily, familyIdsNamed, familyRecordFault, qrFamily, recordBarangays } from './identity.ts';
 import {
   arrive,
   assertPhysicalConfirmation,
@@ -147,13 +147,15 @@ const STATUS: Record<NonNullable<z.infer<typeof FamilyListQuery>['status']>, (st
  * The registered families the person may see, oldest first, a page at a time at any size (edge check X3, 25 Dec 2026:
  * it read every family first and refused past 500, which a typhoon passes on its first night). Filters come before the
  * page; each family on it still passes the full scope check (`scoped`: its barangays then and now, its office, and every
- * center it has been in).
+ * center it has been in). One whose household record can't be read is marked for checking, for a person who covers every
+ * barangay that record names.
  */
 export async function listFamilies(req: FastifyRequest, tx: RepositoryFactory, q: z.infer<typeof FamilyListQuery>) {
   const ctx = await access(req, tx);
   const barangay = await barangayFilter(tx, { barangay: q.barangay, barangay_id: q.barangay_id });
   if (barangay !== undefined) assertInScope(ctx.person, 'sakuna', barangay);
-  const mine = (await tx.repo(C.barangays).find({})).filter((b) => inScope(ctx.person, 'sakuna', b.name));
+  const names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
+  const mine = [...names].filter(([, name]) => inScope(ctx.person, 'sakuna', name)).map(([id, name]) => ({ id, name }));
   const allowed = new Set(mine.map((b) => b.id));
   const page = await scanPage(
     tx.repo(C.evacuationFamilies),
@@ -190,6 +192,8 @@ export async function listFamilies(req: FastifyRequest, tx: RepositoryFactory, q
       } catch (error) {
         const fault = familyRecordFault(error, ['EVAC_IDENTITY_INCONSISTENT', 'EVAC_ACCOUNT_BLOCKED']);
         if (!fault) throw error;
+        // As in the relief request list: not listed for a person who doesn't cover every barangay that record names.
+        if (!(await recordBarangays(tx, row)).every((id) => inScope(ctx.person, 'sakuna', names.get(id)))) return null;
         const family = await tx.repo(C.families).require(row.family_id);
         const unread = { ...row, member_ids: [], display: { family_name: family.family_name, members: [] } };
         return { ...(await describe(req, tx, ctx, row, unread)), private_needs: null, identity_current: false, family_check: fault };

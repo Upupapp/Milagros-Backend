@@ -91,8 +91,8 @@ Optional query parameters, additive fields and refusals only; nothing removed or
   with a filter that few families match a page can be short or empty with `next_cursor` set: follow it. Keep the filters
   the same while following a cursor. One family whose household record can't be read (its parts disagree, one is missing,
   or the account is blocked) made the whole list fail; it is now listed with optional `family_check: { code, message }`,
-  no members named, `private_needs` null and `identity_current` false. Opening that family is still refused, with the
-  same reason.
+  no members named, `private_needs` null and `identity_current` false, to a person who covers every barangay that record
+  names (as in the relief request list). Opening that family is still refused, with the same reason.
 - **Relief requests, at any size** (edge check X4). `GET /staff/relief-intakes` no longer answers 409 `TOO_MANY_RECORDS`
   once a status group holds more than 500 requests (Handed out and Closed only grow). Order (oldest first), default page
   (10), filters and the cursor's format are as before; the filters (barangay, name, operation, program) now apply before
