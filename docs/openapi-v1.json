@@ -45520,6 +45520,31 @@
                           },
                           "started_on": {
                             "type": "string"
+                          },
+                          "state": {
+                            "description": "active, monitoring or completed; a disaster saved without one reads active",
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "monitoring",
+                              "completed"
+                            ]
+                          },
+                          "open": {
+                            "description": "False once the disaster is completed",
+                            "type": "boolean"
+                          },
+                          "ended_on": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -54606,6 +54631,31 @@
                           },
                           "started_on": {
                             "type": "string"
+                          },
+                          "state": {
+                            "description": "active, monitoring or completed; a disaster saved without one reads active",
+                            "type": "string",
+                            "enum": [
+                              "active",
+                              "monitoring",
+                              "completed"
+                            ]
+                          },
+                          "open": {
+                            "description": "False once the disaster is completed",
+                            "type": "boolean"
+                          },
+                          "ended_on": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -75127,6 +75177,30 @@
                                 "null"
                               ]
                             },
+                            "sender_user_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "sender_person_id": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "sender_office_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "id": {
                               "type": "string",
                               "format": "uuid",
@@ -75142,6 +75216,24 @@
                             },
                             "updated_at": {
                               "type": "string"
+                            },
+                            "sender_name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "sender_office_name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "destination_office_name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -75344,6 +75436,30 @@
                               "null"
                             ]
                           },
+                          "sender_user_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "sender_person_id": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "sender_office_id": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "id": {
                             "type": "string",
                             "format": "uuid",
@@ -75359,6 +75475,24 @@
                           },
                           "updated_at": {
                             "type": "string"
+                          },
+                          "sender_name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "sender_office_name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "destination_office_name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "incident_version": {
                             "type": "number"
@@ -75597,6 +75731,30 @@
                           "type": [
                             "string",
                             "null"
+                          ]
+                        },
+                        "sender_user_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "sender_person_id": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "sender_office_id": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "id": {
@@ -82206,6 +82364,10 @@
                     },
                     "server_time": {
                       "type": "string"
+                    },
+                    "written_by_me": {
+                      "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -83580,6 +83742,10 @@
                     },
                     "server_time": {
                       "type": "string"
+                    },
+                    "written_by_me": {
+                      "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -84546,6 +84712,10 @@
                     },
                     "server_time": {
                       "type": "string"
+                    },
+                    "written_by_me": {
+                      "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -85644,6 +85814,10 @@
                     },
                     "server_time": {
                       "type": "string"
+                    },
+                    "written_by_me": {
+                      "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -86503,6 +86677,10 @@
                     },
                     "server_time": {
                       "type": "string"
+                    },
+                    "written_by_me": {
+                      "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -87332,6 +87510,10 @@
                     },
                     "server_time": {
                       "type": "string"
+                    },
+                    "written_by_me": {
+                      "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -88156,6 +88338,10 @@
                     },
                     "server_time": {
                       "type": "string"
+                    },
+                    "written_by_me": {
+                      "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -88986,6 +89172,10 @@
                     },
                     "server_time": {
                       "type": "string"
+                    },
+                    "written_by_me": {
+                      "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -89822,6 +90012,10 @@
                     },
                     "server_time": {
                       "type": "string"
+                    },
+                    "written_by_me": {
+                      "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -90670,6 +90864,10 @@
                     },
                     "server_time": {
                       "type": "string"
+                    },
+                    "written_by_me": {
+                      "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -94487,6 +94685,10 @@
                     },
                     "server_time": {
                       "type": "string"
+                    },
+                    "written_by_me": {
+                      "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -248189,6 +248391,10 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "operation_ended": {
+                                  "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation of the decision has ended; then no appeal is taken (allowed false)",
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -248686,6 +248892,10 @@
                                       "string",
                                       "null"
                                     ]
+                                  },
+                                  "operation_ended": {
+                                    "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation of the decision has ended; then no appeal is taken (allowed false)",
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
@@ -249281,6 +249491,10 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "operation_ended": {
+                                  "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation of the decision has ended; then no appeal is taken (allowed false)",
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -249758,6 +249972,10 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "operation_ended": {
+                              "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation of the decision has ended; then no appeal is taken (allowed false)",
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -250321,6 +250539,10 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "operation_ended": {
+                                  "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation of the decision has ended; then no appeal is taken (allowed false)",
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -250897,6 +251119,10 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "operation_ended": {
+                                  "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation of the decision has ended; then no appeal is taken (allowed false)",
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -251438,6 +251664,10 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "operation_ended": {
+                                  "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation of the decision has ended; then no appeal is taken (allowed false)",
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -252052,6 +252282,26 @@
             "in": "query",
             "name": "cycle_id",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "barangay",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "barangay_id",
+            "required": false
           }
         ],
         "security": [
@@ -252328,6 +252578,10 @@
                                           "string",
                                           "null"
                                         ]
+                                      },
+                                      "operation_ended": {
+                                        "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation of the decision has ended; then no appeal is taken (allowed false)",
+                                        "type": "boolean"
                                       }
                                     },
                                     "required": [
@@ -252477,6 +252731,14 @@
                                   ],
                                   "additionalProperties": false
                                 }
+                              },
+                              "barangay": {
+                                "type": "string"
+                              },
+                              "barangay_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                               }
                             },
                             "required": [
@@ -253108,6 +253370,10 @@
                                     "string",
                                     "null"
                                   ]
+                                },
+                                "operation_ended": {
+                                  "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation of the decision has ended; then no appeal is taken (allowed false)",
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -253257,6 +253523,14 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "barangay": {
+                          "type": "string"
+                        },
+                        "barangay_id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                         }
                       },
                       "required": [
@@ -254040,6 +254314,10 @@
                                         "string",
                                         "null"
                                       ]
+                                    },
+                                    "operation_ended": {
+                                      "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation of the decision has ended; then no appeal is taken (allowed false)",
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
@@ -254189,6 +254467,14 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "barangay": {
+                              "type": "string"
+                            },
+                            "barangay_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             }
                           },
                           "required": [
@@ -254950,6 +255236,10 @@
                                         "string",
                                         "null"
                                       ]
+                                    },
+                                    "operation_ended": {
+                                      "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation of the decision has ended; then no appeal is taken (allowed false)",
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
@@ -255099,6 +255389,14 @@
                                 ],
                                 "additionalProperties": false
                               }
+                            },
+                            "barangay": {
+                              "type": "string"
+                            },
+                            "barangay_id": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
                             }
                           },
                           "required": [
@@ -285069,6 +285367,10 @@
                           "type": "integer",
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "ended": {
+                          "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation the request is mapped to has ended. Nothing can be approved for it; staff can still decline, or keep the decline of an appeal",
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -287449,6 +287751,10 @@
                               "type": "integer",
                               "exclusiveMinimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "ended": {
+                              "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation the request is mapped to has ended. Nothing can be approved for it; staff can still decline, or keep the decline of an appeal",
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -289464,6 +289770,213 @@
         }
       }
     },
+    "/api/v1/staff/relief-operations/{intake_id}/waiting-list/back-to-review": {
+      "post": {
+        "operationId": "takeReliefRequestOffWaitingList",
+        "summary": "Live test 24 Dec 2026: take a request off the waiting list before its next pack date; it goes back to review now and is decided as any other (Approve relief; 409 DECISION_STAGE_REQUIRED when it is not waiting)",
+        "tags": [
+          "sakuna"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "contract": {
+                    "type": "string",
+                    "enum": [
+                      "S07-RELIEF-DECISION-1"
+                    ]
+                  },
+                  "client_uuid": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "attempt_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "expected_intake_version": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "note": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "contract",
+                  "client_uuid",
+                  "attempt_id",
+                  "expected_intake_version",
+                  "note"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "intake_id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "contract": {
+                      "type": "string",
+                      "enum": [
+                        "S07-RELIEF-DECISION-1"
+                      ]
+                    },
+                    "intake_id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "intake_version": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "stage": {
+                      "type": "string",
+                      "enum": [
+                        "under_review"
+                      ]
+                    },
+                    "recorded_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z|([+-](?:[01]\\d|2[0-3]):[0-5]\\d)))$"
+                    }
+                  },
+                  "required": [
+                    "contract",
+                    "intake_id",
+                    "intake_version",
+                    "stage",
+                    "recorded_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/relief-operations/{intake_id}/make-up-approval": {
       "post": {
         "operationId": "decideReliefMakeUpPack",
@@ -289636,6 +290149,10 @@
                           "type": "integer",
                           "exclusiveMinimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "ended": {
+                          "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation the request is mapped to has ended. Nothing can be approved for it; staff can still decline, or keep the decline of an appeal",
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -291679,6 +292196,10 @@
                               "type": "integer",
                               "exclusiveMinimum": 0,
                               "maximum": 9007199254740991
+                            },
+                            "ended": {
+                              "description": "Live test 24 Dec 2026 (G2.8): true when the relief operation the request is mapped to has ended. Nothing can be approved for it; staff can still decline, or keep the decline of an appeal",
+                              "type": "boolean"
                             }
                           },
                           "required": [
