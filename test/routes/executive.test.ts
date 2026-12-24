@@ -324,6 +324,38 @@ describe('BE-S09 frozen reports, privacy and accountable plans', () => {
     current.manifest.metrics.find((v) => v.metric === 'housing')!.unit = 'units';
     assert.equal(compare(current, previous).rows.find((v) => v.metric === 'housing')!.delta, null);
   });
+  it('live test S7-DATA-2 (25 Dec 2026): the Damage & needs report carries the needs, added up only for the same need and unit', async () => {
+    const need = (description: string, quantity: string | null, unit: string) => ({
+      description,
+      quantity,
+      unit,
+      owner_person_id: 'sa',
+      proposed_resource_ref: null,
+    });
+    // Water for households (live test S1/S7 data note: the unit list had no "households").
+    const f = await reportFixture(app, sa, {
+      needs: [
+        need('Drinking water', '26', 'households'),
+        need('  drinking   WATER ', '4', 'households'),
+        need('Drinking water', '50.5', 'litres'),
+        need('Tarpaulins', null, 'units'),
+      ],
+    } as never);
+    const m = LegacyManifest.parse(f.report.manifest).metrics.filter((v) => v.metric.startsWith('need:'));
+    assert.deepEqual(
+      m.map((v) => [v.label, v.unit, v.value, v.known, v.unknown]),
+      [
+        ['Need: Drinking water', 'households', '30', 2, 0],
+        ['Need: Drinking water', 'litres', '50.50', 1, 0],
+        ['Need: Tarpaulins', 'units', null, 0, 1],
+      ],
+    );
+    assert.ok(m.every((v) => v.domain === 'damage' && v.coverage.length === 1));
+    const csv = await call('GET', `/staff/disaster-reports/${f.report.id}/export?format=csv`, sa);
+    assert.equal(csv.statusCode, 200, csv.body);
+    assert.ok(csv.body.includes('Need: Drinking water'), 'the spreadsheet lists the need');
+    assert.ok(csv.body.includes('The needs written on the damage reports.'), 'with a plain note');
+  });
   it('bounds excessive known history honestly and freezes minimal improvement revisions known by cutoff', async () => {
     const f = await improvementFixture(app, sa);
     const at = clock.now().toISOString();

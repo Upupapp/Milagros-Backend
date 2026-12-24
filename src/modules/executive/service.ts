@@ -250,10 +250,49 @@ export async function makeManifest(req: FastifyRequest, tx: RepositoryFactory, p
         });
       }
     }
+    // Live test S7-DATA-2 (25 Dec 2026): the "Damage & needs" report for the RDANA left out the needs (the validated
+    // drinking water need of 26 appeared nowhere). The needs on the chosen assessments, one figure per need and unit:
+    // only the same words (any case or spacing) in the same unit add up; a need with no quantity counts as unknown.
+    for (const validation of ['Validated', 'Preliminary'] as const) {
+      const needs = new Map<
+        string,
+        { words: string; unit: string; cents: bigint; known: number; unknown: number; coverage: Set<string> }
+      >();
+      for (const s of selected.values()) {
+        if (s.validation !== validation) continue;
+        for (const need of s.row.data.needs) {
+          const words = need.description.trim().replace(/\s+/g, ' ');
+          const key = `${words.toLowerCase()}|${need.unit}`;
+          const g = needs.get(key) ?? { words, unit: need.unit, cents: 0n, known: 0, unknown: 0, coverage: new Set<string>() };
+          if (need.quantity === null) g.unknown++;
+          else {
+            g.cents += cents(need.quantity);
+            g.known++;
+          }
+          g.coverage.add(s.row.barangay_id);
+          needs.set(key, g);
+        }
+      }
+      for (const [key, g] of [...needs].sort(([a], [b]) => a.localeCompare(b)))
+        manifest.metrics.push({
+          domain: 'damage',
+          metric: `need:${key.split('|')[0]}`,
+          label: `Need: ${g.words}`,
+          kind: 'Snapshot',
+          unit: g.unit,
+          validation,
+          value: g.known ? decimal(g.cents).replace(/\.00$/, '') : null,
+          known: g.known,
+          unknown: g.unknown,
+          coverage: [...g.coverage].sort(),
+          qualification:
+            'Needs stated on the damage assessments; the same need in the same unit is added up; not checked against relief given',
+        });
+    }
     manifest.dependencies.push({
       domain: 'damage',
       reason:
-        'Flow counts, historical canonical population deduplication, needs-unit totals and combined economic loss are unavailable; no invented aggregate',
+        'Flow counts, historical canonical population deduplication and combined economic loss are unavailable; needs add up only for the same need in the same unit; no invented aggregate',
     });
   }
   const history = await tx.repo(C.improvementHistory).find({
@@ -322,9 +361,13 @@ const NOTE_WORDS: [RegExp, string][] = [
   [/Current source access unavailable/, 'Your access does not include these records.'],
   [
     /^Flow counts, historical/,
-    'Totals add up what each barangay reported. People are not matched between reports, and losses are not added together.',
+    'Totals add up what each barangay reported. People are not matched between reports, and losses are not added together. A need adds up only with the same need in the same unit.',
   ],
   [/^Ambiguous/, 'The saved records disagree, so this figure is left out.'],
+  [
+    /^Needs stated on the damage assessments/,
+    'The needs written on the damage reports. The same need in the same unit is added up. Not checked against relief given.',
+  ],
   [
     /^Current scoped records at generation/,
     'Current records for the chosen area when the report was made. They are not tied to this disaster.',

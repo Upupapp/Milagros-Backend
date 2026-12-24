@@ -27,7 +27,7 @@ export const Content = z
           .object({
             description: text(500).min(1),
             quantity: Decimal,
-            unit: z.enum(['families', 'persons', 'kg', 'litres', 'units', 'packs']),
+            unit: z.enum(['families', 'households', 'persons', 'kg', 'litres', 'units', 'packs']),
             owner_person_id: z.string().min(1),
             proposed_resource_ref: text(200).nullable(),
           })
