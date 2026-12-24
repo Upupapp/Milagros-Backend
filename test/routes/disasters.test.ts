@@ -213,6 +213,39 @@ describe('Sakuna step 2: disasters', () => {
     assert.equal(older.hazard, 'other');
   });
 
+  it('says in the incident and report lists whether each disaster is open or completed (live test F4.1, FI-39)', async () => {
+    const old = (
+      await call('POST', '/staff/damage-events', sa, {
+        client_uuid: randomUUID(),
+        name: 'Older event',
+        started_on: '2026-09-01',
+        source: 'Sample',
+      })
+    ).json();
+    const mon = (await start(sa, { name: 'Sample flood', hazard: 'flood', level: 'none', state: 'monitoring' })).json();
+    const done = (await start(sa, { name: 'Finished typhoon', started_on: '2026-09-20' })).json();
+    await call('PATCH', `/staff/disasters/${done.id}`, sa, { expected_version: done.version, state: 'completed' });
+    type Listed = { id: string; state: string; open: boolean; ended_on: string | null };
+    const want = (rows: Listed[]) =>
+      assert.deepEqual(
+        [old.id, mon.id, done.id].map((id) => {
+          const r = rows.find((e) => e.id === id)!;
+          return [r.state, r.open, r.ended_on];
+        }),
+        [
+          ['active', true, null],
+          ['monitoring', true, null],
+          ['completed', false, '2026-09-25'],
+        ],
+      );
+    const events = await call('GET', '/staff/command-events', sa);
+    assert.equal(events.statusCode, 200, events.body);
+    want(events.json().items as Listed[]);
+    const context = await call('GET', '/staff/disaster-report-context', sa);
+    assert.equal(context.statusCode, 200, context.body);
+    want(context.json().events as Listed[]);
+  });
+
   it('counts linked incidents and validated damage by barangay, only for what the person may see', async () => {
     const f = await damageFixture(app, sa, 'validated', { families: 12, people: 40, houses_total: 3, houses_partial: 5 });
     await damageFixture(app, sa, 'draft');

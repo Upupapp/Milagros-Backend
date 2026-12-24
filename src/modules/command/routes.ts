@@ -17,6 +17,7 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { access, assertEvidenceAccess, filters, guard, officeAllowed, own, scoped, protectedFile } from './access.ts';
 import { createCase, mutate } from './cases.ts';
 import { acknowledgeHandoff, handoffView, requestHandoff } from './handoffs.ts';
+import { DisasterStatus, disasterStatus } from '../damage/schemas.ts';
 import { adopt } from './legacy.ts';
 import { bytes, evidence, staffBundle } from './media.ts';
 import {
@@ -462,7 +463,15 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
         querystring: z.object(paging),
         response: {
           200: z.object({
-            items: z.array(z.object({ id: z.uuid(), version: z.number().int(), name: z.string(), started_on: z.string() })),
+            items: z.array(
+              z.object({
+                id: z.uuid(),
+                version: z.number().int(),
+                name: z.string(),
+                started_on: z.string(),
+                ...DisasterStatus.shape,
+              }),
+            ),
             next_cursor: z.string().nullable(),
           }),
           ...errors,
@@ -471,7 +480,8 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const ctx = await access(req, store);
-      return store.repo(C.damageEvents).list({ ...req.query, ...(ctx.events ? { in: { id: ctx.events } } : {}) });
+      const page = await store.repo(C.damageEvents).list({ ...req.query, ...(ctx.events ? { in: { id: ctx.events } } : {}) });
+      return { items: page.items.map((e) => ({ ...e, ...disasterStatus(e) })), next_cursor: page.next_cursor };
     },
   );
   app.get(

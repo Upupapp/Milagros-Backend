@@ -21,6 +21,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
 import { scoped as damageScoped } from '../damage/access.ts';
+import { DisasterStatus, disasterStatus } from '../damage/schemas.ts';
 import { access, guard, reportAccess, reportDto, scope, scopeKey } from './access.ts';
 import { writeImprovement } from './improvements.ts';
 import { Close, Generate, Improvement, ImprovementCreate, ImprovementHistory, ImprovementSave, Report } from './schemas.ts';
@@ -73,7 +74,7 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
             offices: z.array(z.object({ id: z.uuid(), name: z.string() })),
             barangays: z.array(z.object({ id: z.uuid(), name: z.string() })),
             roles: z.array(z.object({ id: z.uuid(), title: z.string(), office: z.string() })),
-            events: z.array(z.object({ id: z.uuid(), name: z.string(), started_on: z.string() })),
+            events: z.array(z.object({ id: z.uuid(), name: z.string(), started_on: z.string(), ...DisasterStatus.shape })),
           }),
           ...responseErrors,
         },
@@ -92,7 +93,7 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
         offices: offices.map((o) => ({ id: o.id, name: o.name })),
         barangays: barangays.map((b) => ({ id: b.id, name: b.name })),
         roles: roles.map((r) => ({ id: r.id, title: r.title, office: r.office })),
-        events: events.map((e) => ({ id: e.id, name: e.name, started_on: e.started_on })),
+        events: events.map((e) => ({ id: e.id, name: e.name, started_on: e.started_on, ...disasterStatus(e) })),
       };
     },
   );

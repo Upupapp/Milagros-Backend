@@ -52,6 +52,9 @@ New refusals and additive fields only; nothing removed or renamed, no request fi
   receiving inbox `GET /staff/command-receiving` items add `sender_name`, `sender_office_name` and
   `destination_office_name` (the `reference` was already there). A handoff sent before this reads its sender from the
   incident's "handoff requested" history; null when that can't be told. All optional; nothing renamed.
+- **Disaster lists say open or completed** (F4.1, FI-39). Items of `GET /staff/command-events` and the `events` of
+  `GET /staff/disaster-report-context` add `state` (`active`, `monitoring` or `completed`; a disaster saved without one
+  reads `active`), `open` (false once completed) and `ended_on`. All optional; nothing renamed.
 
 ## Unreleased: the resident's tracking lines in plain words (23 Dec 2026)
 

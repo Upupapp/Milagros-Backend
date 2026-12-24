@@ -73,6 +73,19 @@ export const EventData = z.object({
   ended_on: z.iso.date().nullable().optional(),
 });
 export type EventDataType = z.infer<typeof EventData>;
+/**
+ * Live test 24 Dec 2026 (F4.1, FI-39): a disaster in a list says whether it is still going on. `state` as the disaster
+ * reads it (older disasters without one are active), `open` false once it is completed, and the day it ended.
+ */
+export const DisasterStatus = z.object({
+  state: DisasterState.optional().meta({ description: 'active, monitoring or completed; a disaster saved without one reads active' }),
+  open: z.boolean().optional().meta({ description: 'False once the disaster is completed' }),
+  ended_on: z.iso.date().nullable().optional(),
+});
+export const disasterStatus = (e: { state?: z.infer<typeof DisasterState> | undefined; ended_on?: string | null | undefined }) => {
+  const state = e.state ?? 'active';
+  return { state, open: state !== 'completed', ended_on: e.ended_on ?? null };
+};
 const State = z.enum(['draft', 'submitted', 'correction', 'validated']);
 export const AssessmentData = z.object({
   event_id: z.uuid(),
