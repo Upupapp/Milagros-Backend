@@ -271,9 +271,23 @@ export const HandoffData = z.object({
   state: z.enum(['pending', 'acknowledged']),
   acknowledged_at: z.string().nullable(),
   acknowledged_by_user_id: z.string().nullable(),
+  /** Live test 24 Dec 2026 (E2.38): who sent the handoff and the incident's office then; absent on older handoffs. */
+  sender_user_id: z.string().nullable().optional(),
+  sender_person_id: z.string().nullable().optional(),
+  sender_office_id: z.uuid().nullable().optional(),
 });
 export type HandoffDataType = z.infer<typeof HandoffData>;
 export const Handoff = HandoffData.extend(row);
+/**
+ * Live test 24 Dec 2026 (E2.38, brief E item 4): a handoff as the receiver's inbox and the incident read it, naming who
+ * sent it, from which office, and the office it is for. Older handoffs take the sender from the incident's history;
+ * null when it can't be told.
+ */
+export const HandoffView = Handoff.extend({
+  sender_name: z.string().nullable().optional(),
+  sender_office_name: z.string().nullable().optional(),
+  destination_office_name: z.string().nullable().optional(),
+});
 export const HandoffRequest = Key.extend({
   destination_office_id: z.uuid(),
   receiver_person_id: z.string().min(1),

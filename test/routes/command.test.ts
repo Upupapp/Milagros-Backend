@@ -619,6 +619,39 @@ describe('BE-S03 command and citizen lifecycle', () => {
     assert.equal(r.statusCode, 200, r.body);
     assert.equal(r.json().handoff.state, 'acknowledged');
   });
+  it('live test E2.38 (24 Dec 2026): the handoff and the receiving inbox say who sent it, from which office, and for which office', async () => {
+    const f = await commandFixture(app, sa, 'responding');
+    const receiver = await commandReviewer(app, sa, f.office.id);
+    const sent = await call('POST', `${f.path}/handoff`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.incident.version,
+      destination_office_id: f.office.id,
+      receiver_person_id: 'viewer',
+      summary: 'Synthetic internal receiving task',
+      reference: 'EX-SENDER',
+    });
+    assert.equal(sent.statusCode, 200, sent.body);
+    const row = await app.deps.store.repo(C.commandHandoffs).require(sent.json().incident.current_handoff_id);
+    assert.equal(row.sender_person_id, 'sa');
+    const office = await app.deps.store.repo(C.offices).require(f.office.id);
+    const expect = (h: Record<string, unknown>) => {
+      assert.equal(h['sender_person_id'], 'sa');
+      assert.equal(h['sender_name'], 'Super Admin');
+      assert.equal(h['sender_office_id'], row.sender_office_id);
+      assert.equal(typeof h['sender_office_name'], 'string');
+      assert.equal(h['destination_office_name'], office.name);
+      assert.equal(h['reference'], 'EX-SENDER');
+    };
+    const current = await call('GET', `${f.path}/handoff`, sa);
+    assert.equal(current.statusCode, 200, current.body);
+    expect(current.json().handoff);
+    const inbox = await call('GET', '/staff/command-receiving', receiver);
+    assert.equal(inbox.statusCode, 200, inbox.body);
+    expect(inbox.json().items.find((i: { id: string }) => i.id === row.id));
+    // A handoff sent before the sender was stored reads it from the incident's history.
+    await app.deps.store.repo(C.commandHandoffs).update(row.id, { sender_user_id: null, sender_person_id: null, sender_office_id: null });
+    expect((await call('GET', '/staff/command-receiving', receiver)).json().items.find((i: { id: string }) => i.id === row.id));
+  });
   it('requires a real current receiver acknowledgement and rejects view-as or stale response confirmation', async () => {
     const f = await commandFixture(app, sa, 'responding');
     const receiver = await commandReviewer(app, sa, f.office.id);

@@ -47,6 +47,11 @@ New refusals and additive fields only; nothing removed or renamed, no request fi
   `reported_available` for a contact whose `phone` is empty answers 422 `DIRECTORY_AVAILABILITY_NO_PHONE`, "This
   contact has no phone number, so its line can’t be marked working. Add a phone number first." Not working and Unknown
   still save; an edit already clears the line status.
+- **Handoffs name the sender** (E2.38, brief E item 4). New handoffs store `sender_user_id`, `sender_person_id` and
+  `sender_office_id` (the incident's office when it was sent). `GET /staff/command-incidents/{id}/handoff` and the
+  receiving inbox `GET /staff/command-receiving` items add `sender_name`, `sender_office_name` and
+  `destination_office_name` (the `reference` was already there). A handoff sent before this reads its sender from the
+  incident's "handoff requested" history; null when that can't be told. All optional; nothing renamed.
 
 ## Unreleased: the resident's tracking lines in plain words (23 Dec 2026)
 

@@ -11,7 +11,35 @@ import { access, officeAllowed, eventAllowed, scoped } from './access.ts';
 import { legacySync, record } from './cases.ts';
 import { staffBundle } from './media.ts';
 import { canonicalPerson } from './resources.ts';
-import type { HandoffAck, HandoffRequest } from './schemas.ts';
+import type { Handoff, HandoffAck, HandoffRequest } from './schemas.ts';
+
+type HandoffRow = z.infer<typeof Handoff>;
+/**
+ * Live test 24 Dec 2026 (E2.38, brief E item 4): the handoff with who sent it, from which office, and the office it is
+ * for, by name. A handoff sent before the sender was stored takes it from the incident's "handoff requested" history
+ * entry (its acting person, and the incident's office then).
+ */
+export async function handoffView(tx: RepositoryFactory, h: HandoffRow) {
+  let sender = { user_id: h.sender_user_id ?? null, person_id: h.sender_person_id ?? null, office_id: h.sender_office_id ?? null };
+  if (!sender.person_id) {
+    const sent = (await tx.repo(C.commandHistory).find({ where: { incident_id: h.incident_id, action: 'handoff_requested' } })).find(
+      (r) => r.snapshot.current_handoff_id === h.id,
+    );
+    if (sent) sender = { user_id: sent.actor_user_id, person_id: sent.acting_person_id, office_id: sent.snapshot.office_id };
+  }
+  const person = sender.person_id ? await tx.repo(C.staffProfiles).findOne({ person_id: sender.person_id }) : null,
+    office = sender.office_id ? await tx.repo(C.offices).get(sender.office_id) : null,
+    destination = await tx.repo(C.offices).get(h.destination_office_id);
+  return {
+    ...h,
+    sender_user_id: sender.user_id,
+    sender_person_id: sender.person_id,
+    sender_office_id: sender.office_id,
+    sender_name: person?.display_name ?? null,
+    sender_office_name: office?.name ?? null,
+    destination_office_name: destination?.name ?? null,
+  };
+}
 
 export async function requestHandoff(req: FastifyRequest, tx: RepositoryFactory, id: string, body: z.infer<typeof HandoffRequest>) {
   const { ctx, incident } = await scoped(req, tx, id, 'Respond');
@@ -49,6 +77,9 @@ export async function requestHandoff(req: FastifyRequest, tx: RepositoryFactory,
     state: 'pending',
     acknowledged_at: null,
     acknowledged_by_user_id: null,
+    sender_user_id: ctx.user.id,
+    sender_person_id: ctx.person.id,
+    sender_office_id: incident.office_id,
   });
   const now = req.server.deps.clock.now().toISOString();
   const saved = await tx.repo(C.commandCases).update(

@@ -16,7 +16,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { access, assertEvidenceAccess, filters, guard, officeAllowed, own, scoped, protectedFile } from './access.ts';
 import { createCase, mutate } from './cases.ts';
-import { acknowledgeHandoff, requestHandoff } from './handoffs.ts';
+import { acknowledgeHandoff, handoffView, requestHandoff } from './handoffs.ts';
 import { adopt } from './legacy.ts';
 import { bytes, evidence, staffBundle } from './media.ts';
 import {
@@ -49,6 +49,7 @@ import {
   Edit,
   LinkDisaster,
   Handoff,
+  HandoffView,
   HandoffAck,
   HandoffRequest,
   Key,
@@ -998,13 +999,13 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getCommandCurrentHandoff',
         summary: 'Current receiving acknowledgment and response-revision binding',
         params,
-        response: { 200: z.object({ handoff: Handoff.nullable(), current: z.boolean() }), ...errors },
+        response: { 200: z.object({ handoff: HandoffView.nullable(), current: z.boolean() }), ...errors },
       },
     },
     async (req) => {
       const { incident } = await scoped(req, store, req.params.id);
       const h = incident.current_handoff_id ? await store.repo(C.commandHandoffs).get(incident.current_handoff_id) : null;
-      return { handoff: h, current: !!h && h.response_revision === incident.response_revision };
+      return { handoff: h ? await handoffView(store, h) : null, current: !!h && h.response_revision === incident.response_revision };
     },
   );
   app.get(
@@ -1018,7 +1019,7 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
         querystring: z.object(paging),
         response: {
           200: z.object({
-            items: z.array(Handoff.extend({ incident_version: z.number(), incident_ref: z.string(), current: z.boolean() })),
+            items: z.array(HandoffView.extend({ incident_version: z.number(), incident_ref: z.string(), current: z.boolean() })),
             next_cursor: z.string().nullable(),
           }),
           ...errors,
@@ -1043,7 +1044,7 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
       for (const h of page.items) {
         const c = await store.repo(C.commandCases).require(h.incident_id);
         items.push({
-          ...h,
+          ...(await handoffView(store, h)),
           incident_version: c.version,
           incident_ref: c.ref,
           current: c.current_handoff_id === h.id && c.response_revision === h.response_revision && c.phase === 'responding',
