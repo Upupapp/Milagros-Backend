@@ -30,6 +30,7 @@ import {
   toMobileIndividual,
 } from './profile.ts';
 import { formatDate } from '../../lib/format-date.ts';
+import { manilaDate } from '../../lib/time.ts';
 
 const NAME_FIELDS = ['first_name', 'middle_name', 'last_name', 'suffix'] as const;
 /** BE-23: bookkeeping that moves with `mobile`; the history shows the number change, not these. */
@@ -161,7 +162,7 @@ export async function patchCitizenProfile(req: FastifyRequest, body: CitizenProf
   return store.run(async (tx) => {
     const ind = await ensureIndividual(tx, account);
     const verified = accessLevelOf(account.status) === 'Verified';
-    if (req.server.deps.onboarding && body.personal?.birthdate && body.personal.birthdate > clock.now().toISOString().slice(0, 10))
+    if (req.server.deps.onboarding && body.personal?.birthdate && body.personal.birthdate > manilaDate(clock.now()))
       throw new AppError(400, 'INVALID_BIRTHDATE', 'Date of birth cannot be in the future');
     const personal = { ...(body.personal ?? {}) };
     // Name fields are locked once the account is verified (mobile and portal: a name change means registering again with an ID).

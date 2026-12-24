@@ -1,6 +1,7 @@
 import type { EmergencyContactRow, HouseholdInfo, IndividualRow, ResidentAccountRow } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { C } from '../../data/collections.ts';
+import { manilaDate } from '../../lib/time.ts';
 import { CLASSES, CLASS_LABELS, type ClassLabel } from './options.ts';
 
 const EMPTY_HOUSEHOLD: HouseholdInfo = {
@@ -226,12 +227,12 @@ export function emergencyDto(e: EmergencyContactRow | null) {
   return { name: e?.name ?? '', relationship: e?.relationship ?? '', number: e?.number ?? '' };
 }
 
+/** Age in whole years on the Manila day of `now`: a birthday counts from midnight in Milagros, not from 8 AM (UTC). */
 export function ageOn(birthdate: string | null, now: Date): number | null {
   if (!birthdate) return null;
   const b = new Date(birthdate + (birthdate.length === 10 ? 'T00:00:00Z' : ''));
   if (Number.isNaN(b.getTime())) return null;
-  let age = now.getUTCFullYear() - b.getUTCFullYear();
-  const m = now.getUTCMonth() - b.getUTCMonth();
-  if (m < 0 || (m === 0 && now.getUTCDate() < b.getUTCDate())) age--;
-  return age;
+  const day = manilaDate(now),
+    born = b.toISOString().slice(0, 10);
+  return Number(day.slice(0, 4)) - b.getUTCFullYear() - (day.slice(5) < born.slice(5) ? 1 : 0);
 }

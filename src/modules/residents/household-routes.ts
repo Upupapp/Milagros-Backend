@@ -329,7 +329,7 @@ const OPTION_LISTS = {
 
 export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store, clock, ids } = app.deps;
-  const today = () => clock.now().toISOString().slice(0, 10);
+  const today = () => manilaDate(clock.now());
   const assertBirthdate = (b: string | null | undefined) => {
     if (b && b > today()) throw new AppError(400, 'INVALID_BIRTHDATE', 'A date of birth cannot be in the future', { field: 'birthdate' });
   };

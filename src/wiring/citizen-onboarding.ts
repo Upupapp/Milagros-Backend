@@ -13,6 +13,7 @@ import {
   type OutboxEventRow,
 } from '../data/collections.ts';
 import { AppError } from '../lib/errors.ts';
+import { manilaDate } from '../lib/time.ts';
 import { AuthError, normalizeEmail, normalizeMobile } from '../ports/auth.ts';
 import { manilaYear } from '../ports/clock.ts';
 import type { Row } from '../ports/repository.ts';
@@ -234,7 +235,7 @@ export class CitizenOnboarding {
     const email = normalizeEmail(body.email),
       mobile = normalizeMobile(body.mobile);
     if (!email || !mobile) throw new AppError(400, 'VALIDATION_FAILED', 'Valid email and mobile required');
-    if (body.birthdate > deps.clock.now().toISOString().slice(0, 10))
+    if (body.birthdate > manilaDate(deps.clock.now()))
       throw new AppError(400, 'INVALID_BIRTHDATE', 'Date of birth cannot be in the future');
     // Normalize semantic fields, excluding password and request key. Ordering is explicit for stable digests.
     const barangay = await resolveBarangayRef(deps.store, { barangay: body.barangay, barangay_id: body.barangay_id });

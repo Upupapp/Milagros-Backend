@@ -49,6 +49,10 @@ New query parameters, refusals and additive fields only; nothing removed or rena
 - **Stock expires at midnight in Milagros.** The checks on holding, giving, receiving and moving stock compared the
   expiry date with the UTC day, so an expired batch could still go out until 8 AM the next morning. They now use the
   Manila day, as the distribution sites and the portal already did.
+- **Birth dates and ages follow the Milagros day** (edge test J12). Between midnight and 8 AM the server still used the
+  day before (UTC): a baby born that day was refused with 400 `INVALID_BIRTHDATE` when added to a household by staff or
+  in the app, on a profile and at sign-up, and an age (`age` on a profile and a member, the age rule of a service, an
+  aid program or a form) turned over at 8 AM. Both now change at midnight. No new code or field.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 
