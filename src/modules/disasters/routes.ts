@@ -119,7 +119,8 @@ const Update = z
       .meta({
         description:
           'The day it ended, with `state: completed` or on a completed disaster (today when a disaster is completed without one). Not before its ' +
-          'start and not in the future (400 INVALID_END_DATE), and not before a record it would cut off (409 RECORDS_AFTER_END, with how many)',
+          'start and not in the future (400 INVALID_END_DATE), and not before a record it would cut off (409 RECORDS_AFTER_END, with how many) ' +
+          'unless it is the date it had before it was reopened (`previous_ended_on`)',
       }),
   })
   .strict();
@@ -407,7 +408,8 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
           markNoChange(req);
           return was;
         }
-        if (ended && ended !== was.ended_on) await assertNothingAfter(tx, old.id, ended);
+        // The date it had before it was reopened can always be put back: damage seen after the end was added on purpose.
+        if (ended && ended !== was.ended_on && ended !== was.previous_ended_on) await assertNothingAfter(tx, old.id, ended);
         // Edge test L3: reopening clears the end date. The one it had is kept, so it can be put back, until it is.
         const before = was.state === 'completed' && state !== 'completed' ? was.ended_on : (was.previous_ended_on ?? null);
         const previous_ended_on = before === ended ? null : before;

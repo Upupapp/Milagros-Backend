@@ -306,6 +306,26 @@ describe('Sakuna step 2: disasters', () => {
     assert.deepEqual(early.json().error.details, { field: 'ended_on', latest: '2026-09-24', records: { damage_reports: 1, sitreps: 0 } });
     assert.equal((await read(f.event.id)).state, 'active', 'nothing was saved');
     assert.equal((await complete(f.event.id, '2026-09-24')).statusCode, 200);
+    // Reopened to add damage seen the day after it ended: its own end date can still be put back, an earlier one can't.
+    const reopened = await call('PATCH', `/staff/disasters/${f.event.id}`, sa, {
+      expected_version: (await read(f.event.id)).version,
+      state: 'active',
+    });
+    assert.equal(reopened.statusCode, 200, reopened.body);
+    const later = await call('PATCH', f.path, sa, {
+      client_uuid: randomUUID(),
+      expected_version: saved.json().assessment.version,
+      data: { ...f.b.assessment.data, observed_at: '2026-09-24T17:00:00.000Z' },
+    });
+    assert.equal(later.statusCode, 200, later.body);
+    assert.deepEqual((await complete(f.event.id, '2026-09-23')).json().error.details, {
+      field: 'ended_on',
+      latest: '2026-09-25',
+      records: { damage_reports: 1, sitreps: 0 },
+    });
+    const restored = await complete(f.event.id, '2026-09-24');
+    assert.equal(restored.statusCode, 200, restored.body);
+    assert.deepEqual([restored.json().ended_on, restored.json().previous_ended_on], ['2026-09-24', null]);
 
     const d = (await start(sa)).json();
     const sitrep = () => call('POST', `/staff/disasters/${d.id}/sitreps`, sa, { client_uuid: randomUUID() });

@@ -95,6 +95,8 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   before a damage report's date or before the cut-off of a SitRep made while the disaster was still going on:
   `details: { field: 'ended_on', latest, records: { damage_reports, sitreps } }`. SitReps made after it was completed
   (the final one), filed reports and improvements are not counted; center check-ins name no disaster, so they can't be.
+  The date in `previous_ended_on` is never refused this way: a disaster reopened to add damage seen after its end can be
+  completed again with its own end date.
 - **A lost answer no longer makes a second record** (edge tests X2, X3, X4). The three creates already take
   `client_uuid`; no new id. Keep it, and the whole body (`provenance.checked_at` too), until an answer comes, and send
   the same request again:
