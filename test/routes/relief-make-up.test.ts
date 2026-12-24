@@ -95,6 +95,8 @@ it('a make-up pack waits for a second person, then can be handed out; one per pe
     assert.equal(sent.current.manual_decision.make_up.approval, null);
     const own = await f.okay('GET', '/citizen/relief-intakes/' + second + '?contract=S07-OWN-RELIEF-1', f.citizen);
     assert.equal(own.stage, 'under_review');
+    // The app knows no make-up stage, so its history never carries one (24 Dec 2026).
+    assert.ok(!own.history.some((h: { kind: string }) => h.kind === 'make_up_pending'));
 
     // Not handed out before the second approval.
     const early = await f.call('POST', root + '/reservations', f.reviewer, await f.reserveBody(second).catch(() => ({})));

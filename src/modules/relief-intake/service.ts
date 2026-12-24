@@ -214,7 +214,14 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, row: Intake, own
       reasons: physical ? ['Verified physical tracking is pending'] : [],
     },
     history_complete: true,
-    history: history.map((h) => ({ id: h.id, version: h.intake_version, kind: h.stage, recorded_at: h.recorded_at })),
+    // The resident's app knows no make-up stage: its history reads Under review too, as the stage does (24 Dec 2026:
+    // a raw make_up_pending entry stopped the app reading the request at all).
+    history: history.map((h) => ({
+      id: h.id,
+      version: h.intake_version,
+      kind: own && h.stage === 'make_up_pending' ? 'under_review' : h.stage,
+      recorded_at: h.recorded_at,
+    })),
     ...(safePhysical?.v1 ?? {}),
     server_time: now(req),
   });
