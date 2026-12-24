@@ -262,6 +262,64 @@ describe('Sakuna step 2: disasters', () => {
     assert.equal((await move(d, '2026-09-25')).statusCode, 200);
   });
 
+  it('edge test L3 (25 Dec 2026): reopening keeps the end date it had, and completing again can put it back', async () => {
+    const patch = (d: { id: string; version: number }, body: object) =>
+      call('PATCH', `/staff/disasters/${d.id}`, sa, { expected_version: d.version, ...body });
+    const d = (await start(sa)).json();
+    const done = (await patch(d, { state: 'completed', ended_on: '2026-09-24' })).json();
+    assert.deepEqual([done.ended_on, done.previous_ended_on], ['2026-09-24', null]);
+    const reopened = (await patch(done, { state: 'active' })).json();
+    assert.deepEqual([reopened.state, reopened.ended_on, reopened.previous_ended_on], ['active', null, '2026-09-24']);
+    const [audit] = (await app.deps.store.repo(C.auditLog).find({ where: { action: 'disaster.update', entity_id: d.id } })).filter(
+      (a) => (a.before as { ended_on?: string }).ended_on === '2026-09-24',
+    );
+    assert.ok(audit, 'the audit log has the end date too');
+    // Another change meanwhile does not lose it, and neither does completing without a date (today, as before).
+    const raised = (await patch(reopened, { level: 'signal_4' })).json();
+    assert.equal(raised.previous_ended_on, '2026-09-24');
+    const today = (await patch(raised, { state: 'completed' })).json();
+    assert.deepEqual([today.ended_on, today.previous_ended_on], ['2026-09-25', '2026-09-24']);
+    const back = await patch(today, { ended_on: '2026-09-24' });
+    assert.equal(back.statusCode, 200, back.body);
+    assert.deepEqual([back.json().state, back.json().ended_on, back.json().previous_ended_on], ['completed', '2026-09-24', null]);
+    const tomorrow = await patch(back.json(), { ended_on: '2026-09-26' });
+    assert.equal(tomorrow.json().error.code, 'INVALID_END_DATE');
+    assert.equal(tomorrow.json().error.details.field, 'ended_on');
+  });
+
+  it('edge test L3: an end date is refused when it would cut off a damage report or a SitRep made while the disaster went on', async () => {
+    const f = await damageFixture(app, sa);
+    const read = async (id: string) => (await call('GET', `/staff/disasters/${id}`, sa)).json().disaster;
+    const complete = async (id: string, ended_on: string) =>
+      call('PATCH', `/staff/disasters/${id}`, sa, { expected_version: (await read(id)).version, state: 'completed', ended_on });
+    assert.equal((await move(await read(f.event.id), '2026-09-20')).statusCode, 200);
+    const saved = await call('PATCH', f.path, sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.b.assessment.version,
+      data: { ...f.b.assessment.data, observed_at: '2026-09-23T17:00:00.000Z' },
+    });
+    assert.equal(saved.statusCode, 200, saved.body);
+    const early = await complete(f.event.id, '2026-09-23');
+    assert.equal(early.statusCode, 409, early.body);
+    assert.equal(early.json().error.code, 'RECORDS_AFTER_END');
+    // 17:00 UTC on the 23rd is 1 AM on the 24th in Milagros.
+    assert.deepEqual(early.json().error.details, { field: 'ended_on', latest: '2026-09-24', records: { damage_reports: 1, sitreps: 0 } });
+    assert.equal((await read(f.event.id)).state, 'active', 'nothing was saved');
+    assert.equal((await complete(f.event.id, '2026-09-24')).statusCode, 200);
+
+    const d = (await start(sa)).json();
+    const sitrep = () => call('POST', `/staff/disasters/${d.id}/sitreps`, sa, { client_uuid: randomUUID() });
+    assert.equal((await sitrep()).statusCode, 201);
+    assert.deepEqual((await complete(d.id, '2026-09-24')).json().error.details.records, { damage_reports: 0, sitreps: 1 });
+    assert.equal((await complete(d.id, '2026-09-25')).statusCode, 200);
+    // The final SitRep is made after the end, so it doesn't stop the end date from being corrected or put back.
+    (app.deps.clock as ManualClock).advance(2 * 24 * 3600_000);
+    sa = bearer(await signIn(app, staff('sa')));
+    assert.equal((await sitrep()).statusCode, 201);
+    assert.equal((await complete(d.id, '2026-09-26')).statusCode, 200);
+    assert.equal((await complete(d.id, '2026-09-25')).statusCode, 200);
+  });
+
   it('lists active before monitoring before completed, and reads an older event as an active one', async () => {
     const old = (
       await call('POST', '/staff/damage-events', sa, {

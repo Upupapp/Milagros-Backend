@@ -87,6 +87,14 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   through Firebase, read every resident of the barangays the staff member sees, so town-wide staff waited for the whole
   municipality each time ("Add and check in"). It now reads that resident's record only; the first opening after a server
   start still reads them all once. Same answers, same access. The list, `GET /staff/residents`, is unchanged.
+- **Disasters: the end date survives reopening, and can't cut off records** (edge test L3). `PATCH /staff/disasters/{id}`
+  still takes `ended_on` when completing, or alone on a completed disaster (today when a disaster is completed without
+  one). A disaster gains optional `previous_ended_on`: reopening sets `ended_on` to null and keeps the date it had there,
+  until the disaster is saved with that date again, so a page can offer it (null or left out: nothing to put back). The
+  audit entry keeps the row before and after, as before. New refusal, 409 `RECORDS_AFTER_END`, when the end date is
+  before a damage report's date or before the cut-off of a SitRep made while the disaster was still going on:
+  `details: { field: 'ended_on', latest, records: { damage_reports, sitreps } }`. SitReps made after it was completed
+  (the final one), filed reports and improvements are not counted; center check-ins name no disaster, so they can't be.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

@@ -31,3 +31,27 @@ export async function recordsBefore(tx: RepositoryFactory, eventId: string, day:
     earliest: [...damage, ...sitreps, ...reports, ...improvements].sort()[0] ?? null,
   };
 }
+
+/** What a disaster already holds from after a day (Philippine time). `latest` is the last of those days, or null. */
+export interface RecordsAfter {
+  damage_reports: number;
+  sitreps: number;
+  latest: string | null;
+}
+
+/**
+ * Edge test L3 (25 Dec 2026): the records an end date would cut off. A damage report observed after it, and a SitRep that
+ * said the disaster was still going on after it. A SitRep made once it was completed (the final one), a filed report and an
+ * improvement belong after the end, so they are left out; so are check-ins, which name no disaster.
+ */
+export async function recordsAfter(tx: RepositoryFactory, eventId: string, day: string): Promise<RecordsAfter> {
+  const where = { event_id: eventId };
+  const late = (at: (string | null)[]) => at.flatMap((v) => (v ? [manilaDate(new Date(v))] : [])).filter((d) => d > day);
+  const damage = late((await tx.repo(C.damageAssessments).project({ where }, ['data'])).map((r) => r.data.observed_at));
+  const sitreps = late(
+    (await tx.repo(C.disasterSitreps).project({ where }, ['cutoff_at', 'content'])).map((r) =>
+      (r.content['disaster'] as { state?: string } | undefined)?.state === 'completed' ? null : r.cutoff_at,
+    ),
+  );
+  return { damage_reports: damage.length, sitreps: sitreps.length, latest: [...damage, ...sitreps].sort().at(-1) ?? null };
+}

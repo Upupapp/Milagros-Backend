@@ -32,7 +32,7 @@ import { canReadEvacueeRecords, evacueesRecorded } from './evacuee-records.ts';
 import type { Person } from '../access/portal/types.ts';
 import { disasterKey } from './key.ts';
 import { canReadDisasters, noticeDisasterStarted, opensSakuna } from './access.ts';
-import { recordsBefore } from './start-date.ts';
+import { recordsAfter, recordsBefore } from './record-dates.ts';
 
 const MANAGE_DISASTERS = 'Manage disasters';
 const opens = opensSakuna;
@@ -112,7 +112,15 @@ const Update = z
           '(400 INVALID_END_DATE), not the name and day of another disaster (409 EVENT_ALREADY_EXISTS), and not after a record it ' +
           'already has (409 RECORDS_BEFORE_START, with how many of each)',
       }),
-    ended_on: z.iso.date().nullable().optional(),
+    ended_on: z.iso
+      .date()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          'The day it ended, with `state: completed` or on a completed disaster (today when a disaster is completed without one). Not before its ' +
+          'start and not in the future (400 INVALID_END_DATE), and not before a record it would cut off (409 RECORDS_AFTER_END, with how many)',
+      }),
   })
   .strict();
 
@@ -144,6 +152,18 @@ async function newStart(tx: RepositoryFactory, d: DamageEventRow, day: string): 
       { field: 'started_on', earliest, records },
     );
   return key;
+}
+
+/** An earlier end date is refused when it would cut off a damage report or a SitRep of the disaster still going on. */
+async function assertNothingAfter(tx: RepositoryFactory, eventId: string, day: string) {
+  const { latest, ...records } = await recordsAfter(tx, eventId, day);
+  if (latest)
+    throw new AppError(
+      409,
+      'RECORDS_AFTER_END',
+      `This disaster has records from ${formatDate(latest)}, after that end date. Choose an end date on or after ${formatDate(latest)}.`,
+      { field: 'ended_on', latest, records },
+    );
 }
 
 const sumOf = (vals: (number | null)[]) => (vals.every((v) => v === null) ? null : vals.reduce<number>((a, v) => a + (v ?? 0), 0));
@@ -349,7 +369,7 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'updateDisaster',
         summary:
-          'Change a disaster’s type, signal level or state, or correct the day it began; completing it records the end date (today if none is given)',
+          'Change a disaster’s type, signal level or state, or correct the day it began or ended; completing it records the end date (today if none is given)',
         params,
         body: Update,
         response: { 200: Disaster, ...errors },
@@ -387,8 +407,14 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
           markNoChange(req);
           return was;
         }
+        if (ended && ended !== was.ended_on) await assertNothingAfter(tx, old.id, ended);
+        // Edge test L3: reopening clears the end date. The one it had is kept, so it can be put back, until it is.
+        const before = was.state === 'completed' && state !== 'completed' ? was.ended_on : (was.previous_ended_on ?? null);
+        const previous_ended_on = before === ended ? null : before;
         const start = moved ? { started_on: started, key: await newStart(tx, old, started) } : {};
-        const saved = await tx.repo(C.damageEvents).update(old.id, { hazard, level, state, ended_on: ended, ...start }, old.version);
+        const saved = await tx
+          .repo(C.damageEvents)
+          .update(old.id, { hazard, level, state, ended_on: ended, previous_ended_on, ...start }, old.version);
         await appendAudit(tx, req, { action: 'disaster.update', entity: 'damage_event', entity_id: saved.id, before: old, after: saved });
         return asDisaster(saved);
       }),
