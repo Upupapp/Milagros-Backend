@@ -140,6 +140,30 @@ export const waitingListAuditCase: Case = async ({ app }: { app: FastifyInstance
   };
 };
 
+/** Live test 24 Dec 2026 (G1.7): a request on the waiting list is taken off it, back to review. */
+export const backToReviewAuditCase: Case = async (ctx: { app: FastifyInstance }) => {
+  const put = await waitingListAuditCase(ctx),
+    r = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/v1' + put.url,
+      headers: put.headers,
+      payload: put.payload as object,
+    });
+  if (r.statusCode !== 200) throw new Error(r.body);
+  return {
+    method: 'POST',
+    url: put.url + '/back-to-review',
+    headers: put.headers,
+    payload: {
+      contract: 'S07-RELIEF-DECISION-1',
+      client_uuid: randomUUID(),
+      attempt_id: randomUUID(),
+      expected_intake_version: r.json().intake_version,
+      note: null,
+    },
+  };
+};
+
 /** Relief plan 4.6: a make-up pack sent by the reviewer; the Super Admin, as the second person, approves it. */
 export const makeUpAuditCase: Case = async ({ app }: { app: FastifyInstance }) => {
   const n = ++subject,

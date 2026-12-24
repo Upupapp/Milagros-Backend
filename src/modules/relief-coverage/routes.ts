@@ -10,7 +10,7 @@ import { program } from '../relief-rules/service.ts';
 import { recoverMapping } from './recovery.ts';
 import { authority } from './authority.ts';
 import { coverageContext, page, writeCoverage, context, assertCommandScope } from './service.ts';
-import { detail, decide, waitingList, makeUpApproval } from './decision.ts';
+import { detail, decide, waitingList, backToReview, makeUpApproval } from './decision.ts';
 import * as Own from './own.ts';
 import * as S from './schemas.ts';
 declare module 'fastify' {
@@ -350,6 +350,24 @@ export const coverageRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     (req) =>
       write(req, S.DECISION, 'waiting', { intake_id: req.params.intake_id }, (tx) => waitingList(req, tx, req.params.intake_id, req.body)),
+  );
+  app.post(
+    '/staff/relief-operations/:intake_id/waiting-list/back-to-review',
+    {
+      schema: {
+        ...base,
+        operationId: 'takeReliefRequestOffWaitingList',
+        summary:
+          'Live test 24 Dec 2026: take a request off the waiting list before its next pack date; it goes back to review now and is decided as any other (Approve relief; 409 DECISION_STAGE_REQUIRED when it is not waiting)',
+        params: intake,
+        body: S.WaitingList,
+        response: { 200: S.BackToReviewOutcome, ...errors },
+      },
+    },
+    (req) =>
+      write(req, S.DECISION, 'back_to_review', { intake_id: req.params.intake_id }, (tx) =>
+        backToReview(req, tx, req.params.intake_id, req.body),
+      ),
   );
   app.post(
     '/staff/relief-operations/:intake_id/make-up-approval',

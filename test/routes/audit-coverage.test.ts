@@ -56,7 +56,13 @@ import { reliefFixture } from '../relief-fixtures.ts';
 import { ruleFixture, key as ruleKey } from '../relief-rules-fixtures.ts';
 import { coverageAuditCases } from '../coverage-audit-cases.ts';
 import { normalSourceAuditCases } from '../normal-source-audit-cases.ts';
-import { physicalAuditCases, qrResolveAuditCase, waitingListAuditCase, makeUpAuditCase } from '../physical-audit-cases.ts';
+import {
+  physicalAuditCases,
+  qrResolveAuditCase,
+  waitingListAuditCase,
+  backToReviewAuditCase,
+  makeUpAuditCase,
+} from '../physical-audit-cases.ts';
 async function rulesAudit(app: FastifyInstance) {
   const n = ++reliefSubjectNumber,
     who = await verifiedCitizen(app, {
@@ -751,6 +757,7 @@ const CASES: Record<string, Case> = {
   ...physicalAuditCases,
   'POST /staff/relief-distribution-references/resolve': qrResolveAuditCase,
   'POST /staff/relief-operations/{intake_id}/waiting-list': waitingListAuditCase,
+  'POST /staff/relief-operations/{intake_id}/waiting-list/back-to-review': backToReviewAuditCase,
   'POST /staff/relief-operations/{intake_id}/make-up-approval': makeUpAuditCase,
   ...coverageAuditCases,
   ...normalSourceAuditCases,

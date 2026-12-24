@@ -363,6 +363,17 @@ export const WaitingList = z
     note: text.max(2000).nullable(),
   })
   .strict();
+/**
+ * Live test 24 Dec 2026 (G1.7): a request taken off the waiting list before its next pack date goes back to review now,
+ * where it is decided as any other.
+ */
+export const BackToReviewOutcome = z.object({
+  contract: z.literal(DECISION),
+  intake_id: id,
+  intake_version: v,
+  stage: z.literal('under_review'),
+  recorded_at: instant,
+});
 export const WaitingOutcome = z.object({
   contract: z.literal(DECISION),
   intake_id: id,

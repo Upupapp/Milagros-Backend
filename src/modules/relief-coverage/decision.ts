@@ -481,6 +481,48 @@ export async function waitingList(req: FastifyRequest, tx: RepositoryFactory, id
 }
 
 /**
+ * Live test 24 Dec 2026 (G1.7): a family put on the waiting list by mistake, or whose need changed (food spoiled), had to
+ * wait until its next pack date: no decision takes a waiting request. Staff with Approve relief, as for putting it on the
+ * list, now take it off the list: it goes back to review at once, where it is approved (a make-up pack when the allowance
+ * still says not yet) or declined as any other. Same checks and records as the waiting list.
+ */
+export async function backToReview(req: FastifyRequest, tx: RepositoryFactory, id: string, b: z.infer<typeof S.WaitingList>) {
+  const a = await authority(req, tx, id);
+  if (!can(req.staffCtx!.person, 'sakuna', 'Relief & logistics', 'Approve relief'))
+    throw new AppError(403, 'MISSING_ACTION', 'Approve relief is needed to take a request off the waiting list', {
+      action: 'Approve relief',
+    });
+  if (effectiveStage(a.d.row, req.server.deps.clock.now()) !== 'waiting')
+    throw new AppError(409, 'DECISION_STAGE_REQUIRED', 'Only a request on the waiting list can be taken off it');
+  if (b.expected_intake_version !== a.d.row.version) throw new AppError(409, 'DECISION_CHANGED', 'Refresh the request first');
+  const at = a.server_time,
+    row = await tx.repo(C.reliefIntakes).update(id, { stage: 'under_review', eligible_from: null }, a.d.row.version);
+  await tx.repo(C.reliefIntakeHistory).insert({
+    intake_id: id,
+    intake_version: row.version,
+    stage: 'under_review',
+    recorded_at: at,
+    actor_user_id: a.p.actor.user_id,
+    acting_person_id: a.p.actor.person_id,
+  });
+  await advancePublicTracking(tx, id, a.d.row.version);
+  await appendAudit(tx, req, {
+    action: 'relief_decision.waiting_list_removed',
+    entity: 'relief_intake',
+    entity_id: id,
+    before: { stage: 'waiting', eligible_from: a.d.row.eligible_from ?? null },
+    after: { stage: 'under_review', intake_version: row.version, note: b.note ? 'recorded' : null },
+  });
+  return S.BackToReviewOutcome.parse({
+    contract: S.DECISION,
+    intake_id: id,
+    intake_version: row.version,
+    stage: 'under_review',
+    recorded_at: at,
+  });
+}
+
+/**
  * Relief plan 4.6 (owner's decision D6, 18 Dec 2026): a make-up pack is handed out only after a second person approves
  * it, with Approve make-up packs; never the person who asked for it. Refusing it declines the request with a reason
  * the family reads (and may appeal).

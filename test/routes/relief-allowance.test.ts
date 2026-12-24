@@ -193,3 +193,53 @@ it('an approval is not stranded when the rule is published again for a new opera
     await app.close();
   }
 });
+
+it('live test G1.7 (24 Dec 2026): staff take a request off the waiting list; it is back to review now and decided as any other', async () => {
+  const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { rule: ROLLING_1, stock: '20.000' });
+    const first = await f.approved();
+    await collect(f, first.id);
+    const second = await f.intake(),
+      root = '/staff/relief-operations/' + second;
+    const d = await f.reviewed(second);
+    const back = (headers: Record<string, string>, version: number) =>
+      f.call('POST', root + '/waiting-list/back-to-review', headers, { ...key(DECISION), expected_intake_version: version, note: null });
+    // Not on the list yet: refused.
+    const early = await back(f.reviewer, d.intake.version);
+    assert.equal(early.statusCode, 409, early.body);
+    assert.equal(early.json().error.code, 'DECISION_STAGE_REQUIRED');
+    const waiting = await f.okay('POST', root + '/waiting-list', f.reviewer, {
+      ...key(DECISION),
+      expected_intake_version: d.intake.version,
+      note: null,
+    });
+    assert.equal(waiting.stage, 'waiting');
+    const stale = await back(f.reviewer, d.intake.version);
+    assert.equal(stale.statusCode, 409, stale.body);
+    assert.equal(stale.json().error.code, 'DECISION_CHANGED');
+    const taken = await back(f.reviewer, waiting.intake_version);
+    assert.equal(taken.statusCode, 200, taken.body);
+    assert.equal(taken.json().stage, 'under_review');
+    assert.equal(taken.json().intake_version, waiting.intake_version + 1);
+    // Back in To review before 11 Dec: the family reads Under review, and staff decide it (here, a decline).
+    const own = await f.okay('GET', '/citizen/relief-intakes/' + second + '?contract=S07-OWN-RELIEF-1', f.citizen);
+    assert.equal(own.stage, 'under_review');
+    assert.equal(own.eligible_from, null);
+    const again = await f.okay('GET', root + '/decision?contract=' + DECISION, f.reviewer);
+    assert.equal(again.intake.stage, 'under_review');
+    assert.equal(again.capabilities.decline.allowed, true);
+    const declined = await f.okay('POST', root + '/decision', f.reviewer, {
+      ...f.decisionBody(again),
+      decision: 'decline',
+      evaluation_binding: null,
+      lines: [],
+      citizen_reason: 'SYNTHETIC: the family already has its pack for this period',
+    });
+    assert.equal(declined.current.intake.stage, 'declined');
+    assert.equal((await back(f.reviewer, declined.current.intake.version)).json().error.code, 'DECISION_STAGE_REQUIRED');
+  } finally {
+    await app.close();
+  }
+});

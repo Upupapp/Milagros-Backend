@@ -36,6 +36,13 @@ New refusals and additive fields only; nothing removed or renamed, no request fi
   `RELIEF_APPEAL_OPERATION_ENDED` (`details.cycle_id`), "This relief operation has ended, so the decision can no longer
   be appealed. Send a new request when relief is open again." (checked after the 30-day window). The resident's
   `appeal` gains `operation_ended`, and `allowed` is false then.
+- **Relief: take a request off the waiting list** (G1.7). New `POST
+  /staff/relief-operations/{intake_id}/waiting-list/back-to-review`, body as the waiting list's (`contract`
+  `S07-RELIEF-DECISION-1`, `client_uuid`, `attempt_id`, `expected_intake_version`, `note`), Approve relief, answers
+  `{ contract, intake_id, intake_version, stage: 'under_review', recorded_at }`. The request goes back to review now
+  (`eligible_from` cleared) and is decided as any other: approved (a make-up pack while the allowance says not yet) or
+  declined. 409 `DECISION_STAGE_REQUIRED` when it is not on the list, `DECISION_CHANGED` on a stale version; one audit
+  row `relief_decision.waiting_list_removed` and a history line. No resident notice: the app reads Under review again.
 
 ## Unreleased: the resident's tracking lines in plain words (23 Dec 2026)
 
