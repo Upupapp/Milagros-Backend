@@ -127,6 +127,31 @@ describe('normal checkout exact scoped exit', () => {
     assert.deepEqual(replay.json().original, a.result.original);
     assert.equal(await app.deps.store.repo(C.normalCheckoutCommands).count({ kind: 'checkout' }), 3);
   });
+  it('live test D6.8 (25 Dec 2026): the counts name every room, not only the ones this family is in', async () => {
+    const cfg = (await app.deps.store.repo(C.centreConfigurations).findOne({ centre_id: f.id }))!;
+    const path = root + '/families/' + f.aggregateId + '?contract=S06-CHECKOUT-1';
+    const named = async () => {
+      const r = await f.call('GET', path + '&room_names=true', f.operator);
+      assert.equal(r.statusCode, 200, r.body);
+      const read = r.json().counter_reads[0];
+      assert.deepEqual(
+        read.room_names,
+        read.result.counts.rooms.map((r: { room_id: string }) => ({
+          room_id: r.room_id,
+          name: cfg.inventory.rooms.find((v) => v.id === r.room_id)!.name,
+        })),
+      );
+      return read;
+    };
+    assert.ok((await named()).room_names.length >= 2);
+    // The only member in the second room leaves it: the room stays named.
+    await exit([f.memberIds[2]!]);
+    const after = await named();
+    assert.ok(after.room_names.some((r: { room_id: string }) => r.room_id === f.room2));
+    // Not asked for: the read keeps the exact keys the deployed portal checks.
+    assert.equal('room_names' in (await current()).counter_reads[0], false);
+    assert.equal((await f.call('GET', path + '&room_names=yes', f.operator)).statusCode, 400);
+  });
   it('own stay2 has complete privacy-safe arrival/checkout history and persistent V1 update boundary; assistance/requests remain independent', async () => {
     await exit();
     let r = await f.call('GET', '/citizen/own-evacuation/stay-status?contract=S06-OWN-STAY-2', f.citizen);

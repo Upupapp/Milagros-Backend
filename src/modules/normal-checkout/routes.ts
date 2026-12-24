@@ -89,11 +89,16 @@ export const normalCheckoutRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getNormalCheckoutCurrent',
         summary: 'Canonical current stays and complete reconciled exit counters',
         params,
-        querystring: q,
+        querystring: q.extend({
+          room_names: z.enum(['true']).optional().meta({
+            description:
+              'Adds `room_names` to each current entry of `counter_reads`: the name of every room counted, not only the rooms this family is in',
+          }),
+        }),
         response: { 200: Current, ...errors },
       },
     },
-    (req) => store.read((tx) => current(req, tx, req.params.id)),
+    (req) => store.read((tx) => current(req, tx, req.params.id, req.query.room_names === 'true')),
   );
   app.get(
     '/staff/normal-checkout/families/:id/source-options',

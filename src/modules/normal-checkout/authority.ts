@@ -113,7 +113,7 @@ export function asReasons(e: AppError): ReasonType[] {
   const generic = 'Contact the coordinator to reconcile the recorded stay and counts.';
   return [reason('POPULATION_RECONCILIATION_REQUIRED', 'population', e.message ? `${e.message} ${generic}` : generic)];
 }
-export async function reads(req: FastifyRequest, tx: RepositoryFactory, ctx: Context, row: EvacuationRow) {
+export async function reads(req: FastifyRequest, tx: RepositoryFactory, ctx: Context, row: EvacuationRow, roomNames = false) {
   const ids = affected(row),
     refs = await tx.repo(C.evacuationCentreRefs).find({ where: { aggregate_id: row.id }, limit: 101 });
   bounded(refs.length, 100);
@@ -133,6 +133,14 @@ export async function reads(req: FastifyRequest, tx: RepositoryFactory, ctx: Con
         status: 'current' as const,
         binding: a.binding,
         result: a.result,
+        ...(roomNames
+          ? {
+              room_names: a.counter.counts.rooms.flatMap((r) => {
+                const name = a.basis.rooms.find((v) => v.room_id === r.room_id)?.name;
+                return name ? [{ room_id: r.room_id, name }] : [];
+              }),
+            }
+          : {}),
         reasons: [] as [],
         checked_at: req.server.deps.clock.now().toISOString(),
       });

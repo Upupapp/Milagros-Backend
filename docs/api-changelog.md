@@ -69,6 +69,11 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   gains `by_name` on every entry, old ones too: the staff member's name, `Super Admin (viewing as …)` for a change made
   while viewing as someone, `Unknown staff` when the account is gone. Same access as the history; names stay out of
   reports and their exports.
+- **Room names with the head counts on check-out** (live test D6.8). `GET /staff/normal-checkout/families/{id}` takes
+  optional `room_names=true`: each current entry of `counter_reads` then has `room_names: [{ room_id, name }]`, one for
+  every room in `result.counts.rooms`, whether or not the family is in it. Without the parameter nothing changes, as the
+  portal refuses a count with a key it doesn't know. An older server answers the parameter with 400 `VALIDATION_FAILED`:
+  read again without it.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

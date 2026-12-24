@@ -65,6 +65,15 @@ export const Selection = z
     sources: z.array(Binding).min(1).max(100),
   })
   .strict();
+// Live test D6.8 (25 Dec 2026): `result.counts.rooms` gives room ids only, and it is hashed and saved with the approval.
+// Only when asked for (`room_names=true`): the portal refuses a counter read with a key it doesn't know.
+const RoomNames = z
+  .array(z.object({ room_id: id, name: z.string() }))
+  .optional()
+  .meta({
+    description:
+      'The name of every room in `result.counts.rooms`, in the same order, whether or not this family is in it. Only with `room_names=true`.',
+  });
 const CounterRead = z.discriminatedUnion('status', [
   z.object({
     centre_id: id,
@@ -74,6 +83,7 @@ const CounterRead = z.discriminatedUnion('status', [
     status: z.literal('current'),
     binding: Binding,
     result: CounterResult,
+    room_names: RoomNames,
     reasons: z.tuple([]),
     checked_at: z.string(),
   }),

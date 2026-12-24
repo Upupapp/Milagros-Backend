@@ -68,7 +68,7 @@ async function originalScope(tx: RepositoryFactory, ctx: Context, s: SelectionTy
     throw new AppError(403, 'CHECKOUT_SELECTION_SCOPE', 'Original membership is no longer authorized');
   for (const b of s.sources) await centreScope(tx, ctx, b.centre_id);
 }
-export async function current(req: FastifyRequest, tx: RepositoryFactory, id: string) {
+export async function current(req: FastifyRequest, tx: RepositoryFactory, id: string, roomNames = false) {
   const ctx = await actual(req, tx),
     { row } = await scoped(req, tx, id),
     i = await identity(tx, row),
@@ -99,7 +99,7 @@ export async function current(req: FastifyRequest, tx: RepositoryFactory, id: st
       consumed_at: d.consumed_at,
     });
   }
-  const counts = await reads(req, tx, ctx, row),
+  const counts = await reads(req, tx, ctx, row, roomNames),
     present = row.state.stays.some((s) => s.state === 'present'),
     manage = can(ctx.person, 'sakuna', 'Evacuee monitoring', 'Manage evacuation');
   const reasons = counts.counter_reads.flatMap((r) => r.reasons);
