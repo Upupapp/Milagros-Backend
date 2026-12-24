@@ -29,6 +29,7 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { toCsv } from '../reports/service.ts';
 import { asDisaster, canManageDisasters } from './routes.ts';
 import { canReadDisasters } from './access.ts';
+import { listedCentres } from './listed-centres.ts';
 
 const MAX_TEAM = 5;
 const params = z.object({ id: z.uuid() });
@@ -78,13 +79,14 @@ async function reader(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   const ctx = await requireStaff(req);
   if (!opens(ctx.person)) throw new AppError(403, 'NO_ACCESS', 'You need access to disasters or evacuation centers to see center teams');
   const disaster = asDisaster(await tx.repo(C.damageEvents).require(id));
-  const centres = scopeList(
-    ctx.person,
-    'sakuna',
-    await findWithin(tx.repo(C.evacuationCentres), {}, CENTRES_MAX, 'evacuation centers'),
-    (c: EvacuationCentreRow) => c.barangay,
-  ).sort((a, b) => a.barangay.localeCompare(b.barangay) || a.name.localeCompare(b.name));
-  return { ctx, disaster, centres };
+  const rows = await findWithin(tx.repo(C.evacuationCentres), {}, CENTRES_MAX, 'evacuation centers');
+  const teams = await tx.repo(C.centreTeams).find({ where: { event_id: disaster.id } });
+  const inScope = (list: EvacuationCentreRow[]) =>
+    scopeList(ctx.person, 'sakuna', list, (c: EvacuationCentreRow) => c.barangay).sort(
+      (a, b) => a.barangay.localeCompare(b.barangay) || a.name.localeCompare(b.name),
+    );
+  // `centres` is what is listed and counted; `all` also has the older rows, which a team can still be saved for or read.
+  return { ctx, disaster, teams, centres: inScope(listedCentres(rows, teams)), all: inScope(rows) };
 }
 const canAssign = (p: Person) => canManageDisasters(p) && (p.superAdmin || p.scope === 'lgu');
 
@@ -124,7 +126,7 @@ export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'listCentreTeams',
         summary: 'Each center in the person’s barangays with its team for this disaster',
         description:
-          'Every center in the person’s barangays (round 2, 23 Nov 2026: never the first 500 only). Without `limit` or `cursor` all of them come back as before; with them the centers are paged in the same order (barangay, then name) and `next_cursor` leads on. Past 5,000 centers or staff: 409 TOO_MANY_RECORDS.',
+          'Every center in the person’s barangays that is on the Evacuation centers page, and any older one with a team for this disaster (round 2, 23 Nov 2026: never the first 500 only). Without `limit` or `cursor` all of them come back as before; with them the centers are paged in the same order (barangay, then name) and `next_cursor` leads on. Past 5,000 centers or staff: 409 TOO_MANY_RECORDS.',
         params,
         querystring: z.object(PageQuery),
         response: { 200: CentreTeams, ...errors },
@@ -132,9 +134,9 @@ export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) =>
       store.read(async (tx) => {
-        const { ctx, disaster, centres } = await reader(req, tx, req.params.id);
+        const { ctx, disaster, centres, teams: rows } = await reader(req, tx, req.params.id);
         const page = optionalPageAfterId(centres, req.query.cursor, req.query.limit);
-        const teams = new Map((await tx.repo(C.centreTeams).find({ where: { event_id: disaster.id } })).map((t) => [t.centre_id, t]));
+        const teams = new Map(rows.map((t) => [t.centre_id, t]));
         const who = await people(tx);
         const assign = canAssign(ctx.person) && disaster.state !== 'completed';
         return {
@@ -175,7 +177,7 @@ export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     (req) =>
       store.run(async (tx) => {
-        const { ctx, disaster, centres } = await reader(req, tx, req.params.id);
+        const { ctx, disaster, all: centres, teams: all } = await reader(req, tx, req.params.id);
         if (!canAssign(ctx.person))
           throw new AppError(403, 'NO_ACCESS', 'Only staff who manage disasters, for the whole municipality, can assign center teams');
         if (ctx.viewingAs) throw new AppError(403, 'ACTUAL_ACTOR_REQUIRED', 'Return to your own account to assign center teams');
@@ -194,7 +196,6 @@ export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
           if (!w) throw new AppError(400, 'TEAM_UNKNOWN_STAFF', 'Choose officers from the staff accounts');
           if (!w.active) throw new AppError(409, 'TEAM_STAFF_DISABLED', `${w.profile.display_name}’s account is turned off`);
         }
-        const all = await tx.repo(C.centreTeams).find({ where: { event_id: disaster.id } });
         const old = all.find((t) => t.centre_id === centre.id) ?? null;
         assertVersion('centre_team', old ?? { id: centre.id, version: 0 }, req.body.expected_version);
         for (const t of all) {
@@ -253,7 +254,7 @@ export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) =>
       store.read(async (tx) => {
-        const { disaster, centres } = await reader(req, tx, req.params.id);
+        const { disaster, all: centres } = await reader(req, tx, req.params.id);
         if (!centres.some((c) => c.id === req.params.centreId))
           throw new AppError(404, 'NOT_FOUND', 'This center is not in your barangays');
         const rows = (await tx.repo(C.centreTeamHistory).find({ where: { event_id: disaster.id } }))
@@ -286,8 +287,8 @@ export const teamRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const { disaster, rows } = await store.read(async (tx) => {
-        const { disaster, centres } = await reader(req, tx, req.params.id);
-        const teams = new Map((await tx.repo(C.centreTeams).find({ where: { event_id: disaster.id } })).map((t) => [t.centre_id, t]));
+        const { disaster, centres, teams: saved } = await reader(req, tx, req.params.id);
+        const teams = new Map(saved.map((t) => [t.centre_id, t]));
         const who = await people(tx);
         const rows: unknown[][] = [];
         for (const c of centres) {

@@ -100,7 +100,10 @@ describe('independently authorized command operational overview', () => {
     assert.equal(x.data.recorded_present_people, 0);
     assert.equal(x.data.recorded_reserved_people, 0);
     assert.equal(x.data.capacity_residual_people, 10);
-    assert.equal((await read()).centres.data.assigned_centres, 0);
+    // Live test F4.4: the Super Admin has no assignment here, and still reads the same places as on the centers page.
+    const all = (await read()).centres.data;
+    assert.equal(all.assigned_centres, 1);
+    assert.equal(all.approved_capacity_people, 10);
     const d = (await app.deps.store.repo(C.readinessDeclarations).findOne({ centre_id: f.id }))!;
     await app.deps.store
       .repo(C.readinessDeclarations)

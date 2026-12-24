@@ -26,6 +26,7 @@ import { markNoChange } from '../audit/no-change.ts';
 import { Cell as SectorCell, SECTORS, affected, hide } from './affected.ts';
 import { checkedInBetween, insideNow } from './checked-in.ts';
 import { TOTAL_FIELDS, canReadEvacueeRecords, evacueeTotals } from './evacuee-records.ts';
+import { listedCentres } from './listed-centres.ts';
 import { asDisaster, figures } from './routes.ts';
 import { readSchedule, tierOf } from './sitrep.ts';
 import { sitrepCsv, sitrepFileName, sitrepPdf, sitrepXlsx } from './sitrep-export.ts';
@@ -217,8 +218,15 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
         const aff = await affected(p, tx, d.id);
         const teams = await tx.repo(C.centreTeams).find({ where: { event_id: d.id } });
         // Every centre (round 2, item 8: it counted the first 500 and dropped the rest); past CENTRES_MAX, 409 TOO_MANY_RECORDS.
-        const centreRows = (
-          await projectWithin(tx.repo(C.evacuationCentres), {}, ['id', 'name', 'barangay'], CENTRES_MAX, 'evacuation centers')
+        const centreRows = listedCentres(
+          await projectWithin(
+            tx.repo(C.evacuationCentres),
+            {},
+            ['id', 'name', 'barangay', 'managed_profile'],
+            CENTRES_MAX,
+            'evacuation centers',
+          ),
+          teams,
         ).sort((a, b) => a.barangay.localeCompare(b.barangay) || a.name.localeCompare(b.name));
         const centres = centreRows.length;
         let byType: { type: string; label: string; total: number }[] = [];

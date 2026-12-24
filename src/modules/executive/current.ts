@@ -88,10 +88,10 @@ export async function currentSourceAccess(req: FastifyRequest, tx: RepositoryFac
   } else if (b.source === 'centre_readiness') {
     const ctx = await readinessAccess(req, tx, 'View readiness private');
     for (const bar of await bars(tx, p.barangay_ids)) assertInScope(ctx.person, 'sakuna', bar.name);
-    const assigned = await centres(req, tx, { limit: 500 });
+    const readable = await centres(req, tx, { limit: 500 }, true);
     for (const ref of b.private_source_refs)
       if (ref.collection === C.evacuationCentres.name) {
-        if (!assigned.items.some((c) => c.id === ref.id))
+        if (!readable.items.some((c) => c.id === ref.id))
           throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Center assignment no longer available');
         await view(req, tx, ref.id);
       }
@@ -324,9 +324,12 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
         base.reasons.push('RESOURCE_CENTRE_HANDOFF_READINESS_UNAVAILABLE');
       } else if (name === 'centre_readiness') {
         await readinessAccess(req, tx, 'View readiness private');
+        // The same centers as the Evacuation centers page and the dashboards: LGU-wide staff read every managed center,
+        // anyone narrower only those assigned to them (owner, 1 Dec 2026). Live test F4.4: a report made by someone not
+        // assigned to one of three centers said 85 places while the page said 125.
         const selected = await bars(tx, p.barangay_ids),
-          assigned = await centres(req, tx, { limit: 500 }),
-          candidates = assigned.items.filter((c) => selected.some((b) => b.name === c.barangay));
+          readable = await centres(req, tx, { limit: 500 }, true),
+          candidates = readable.items.filter((c) => selected.some((b) => b.name === c.barangay));
         let comparable = 0,
           unknown = 0,
           present: number | null = null,
@@ -334,8 +337,17 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
           capacity: number | null = null,
           residual: number | null = null;
         for (const c of candidates) {
-          const v = await view(req, tx, c.id),
-            row = await tx.repo(C.evacuationCentres).require(c.id);
+          let v: Awaited<ReturnType<typeof view>>;
+          try {
+            v = await view(req, tx, c.id);
+          } catch (e) {
+            // One center that can't be read is counted as unknown, as on the dashboards; it doesn't stop the report.
+            if (!(e instanceof AppError && [403, 409, 503].includes(e.statusCode))) throw e;
+            unknown++;
+            base.reasons.push(e.code);
+            continue;
+          }
+          const row = await tx.repo(C.evacuationCentres).require(c.id);
           track(C.evacuationCentres.name, row);
           track(C.readinessAssignments.name, v.assignment);
           track(C.readinessDeclarations.name, v.declaration, v.declaration?.material?.expires);
@@ -345,7 +357,11 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
             counts = v.counter?.counts;
           if (v.applicability.available && max != null && counts) {
             const left = max - counts.present - counts.reserved;
-            if (left < 0) throw new AppError(503, 'OVERVIEW_CAPACITY_INCONSISTENT', 'Approved capacity and current counter mismatch');
+            if (left < 0) {
+              unknown++;
+              base.reasons.push('OVERVIEW_CAPACITY_INCONSISTENT');
+              continue;
+            }
             comparable++;
             present = (present ?? 0) + counts.present;
             reserved = (reserved ?? 0) + counts.reserved;
@@ -379,7 +395,7 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
             key.includes('centres') ? 'centres' : 'persons',
             unknown,
             null,
-            'Current comparable assigned subset only; residual is not beds or guaranteed admission.',
+            'Current comparable centers the report maker can read; residual is not beds or guaranteed admission.',
           );
         // Live test S2.84 (25 Dec 2026): after everyone went home the terminal report read "0 in centers". Who was
         // checked in at these centers during the report period, each person once, from the check-in records.

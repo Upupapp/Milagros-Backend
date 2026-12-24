@@ -57,6 +57,34 @@ describe('Sakuna step 4: centre teams', () => {
     assert.equal(list.centres.find((c: { centre: { id: string } }) => c.centre.id === row.id).centre.status, 'Open');
   });
 
+  it('live test F5.9 (25 Dec 2026): teams and SitReps count the centers of the Evacuation centers page, and an older one only while it has a team', async () => {
+    const rows = await app.deps.store.repo(C.evacuationCentres).find({});
+    const older = rows.find((r) => !r.managed_profile);
+    assert.ok(older, 'the older sample rows are there too');
+    const managed = rows.filter((r) => r.managed_profile).map((r) => r.id);
+    assert.deepEqual(centres.map((c) => c.id).sort(), managed.sort());
+    const sitrep = async () => {
+      const r = await call('POST', `/staff/disasters/${disaster.id}/sitreps`, head, { client_uuid: randomUUID() });
+      assert.equal(r.statusCode, 201, r.body);
+      const c = r.json().content;
+      assert.equal(c.detail.teams.by_centre.length, c.teams.centres);
+      return [c.teams.centres, c.teams.with_team, c.teams.without_leader];
+    };
+    assert.equal((await put(head, centres[0]!.id, 0, [{ person_id: 'mswdo2', role: 'leader' }])).statusCode, 200);
+    assert.deepEqual(await sitrep(), [managed.length, 1, managed.length - 1]);
+
+    // A team at an older center is counted and listed, with its history; emptied, the center leaves the list again.
+    const saved = await put(head, older.id, 0, [{ person_id: 'mdrrmo1', role: 'leader' }]);
+    assert.equal(saved.statusCode, 200, saved.body);
+    assert.deepEqual(await sitrep(), [managed.length + 1, 2, managed.length - 1]);
+    const listed = async () => (await call('GET', `/staff/disasters/${disaster.id}/teams`, head)).json().centres.length;
+    assert.equal(await listed(), managed.length + 1);
+    assert.equal((await put(head, older.id, saved.json().version, [])).statusCode, 200);
+    assert.equal(await listed(), managed.length);
+    const history = await call('GET', `/staff/disasters/${disaster.id}/teams/${older.id}/history`, head);
+    assert.equal(history.json().items.length, 2, history.body);
+  });
+
   it('the MDRRMO head sets a team of one leader and members; it is listed, kept in its history and the audit log', async () => {
     const r = await put(head, centres[0]!.id, 0, [
       { person_id: 'mdrrmo1', role: 'member' },

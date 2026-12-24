@@ -77,7 +77,8 @@ async function source<T>(at: string, kind: string, read: () => Promise<{ data: T
 }
 async function centreData(req: FastifyRequest, tx: RepositoryFactory) {
   await readinessAccess(req, tx, 'View readiness private');
-  const list = await centres(req, tx, { limit: 500 }),
+  // LGU-wide staff read every managed center, as on the Evacuation centers page (owner, 1 Dec 2026); others the assigned.
+  const list = await centres(req, tx, { limit: 500 }, true),
     stamp = times(),
     reasons: string[] = [];
   const data: CentreOverview = {

@@ -53,6 +53,18 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   day before (UTC): a baby born that day was refused with 400 `INVALID_BIRTHDATE` when added to a household by staff or
   in the app, on a profile and at sign-up, and an age (`age` on a profile and a member, the age rule of a service, an
   aid program or a form) turned over at 8 AM. Both now change at midnight. No new code or field.
+- **Reports count the same places as the Evacuation centers page** (live test F4.4). The center figures of a disaster
+  report (`centre_readiness`: `approved_capacity_people`, `evaluated_centres` and the rest) and of `GET
+  /staff/command-overview` (`centres`) counted only the centers assigned to the person reading, so a Super Admin's
+  report said 85 places where the page said 125. Staff with LGU-wide Sakuna scope and "View readiness private" now get
+  every managed center, as on the dashboards since 1 Dec 2026; staff limited to barangays still get only the centers
+  assigned to them. LGU-wide staff also keep a saved report after losing an assignment; taking away the action still
+  closes it. A center that can't be read, or whose counter doesn't fit its limit, is counted in `unknown_centres` with
+  its reason and no longer stops the report. The name `assigned_centres` stays. Reports already saved do not change.
+- **Teams and SitReps count the centers on the Evacuation centers page** (live test F5.9: "1 of 6" where the page lists
+  three). `GET /staff/disasters/{id}/teams`, its export and a new SitRep's `teams` count the centers with a managed
+  profile; an older center without one only while it has a team for that disaster, or where no center has a profile yet.
+  SitReps already made do not change.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

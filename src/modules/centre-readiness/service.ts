@@ -184,8 +184,9 @@ export async function view(req: FastifyRequest, tx: RepositoryFactory, id: strin
   };
 }
 /**
- * The managed centers assigned to the caller. Other modules read this as "assigned" (overview, executive, analytics);
- * only the readiness list passes `everyForLgu`.
+ * The managed centers assigned to the caller. With `everyForLgu`, staff with LGU-wide Sakuna scope get every managed
+ * center: the readiness list, the command overview and the reports, so all of them show the same figures (owner, 1 Dec
+ * 2026; the dashboards apply the same rule themselves).
  */
 export async function centres(
   req: FastifyRequest,

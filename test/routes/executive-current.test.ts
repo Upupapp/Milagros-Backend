@@ -298,7 +298,7 @@ describe('S09-2 pure current scoped report sources', () => {
     assert.equal(difference.statusCode, 200, difference.body);
     assert.ok(difference.json().rows.some((v: { metric: string; delta: string }) => v.metric === 'on_hand' && v.delta === '-1.125'));
   });
-  it('evaluates normal approved assigned centre counters and denies frozen access after assignment loss', async () => {
+  it('evaluates normal approved centre counters; assignment loss denies frozen access to barangay staff, not to LGU-wide staff', async () => {
     const x = await context(),
       f = await readinessFixture(app);
     await f.save();
@@ -324,7 +324,41 @@ describe('S09-2 pure current scoped report sources', () => {
     assert.equal(m.current_sources[1].status, 'denied');
     const a = (await app.deps.store.repo(C.readinessAssignments).findOne({ centre_id: f.id, person_id: 'viewer' }))!;
     await app.deps.store.repo(C.readinessAssignments).update(a.id, { manager: false, mdrrmo: false }, a.version);
-    assert.equal((await call('GET', '/staff/disaster-reports/' + r.json().id, f.manager)).statusCode, 403);
+    const read = () => call('GET', '/staff/disaster-reports/' + r.json().id, f.manager);
+    // LGU-wide staff read every managed center (owner, 1 Dec 2026), so the saved report stays open to them ...
+    assert.equal((await read()).statusCode, 200);
+    // ... until "View readiness private" is taken away.
+    const without = structuredClone(tabs);
+    without.sakuna.items['Centre readiness'] = without.sakuna.items['Centre readiness'].filter(
+      (v: string) => v !== 'View readiness private',
+    );
+    assert.equal((await call('PUT', '/staff/users/viewer/grants', sa, { scope: 'lgu', tabs: without })).statusCode, 200);
+    assert.equal((await read()).statusCode, 403);
+    // Staff limited to the center's own barangay read only the centers assigned to them.
+    assert.equal((await call('PUT', '/staff/users/viewer/grants', sa, { scope: [centre.barangay], tabs })).statusCode, 200);
+    assert.equal((await read()).statusCode, 403);
+    const lost = await app.deps.store.repo(C.readinessAssignments).require(a.id);
+    await app.deps.store.repo(C.readinessAssignments).update(a.id, { manager: true }, lost.version);
+    assert.equal((await read()).statusCode, 200);
+  });
+  it('live test F4.4 (25 Dec 2026): the evacuation report counts the places of every center its maker reads, assigned or not', async () => {
+    const x = await context(),
+      f = await readinessFixture(app);
+    await f.save();
+    await f.submit();
+    await f.decide();
+    const centre = await app.deps.store.repo(C.evacuationCentres).require(f.id),
+      bar = (await app.deps.store.repo(C.barangays).findOne({ name: centre.barangay }))!;
+    assert.equal(await app.deps.store.repo(C.readinessAssignments).findOne({ centre_id: f.id, person_id: 'sa' }), null);
+    const page = await call('GET', '/staff/sakuna-analytics/evacuation-centres', sa);
+    assert.equal(page.statusCode, 200, page.body);
+    const r = await call('POST', '/staff/disaster-reports', sa, { ...x.body, kind: 'evacuation', barangay_ids: [bar.id] });
+    assert.equal(r.statusCode, 201, r.body);
+    const m = r.json().manifest;
+    assert.equal(metric(m, 'approved_capacity_people').value, '10');
+    assert.equal(metric(m, 'capacity_residual_people').value, '10');
+    assert.equal(metric(m, 'approved_capacity_people').value, String(page.json().managed.data.approved_capacity_people));
+    assert.equal((await call('GET', '/staff/disaster-reports/' + r.json().id, sa)).statusCode, 200);
   });
   it('live test S2.84 (25 Dec 2026): the evacuation report counts who was checked in during the period, not only who is inside now', async () => {
     const x = await context(),
