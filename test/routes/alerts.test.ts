@@ -521,12 +521,18 @@ describe('BE-S04 canonical advisories and targeting', () => {
   it('requires configured byte policy for multibyte text, not character-count readiness', async () => {
     app.deps.alertTransport = new LocalSandboxAlertTransport(Buffer.alloc(32, 79));
     const f = await alertFixture(app, sa, 'Draft', true);
-    let b = await f.request('PATCH', f.path, {
-      client_uuid: randomUUID(),
-      expected_version: f.bundle.advisory.version,
-      content: { ...f.content, sms_text: '🚨'.repeat(100) },
-      reason: 'Synthetic UTF8 budget boundary',
-    });
+    // The writer of the current wording can't approve it (live test 24 Dec 2026): the fixture's author edits it.
+    let b = await f.request(
+      'PATCH',
+      f.path,
+      {
+        client_uuid: randomUUID(),
+        expected_version: f.bundle.advisory.version,
+        content: { ...f.content, sms_text: '🚨'.repeat(100) },
+        reason: 'Synthetic UTF8 budget boundary',
+      },
+      f.author,
+    );
     for (const action of ['review', 'approve'])
       b = await f.request('POST', f.path + '/' + action, {
         client_uuid: randomUUID(),
@@ -725,7 +731,7 @@ describe('BE-S04 canonical advisories and targeting', () => {
         'POST',
         '/staff/alert-advisories',
         { client_uuid: randomUUID(), content: { ...f.content, title: 'Paged synthetic public ' + n } },
-        sa,
+        f.author,
         201,
       );
       const path = '/staff/alert-advisories/' + b.advisory.id;

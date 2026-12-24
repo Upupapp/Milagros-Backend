@@ -209,7 +209,7 @@ describe('independently authorized command operational overview', () => {
   it('deduplicates current canonical targets; municipality-public stays separate and expiry is not delivery', async () => {
     await alertFixture(app, sa, 'Published', true);
     const a = await alertFixture(app, sa, 'Published');
-    let duplicate = await a.request('POST', '/staff/alert-advisories', { client_uuid: randomUUID(), content: a.content }, sa, 201);
+    let duplicate = await a.request('POST', '/staff/alert-advisories', { client_uuid: randomUUID(), content: a.content }, a.author, 201);
     const path = '/staff/alert-advisories/' + duplicate.advisory.id;
     for (const action of ['review', 'approve'])
       duplicate = await a.request('POST', path + '/' + action, {

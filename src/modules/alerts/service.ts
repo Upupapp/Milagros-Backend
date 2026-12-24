@@ -288,6 +288,20 @@ async function legacySync(tx: RepositoryFactory, row: AlertRow, ctx: Awaited<Ret
     base.version,
   );
 }
+/**
+ * Live test 24 Dec 2026 (B5.12, B5.19, F2.5): whoever wrote an advisory can't approve it; another person does. The writers
+ * are the person who created (or adopted) it and the person whose edit made its current wording, by acting person or by
+ * signed-in account. A Super Admin too. Review and approval stay one tick for anyone else (owner, 14 Dec 2026), and the
+ * writer may still review it.
+ */
+async function wroteIt(tx: RepositoryFactory, a: AlertRow, ctx: { person: { id: string }; user: { id: string } }) {
+  const rows = await tx.repo(C.alertHistory).find({ where: { advisory_id: a.id } });
+  return rows.some(
+    (h) =>
+      (h.action === 'create' || h.action === 'adopt' || (h.action === 'edit' && h.snapshot.content_revision === a.content_revision)) &&
+      (h.acting_person_id === ctx.person.id || h.actor_user_id === ctx.user.id),
+  );
+}
 export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: AlertRow) {
   const ctx = await access(req, tx);
   await snapshotScope(ctx, tx, row);
@@ -334,6 +348,7 @@ export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: Al
     outreach_history_complete: outreach.length === allOutreach.length,
     provider: { state: req.server.deps.alertTransport.kind, delivery_proven: false as const },
     server_time: now(req),
+    written_by_me: await wroteIt(tx, row, ctx),
   };
 }
 type Mutation =
@@ -423,6 +438,12 @@ export async function mutate(
         );
       if (!a.review || a.review.content_revision !== a.content_revision || a.review.audience_fingerprint !== scope.dto.fingerprint)
         throw new AppError(409, 'CURRENT_ADVISORY_REVIEW_REQUIRED', 'Review current content and target dependency first');
+      if (await wroteIt(tx, a, ctx))
+        throw new AppError(
+          403,
+          'ADVISORY_SELF_APPROVAL',
+          'You wrote this advisory, so another person must approve it. You can still review it.',
+        );
       next.approval = evidence;
       next.state = a.state === 'Published' ? 'Published' : 'Approved';
     }

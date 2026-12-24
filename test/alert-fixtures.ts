@@ -5,6 +5,11 @@ import { C } from '../src/data/collections.ts';
 import { manilaDate } from '../src/lib/time.ts';
 import type { ContentType } from '../src/modules/alerts/schemas.ts';
 import { bearer, PERLITA, signIn } from './helpers.ts';
+import { staff } from './request-helpers.ts';
+/** MDRRMO Staff 1: writes and reviews advisories for the MDRRMO office, never approves them (BE-14). */
+export async function alertAuthor(app: FastifyInstance): Promise<Record<string, string>> {
+  return bearer(await signIn(app, staff('mdrrmo1')));
+}
 export async function alertFixture(
   app: FastifyInstance,
   sa: Record<string, string>,
@@ -66,7 +71,10 @@ export async function alertFixture(
     ...patch,
   };
   const createBody = { client_uuid: randomUUID(), content };
-  const initial = await request('POST', '/staff/alert-advisories', createBody, sa, 201);
+  // Live test 24 Dec 2026 (B5.12): the writer can't approve their own advisory, so MDRRMO Staff 1 writes it and the
+  // caller (usually the Super Admin) can review and approve it.
+  const author = await alertAuthor(app);
+  const initial = await request('POST', '/staff/alert-advisories', createBody, author, 201);
   const path = '/staff/alert-advisories/' + initial.advisory.id;
   let bundle = initial;
   const key = () => ({ client_uuid: randomUUID(), expected_version: bundle.advisory.version });
@@ -94,5 +102,5 @@ export async function alertFixture(
       });
     bundle = await request('POST', path + '/publish', { ...key(), reason: 'Synthetic explicitly published exercise' });
   }
-  return { request, path, initial, bundle, content, community, office, account, citizen, createBody };
+  return { request, path, initial, bundle, content, community, office, account, citizen, createBody, author };
 }

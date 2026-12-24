@@ -311,4 +311,8 @@ export const Bundle = z.object({
   outreach_history_complete: z.boolean(),
   provider: z.object({ state: z.enum(['unavailable', 'sandbox', 'semaphore', 'firebase-twilio']), delivery_proven: z.literal(false) }),
   server_time: z.string(),
+  written_by_me: z.boolean().optional().meta({
+    description:
+      'Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)',
+  }),
 });

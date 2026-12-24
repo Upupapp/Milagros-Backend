@@ -15,6 +15,12 @@ New refusals and additive fields only; nothing removed or renamed, no request fi
 - **Damage: an ended disaster** (I31). Creating a report, saving, sending and returning one for correction on a disaster
   whose `state` is `completed` answer 409 `EVENT_ENDED` (`details.event_id`); validating a report already sent still
   works, so none is left waiting. Marked active again, its reports open again. Disasters without a state are not ended.
+- **Advisories: the writer doesn't approve** (B5.12, B5.19, F2.5). `POST /staff/alert-advisories/{id}/approve` refuses
+  whoever created (or adopted) the advisory or made the edit that gave its current wording: 403
+  `ADVISORY_SELF_APPROVAL`, "You wrote this advisory, so another person must approve it. You can still review it." A
+  Super Admin too. The writer may still review it. Review and approval by one other person in one go stays allowed
+  (owner, 14 Dec 2026; be-s04 sets no reviewer/approver split). The advisory bundle gains optional `written_by_me`
+  (true for the writer), so the portal can offer Approve only to someone else.
 
 ## Unreleased: the resident's tracking lines in plain words (23 Dec 2026)
 
