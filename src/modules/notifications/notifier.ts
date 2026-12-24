@@ -1,6 +1,7 @@
 import {
   C,
   type DeliveryLogRow,
+  type DeviceRow,
   type NotificationCategory,
   type NotificationLevel,
   type NotificationPreferenceRow,
@@ -29,6 +30,15 @@ export interface NewNotification {
   /** The resident asked for this one (e.g. marked an event Interested), so an off opt-in channel does not drop or mute it. */
   requested?: boolean;
 }
+
+/** One resident's push in a `notify.push` job: held back (`suppress`), or sent without sound (`quiet`). */
+interface Push {
+  notification_id: string;
+  suppress?: 'muted' | 'paused';
+  quiet?: true;
+}
+/** Residents pushed to at the same moment. */
+const PUSH_TOGETHER = 10;
 
 const HIGH: NotificationCategory[] = ['requests', 'advisories', 'account'];
 
@@ -140,16 +150,12 @@ export class Notifier {
     private readonly channel: NotificationChannel,
     private readonly clock: Clock,
   ) {
-    jobs.register('notify.push', (p) =>
-      this.push(
-        String(p['notification_id']),
-        typeof p['suppress'] === 'string' ? (p['suppress'] as 'muted' | 'paused') : null,
-        p['quiet'] === true,
-      ),
-    );
+    // The pushes of a mass notice, or one resident's own.
+    jobs.register('notify.push', (p) => this.push((p['pushes'] ?? [p]) as Push[]));
   }
 
-  async notify(tx: RepositoryFactory, input: NewNotification): Promise<NotificationRow | null> {
+  /** `pushes`: where a mass notice gathers its pushes (`notifyMany`); without it, the push gets its own job here. */
+  async notify(tx: RepositoryFactory, input: NewNotification, pushes?: Push[]): Promise<NotificationRow | null> {
     const repo = tx.repo(C.notifications);
     if (input.event_id) {
       const existing = await repo.findOne({ event_id: input.event_id, user_id: input.user_id, kind: input.kind });
@@ -202,41 +208,81 @@ export class Notifier {
       throw err;
     }
     const quiet = !urgent && !suppress && pref ? quietUntil(pref.quiet_hours, this.clock.now()) !== null : false;
-    await this.jobs.enqueue(
-      'notify.push',
-      { notification_id: row.id, ...(suppress ? { suppress } : {}), ...(quiet ? { quiet: true } : {}) },
-      { key: `push:${row.id}`, tx },
-    );
+    const push: Push = { notification_id: row.id, ...(suppress ? { suppress } : {}), ...(quiet ? { quiet } : {}) };
+    if (pushes) pushes.push(push);
+    else await this.jobs.enqueue('notify.push', { ...push }, { key: `push:${row.id}`, tx });
     return row;
   }
 
-  /** Sends to every device of the user that has not had it yet (a retry never double-sends). */
-  private async push(notificationId: string, suppress: 'muted' | 'paused' | null, quiet = false): Promise<void> {
-    const n = await this.store.repo(C.notifications).get(notificationId);
-    if (!n) return;
-    const repo = this.store.repo(C.deliveryLog);
-    const account = await this.store.repo(C.residentAccounts).findOne({ user_id: n.user_id });
+  /**
+   * A mass notice, at most FANOUT_CHUNK residents a call: `notify` for each, and one job for all their pushes. A job per
+   * resident (second reader, 25 Dec 2026) put thousands in the queue at once, ahead of whatever came after them.
+   */
+  async notifyMany(tx: RepositoryFactory, inputs: readonly NewNotification[]): Promise<NotificationRow[]> {
+    const rows: NotificationRow[] = [],
+      pushes: Push[] = [];
+    for (const input of inputs) {
+      const row = await this.notify(tx, input, pushes);
+      if (row) rows.push(row);
+    }
+    if (pushes.length) await this.jobs.enqueue('notify.push', { pushes }, { key: `push:${pushes[0]!.notification_id}`, tx });
+    return rows;
+  }
+
+  /**
+   * Sends each notice to every device of its resident that has not had it yet (a retry never double-sends, nor logs a
+   * resident twice), PUSH_TOGETHER residents at once. One that fails does not stop the others; the job is then retried.
+   */
+  private async push(pushes: readonly Push[]): Promise<void> {
+    const ids = pushes.map((p) => p.notification_id);
+    const notices = new Map((await this.store.repo(C.notifications).find({ in: { id: ids } })).map((n) => [n.id, n]));
+    const user_id = [...new Set([...notices.values()].map((n) => n.user_id))];
+    const accounts = await this.store.repo(C.residentAccounts).project({ in: { user_id } }, ['user_id', 'barangay']);
+    const barangay = new Map(accounts.map((a) => [a.user_id, a.barangay]));
+    const devices = await this.store.repo(C.devices).find({ in: { user_id } });
+    const logged = await this.store.repo(C.deliveryLog).find({ in: { notification_id: ids } });
+    const failures: Error[] = [];
+    for (let i = 0; i < pushes.length; i += PUSH_TOGETHER)
+      await Promise.all(
+        pushes.slice(i, i + PUSH_TOGETHER).map(async (p) => {
+          const n = notices.get(p.notification_id);
+          if (!n) return;
+          const failure = await this.pushOne(n, p, {
+            barangay: barangay.get(n.user_id) ?? null,
+            devices: devices.filter((d) => d.user_id === n.user_id),
+            logged: logged.filter((l) => l.notification_id === n.id),
+          });
+          if (failure) failures.push(failure);
+        }),
+      );
+    if (failures.length) throw failures[0]!;
+  }
+
+  /** One resident's push; the last device failure that a retry may mend, or null. */
+  private async pushOne(
+    n: NotificationRow,
+    { suppress, quiet }: Push,
+    known: { barangay: string | null; devices: DeviceRow[]; logged: DeliveryLogRow[] },
+  ): Promise<Error | null> {
     const base = {
       notification_id: n.id,
       user_id: n.user_id,
       transport: 'push' as const,
       provider: this.channel.kind,
       broadcast_id: n.data['broadcast_id'] ?? null,
-      barangay: account?.barangay ?? null,
+      barangay: known.barangay,
     };
-    const log = (row: Pick<DeliveryLogRow, 'device_id' | 'to' | 'status' | 'error' | 'payload'>) => repo.insert({ ...base, ...row });
-    if (suppress) {
-      await log({ device_id: null, to: null, status: suppress, error: null, payload: null });
-      return;
-    }
+    const log = (row: Pick<DeliveryLogRow, 'device_id' | 'to' | 'status' | 'error' | 'payload'>) =>
+      this.store.repo(C.deliveryLog).insert({ ...base, ...row });
     // Final-QA F-4: a placeholder token (web, iOS before Firebase, no provider) is not a phone, so it is never sent to
     // or counted as "sent"; a resident with only those has no device.
-    const devices = phoneDevices(await this.store.repo(C.devices).all({ user_id: n.user_id }));
-    if (devices.length === 0) {
-      await log({ device_id: null, to: null, status: 'no_device', error: null, payload: null });
-      return;
+    const devices = phoneDevices(known.devices);
+    if (suppress || !devices.length) {
+      // Already logged: this resident was dealt with, and the job runs again for another one.
+      if (!known.logged.length) await log({ device_id: null, to: null, status: suppress ?? 'no_device', error: null, payload: null });
+      return null;
     }
-    const done = new Set((await repo.all({ notification_id: n.id, status: 'sent' })).map((d) => d.device_id));
+    const done = new Set(known.logged.filter((d) => d.status === 'sent').map((d) => d.device_id));
     let failure: Error | null = null;
     for (const d of devices) {
       if (done.has(d.id)) continue;
@@ -261,6 +307,6 @@ export class Notifier {
         await log({ device_id: d.id, to: d.push_token, status: 'failed', error: failure.message, payload: msg.message });
       }
     }
-    if (failure) throw failure;
+    return failure;
   }
 }

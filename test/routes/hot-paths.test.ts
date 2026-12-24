@@ -99,6 +99,11 @@ describe('hot paths (v1 review sweep)', () => {
     assert.equal(b.recipients, audience);
     const notes = await app.deps.store.repo(C.notifications).all({ dedupe_key: `broadcast:${id}` });
     assert.equal(notes.length, audience);
+    // Their pushes went into one job a chunk, never one a resident.
+    const pushes = (await app.deps.store.repo(C.jobs).all({ name: 'notify.push' })).flatMap((j) =>
+      j.payload['pushes'] ? [(j.payload['pushes'] as unknown[]).length] : [],
+    );
+    assert.deepEqual(pushes.sort(), chunkJobs.map((j) => (j.payload['user_ids'] as unknown[]).length).sort());
     // A retried chunk notifies nobody twice.
     await sendBroadcastChunk(app.deps, id, chunkJobs[0]!.payload['user_ids'] as string[]);
     assert.equal((await app.deps.store.repo(C.notifications).all({ dedupe_key: `broadcast:${id}` })).length, audience);
