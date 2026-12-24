@@ -6,7 +6,7 @@ import { MockPaymentProvider } from '../../src/adapters/payments/mock.ts';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { PERLITA, bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, staff, uploadAs, verifiedCitizen, withRequiredFiles, type H } from '../request-helpers.ts';
+import { caller, staff, tickAll, uploadAs, verifiedCitizen, withRequiredFiles, type H } from '../request-helpers.ts';
 
 /** BE-11: the backend findings of QA-02 (Dokyu end to end). */
 const CLEARANCE = { service_key: 'dokyu_barangay_clearance', form_fields: { dateOfBirth: '2001-02-04', purpose: 'Proof of Residency' } };
@@ -194,6 +194,7 @@ describe('BE-11: QA-02 Dokyu fixes', () => {
     it('transitions are steps; payment and claim-code entries are notes; the citizen and staff DTOs agree', async () => {
       const r = await file({ payment_method: 'Onsite' });
       assert.equal((await move(r.id, { to: 'Under Verification' })).statusCode, 200);
+      await tickAll(app, sa, r.id);
       tick();
       assert.equal((await call('POST', `/staff/requests/${r.id}/payment`, sa, { method: 'Onsite' })).statusCode, 200);
       assert.equal((await move(r.id, { to: 'Approved' })).statusCode, 200);

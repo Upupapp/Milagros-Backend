@@ -98,3 +98,17 @@ export async function withRequiredFiles<T extends Record<string, unknown>>(app: 
     add.push({ requirement, file_id: await uploadAs(app, h) });
   return add.length ? { ...body, attachments: [...given, ...add] } : body;
 }
+
+/**
+ * Ticks every requirement of a request as received, as staff do after opening each file (E2E 24 Dec 2026: the files a
+ * resident sends start unticked, so a test that approves ticks them first). Needs the Process action and the request
+ * under verification.
+ */
+export async function tickAll(app: FastifyInstance, h: H, id: string): Promise<void> {
+  const call = caller(app);
+  const d = (await call('GET', `/staff/requests/${id}`, h)).json() as { requirements: { label: string; received: boolean }[] };
+  for (const q of d.requirements.filter((x) => !x.received)) {
+    const res = await call('POST', `/staff/requests/${id}/requirements`, h, { requirement: q.label, received: true });
+    if (res.statusCode !== 200) throw new Error(`tick ${q.label}: ${res.statusCode} ${res.body}`);
+  }
+}

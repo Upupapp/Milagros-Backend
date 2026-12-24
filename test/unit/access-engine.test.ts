@@ -47,18 +47,16 @@ describe('access model (ported access.spec.ts)', () => {
       TABS.filter((t) => canOpenTab(p, t.key))
         .map((t) => t.key)
         .sort(),
-      ['dashboard', 'dokyu', 'residents', 'tulong'],
+      ['dashboard', 'residents', 'tulong'],
     );
     assert.equal(canOpenSub(p, 'tulong', 'applications'), true);
     assert.equal(canOpenSub(p, 'tulong', 'payouts'), false);
     assert.equal(can(p, 'tulong', 'Medical AICS', 'Approve'), true);
     assert.equal(can(p, 'tulong', 'Medical AICS', 'Release'), false);
     assert.equal(can(p, 'tulong', 'Food AICS', 'View'), false);
-    // Portal 7799c6d (owner, 17 Nov 2026): the two certified copies, worked up to the decision; no longer Indigency.
-    assert.equal(can(p, 'dokyu', 'Live Birth copy', 'Process'), true);
-    assert.equal(can(p, 'dokyu', 'Death Certificate copy', 'Release'), true);
-    // Portal 25198b3 (owner, 18 Nov 2026): anyone in the MSWDO approves, for now.
-    assert.equal(can(p, 'dokyu', 'Live Birth copy', 'Approve'), true);
+    // Kim, 25 Dec 2026: the two certified copies are the Civil Registrar's again (portal 7799c6d of 17 Nov reversed).
+    assert.equal(can(p, 'dokyu', 'Live Birth copy', 'View'), false);
+    assert.equal(can(p, 'dokyu', 'Death Certificate copy', 'Process'), false);
     assert.equal(can(p, 'dokyu', 'Indigency', 'View'), false);
   });
 
@@ -117,7 +115,7 @@ describe('server-side access helpers', () => {
     const s = sidebar(by('mswdo2'));
     assert.deepEqual(
       s.map((t) => t.key),
-      ['dashboard', 'residents', 'dokyu', 'tulong'],
+      ['dashboard', 'residents', 'tulong'],
     );
     assert.deepEqual(
       s.find((t) => t.key === 'tulong')!.subs.map((x) => x.label),

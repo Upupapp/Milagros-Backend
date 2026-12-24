@@ -3,12 +3,12 @@
   "clients": {
     "admin": {
       "repo": "Upupapp/Milagros-Admin-Portal",
-      "commit": "b9f96688c84ba33185a69a4463d50b052cf4f72a",
-      "branch": "main"
+      "commit": "68f22ee00cdbf1c59a09d1b99bc6dd387875b142",
+      "branch": null
     },
     "mobile": {
       "repo": "Upupapp/Milagros-Mobile",
-      "commit": "7d3d868f14e794b67c019c24fc03d8a0edaed33a",
+      "commit": "0379496000c6f7014247746a4585e957b488b055",
       "branch": null
     }
   },
@@ -21,12 +21,12 @@
     "portal roles.ts": {
       "client": "admin",
       "source": "src/app/core/roles.ts",
-      "sha256": "8591b03f69bdfb99be181ba4ae2d6e0a67a89de1872a0ec8214effc92e487de1"
+      "sha256": "c77b7e0b3ca45b689e4e98c8c00ada5e0de87d543709ea9aa409dbaf8e455f38"
     },
     "portal people.ts (access.ts itemsOf + PEOPLE)": {
       "client": "admin",
       "source": "src/app/core/access.ts",
-      "sha256": "b8565757970a7025a07f0748c27a78b073a71573e7a2791190c811e6ef0229fb"
+      "sha256": "6b384a61ba55e748d6d2ff70122d122c389e06c4f8533d9e66fabf4f22b2e1c0"
     },
     "portal service-definition schema": {
       "client": "admin",
@@ -36,7 +36,7 @@
     "mobile catalogue (mock_catalog.dart)": {
       "client": "mobile",
       "source": "Milagros-Mobile-App/lib/services/mock_catalog.dart",
-      "sha256": "96c2a9ae34b57572b8febfbfc596dc404cf175aeda4a74f770c3b8e5f20440b2"
+      "sha256": "d72b56a4f42d7a38fad54c9fa97e7dcfea9ef5bb7f4e20196f5dd3cecb52ac5b"
     }
   }
 }

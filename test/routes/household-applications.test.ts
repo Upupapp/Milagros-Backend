@@ -198,9 +198,10 @@ describe('household applications (household page charts)', () => {
     assert.equal(b.accounts, 2);
     assert.ok(b.items.every((i: Item) => i.kind === 'dokyu'));
     assert.deepEqual(b.counts.dokyu, { Processing: 1, Rejected: 1 });
-    // MSWDO staff 2 (Tawad and Bacolod): both kinds, the Matanglad member left out.
+    // MSWDO staff 2 (Tawad and Bacolod): Tulong, the Matanglad member left out; no Dokyu since 25 Dec 2026 (the Civil
+    // Registrar documents are the Civil Registrar's).
     const m = (await call('GET', `/staff/households/${hid}/applications`, mswdo2)).json();
-    assert.deepEqual(m.withheld, []);
+    assert.deepEqual(m.withheld, ['dokyu']);
     assert.equal(m.accounts, 2);
     assert.ok(m.items.every((i: Item) => (i.member as { account_id: string }).account_id !== farId));
     assert.deepEqual(m.counts.tulong, { 'Pending Review': 1, Released: 1 });

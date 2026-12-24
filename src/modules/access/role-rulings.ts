@@ -57,9 +57,14 @@ interface RoleRuling {
    * an item someone does not hold, or was given only part of, is left as it is (BE-18).
    */
   heldItemsOnly?: boolean;
+  /**
+   * Role key → tab → items the ruling takes away, for a decision that reverses an earlier one (Kim, 25 Dec 2026). The role
+   * and each holder lose those items with all their actions; their sub functions and every other item stay.
+   */
+  removes?: Record<string, Record<string, readonly string[]>>;
 }
 
-/** The two Dokyu documents the owner kept (DOKYU-TWO-SERVICES.md), by their portal item; roles.ts calls them MSWDO_CIVIL. */
+/** The two Dokyu documents the owner kept (DOKYU-TWO-SERVICES.md), by their portal item; roles.ts called them MSWDO_CIVIL. */
 export const CIVIL_DOCS_FOR_MSWDO = ['Live Birth copy', 'Death Certificate copy'] as const;
 /** The Dokyu sub functions the MSWDO works them in: the request queue and pickup. */
 const MSWDO_DOKYU_SUBS = ['Request queue', 'Release & pickup'];
@@ -322,7 +327,29 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     officeToolsStay: false,
     heldItemsOnly: true,
   },
+  {
+    id: 'mswdo_no_civil_docs',
+    decided: '2026-12-25',
+    decision:
+      'Kim, 25 Dec 2026, reversing ruling mswdo_dokyu_civil_docs: "Civil Registrar Documents: These should be approved by the ' +
+      'Municipal Civil Registrar (MCR) or authorized Civil Registry personnel, not the MSWDO, MIO, or MDRRMO." Portal roles.ts: ' +
+      'the MSWDO roles keep the Senior Citizen ID only. Holders lose the Certificate of Live Birth and Death Certificate ' +
+      'copies (every action); the Civil Registrar roles are unchanged.',
+    adds: {},
+    removes: Object.fromEntries(['mswdo', 'mswdo-staff'].map((k) => [k, { dokyu: CIVIL_DOCS_FOR_MSWDO }])),
+    officeToolsStay: false,
+  },
 ];
+
+/** `g` without the named items on each tab (a ruling's `removes`). */
+function withoutItems(g: Grant, drop: Record<string, readonly string[]>): Grant {
+  const out = structuredClone(g);
+  for (const [tab, items] of Object.entries(drop)) {
+    const t = out[tab];
+    if (t) t.items = Object.fromEntries(Object.entries(t.items).filter(([i]) => !items.includes(i)));
+  }
+  return out;
+}
 
 /**
  * `base` plus `add`: sub functions, items and actions joined, the stored ones in their order and the added ones after, in
@@ -559,6 +586,37 @@ export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<
                 await tx
                   .repo(C.staffGrants)
                   .insert({ staff_id: profile.id, tab, subs: [...next.subs], items: structuredClone(next.items) });
+            }
+            await systemAudit(
+              tx,
+              'staff_user.grants.ruling',
+              'staff_user',
+              profile.person_id,
+              { tabs: before },
+              { tabs: after, ruling: ruling.id },
+            );
+            holders.push(profile.person_id);
+          }
+        }
+        for (const [roleKey, drop] of Object.entries(ruling.removes ?? {})) {
+          const role = await tx.repo(C.roles).findOne({ key: roleKey });
+          if (role) {
+            const grant = withoutItems(role.grant, drop);
+            if (!isDeepStrictEqual(grant, role.grant)) {
+              await tx.repo(C.roles).update(role.id, { grant });
+              await systemAudit(tx, 'role.ruling', 'role', roleKey, { grant: role.grant }, { grant, ruling: ruling.id });
+              roles.push(roleKey);
+            }
+          }
+          for (const profile of await tx.repo(C.staffProfiles).all({ role_key: roleKey })) {
+            if (profile.super_admin) continue;
+            const rows = await tx.repo(C.staffGrants).all({ staff_id: profile.id });
+            const before: Grant = Object.fromEntries(rows.map((g) => [g.tab, { subs: g.subs, items: g.items }]));
+            const after = withoutItems(before, drop);
+            if (isDeepStrictEqual(after, before)) continue;
+            for (const row of rows) {
+              if (!isDeepStrictEqual(after[row.tab], before[row.tab]))
+                await tx.repo(C.staffGrants).update(row.id, { items: structuredClone(after[row.tab]!.items) });
             }
             await systemAudit(
               tx,

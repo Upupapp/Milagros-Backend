@@ -166,11 +166,12 @@ describe('mock auth: sign-in and /auth/me', () => {
         'treasurer1',
         'tawadtreas',
         'mcr1',
+        'mcr-head',
         'mio1',
         'miostaff1',
         'mpdc1',
       ],
-    ); // v1.1.6: + server-side Treasurers; BE-12: + the portal's MSWDO Head; Sakuna step 7: + the MPDC head (7799c6d), Civil Registrar staff; BE-13: + Information office head and staff; BE-14 (proposed): + the portal's MDRRMO Head and Staff 1 (a446300)
+    ); // v1.1.6: + server-side Treasurers; BE-12: + the portal's MSWDO Head; Sakuna step 7: + the MPDC head (7799c6d), Civil Registrar staff (its head since 25 Dec 2026); BE-13: + Information office head and staff; BE-14 (proposed): + the portal's MDRRMO Head and Staff 1 (a446300)
     const sa = body.staff.find((s: { person_id: string }) => s.person_id === 'sa');
     assert.equal(sa.super_admin, true);
     assert.equal(sa.tabs, 14);

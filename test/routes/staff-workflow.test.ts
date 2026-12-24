@@ -5,7 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { PERLITA, bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, notesFor, staff, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
+import { caller, notesFor, staff, tickAll, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 const ID = 'One (1) valid government-issued ID';
 const CERT = 'dokyu_barangay_certification';
@@ -90,8 +90,8 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
       [other.id],
     );
     assert.equal((await call('GET', '/staff/requests?kind=dokyu&q=bena', sa)).json().total, 1);
-    // mswdo2 sees Dokyu Indigency only (View), in Tawad and Bacolod: Ben's certification is not an item they hold.
-    assert.equal((await call('GET', '/staff/requests?kind=dokyu', mswdo2)).json().total, 0);
+    // mswdo2 holds no Dokyu at all since 25 Dec 2026, so the list is refused.
+    assert.equal((await call('GET', '/staff/requests?kind=dokyu', mswdo2)).statusCode, 403);
     assert.equal((await call('GET', '/staff/requests?kind=tulong', tawad1)).json().error.code, 'NO_ACCESS');
     assert.equal((await call('GET', `/staff/requests/${other.id}`, tawad1)).json().error.code, 'OUT_OF_SCOPE');
     assert.equal((await call('GET', '/staff/requests?kind=dokyu', ben.h)).statusCode, 403);
@@ -108,8 +108,8 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
     assert.deepEqual(d.missing_actions, ['Approve'], 'tawad1 holds View/Process/Release, not Approve');
     assert.deepEqual(
       d.requirements.map((r: { received: boolean }) => r.received),
-      [true],
-      'an attached requirement counts as received',
+      [false],
+      'an attached file starts unticked: staff tick it after opening it (E2E 24 Dec 2026)',
     );
 
     const illegal = await move(tawad1, id, { to: 'Approved' });
@@ -168,6 +168,7 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
 
     // Back to verification, approved by someone holding Approve, then released by Tawad.
     assert.equal((await move(tawad1, id, { to: 'Under Verification' })).statusCode, 200);
+    await tickAll(app, tawad1, id);
     const ap = await move(sa, id, { to: 'Approved', remarks: 'All in order' });
     assert.equal(ap.statusCode, 200, ap.body);
     const mr = await move(tawad1, id, { to: 'Mark to Release' });
@@ -245,13 +246,8 @@ describe('staff workflow and walk-ins (Sprint 14)', () => {
     const c = await call('POST', `/staff/requests/${r.id}/claim`, tawad1, {});
     assert.equal(c.statusCode, 200, c.body);
     assert.equal(c.json().claimed_by_name, 'Brgy. Tawad Staff 1');
-    assert.equal(
-      (await call('GET', '/staff/requests?kind=dokyu&mine=true', tawad1))
-        .json()
-        .items.map((x: { id: string }) => x.id)
-        .join(),
-      r.id,
-    );
+    // Also the request tawad1 started verifying above (Start verification claims it, E2E 24 Dec 2026).
+    assert.ok((await call('GET', '/staff/requests?kind=dokyu&mine=true', tawad1)).json().items.some((x: { id: string }) => x.id === r.id));
     assert.equal((await call('POST', `/staff/requests/${r.id}/claim`, sa, {})).json().error.code, 'ALREADY_CLAIMED');
     assert.equal((await call('POST', `/staff/requests/${r.id}/claim`, viewer, {})).json().error.code, 'MISSING_ACTION');
     // E2E 24 Dec 2026, bug 6: without Process the portal must not offer Claim it, so can_work says no.

@@ -123,7 +123,7 @@ describe('access control API (Sprint 5)', () => {
     const grantOnly = await giveEditorAccess(['View', 'Grant']);
     const mswdo2 = PEOPLE.find((p) => p.id === 'mswdo2')!;
     const less = { ...mswdo2.tabs };
-    delete (less as Record<string, unknown>).dokyu;
+    delete (less as Record<string, unknown>).tulong;
     let res = await call('PUT', '/staff/users/mswdo2/grants', grantOnly, { tabs: less });
     assert.equal(res.statusCode, 403);
     assert.equal(res.json().error.message, 'Needs the Revoke action on Permissions');

@@ -144,7 +144,8 @@ const BACKEND_DOCUMENTS: MobileCatalogItem[] = [
       `One (1) valid government-issued ID (${SAMPLE_NOTE.toLowerCase()})`,
       `Details of the record being requested (${SAMPLE_NOTE.toLowerCase()})`,
     ],
-    process: ['Submit Request', 'Records Verification', 'Payment', 'Release'],
+    // Kim, 25 Dec 2026: payment is online at submission or at the counter before release, as on the live-birth copy.
+    process: ['Submit Request', 'Mode of Payment', 'Records Verification', 'Release'],
     icon: 'file-text',
   },
 ];

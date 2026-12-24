@@ -40,9 +40,9 @@ const DEMO_CHATS: Array<{ reference: string; staffRole: string; lines: Line[]; s
     ],
   },
   {
-    // BE-12 (owner, 17 Nov 2026): MSWDO staff process the live-birth copy; the chat stays the Civil Registrar's (office label).
+    // The live-birth copy is the Civil Registrar's (Kim, 25 Dec 2026, reversing BE-12): its staff answer.
     reference: 'DOK-2026-0014',
-    staffRole: 'mswdo-staff',
+    staffRole: 'civil-registrar-staff',
     staffRead: true,
     residentRead: false,
     lines: [

@@ -260,8 +260,8 @@
       ],
       "process": [
         "Submit Request",
+        "Mode of Payment",
         "Records Verification",
-        "Payment",
         "Release"
       ],
       "icon": "file-text",
@@ -280,8 +280,8 @@
       ],
       "process": [
         "Submit Request",
+        "Mode of Payment",
         "Records Verification",
-        "Payment",
         "Release"
       ],
       "icon": "file-text"
@@ -1856,7 +1856,7 @@
     {
       "key": "tulong_educational",
       "name": "Educational Assistance",
-      "office": "Office of the Mayor",
+      "office": "Municipal Social Welfare and Development Office",
       "fee": "Free",
       "days": "10-15 working days",
       "amount": "Tuition + allowance per semester",

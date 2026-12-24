@@ -383,12 +383,9 @@ describe('request chat (BE-10)', () => {
   it('manages quick replies per office with versions and a cap of 30', async () => {
     const empty = (await call('GET', `/staff/chat-quick-replies?office=${encodeURIComponent(MSWDO)}`, mswdo2)).json();
     assert.deepEqual(empty, { items: [], offices: [{ office: MSWDO, can_edit: true }] });
-    // BE-12 (owner, 17 Nov 2026): MSWDO staff also work the Civil Registrar's two documents; they use that office's quick
-    // replies, its own staff keep its tools.
-    assert.deepEqual((await call('GET', '/staff/chat-quick-replies', mswdo2)).json().offices, [
-      { office: "Municipal Civil Registrar's Office", can_edit: false },
-      { office: MSWDO, can_edit: true },
-    ]);
+    // Since 25 Dec 2026 MSWDO staff no longer work the Civil Registrar's two documents (BE-12 reversed), so they no longer
+    // use that office's quick replies: only their own.
+    assert.deepEqual((await call('GET', '/staff/chat-quick-replies', mswdo2)).json().offices, [{ office: MSWDO, can_edit: true }]);
     // Certificate of Indigency is an MSWDO document worked at the barangay: the Tawad secretary uses the office's quick
     // replies but does not edit them (the office's own LGU-handled services decide who edits).
     const tawadOffices = (await call('GET', '/staff/chat-quick-replies', tawad1)).json().offices as Array<{

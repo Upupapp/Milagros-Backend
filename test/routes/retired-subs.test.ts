@@ -111,16 +111,16 @@ describe('retired sub functions: the API', () => {
   after(() => app.close());
 
   it('GET /staff/me: a stored grant naming the retired sub reads as Services, and opens the catalogue page', async () => {
-    await storeRaw('mswdo2', ['request-queue', OLD, 'release-and-pickup']);
-    const mswdo2 = await staff('mswdo2');
-    const me = (await call('GET', '/staff/me', mswdo2)).json();
+    await storeRaw('mcr1', ['request-queue', OLD, 'release-and-pickup']);
+    const mcr1 = await staff('mcr1');
+    const me = (await call('GET', '/staff/me', mcr1)).json();
     assert.deepEqual(me.person.tabs.dokyu.subs, ['request-queue', NEW, 'release-and-pickup']);
     assert.deepEqual(slugsIn(me.sidebar, 'dokyu'), ['request-queue', NEW, 'release-and-pickup']);
-    assert.equal((await call('GET', '/staff/services?kind=dokyu', mswdo2)).statusCode, 200);
+    assert.equal((await call('GET', '/staff/services?kind=dokyu', mcr1)).statusCode, 200);
     // Both stored: one services-catalogue.
-    await storeRaw('mswdo2', ['request-queue', NEW, OLD]);
-    assert.deepEqual((await call('GET', '/staff/me', mswdo2)).json().person.tabs.dokyu.subs, ['request-queue', NEW]);
-    assert.deepEqual((await call('GET', '/staff/users/mswdo2', sa)).json().person.tabs.dokyu.subs, ['request-queue', NEW]);
+    await storeRaw('mcr1', ['request-queue', NEW, OLD]);
+    assert.deepEqual((await call('GET', '/staff/me', mcr1)).json().person.tabs.dokyu.subs, ['request-queue', NEW]);
+    assert.deepEqual((await call('GET', '/staff/users/mcr1', sa)).json().person.tabs.dokyu.subs, ['request-queue', NEW]);
     await call('POST', '/staff/access/reset', sa);
   });
 
@@ -153,16 +153,16 @@ describe('retired sub functions: the API', () => {
       ['request-queue', OLD],
       ['request-queue', OLD, NEW],
     ]) {
-      const res = await call('PUT', '/staff/users/mswdo2/grants', sa, { tabs: { dokyu: { subs, items } } });
+      const res = await call('PUT', '/staff/users/mcr1/grants', sa, { tabs: { dokyu: { subs, items } } });
       assert.equal(res.statusCode, 200, res.body);
       assert.deepEqual(res.json().person.tabs.dokyu.subs, ['request-queue', NEW]);
-      assert.deepEqual((await storedDokyu('mswdo2')).subs, ['request-queue', NEW]);
+      assert.deepEqual((await storedDokyu('mcr1')).subs, ['request-queue', NEW]);
     }
     // The same access again, sent with the retired slug, changes nothing.
-    const version = (await profileOf('mswdo2')).version;
-    const again = await call('PUT', '/staff/users/mswdo2/grants', sa, { tabs: { dokyu: { subs: ['request-queue', OLD], items } } });
+    const version = (await profileOf('mcr1')).version;
+    const again = await call('PUT', '/staff/users/mcr1/grants', sa, { tabs: { dokyu: { subs: ['request-queue', OLD], items } } });
     assert.equal(again.statusCode, 200, again.body);
-    assert.equal((await profileOf('mswdo2')).version, version);
+    assert.equal((await profileOf('mcr1')).version, version);
     await call('POST', '/staff/access/reset', sa);
   });
 
@@ -182,13 +182,13 @@ describe('retired sub functions: the API', () => {
   });
 
   it('at boot, stored grants and roles naming the retired sub are rewritten once, with one system audit row', async () => {
-    await storeRaw('mswdo2', ['request-queue', OLD, 'release-and-pickup']);
+    await storeRaw('mcr1', ['request-queue', OLD, 'release-and-pickup']);
     const role = (await app.deps.store.repo(C.roles).findOne({ key: 'treasurer' }))!;
     await app.deps.store.repo(C.roles).update(role.id, { grant: { ...role.grant, dokyu: { subs: [OLD], items: {} } } });
     const first = await normaliseRetiredSubs(app.deps.store);
-    assert.deepEqual(first, { roles: ['treasurer'], staff: ['mswdo2'] });
-    assert.deepEqual((await storedDokyu('mswdo2')).subs, ['request-queue', NEW, 'release-and-pickup']);
-    assert.equal((await storedDokyu('mswdo2')).version, 1, 'written fresh, as the sample sync does');
+    assert.deepEqual(first, { roles: ['treasurer'], staff: ['mcr1'] });
+    assert.deepEqual((await storedDokyu('mcr1')).subs, ['request-queue', NEW, 'release-and-pickup']);
+    assert.equal((await storedDokyu('mcr1')).version, 1, 'written fresh, as the sample sync does');
     assert.deepEqual((await app.deps.store.repo(C.roles).findOne({ key: 'treasurer' }))!.grant['dokyu']!.subs, [NEW]);
     const audit = (await app.deps.store.repo(C.auditLog).all()).filter((a) => a.action === 'access.retired_subs.normalise');
     assert.equal(audit.length, 1);
