@@ -560,13 +560,14 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
                 'Live test S2.33 (25 Dec 2026): `received` (the default) lists reports as they were received, oldest first. `open_first` ' +
                 'lists every open report before the closed ones, each part oldest first. A cursor belongs to the order it came ' +
                 'from; the other order answers it with 400 INVALID_CURSOR. A report that closes between two pages can come ' +
-                'again in the closed part, so match rows by id.',
+                'again in the closed part, so match rows by id; one reopened between two pages can be in neither, so read the ' +
+                'first page again after the last one.',
             }),
         }),
         response: { 200: z.object({ items: z.array(Case), next_cursor: z.string().nullable() }), ...errors },
       },
     },
-    async (req) => incidentQueue(store, req.query, await filters(req, store)),
+    (req) => store.read(async (tx) => incidentQueue(tx, req.query, await filters(req, tx))),
   );
   app.post(
     '/staff/command-incidents',

@@ -19,14 +19,15 @@ export interface QueueQuery {
  * The staff incident queue, oldest first by when a report was received. `open_first` reads the open reports to their end
  * and then the closed ones, each part by the store's own (created_at, id) cursor, so no page skips or repeats a report
  * whose step did not change. Its cursor names the part it is in ("open." or "closed."), so it is refused in the other
- * order, and the other order's cursor is refused here (400 INVALID_CURSOR).
+ * order, and the other order's cursor is refused here (400 INVALID_CURSOR). `tx` is one read unit: a page can hold the
+ * end of the open part and the start of the closed one, and a report closed between the two reads would be in both.
  */
 export async function incidentQueue(
-  store: RepositoryFactory,
+  tx: RepositoryFactory,
   q: QueueQuery,
   scope: NonNullable<ListQuery<CommandCaseRow>['in']>,
 ): Promise<Page<CommandCaseRow>> {
-  const cases = store.repo(C.commandCases);
+  const cases = tx.repo(C.commandCases);
   const where: Partial<CommandCaseRow> = {
     ...(q.phase ? { phase: q.phase } : {}),
     ...(q.event_id ? { event_id: q.event_id === 'none' ? null : q.event_id } : {}),

@@ -10,8 +10,9 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   `order` (`received`, the default and unchanged: oldest first; `open_first`: every open report, then the closed ones,
   each part oldest first) and `open_only=true` (leaves out `closed` and `legacy_closed`; combines with `phase` and
   `event_id`). A cursor belongs to the order it came from: the other order answers it with 400 `INVALID_CURSOR`. A report
-  that closes between two pages can come again in the closed part, so match rows by id. An older server ignores both
-  parameters and answers oldest first.
+  that closes between two pages can come again in the closed part, so match rows by id. One reopened between two pages can
+  be in neither part of the pages left: read the first page again after the last one to catch it. One page is one read,
+  so it never holds a report twice. An older server ignores both parameters and answers oldest first.
 - **Disaster dates: which box, and a wrong start date can be corrected.** A damage report's date refusals keep 400
   `INVALID_DAMAGE_CONTENT` and gain `details`: `{ field: 'observed_at', reason: 'IN_FUTURE' }` or `{ field:
   'observed_at', reason: 'BEFORE_DISASTER_STARTED', started_on }`. `PATCH /staff/disasters/{id}` takes optional
@@ -110,7 +111,7 @@ New query parameters, refusals and additive fields only; nothing removed or rena
     cutoff_at } | null }` (`latest` is the disaster's own newest one, null when it was a report from the library). Left
     out, one is always made, as before. An older server answers `last_number` with 400 `VALIDATION_FAILED`.
   - The same id with another body (or, for a SitRep, another disaster) is 409 `IDEMPOTENCY_CONFLICT`.
-- **Situation and evacuation reports: a batch with no known expiry keeps the stock figures partial.** The relief stock source
+- **Reports from current figures: a batch with no known expiry keeps the stock figures partial.** The relief stock source
   of a current-figures report says `EXPIRY_UNKNOWN`, `status: 'partial'` and `complete: false` while a counted batch has
   no recorded expiry, as before such a batch could take deliveries, and as `GET /staff/command-overview` does.
 

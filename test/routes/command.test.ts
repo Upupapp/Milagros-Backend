@@ -953,6 +953,60 @@ describe('BE-S03 command and citizen lifecycle', () => {
       assert.equal(r.json().error.code, 'INVALID_CURSOR');
     }
   });
+  it('open reports first: a report closed or reopened between two pages is found by its id and by reading page one again', async () => {
+    const made: string[] = [];
+    for (const phase of ['closed', 'closed', 'received', 'received', 'received'] as const) {
+      made.push((await commandFixture(app, sa, phase)).bundle.incident.id);
+      clock.advance(1000);
+    }
+    const [closedA, closedB, openA, openB, openC] = made as [string, string, string, string, string];
+    const cases = app.deps.store.repo(C.commandCases);
+    const turn = async (id: string, phase: 'closed' | 'received') => cases.update(id, { phase }, (await cases.require(id)).version);
+    const page = async (cursor: string | null) => {
+      const at = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+      const r = await call('GET', `/staff/command-incidents?limit=2&order=open_first${at}`, sa);
+      assert.equal(r.statusCode, 200, r.body);
+      return { ids: r.json().items.map((x: { id: string }) => x.id) as string[], next: r.json().next_cursor as string | null };
+    };
+    const first = await page(null);
+    assert.deepEqual(first.ids, [openA, openB]);
+    // One already read closes, and one still to come reopens.
+    await turn(openA, 'closed');
+    await turn(closedB, 'received');
+    const rest: string[] = [];
+    for (let next = first.next; next;) {
+      const p = await page(next);
+      assert.equal(new Set(p.ids).size, p.ids.length, 'no report twice on one page');
+      rest.push(...p.ids);
+      next = p.next;
+    }
+    assert.deepEqual(rest, [openC, closedA, openA], 'the closed one comes again, and the reopened one is in neither part');
+    const again = await page(null);
+    assert.deepEqual(again.ids, [closedB, openB], 'page one read again has the reopened one');
+    assert.deepEqual([...new Set([...first.ids, ...rest, ...again.ids])].sort(), [...made].sort(), 'nothing is missed');
+  });
+  it('open reports first: a page reads its open and closed parts as one, so a report closing meanwhile is not on it twice', async () => {
+    const opened = (await commandFixture(app, sa)).bundle.incident.id as string;
+    // Every read of the reports goes through the page's own read unit; one made on the store itself could see a later state.
+    const store = app.deps.store,
+      real = store.repo.bind(store) as (spec: { name: string }) => unknown;
+    let outside = 0;
+    (store as { repo: unknown }).repo = (spec: { name: string }) => {
+      if (spec.name === C.commandCases.name) outside++;
+      return real(spec);
+    };
+    try {
+      const r = await call('GET', '/staff/command-incidents?limit=25&order=open_first', sa);
+      assert.equal(r.statusCode, 200, r.body);
+      assert.deepEqual(
+        r.json().items.map((x: { id: string }) => x.id),
+        [opened],
+      );
+      assert.equal(outside, 0);
+    } finally {
+      (store as { repo: unknown }).repo = real;
+    }
+  });
   it('keeps command records out of legacy dashboard/queue/export and automatic legacy retention', async () => {
     const f = await commandFixture(app, sa, 'closed');
     const dash = (await call('GET', '/staff/dashboard', sa)).json();
