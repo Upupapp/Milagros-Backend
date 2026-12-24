@@ -36,7 +36,7 @@ Assignment body:
 }
 ```
 
-For MDRRMO the office must be the canonical office with key `mdrrmo`, obtained from context; no generated office ID or proposed office is accepted. Both flags may be true. MDRRMO alone may prepare/submit; a duly designated preparer may also approve their own submission. No different-user separation, professional rule, mandatory expiry or quota is inferred.
+For MDRRMO the office must be the canonical office with key `mdrrmo`, obtained from context; no generated office ID or proposed office is accepted. Both flags may be true. MDRRMO alone may prepare/submit. Since 24 Dec 2026 (Sakuna data review) no one decides their own submission: the preparer, by person or account, is refused with 403 `READINESS_SELF_DECISION` for both approval and changes requested, and another assigned approver decides. No professional rule, mandatory expiry or quota is inferred.
 
 ## Source, scope and current view
 

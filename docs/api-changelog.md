@@ -21,6 +21,11 @@ New refusals and additive fields only; nothing removed or renamed, no request fi
   Super Admin too. The writer may still review it. Review and approval by one other person in one go stays allowed
   (owner, 14 Dec 2026; be-s04 sets no reviewer/approver split). The advisory bundle gains optional `written_by_me`
   (true for the writer), so the portal can offer Approve only to someone else.
+- **Centre readiness: no one decides their own submission** (data review, centre-readiness/service.ts decide).
+  `POST /staff/centre-readiness/{id}/decisions` refuses the person who sent the center for approval (the submission's
+  `preparer_person_id` or `preparer_user_id`), for `approved` and `changes_requested` alike: 403
+  `READINESS_SELF_DECISION`. Another assigned approver decides; the preparer can still save a new revision. This
+  replaces S05-READINESS-1's "a duly designated preparer may also approve their own submission" (doc updated).
 
 ## Unreleased: the resident's tracking lines in plain words (23 Dec 2026)
 

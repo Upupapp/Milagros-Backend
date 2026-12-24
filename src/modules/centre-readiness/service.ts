@@ -406,6 +406,16 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
   check(row, body.expected_version, body.expected_material_version);
   if (row.state !== 'submitted' || !row.submission || row.submission.id !== body.submission_id)
     throw fail('READINESS_SUBMISSION_CHANGED', 'Exact immutable submitted revision required');
+  // Sakuna data review (24 Dec 2026): no one decides their own submission, approving or asking for changes; another
+  // assigned approver does (the portal already says so). This replaces S05-READINESS-1's "a duly designated preparer may
+  // also approve their own submission". Matched by acting person or by signed-in account. The preparer can still change
+  // a sent center by saving a new revision.
+  if (row.submission.preparer_person_id === ctx.person.id || row.submission.preparer_user_id === ctx.user.id)
+    throw new AppError(
+      403,
+      'READINESS_SELF_DECISION',
+      'You sent this center for approval, so another assigned approver must approve it or ask for changes.',
+    );
   const basis = await openingBasis(req, tx, ctx, id);
   if (basis.basis_hash !== body.expected_basis_hash) throw fail('READINESS_BASIS_CHANGED', 'Read current source before a decision');
   let counter = await tx.repo(C.readinessCounters).findOne({ centre_id: id });

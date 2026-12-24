@@ -146,10 +146,16 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
     assert.equal(history.json().items[0].snapshot.decision.acting_person_id, 'mswdo2');
     assert.equal((await f.raw()).current_occupancy, 0);
   });
-  it('MDRRMO may prepare/submit and same explicitly assigned actor may approve without invented separation', async () => {
+  it('MDRRMO may prepare/submit, but no one decides their own submission; another assigned approver does (24 Dec 2026)', async () => {
     await f.save(f.material, f.mdrrmo);
     await f.submit(f.mdrrmo);
-    await f.decide('approved', f.mdrrmo);
+    for (const decision of ['approved', 'changes_requested'] as const) {
+      const r = await f.call('POST', f.root + '/decisions', f.mdrrmo, await f.decideBody(decision, f.mdrrmo));
+      assert.equal(r.statusCode, 403, r.body);
+      assert.equal(r.json().error.code, 'READINESS_SELF_DECISION');
+    }
+    assert.equal((await f.read()).declaration?.state, 'submitted');
+    await f.decide('approved', f.both);
     assert.equal((await f.read()).applicability.available, true);
   });
 
