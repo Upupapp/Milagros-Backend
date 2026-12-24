@@ -14,7 +14,10 @@ const Location = z
     lat: z.number().min(-90).max(90).nullable(),
     lng: z.number().min(-180).max(180).nullable(),
     accuracy_m: z.number().positive().max(100000).nullable(),
-    observed_at: z.iso.datetime({ offset: true }).nullable(),
+    observed_at: z.iso.datetime({ offset: true }).nullable().meta({
+      description:
+        'When the position was taken. From a resident, a time ahead of the server is saved as the time the server received the report (a phone clock can run fast); from staff it is 400 LOCATION_FUTURE',
+    }),
   })
   .strict();
 const Relation = z.object({ kind: z.enum(['none', 'family', 'household']), reported_id: text(200), source: text(1000) }).strict();

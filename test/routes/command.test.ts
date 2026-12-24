@@ -108,6 +108,48 @@ describe('BE-S03 command and citizen lifecycle', () => {
       400,
     );
   });
+  it('never refuses a report or SOS because the phone clock runs fast; the position is kept with the time it was received', async () => {
+    const f = await commandFixture(app, sa);
+    const position = {
+      mode: 'device_approximate' as const,
+      description: 'Tawad: phone location',
+      lat: 12.2181,
+      lng: 123.5101,
+      accuracy_m: 18,
+    };
+    const sos = (observed_at: string) => ({
+      client_uuid: randomUUID(),
+      event_id: null,
+      data: { ...commandData(), type: 'sos' as const, location: { ...position, observed_at } },
+    });
+    const received = clock.now().toISOString();
+    for (const fast of [1, 3 * 60_000, 3 * 3_600_000]) {
+      const body = sos(new Date(clock.now().getTime() + fast).toISOString());
+      const own = await call('POST', '/citizen/command-reports', f.citizen, body);
+      assert.equal(own.statusCode, 201, `${fast} ms fast: ${own.body}`);
+      const seen = (await call('GET', `/staff/command-incidents/${own.json().id}`, sa)).json().incident;
+      assert.deepEqual(seen.assessment.location, { ...position, observed_at: received });
+      assert.deepEqual(seen.intake.location, { ...position, observed_at: received });
+      // The answer was lost and the app sends the same report again a minute later: still one report.
+      clock.advance(60_000);
+      const again = await call('POST', '/citizen/command-reports', f.citizen, body);
+      assert.equal(again.statusCode, 201, again.body);
+      assert.equal(again.json().id, own.json().id);
+      clock.set(received);
+    }
+    // A clock that runs slow, or an old last known position, keeps its own time.
+    const old = await call('POST', '/citizen/command-reports', f.citizen, sos('2026-10-13T20:00:00.000Z'));
+    assert.equal(old.json().reported.location.observed_at, '2026-10-13T20:00:00.000Z');
+    // Staff type the time themselves, so a future one is still a slip to correct.
+    const typed = await call('PATCH', f.path, sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.incident.version,
+      data: { ...f.bundle.incident.assessment, location: { ...position, observed_at: '2026-10-15T03:00:00.000Z' } },
+      reason: 'Add the phone location',
+    });
+    assert.equal(typed.statusCode, 400);
+    assert.equal(typed.json().error.code, 'LOCATION_FUTURE');
+  });
   it('runs verified dispatch/response/independent closure and releases resources with unknown readiness', async () => {
     const f = await commandFixture(app, sa, 'closure_review');
     const body = {

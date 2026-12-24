@@ -186,6 +186,11 @@ required.
   office as ids, and only on the About sheet of the .xlsx. Every format now has a `Filters: …` line in names and words
   and, for one disaster, a `Disaster: name (dates)` line. A disaster the person can't open is not named, as in the Sakuna
   report files. The audit log keeps the filters as they were sent.
+- **A fast phone clock no longer loses a report or SOS.** `POST /citizen/command-reports` answered 400
+  `LOCATION_FUTURE`, so nothing was saved, when the position's `observed_at` was even a second ahead of the server. The
+  report is now saved with its position and accuracy as sent, and `observed_at` is the time the server received it when
+  the phone's time was ahead. Sending the same report again still finds the first one. A position time staff type is
+  checked as before.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

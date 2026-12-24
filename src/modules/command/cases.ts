@@ -31,6 +31,17 @@ const normalizeReport = (data: ReportFieldsType): ReportFieldsType => ({
   ...data,
   location: { ...data.location, observed_at: data.location.observed_at ? new Date(data.location.observed_at).toISOString() : null },
 });
+/**
+ * A phone's clock can run fast, and a resident's report or SOS is never refused for that (25 Dec 2026): a position time
+ * ahead of the server becomes the moment the server received it. The position and its accuracy are kept as sent. A time
+ * staff type themselves is still checked (validateReport), so a slip is corrected on the form.
+ */
+function notAhead(req: FastifyRequest, data: ReportFieldsType): ReportFieldsType {
+  const now = req.server.deps.clock.now(),
+    { location } = data;
+  if (!location.observed_at || Date.parse(location.observed_at) <= now.getTime()) return data;
+  return { ...data, location: { ...location, observed_at: now.toISOString() } };
+}
 export function validateReport(req: FastifyRequest, data: ReportFieldsType) {
   const l = data.location;
   if ((l.lat === null) !== (l.lng === null)) throw new AppError(400, 'LOCATION_COORDINATE_PAIR', 'Supply both coordinates or neither');
@@ -111,7 +122,8 @@ export async function createCase(
   const user = staff ? (await access(req, tx, 'Edit')).user : (await requireCapability(req, 'sakuna_incident')).user;
   const ctx = staff ? await access(req, tx, 'Edit') : null;
   const account = staff ? null : (await requireCapability(req, 'sakuna_incident')).account;
-  const data = normalizeReport(body.data);
+  const sent = normalizeReport(body.data),
+    data = staff ? sent : notAhead(req, sent);
   validateReport(req, data);
   const input = body as z.infer<typeof StaffCreate>;
   const office = staff ? await tx.repo(C.offices).require(input.office_id) : await tx.repo(C.offices).findOne({ key: 'mdrrmo' });
@@ -124,9 +136,10 @@ export async function createCase(
     assertInScope(ctx.person, 'sakuna', barangay.name);
   }
   if (body.event_id) await tx.repo(C.damageEvents).require(body.event_id);
+  // Of what was sent, not of the time put in its place: the app sending the same report again must match the first one.
   const digest = hash({
     action: staff ? 'staff_create' : 'citizen_create',
-    body: { ...body, data },
+    body: { ...body, data: sent },
     acting_person_id: ctx?.person.id ?? user.id,
   });
   const prior = await tx.repo(C.commandCommands).findOne({ actor_user_id: user.id, client_uuid: body.client_uuid });
