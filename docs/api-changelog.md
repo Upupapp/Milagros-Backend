@@ -93,6 +93,13 @@ Optional query parameters, additive fields and refusals only; nothing removed or
   or the account is blocked) made the whole list fail; it is now listed with optional `family_check: { code, message }`,
   no members named, `private_needs` null and `identity_current` false. Opening that family is still refused, with the
   same reason.
+- **Relief requests, at any size** (edge check X4). `GET /staff/relief-intakes` no longer answers 409 `TOO_MANY_RECORDS`
+  once a status group holds more than 500 requests (Handed out and Closed only grow). Order (oldest first), default page
+  (10), filters and the cursor's format are as before; the filters (barangay, name, operation, program) now apply before
+  the page, and `next_cursor` is null only at the true end. A cursor still belongs to its filters, assignments and access
+  (400 `INVALID_CURSOR` with others), but goes on from its place when the request it names has moved to another list in the
+  meantime (it answered 400). One request reads at most 10,000 requests: past that a page can be short or empty with
+  `next_cursor` set.
 
 ## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
 

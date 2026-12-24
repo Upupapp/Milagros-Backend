@@ -5,6 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { buildDemoApp, bearer, signIn, PERLITA, NICANOR } from '../helpers.ts';
 import { caller } from '../request-helpers.ts';
 import { ruleFixture } from '../relief-rules-fixtures.ts';
+import { dataOf } from '../evacuation-fixtures.ts';
+import { canonicalFamily } from '../../src/modules/evacuees/identity.ts';
 import { C } from '../../src/data/collections.ts';
 import type { FastifyInstance } from 'fastify';
 /** Staff assessment audit rows of one intake (item 16 also audits the resident's own writes and staff reads of it). */
@@ -13,7 +15,7 @@ const startAudits = async (app: FastifyInstance, id: string) =>
     (a) => a.action === 'relief_intake.start_assessment',
   ).length;
 import { bodyHash } from '../../src/modules/relief-intake/service.ts';
-import { INTAKE, OWN, ASSESS, ASSIGN } from '../../src/modules/relief-intake/schemas.ts';
+import { INTAKE, OWN, ASSESS, ASSIGN, type IntakeData } from '../../src/modules/relief-intake/schemas.ts';
 import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { randomIdGen } from '../../src/ports/idgen.ts';
@@ -357,6 +359,103 @@ it("the request list shows each family's barangay and filters by one, within the
     assert.equal(out.json().error.code, 'OUT_OF_SCOPE');
     assert.equal(await count(''), 0);
     assert.equal(await count('&barangay=' + elsewhere), 0);
+  } finally {
+    await app.close();
+  }
+});
+/**
+ * `n` more sent requests copied from one and inserted directly, so a test can have hundreds quickly (they stand for the
+ * requests of other families and other typhoons).
+ */
+async function copyRequests(x: Awaited<ReturnType<typeof setup>>, id: string, n: number, change: Partial<IntakeData> = {}) {
+  return x.store.run(async (tx) => {
+    const row = await tx.repo(C.reliefIntakes).require(id);
+    const made: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const copy = await tx.repo(C.reliefIntakes).insert({ ...dataOf(row), stage: 'requested', ...change });
+      await tx.repo(C.reliefIntakeHistory).insert({
+        intake_id: copy.id,
+        intake_version: 1,
+        stage: copy.stage,
+        recorded_at: x.clock.now().toISOString(),
+        actor_user_id: copy.owner_user_id,
+        acting_person_id: null,
+      });
+      made.push(copy.id);
+    }
+    return made;
+  });
+}
+/** The other demo resident's own family, for a request from another barangay. */
+async function otherFamily(x: Awaited<ReturnType<typeof setup>>) {
+  const household = await x.call('GET', '/citizen/household', x.other);
+  assert.equal(household.statusCode, 200, household.body);
+  const family = await canonicalFamily(x.store, household.json().family.familyId);
+  const barangay = await x.store.repo(C.barangays).require(family.barangay_id);
+  return {
+    barangay,
+    household_id: family.household_id,
+    owner: {
+      owner_user_id: family.owner_user_id,
+      owner_account_id: family.owner_account_id,
+      family_id: family.family_id,
+      barangay_id: family.barangay_id,
+    },
+  };
+}
+// Edge check X4 (25 Dec 2026): the list read every request of a status group first and refused past 500, for good.
+it('the request list opens past 500 requests: every page to the true end, and each filter before the page', async () => {
+  const x = await setup();
+  const { app, call, reviewer } = x;
+  try {
+    await x.assign();
+    const d = await x.create();
+    await x.submit(d.id);
+    await copyRequests(x, d.id, 505);
+    const far = await otherFamily(x);
+    x.clock.advance(1000);
+    const last = (await copyRequests(x, d.id, 1, { ...far.owner, need: 'Synthetic roofing sheets' }))[0]!;
+    type Page = { items: { intake: { id: string } }[]; next_cursor: string | null };
+    const list = async (query: string) => {
+      const r = await call('GET', '/staff/relief-intakes?contract=' + ASSESS + query, reviewer);
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json() as Page;
+    };
+    const seen: string[] = [];
+    let page = await list('&limit=20');
+    // The last request of the page is decided while the page is open: the next page still goes on from its place.
+    const done = page.items.at(-1)!.intake.id;
+    await x.store.repo(C.reliefIntakes).update(done, { stage: 'cancelled' });
+    for (;;) {
+      seen.push(...page.items.map((i) => i.intake.id));
+      if (!page.next_cursor) break;
+      assert.equal(page.items.length, 20, 'a page before the last is full');
+      page = await list('&limit=20&cursor=' + encodeURIComponent(page.next_cursor));
+    }
+    assert.equal(seen.length, 507);
+    assert.equal(new Set(seen).size, 507);
+    assert.equal(seen.at(-1), last, 'oldest first');
+
+    const head = (await x.store.repo(C.individuals).findOne({ account_id: far.owner.owner_account_id }))!;
+    const place = encodeURIComponent(far.barangay.name);
+    for (const filter of [
+      '&barangay=' + place,
+      '&barangay_id=' + far.barangay.id,
+      '&q=ROOFING',
+      '&q=' + encodeURIComponent(head.last_name),
+      '&q=' + last,
+      '&stage=requested&q=roofing&barangay=' + place,
+    ]) {
+      const p = await list('&limit=1' + filter);
+      assert.deepEqual([p.items.map((i) => i.intake.id), p.next_cursor], [[last], null], filter);
+    }
+    const none = await list('&q=nobody');
+    assert.deepEqual([none.items, none.next_cursor], [[], null]);
+
+    // Someone limited to that barangay reads only its request.
+    await x.grant(['View', 'Approve relief'], [far.barangay.name]);
+    const own = await list('&limit=1');
+    assert.deepEqual([own.items.map((i) => i.intake.id), own.next_cursor], [[last], null]);
   } finally {
     await app.close();
   }
