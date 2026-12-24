@@ -41,6 +41,12 @@ New refusals and additive fields only; nothing removed or renamed, no request fi
   (`eligible_from` cleared) and is decided as any other: approved (a make-up pack while the allowance says not yet) or
   declined. 409 `DECISION_STAGE_REQUIRED` when it is not on the list, `DECISION_CHANGED` on a stale version; one audit
   row `relief_decision.waiting_list_removed` and a history line. No resident notice: the app reads Under review again.
+- **Relief: the decision context says when a request can come off the waiting list** (G1.7, no dead button). `GET
+  /staff/relief-operations/{intake_id}/decision` (and the `current` of a decision outcome) adds
+  `capabilities.back_to_review`, shaped as `approve` and `decline` (`{ allowed, reasons[] }`): allowed when the request
+  is on the waiting list and the person has Approve relief, the same checks as the back-to-review route. Otherwise
+  `reasons` gives `DECISION_STAGE_REQUIRED` (not on the waiting list) and/or `MISSING_ACTION` (Approve relief). A client
+  that finds no `back_to_review` is on an older server and should not offer the action. Added field only.
 - **Contacts: no "Working" without a phone** (E6.4). `POST /staff/coordination-contacts/{id}/availability` with
   `reported_available` for a contact whose `phone` is empty answers 422 `DIRECTORY_AVAILABILITY_NO_PHONE`, "This
   contact has no phone number, so its line can’t be marked working. Add a phone number first." Not working and Unknown

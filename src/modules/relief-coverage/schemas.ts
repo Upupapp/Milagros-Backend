@@ -267,7 +267,14 @@ export const Detail = z.object({
   manual_decision: ManualDecision.nullable(),
   /** Relief plan 4.8: the resident's appeal of the decline in `manual_decision`, while it is decided and after. */
   appeal: z.object({ reason: text, sent_at: text, declined_at: text }).nullable().optional(),
-  capabilities: z.object({ approve: Capability, decline: Capability }),
+  capabilities: z.object({
+    approve: Capability,
+    decline: Capability,
+    back_to_review: Capability.meta({
+      description:
+        'Live test 24 Dec 2026 (G1.7): allowed when the request is on the waiting list and the person has Approve relief, so POST .../waiting-list/back-to-review will take it. Otherwise a reason: DECISION_STAGE_REQUIRED (not on the waiting list) or MISSING_ACTION (Approve relief)',
+    }),
+  }),
   stock_effect: z.literal('none'),
   server_time: instant,
 });

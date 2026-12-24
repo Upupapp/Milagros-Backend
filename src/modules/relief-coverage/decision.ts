@@ -244,6 +244,18 @@ export async function detail(req: FastifyRequest, tx: RepositoryFactory, id: str
           },
         ],
   });
+  // Live test 24 Dec 2026 (G1.7): the same two checks as backToReview, so the portal offers "Take it off the waiting
+  // list" only when the server will take it.
+  const approver = can(req.staffCtx!.person, 'sakuna', 'Relief & logistics', 'Approve relief'),
+    offList = {
+      allowed: stage === 'waiting' && approver,
+      reasons: [
+        ...(stage === 'waiting'
+          ? []
+          : [{ code: 'DECISION_STAGE_REQUIRED', detail: 'Only a request on the waiting list can be taken off it' }]),
+        ...(approver ? [] : [{ code: 'MISSING_ACTION', detail: 'Approve relief is needed to take a request off the waiting list' }]),
+      ],
+    };
   return S.Detail.parse({
     contract: S.DECISION,
     actor: a.p.actor,
@@ -272,6 +284,7 @@ export async function detail(req: FastifyRequest, tx: RepositoryFactory, id: str
     capabilities: {
       approve: cap(open && ev?.status === 'eligible'),
       decline: cap(open && declinable(ev)),
+      back_to_review: offList,
     },
     stock_effect: 'none',
     server_time: a.server_time,

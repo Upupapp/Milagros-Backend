@@ -243,3 +243,46 @@ it('live test G1.7 (24 Dec 2026): staff take a request off the waiting list; it 
     await app.close();
   }
 });
+
+it('live test G1.7 (24 Dec 2026): the decision context says when "Take it off the waiting list" is open', async () => {
+  const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { rule: ROLLING_1, stock: '20.000' });
+    const first = await f.approved();
+    await collect(f, first.id);
+    const second = await f.intake(),
+      root = '/staff/relief-operations/' + second;
+    const context = () => f.okay('GET', root + '/decision?contract=' + DECISION, f.reviewer);
+    // Under review: not on the list, so the action is closed and says why.
+    const d = await f.reviewed(second);
+    assert.equal(d.capabilities.back_to_review.allowed, false);
+    assert.deepEqual(
+      d.capabilities.back_to_review.reasons.map((r: { code: string }) => r.code),
+      ['DECISION_STAGE_REQUIRED'],
+    );
+    // On the waiting list, with Approve relief: open, and the server takes it.
+    const waiting = await f.okay('POST', root + '/waiting-list', f.reviewer, {
+      ...key(DECISION),
+      expected_intake_version: d.intake.version,
+      note: null,
+    });
+    const listed = await context();
+    assert.equal(listed.intake.stage, 'waiting');
+    assert.deepEqual(listed.capabilities.back_to_review, { allowed: true, reasons: [] });
+    assert.equal(listed.capabilities.approve.allowed, false);
+    assert.equal(listed.capabilities.decline.allowed, false);
+    await f.okay('POST', root + '/waiting-list/back-to-review', f.reviewer, {
+      ...key(DECISION),
+      expected_intake_version: waiting.intake_version,
+      note: null,
+    });
+    // Back in To review: closed again.
+    const again = await context();
+    assert.equal(again.intake.stage, 'under_review');
+    assert.equal(again.capabilities.back_to_review.allowed, false);
+    assert.equal(again.capabilities.back_to_review.reasons[0].code, 'DECISION_STAGE_REQUIRED');
+  } finally {
+    await app.close();
+  }
+});

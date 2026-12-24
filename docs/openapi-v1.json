@@ -287043,11 +287043,45 @@
                             "reasons"
                           ],
                           "additionalProperties": false
+                        },
+                        "back_to_review": {
+                          "type": "object",
+                          "properties": {
+                            "allowed": {
+                              "type": "boolean"
+                            },
+                            "reasons": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "detail": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "detail"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "allowed",
+                            "reasons"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Live test 24 Dec 2026 (G1.7): allowed when the request is on the waiting list and the person has Approve relief, so POST .../waiting-list/back-to-review will take it. Otherwise a reason: DECISION_STAGE_REQUIRED (not on the waiting list) or MISSING_ACTION (Approve relief)"
                         }
                       },
                       "required": [
                         "approve",
-                        "decline"
+                        "decline",
+                        "back_to_review"
                       ],
                       "additionalProperties": false
                     },
@@ -289427,11 +289461,45 @@
                                 "reasons"
                               ],
                               "additionalProperties": false
+                            },
+                            "back_to_review": {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean"
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "code": {
+                                        "type": "string"
+                                      },
+                                      "detail": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "code",
+                                      "detail"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reasons"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Live test 24 Dec 2026 (G1.7): allowed when the request is on the waiting list and the person has Approve relief, so POST .../waiting-list/back-to-review will take it. Otherwise a reason: DECISION_STAGE_REQUIRED (not on the waiting list) or MISSING_ACTION (Approve relief)"
                             }
                           },
                           "required": [
                             "approve",
-                            "decline"
+                            "decline",
+                            "back_to_review"
                           ],
                           "additionalProperties": false
                         },
@@ -291825,11 +291893,45 @@
                             "reasons"
                           ],
                           "additionalProperties": false
+                        },
+                        "back_to_review": {
+                          "type": "object",
+                          "properties": {
+                            "allowed": {
+                              "type": "boolean"
+                            },
+                            "reasons": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "code": {
+                                    "type": "string"
+                                  },
+                                  "detail": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "code",
+                                  "detail"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "allowed",
+                            "reasons"
+                          ],
+                          "additionalProperties": false,
+                          "description": "Live test 24 Dec 2026 (G1.7): allowed when the request is on the waiting list and the person has Approve relief, so POST .../waiting-list/back-to-review will take it. Otherwise a reason: DECISION_STAGE_REQUIRED (not on the waiting list) or MISSING_ACTION (Approve relief)"
                         }
                       },
                       "required": [
                         "approve",
-                        "decline"
+                        "decline",
+                        "back_to_review"
                       ],
                       "additionalProperties": false
                     },
@@ -293872,11 +293974,45 @@
                                 "reasons"
                               ],
                               "additionalProperties": false
+                            },
+                            "back_to_review": {
+                              "type": "object",
+                              "properties": {
+                                "allowed": {
+                                  "type": "boolean"
+                                },
+                                "reasons": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "code": {
+                                        "type": "string"
+                                      },
+                                      "detail": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "code",
+                                      "detail"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "allowed",
+                                "reasons"
+                              ],
+                              "additionalProperties": false,
+                              "description": "Live test 24 Dec 2026 (G1.7): allowed when the request is on the waiting list and the person has Approve relief, so POST .../waiting-list/back-to-review will take it. Otherwise a reason: DECISION_STAGE_REQUIRED (not on the waiting list) or MISSING_ACTION (Approve relief)"
                             }
                           },
                           "required": [
                             "approve",
-                            "decline"
+                            "decline",
+                            "back_to_review"
                           ],
                           "additionalProperties": false
                         },
