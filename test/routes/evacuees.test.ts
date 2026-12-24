@@ -719,4 +719,48 @@ describe('BE-S06 HTTP, atomic commands and own-family projection', () => {
       assert.deepEqual([open.statusCode, open.json().error.code], [status, code]);
     }
   });
+  // Second reader, 25 Dec 2026: the family's name showed to a person who doesn't cover the barangay its account is in now.
+  it('a family whose account moved to another barangay is marked only for a person who covers both', async () => {
+    const [moved] = await copyRegisteredFamilies(app, f.id, 1, { last_name: 'Zaragosa', barangay: 'Tawad' });
+    const [stays] = await copyRegisteredFamilies(app, f.id, 1, { last_name: 'Manalastas', barangay: 'Tawad' });
+    const away = (await app.deps.store.repo(C.barangays).findOne({ name: 'Matanglad' }))!;
+    await app.deps.store.repo(C.residentAccounts).update(moved!.owner_account_id, { barangay: away.name, barangay_id: away.id });
+
+    const viewer = bearer(await signIn(app, 'viewer@milagros-admin.test'));
+    const cover = async (scope: string[]) => {
+      const granted = await f.call('PUT', '/staff/users/viewer/grants', f.sa, {
+        scope,
+        tabs: { sakuna: { subs: ['evacuee-monitoring'], items: { 'Evacuee monitoring': ['View'] } } },
+      });
+      assert.equal(granted.statusCode, 200, granted.body);
+    };
+    await cover(['Tawad']);
+    const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!;
+    const acl = await f.call('PUT', '/staff/evacuation-office-access/' + profile.id, f.sa, {
+      expected_version: 0,
+      office_ids: [f.office.id],
+      receiving_centre_ids: [],
+    });
+    assert.equal(acl.statusCode, 200, acl.body);
+    const list = async (query = '') => {
+      const r = await f.call('GET', '/staff/evacuation-families' + query, viewer);
+      assert.equal(r.statusCode, 200, r.body);
+      return new Map(
+        (r.json().items as { aggregate: { id: string }; family_check?: { code: string } }[]).map((i) => [
+          i.aggregate.id,
+          i.family_check?.code,
+        ]),
+      );
+    };
+    for (const query of ['', '?q=zaragosa', '?barangay=Tawad'])
+      assert.deepEqual([...(await list(query))], query === '?q=zaragosa' ? [] : [[stays!.id, undefined]], query);
+    await cover(['Tawad', 'Matanglad']);
+    assert.deepEqual(
+      await list(),
+      new Map([
+        [moved!.id, 'EVAC_IDENTITY_INCONSISTENT'],
+        [stays!.id, undefined],
+      ]),
+    );
+  });
 });

@@ -16,7 +16,7 @@ import { schemaIssues } from './schema.ts';
 import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from './keys.ts';
 import { SAMPLE_SUFFIX, hasSampleText, isOptionalRequirement, seedDefinitions } from './seed.ts';
 import { assertDokyuAdmin, mayDokyuAdmin, switchedOff } from './dokyu-offer.ts';
-import { SLOT_FREE, applyOverride, windowReason, windowRowFor } from '../tulong/windows.ts';
+import { applyOverride, slotsTaken, windowReason, windowRowFor } from '../tulong/windows.ts';
 import { manilaDate } from '../../lib/time.ts';
 
 export type Kind = 'dokyu' | 'tulong';
@@ -187,12 +187,12 @@ function catalogItemDto(
   svc: ServiceRow,
   raw: ServiceDefinition,
   now: Date,
-  slotsTaken = 0,
+  taken = 0,
   optional: string[] = [],
   win: ProgramWindowRow | null = null,
 ) {
   const def = svc.sample_values && raw.kind === 'dokyu' ? { ...raw, fee: marked(raw.fee), days: marked(raw.days) } : raw;
-  const reason = windowReason(def, win, manilaDate(now), slotsTaken);
+  const reason = windowReason(def, win, manilaDate(now), taken);
   return {
     key: def.key,
     mobile_key: mobileServiceKey(def.key),
@@ -231,23 +231,22 @@ export async function catalog(store: DataStore, now: Date, kind?: Kind) {
   );
   const order = new Map(seedDefinitions().map((s, i) => [s.def.key, i]));
   services.sort((a, b) => (order.get(a.key) ?? 1e6) - (order.get(b.key) ?? 1e6) || a.created_at.localeCompare(b.created_at));
-  // Slots are held by every filing that was not cancelled or rejected (Sprint 18).
-  const taken = new Map<string, number>();
-  for (const r of await store.repo(C.requests).all())
-    if (!SLOT_FREE.has(r.status)) taken.set(r.service_key, (taken.get(r.service_key) ?? 0) + 1);
   const wins = new Map((await store.repo(C.programWindows).all()).map((w) => [w.service_key, w]));
   const items = [];
-  for (const s of services)
+  for (const s of services) {
+    const def = (await liveDefinition(store, s))!;
     items.push(
       catalogItemDto(
         s,
-        (await liveDefinition(store, s))!,
+        def,
         now,
-        taken.get(s.key) ?? 0,
+        // Slots are counted the way filing and approving count them, and only where the window has any.
+        def.window.slots === null ? 0 : await slotsTaken(store, s.key),
         await optionalAt(store, s.key, s.published_version!),
         wins.get(s.key) ?? null,
       ),
     );
+  }
   const etag = `"${createHash('sha1').update(JSON.stringify(items)).digest('base64url')}"`;
   return { items, etag };
 }

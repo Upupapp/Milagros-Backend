@@ -9,15 +9,15 @@
  *   `scripts/advisory-push.ts` shows and flips it. The push carries the same title and body (the body shortened to fit
  *   an FCM payload; see `pushBody` in notifications/notifier.ts).
  *   - Off: the row is written directly, exactly as before P1-MDR-03. Nothing is queued and nothing is pushed.
- *   - On: the row is written through the Notifier, which queues one push per device and applies the resident's
- *     preferences: the general advisories channel (off = inbox only, logged `muted`) and quiet hours (silent push).
+ *   - On: the rows are written through the Notifier, which queues one push job for each FANOUT_CHUNK residents, to every
+ *     phone they have, and applies each resident's preferences: the general advisories channel (off = inbox only, logged `muted`) and quiet hours (silent push).
  * - Danger-level advisories push too when the switch is on (Q-06 advisory part, owner ruling 12 Nov 2026), as Emergency:
  *   see `dangerAdvisoryRoute`.
  * - A paused `advisory.published` template stops the push for non-danger advisories, as the S04 audience preview
  *   (`paused_push`) already tells staff before they publish; the delivery log records it as `paused`.
  * - Every real change of the switch writes one audit row (`settings.advisory_push.update`).
  * - Idempotent: a replayed publish returns before reaching here, the dedupe key makes a second notice a no-op (the
- *   Notifier returns the existing row and queues nothing), and the push job is keyed per row and skips devices
+ *   Notifier returns the existing row and queues nothing), and the push job is keyed by its first row and skips devices
  *   already sent, so a retry never pushes twice.
  */
 import { isDeepStrictEqual } from 'node:util';
@@ -182,7 +182,10 @@ export async function publishNoticesPage(deps: NoticeDeps & Pick<Deps, 'store'>,
 async function noticeSome(tx: RepositoryFactory, deps: NoticeDeps, a: AlertRow, scope: PublishedAudience) {
   const decision = advisoryRoute(a, await advisoryPushEnabled(tx), scope.templatePaused);
   if (decision.route === 'notifier') {
-    for (const account of scope.eligible) await deps.notifier.notify(tx, advisoryNotice(a, account.user_id));
+    await deps.notifier.notifyMany(
+      tx,
+      scope.eligible.map((x) => advisoryNotice(a, x.user_id)),
+    );
     return decision;
   }
   const userIds = scope.eligible.map((x) => x.user_id);

@@ -357,7 +357,10 @@ async function queueFanOut(
 /** Job `notify.fanout`: one chunk of a fan-out. */
 export async function runFanOutChunk(deps: Deps, userIds: string[], notice: Omit<NewNotification, 'user_id'>) {
   await deps.store.run(async (tx) => {
-    for (const user_id of userIds) await deps.notifier.notify(tx, { ...notice, user_id });
+    await deps.notifier.notifyMany(
+      tx,
+      userIds.map((user_id) => ({ ...notice, user_id })),
+    );
   });
 }
 
@@ -412,9 +415,9 @@ export async function sendBroadcastChunk(deps: Deps, id: string, userIds: string
   await store.run(async (tx) => {
     const b = await tx.repo(C.broadcasts).get(id);
     if (!b || b.status !== 'Scheduled') return;
-    let n = 0;
-    for (const user_id of userIds) {
-      const row = await notifier.notify(tx, {
+    const { length: n } = await notifier.notifyMany(
+      tx,
+      userIds.map((user_id) => ({
         user_id,
         category: b.category,
         kind: 'broadcast',
@@ -424,9 +427,8 @@ export async function sendBroadcastChunk(deps: Deps, id: string, userIds: string
         dedupe_key: `broadcast:${b.id}`,
         deep_link: 'milagros://inbox',
         data: { broadcast_id: b.id },
-      });
-      if (row) n++;
-    }
+      })),
+    );
     const done = (b.chunks_done ?? 0) + 1;
     const saved = await tx.repo(C.broadcasts).update(b.id, {
       chunks_done: done,
@@ -569,20 +571,22 @@ export async function remindEvents(deps: Deps) {
   await store.run(async (tx) => {
     const events = (await tx.repo(C.calendarEvents).all({ status: 'Published' })).filter((e) => e.starts_on === tomorrow);
     for (const e of events) {
-      for (const i of await tx.repo(C.eventInterests).all({ event_id: e.id })) {
-        await notifier.notify(tx, {
-          user_id: i.user_id,
-          category: 'events',
-          kind: 'event.reminder',
-          level: 'info',
-          title: 'Your event is coming up',
-          body: `${e.title} is tomorrow (${e.time_label}) at ${e.venue}.`,
-          deep_link: `milagros://events/${e.id}`,
-          dedupe_key: `event-reminder:${e.id}`,
-          data: { event_id: e.id },
-          requested: true,
-        });
-      }
+      for (const some of chunks(await tx.repo(C.eventInterests).all({ event_id: e.id })))
+        await notifier.notifyMany(
+          tx,
+          some.map((i) => ({
+            user_id: i.user_id,
+            category: 'events',
+            kind: 'event.reminder',
+            level: 'info',
+            title: 'Your event is coming up',
+            body: `${e.title} is tomorrow (${e.time_label}) at ${e.venue}.`,
+            deep_link: `milagros://events/${e.id}`,
+            dedupe_key: `event-reminder:${e.id}`,
+            data: { event_id: e.id },
+            requested: true,
+          })),
+        );
     }
   });
 }

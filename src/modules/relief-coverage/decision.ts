@@ -5,7 +5,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
 import { bodyHash } from '../relief-intake/service.ts';
 import { ineligibleReason } from '../catalog/portal/service-def.ts';
-import { applyOverride, approvalsStanding, windowReason } from '../tulong/windows.ts';
+import { applyOverride, slotsTaken, windowReason } from '../tulong/windows.ts';
 import { ageOn } from '../residents/profile.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { atoms } from '../relief/quantity.ts';
@@ -64,11 +64,7 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
       code: 'PROGRAMME_APPLICATION_EXISTS',
       detail: 'The canonical recipient already has an active or received program application',
     });
-  const statuses = await tx.repo(C.requests).countBy('status', { where: { service_key: m.program.key } }),
-    existing =
-      Object.entries(statuses).reduce((n, [status, count]) => n + (['Cancelled', 'Rejected'].includes(status) ? 0 : count), 0) +
-      (await approvalsStanding(tx, m.program.key));
-  const closed = windowReason(def, a.p.window, manilaDate(at), existing);
+  const closed = windowReason(def, a.p.window, manilaDate(at), await slotsTaken(tx, m.program.key));
   if (closed) reasons.push({ code: 'PROGRAMME_WINDOW_CLOSED', detail: closed });
   const recipientClaims = await tx
     .repo(C.reliefCoverageClaimMembers)
@@ -179,7 +175,8 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
           account,
           owner,
           requests,
-          programmeClaims,
+          // This family's own approvals only: another family's must not put this decision back to the start.
+          earlier,
           window: a.p.window,
           active,
           cycle,

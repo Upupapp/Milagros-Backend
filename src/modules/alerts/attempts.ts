@@ -15,6 +15,8 @@ export async function change(tx: RepositoryFactory, row: AlertDeliveryRow, patch
   return saved;
 }
 const CANCEL_AT_ONCE = 500;
+/** The `error` of a message that was still waiting when its advisory was withdrawn or replaced: it is never sent. */
+export const WITHDRAWN = 'Advisory withdrawn or superseded';
 /**
  * Cancels the messages of a withdrawn or replaced advisory that are still waiting, up to CANCEL_AT_ONCE in one unit; how
  * many it did. The withdrawal does the first ones itself; the advisory's sending job finds it withdrawn and does the
@@ -22,7 +24,6 @@ const CANCEL_AT_ONCE = 500;
  */
 export async function cancelWaiting(tx: RepositoryFactory, advisoryId: string, at: string) {
   const rows = await tx.repo(C.alertDeliveries).find({ where: { advisory_id: advisoryId, state: 'queued' }, limit: CANCEL_AT_ONCE });
-  for (const d of rows)
-    await change(tx, d, { state: 'cancelled', retry_eligible: false, error: 'Advisory withdrawn or superseded' }, at, 'withdrawal_cancel');
+  for (const d of rows) await change(tx, d, { state: 'cancelled', retry_eligible: false, error: WITHDRAWN }, at, 'withdrawal_cancel');
   return rows.length;
 }

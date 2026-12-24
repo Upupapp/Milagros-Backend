@@ -73,9 +73,9 @@ describe('P1-MDR-03 S04 advisory push through the Notifier', () => {
     sa = bearer(await signIn(app, 'sa@milagros-admin.test'));
     notifyCalls = 0;
     const original = app.deps.notifier.notify.bind(app.deps.notifier);
-    app.deps.notifier.notify = async (tx, input) => {
+    app.deps.notifier.notify = async (tx, input, pushes) => {
       notifyCalls++;
-      return original(tx, input);
+      return original(tx, input, pushes);
     };
   });
   afterEach(() => app.close());
@@ -156,7 +156,12 @@ describe('P1-MDR-03 S04 advisory push through the Notifier', () => {
     // The inbox row is unchanged by the switch, for every eligible resident, muted or not.
     for (const n of rows) assert.deepEqual(stripped(n), preChangeRow(bundle.advisory, n.user_id));
     assert.equal(notifyCalls, rows.length);
-    assert.equal((await pushJobs()).length, rows.length);
+    // One job pushes to them all (second reader, 25 Dec 2026: there was one for each resident).
+    const jobs = await pushJobs();
+    assert.deepEqual(
+      jobs.map((j) => (j.payload['pushes'] as { notification_id: string }[]).map((p) => p.notification_id).sort()),
+      [rows.map((n) => n.id).sort()],
+    );
     await app.deps.jobs.runDue();
     const sentTo = channel.sent.map((m) => m.to).sort();
     assert.deepEqual(sentTo, [lizaToken, perlitaToken].sort());
@@ -291,9 +296,13 @@ describe('P1-MDR-03 S04 advisory push through the Notifier', () => {
       channel.sent.map((m) => m.to),
       [first],
     );
+    const others = async () => (await logFor(rows.map((n) => n.id))).filter((d) => d.user_id !== perlita.userId).length;
+    const logged = await others();
+    assert.equal(logged, rows.length - 1);
     clock.advance(60_000);
     await app.deps.jobs.runDue();
     assert.deepEqual(channel.sent.map((m) => m.to).sort(), [first, second].sort());
+    assert.equal(await others(), logged, 'the retry logs nobody else again');
     clock.advance(60_000);
     await app.deps.jobs.runDue();
     assert.equal(channel.sent.length, 2);

@@ -2671,7 +2671,10 @@ export const C = {
   alertFollowupHistory: defineCollection<AlertFollowupHistoryRow>('alert_followup_history', [], {
     indexes: [['followup_id'], ['advisory_id']],
   }),
-  alertDeliveries: defineCollection<AlertDeliveryRow>('alert_deliveries', [], { indexes: [['advisory_id'], ['user_id'], ['state']] }),
+  alertDeliveries: defineCollection<AlertDeliveryRow>('alert_deliveries', [], {
+    // The last one finds the next messages to send without reading all that wait (a town's worth, for every 10 sent).
+    indexes: [['advisory_id'], ['user_id'], ['state'], ['advisory_id', 'state', 'created_at', 'id']],
+  }),
   alertReceipts: defineCollection<AlertReceiptRow>('alert_receipts', [['provider', 'event_id']], { indexes: [['delivery_id']] }),
   alertDeliveryHistory: defineCollection<AlertDeliveryHistoryRow>('alert_delivery_history', [], {
     indexes: [['delivery_id'], ['attempt_id']],

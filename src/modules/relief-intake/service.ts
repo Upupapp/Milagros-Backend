@@ -13,7 +13,7 @@ import { isSessionRevoked } from '../identity/sessions.ts';
 import { loadPerson, assertSub, assertCan, assertInScope, type StaffContext as AccessContext } from '../access/service.ts';
 import { can, canOpenSub, inScope } from '../access/engine.ts';
 import { assertEditable, findTarget } from '../access/admin.ts';
-import { canonicalFamily, familyRecordFault } from '../evacuees/identity.ts';
+import { canonicalFamily, familyRecordFault, recordBarangays } from '../evacuees/identity.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { advancePublicTracking } from './tracking.ts';
 import { liveDefinition } from '../catalog/service.ts';
@@ -619,16 +619,7 @@ async function toCheck(
   fault: NonNullable<ReturnType<typeof familyRecordFault>>,
   barangays: ReadonlyMap<string, string>,
 ) {
-  const family = await tx.repo(C.families).get(row.family_id);
-  const parts = [
-    row,
-    family,
-    await tx.repo(C.residentAccounts).get(row.owner_account_id),
-    family && (await tx.repo(C.residentAccounts).get(family.owner_account_id)),
-    family && (await tx.repo(C.households).get(family.household_id)),
-    family && (await tx.repo(C.individuals).get(family.head_individual_id)),
-  ];
-  if (!parts.every((p) => !p || inScope(ctx.person, 'sakuna', barangays.get(p.barangay_id)))) return null;
+  if (!(await recordBarangays(tx, row)).every((id) => inScope(ctx.person, 'sakuna', barangays.get(id)))) return null;
   return S.StaffDetail.parse({
     contract: S.ASSESS,
     actor: actor(ctx),

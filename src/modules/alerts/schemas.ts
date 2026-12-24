@@ -298,6 +298,22 @@ export const Audience = z.object({
   template_paused: z.boolean(),
   source: z.string(),
   provider: z.literal('unavailable'),
+  sms: z
+    .object({
+      texts_needed: z.number().int().meta({
+        description: 'Texts a send by SMS would queue now: one a phone number, only the ones not sent yet for this wording',
+      }),
+      texts_left_today: z.number().int().nullable().meta({
+        description:
+          'How many texts as long as this one the daily SMS limit still allows today (Manila), after the waiting texts that go before it. Null: no daily limit',
+      }),
+      daily_limit: z.number().int().nullable().meta({
+        description: 'How many texts as long as this one the daily SMS limit allows in a day. Null: no daily limit',
+      }),
+      parts_per_text: z.number().int().meta({ description: 'SMS parts (credits) this text uses; the daily limit counts parts' }),
+    })
+    .optional()
+    .meta({ description: 'Second reader, 25 Dec 2026. Only in GET /staff/alert-advisories/:id/audience: what a send by SMS needs' }),
 });
 export const Public = z.object({
   id: z.uuid(),

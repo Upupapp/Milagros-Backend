@@ -336,12 +336,15 @@ export async function share(
     // Each date mistake has its own answer (portal desk check, 25 Dec 2026: every one said that the source had expired).
     const t = Date.parse(time(req)),
       until = Date.parse(body.expires_at),
-      refuse = (code: string, field: 'checked_at' | 'expires_at', message: string) => new AppError(422, code, message, { field });
+      refuse = (code: string, field: 'checked_at' | 'expires_at', message: string, more: { max_days?: number } = {}) =>
+        new AppError(422, code, message, { field, ...more });
     if (Date.parse(body.checked_at) > t)
       throw refuse('CENTRE_SHARING_CHECKED_IN_FUTURE', 'checked_at', '“Details checked on” can’t be in the future.');
     if (until <= t) throw refuse('CENTRE_SHARING_ENDED', 'expires_at', '“Share until” has already passed. Choose a later date.');
     if (until - t > MAX_SHARE_DAYS * 86_400_000)
-      throw refuse('CENTRE_SHARING_TOO_LONG', 'expires_at', `“Share until” can be at most ${MAX_SHARE_DAYS} days from now.`);
+      throw refuse('CENTRE_SHARING_TOO_LONG', 'expires_at', `“Share until” can be at most ${MAX_SHARE_DAYS} days from now.`, {
+        max_days: MAX_SHARE_DAYS,
+      });
     sharing = {
       content_revision: s.content_revision,
       shared_by: ctx.user.id,

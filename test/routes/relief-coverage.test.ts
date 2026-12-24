@@ -308,7 +308,28 @@ async function fixture(store?: MemoryEngine, window?: Record<string, unknown>) {
       citizen_reason: null,
     };
   };
-  return { ...f, mapped, coverage, expected, review, approveBody };
+  /** Another family of the town, with its own request reviewed and ready for a decision. */
+  const family = async (name: string, mobile: string) => {
+    const who = await verifiedCitizen(app, { first: name, last: 'Generated', mobile, barangay: 'Tawad' });
+    await f.okay('GET', '/citizen/household', who.h);
+    const made = await f.okay('POST', '/citizen/relief-intakes', who.h, {
+      ...key('S07-INTAKE-1'),
+      need: 'Generated family need',
+      program_key: null,
+      catalogue_choice: null,
+    });
+    const id = made.current.id as string,
+      root = '/staff/relief-operations/' + id;
+    await f.okay('POST', '/citizen/relief-intakes/' + id + '/submit', who.h, { ...key('S07-INTAKE-1'), expected_version: 1 });
+    await f.okay('POST', '/staff/relief-intakes/' + id + '/start-assessment', f.reviewer, {
+      ...key('S07-ASSESSMENT-1'),
+      expected_version: 2,
+    });
+    await f.okay('POST', root + '/mapping', f.reviewer, f.mapBody(await f.operation(id)));
+    await review(root);
+    return { ...who, root };
+  };
+  return { ...f, mapped, coverage, expected, review, approveBody, family };
 }
 it('two canonical-family intakes cannot atomically claim the same once-per-cycle coverage', async () => {
   const f = await fixture();
@@ -837,33 +858,13 @@ it('a program goes on past 500 approvals: approving, its slots, one help per fam
     const impact = await f.okay('GET', f.path + '/revoke-impact?contract=S07-PROGRAM-RULES-2', f.reviewer);
     assert.deepEqual([impact.approved, impact.released], [1, 0]);
 
-    const family = async (name: string, mobile: string) => {
-      const who = await verifiedCitizen(f.app, { first: name, last: 'Generated', mobile, barangay: 'Tawad' });
-      await f.okay('GET', '/citizen/household', who.h);
-      const made = await f.okay('POST', '/citizen/relief-intakes', who.h, {
-        ...key('S07-INTAKE-1'),
-        need: 'Generated family need',
-        program_key: null,
-        catalogue_choice: null,
-      });
-      const id = made.current.id as string,
-        root = '/staff/relief-operations/' + id;
-      await f.okay('POST', '/citizen/relief-intakes/' + id + '/submit', who.h, { ...key('S07-INTAKE-1'), expected_version: 1 });
-      await f.okay('POST', '/staff/relief-intakes/' + id + '/start-assessment', f.reviewer, {
-        ...key('S07-ASSESSMENT-1'),
-        expected_version: 2,
-      });
-      await f.okay('POST', root + '/mapping', f.reviewer, f.mapBody(await f.operation(id)));
-      await f.review(root);
-      return { ...who, root };
-    };
     const reasons = async (root: string) =>
       (await f.okay('GET', root + '/decision?contract=' + DECISION, f.reviewer)).evaluation.reasons.map((r: { code: string }) => r.code);
     // The family helped first can not be helped again; two others ask for the one slot left at the same moment.
     const again = await f.mapped();
     await f.review(again.root);
     assert((await reasons(again.root)).includes('PROGRAMME_RECIPIENT_LIMIT'));
-    const two = [await family('SlotOne', '09999998861'), await family('SlotTwo', '09999998862')];
+    const two = [await f.family('SlotOne', '09999998861'), await f.family('SlotTwo', '09999998862')];
     const bodies = await Promise.all(two.map((x) => f.approveBody(x.root)));
     const results = await Promise.all(two.map((x, i) => f.call('POST', x.root + '/decision', f.reviewer, bodies[i])));
     assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 409], results.map((r) => r.body).join(' | '));
@@ -884,6 +885,67 @@ it('a program goes on past 500 approvals: approving, its slots, one help per fam
     const filed = await apply();
     assert.equal(filed.statusCode, 201, filed.body);
     assert.equal((await program()).slots_taken, SLOTS + 1);
+  } finally {
+    await f.app.close();
+  }
+});
+
+// Second reader, 25 Dec 2026: approving counted imported past records against the program's slots, while its page, filing and
+// the app's catalog did not (or the other way round), and one family's approval must not send back a decision open for another.
+it("one family's approval leaves another's open decision standing, and imported past records take no slot anywhere", async () => {
+  const f = await fixture(undefined, { window: { mode: 'always', from: '', to: '', slots: 2 } }),
+    { store } = f.app.deps;
+  try {
+    const [a, b, late] = [
+      await f.family('StandOne', '09999998871'),
+      await f.family('StandTwo', '09999998872'),
+      await f.family('StandLate', '09999998873'),
+    ];
+    // Past records of this program, as an import leaves them (copied from a request for another service).
+    const filed = await f.call(
+      'POST',
+      '/citizen/requests',
+      late.h,
+      await withRequiredFiles(f.app, late.h, { client_uuid: crypto.randomUUID(), service_key: 'tulong_burial' }),
+    );
+    assert.equal(filed.statusCode, 201, filed.body);
+    const {
+      id: _id,
+      version: _version,
+      created_at: _created,
+      updated_at: _updated,
+      ...row
+    } = (await store.repo(C.requests).findOne({ service_key: 'tulong_burial', applicant_account_id: late.accountId }))!;
+    for (let i = 0; i < 3; i++)
+      await store.repo(C.requests).insert({
+        ...row,
+        client_uuid: crypto.randomUUID(),
+        reference_no: `PAST-${i}`,
+        service_key: f.svc.key,
+        applicant_user_id: null,
+        applicant_account_id: null,
+        status: 'Released',
+        source: 'Imported',
+      });
+    const catalog = async () =>
+      (await f.okay('GET', '/catalog', {})).tulong.find((x: { key: string }) => x.key === f.svc.key) as {
+        accepting_requests: boolean;
+        closed_reason: string | null;
+      };
+    const program = async () => (await f.okay('GET', '/staff/programs', f.sa)).items.find((p: { key: string }) => p.key === f.svc.key);
+    assert.equal((await program()).slots_taken, 0, 'past records are history');
+    assert.equal((await catalog()).accepting_requests, true);
+
+    // Both decisions are open; approving the first changes nothing the second one rests on.
+    const [forA, forB, forLate] = [await f.approveBody(a.root), await f.approveBody(b.root), await f.approveBody(late.root)];
+    await f.okay('POST', a.root + '/decision', f.reviewer, forA);
+    assert.equal((await program()).slots_taken, 1);
+    await f.okay('POST', b.root + '/decision', f.reviewer, forB);
+    // The two slots are taken: the third decision is refused, and the program page and the app's catalog say so too.
+    const third = await f.call('POST', late.root + '/decision', f.reviewer, forLate);
+    assert.deepEqual([third.statusCode, third.json().error.code], [409, 'DECISION_BINDING_CHANGED'], third.body);
+    assert.deepEqual([(await program()).slots_remaining, (await program()).window_status], [0, 'Full']);
+    assert.deepEqual([(await catalog()).accepting_requests, (await catalog()).closed_reason], [false, 'All 2 slots are taken.']);
   } finally {
     await f.app.close();
   }
