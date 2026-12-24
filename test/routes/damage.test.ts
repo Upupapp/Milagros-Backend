@@ -217,6 +217,19 @@ describe('BE-S08 damage assessment lifecycle and isolation', () => {
       });
       assert.equal(r.statusCode, 400, r.body);
     }
+    // Server items (25 Dec 2026): each date refusal names the box and says which rule it broke.
+    for (const [observed_at, details] of [
+      ['2026-10-15T00:01:00Z', { field: 'observed_at', reason: 'IN_FUTURE' }],
+      ['2026-10-14T15:59:00Z', { field: 'observed_at', reason: 'BEFORE_DISASTER_STARTED', started_on: '2026-10-15' }],
+    ] as const) {
+      const refused = await call('PATCH', f.path, sa, {
+        client_uuid: randomUUID(),
+        expected_version: 1,
+        data: { ...f.b.assessment.data, observed_at },
+      });
+      assert.equal(refused.json().error.code, 'INVALID_DAMAGE_CONTENT');
+      assert.deepEqual(refused.json().error.details, details);
+    }
     const r = await call('POST', '/staff/damage-events', sa, {
       client_uuid: randomUUID(),
       name: f.event.name.toUpperCase(),

@@ -190,6 +190,78 @@ describe('Sakuna step 2: disasters', () => {
     assert.equal(audit.length, 1);
   });
 
+  const move = (d: { id: string; version: number }, started_on: string, extra: object = {}) =>
+    call('PATCH', `/staff/disasters/${d.id}`, sa, { expected_version: d.version, started_on, ...extra });
+
+  it('server items (25 Dec 2026): the start date can be corrected, with the version check, the audit trail and the name rule', async () => {
+    const d = (await start(sa)).json();
+    const moved = await move(d, '2026-09-22');
+    assert.equal(moved.statusCode, 200, moved.body);
+    assert.equal(moved.json().started_on, '2026-09-22');
+    assert.equal(moved.json().level, 'signal_3', 'nothing else changes');
+    const audit = await app.deps.store.repo(C.auditLog).find({ where: { action: 'disaster.update', entity_id: d.id } });
+    assert.equal(audit.length, 1);
+    assert.equal((audit[0]!.before as { started_on: string }).started_on, '2026-09-24');
+    assert.equal((audit[0]!.after as { started_on: string }).started_on, '2026-09-22');
+
+    const stale = await move(d, '2026-09-21');
+    assert.equal(stale.statusCode, 409);
+    assert.equal(stale.json().error.code, 'VERSION_CONFLICT');
+    const same = await move(moved.json(), '2026-09-22');
+    assert.equal(same.json().version, moved.json().version, 'the same day changes nothing');
+    const future = await move(moved.json(), '2026-09-26');
+    assert.equal(future.statusCode, 400);
+    assert.equal(future.json().error.code, 'INVALID_EVENT_DATE');
+    assert.equal(future.json().error.details.field, 'started_on');
+
+    // One disaster per name and day: the old day is free again, and the corrected one can't move back onto a namesake.
+    const second = await start(sa);
+    assert.equal(second.statusCode, 201, second.body);
+    const clash = await move(moved.json(), '2026-09-24');
+    assert.equal(clash.statusCode, 409);
+    assert.equal(clash.json().error.code, 'EVENT_ALREADY_EXISTS');
+    assert.equal((await start(sa, { started_on: '2026-09-22' })).statusCode, 409, 'the corrected day is taken');
+
+    const done = await move(moved.json(), '2026-09-22', { state: 'completed', ended_on: '2026-09-23' });
+    assert.equal(done.statusCode, 200, done.body);
+    const after = await move(done.json(), '2026-09-25');
+    assert.equal(after.statusCode, 400);
+    assert.equal(after.json().error.code, 'INVALID_END_DATE');
+    assert.equal(after.json().error.details.field, 'started_on');
+  });
+
+  it('server items (25 Dec 2026): a start date is refused when the disaster has a damage report or a SitRep from before it', async () => {
+    const f = await damageFixture(app, sa);
+    const read = async (id: string) => (await call('GET', `/staff/disasters/${id}`, sa)).json().disaster;
+    assert.equal((await move(await read(f.event.id), '2026-09-20')).statusCode, 200);
+    const saved = await call('PATCH', f.path, sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.b.assessment.version,
+      data: { ...f.b.assessment.data, observed_at: '2026-09-21T03:00:00.000Z' },
+    });
+    assert.equal(saved.statusCode, 200, saved.body);
+    const late = await move(await read(f.event.id), '2026-09-22');
+    assert.equal(late.statusCode, 409, late.body);
+    assert.equal(late.json().error.code, 'RECORDS_BEFORE_START');
+    assert.deepEqual(late.json().error.details, {
+      field: 'started_on',
+      earliest: '2026-09-21',
+      records: { damage_reports: 1, sitreps: 0, reports: 0, improvements: 0 },
+    });
+    assert.equal((await read(f.event.id)).started_on, '2026-09-20', 'nothing was saved');
+    assert.equal((await move(await read(f.event.id), '2026-09-21')).statusCode, 200, 'the day of the report itself is fine');
+
+    const d = (await start(sa)).json();
+    assert.equal((await call('POST', `/staff/disasters/${d.id}/sitreps`, sa, { client_uuid: randomUUID() })).statusCode, 201);
+    (app.deps.clock as ManualClock).advance(2 * 24 * 3600_000);
+    sa = bearer(await signIn(app, staff('sa')));
+    const sitrep = await move(d, '2026-09-26');
+    assert.equal(sitrep.statusCode, 409, sitrep.body);
+    assert.equal(sitrep.json().error.details.earliest, '2026-09-25');
+    assert.equal(sitrep.json().error.details.records.sitreps, 1);
+    assert.equal((await move(d, '2026-09-25')).statusCode, 200);
+  });
+
   it('lists active before monitoring before completed, and reads an older event as an active one', async () => {
     const old = (
       await call('POST', '/staff/damage-events', sa, {

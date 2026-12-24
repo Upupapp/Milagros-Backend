@@ -12,6 +12,17 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   `event_id`). A cursor belongs to the order it came from: the other order answers it with 400 `INVALID_CURSOR`. A report
   that closes between two pages can come again in the closed part, so match rows by id. An older server ignores both
   parameters and answers oldest first.
+- **Disaster dates: which box, and a wrong start date can be corrected.** A damage report's date refusals keep 400
+  `INVALID_DAMAGE_CONTENT` and gain `details`: `{ field: 'observed_at', reason: 'IN_FUTURE' }` or `{ field:
+  'observed_at', reason: 'BEFORE_DISASTER_STARTED', started_on }`. `PATCH /staff/disasters/{id}` takes optional
+  `started_on` (same access, `expected_version` and audit entry as its other changes). Refused: 400
+  `INVALID_EVENT_DATE` in the future (`details.reason: 'IN_FUTURE'`), 400 `INVALID_END_DATE` after its end date, 409
+  `EVENT_ALREADY_EXISTS` when another disaster has that name and day, and the new 409 `RECORDS_BEFORE_START` when it
+  already has records from before the new day: `details: { field: 'started_on', earliest, records: { damage_reports,
+  sitreps, reports, improvements } }`, by a damage report's date, a SitRep's cut-off, the end of a filed report's period
+  and an improvement's date. Linked incidents are not counted (an incident may be linked whatever day it came in). The
+  other date refusals of the two disaster routes name their box in `details.field` (`started_on` or `ended_on`).
+  Reports and SitReps already saved keep the start date they were made with.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

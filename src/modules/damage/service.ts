@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type DamageRow, type FileRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { formatDate } from '../../lib/format-date.ts';
 import { objectIntact, readObject } from '../../lib/unit-objects.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
@@ -10,7 +11,7 @@ import { requireStaff } from '../access/service.ts';
 import type { ContentType } from './schemas.ts';
 
 export const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
-const invalid = (message: string) => new AppError(400, 'INVALID_DAMAGE_CONTENT', message);
+const invalid = (message: string, details?: object) => new AppError(400, 'INVALID_DAMAGE_CONTENT', message, details);
 export async function identity(tx: RepositoryFactory, data: ContentType, barangayId: string) {
   for (const ids of [data.family_ids, data.person_ids, data.evidence_ids])
     if (new Set(ids).size !== ids.length) throw invalid('Repeated canonical or evidence reference');
@@ -55,11 +56,15 @@ export async function identity(tx: RepositoryFactory, data: ContentType, baranga
 export async function validateContent(req: FastifyRequest, tx: RepositoryFactory, row: DamageRow, complete = false) {
   const event = await tx.repo(C.damageEvents).require(row.event_id);
   const d = row.data;
-  if (
-    d.observed_at &&
-    (Date.parse(d.observed_at) > req.server.deps.clock.now().getTime() || manilaDate(new Date(d.observed_at)) < event.started_on)
-  )
-    throw invalid('Observation must be on/after the event start in Philippine time and cannot be future dated');
+  // Each date refusal names the box and why (server items, 25 Dec 2026), so the portal can point at Date and time.
+  if (d.observed_at && Date.parse(d.observed_at) > req.server.deps.clock.now().getTime())
+    throw invalid('Date and time can’t be later than now.', { field: 'observed_at', reason: 'IN_FUTURE' });
+  if (d.observed_at && manilaDate(new Date(d.observed_at)) < event.started_on)
+    throw invalid(`Date and time can’t be before the disaster started (${formatDate(event.started_on)}).`, {
+      field: 'observed_at',
+      reason: 'BEFORE_DISASTER_STARTED',
+      started_on: event.started_on,
+    });
   if (complete && (!d.observed_at || !d.source || !d.method || !d.evidence_ids.length))
     throw new AppError(409, 'SUBMISSION_EVIDENCE_REQUIRED', 'Observation, source, method and available original evidence are required');
   for (const c of d.categories)

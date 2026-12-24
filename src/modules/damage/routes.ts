@@ -432,7 +432,11 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
           markNoChange(req);
           return old;
         }
-        if (b.started_on > manilaDate(clock.now())) throw new AppError(400, 'INVALID_EVENT_DATE', 'Disaster start cannot be future dated');
+        if (b.started_on > manilaDate(clock.now()))
+          throw new AppError(400, 'INVALID_EVENT_DATE', 'Disaster start cannot be future dated', {
+            field: 'started_on',
+            reason: 'IN_FUTURE',
+          });
         const key = `${b.name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')}:${b.started_on}`;
         if (await tx.repo(C.damageEvents).findOne({ key }))
           throw new AppError(409, 'EVENT_ALREADY_EXISTS', 'An event with this name and day already exists. Use that event.');

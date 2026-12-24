@@ -7,14 +7,15 @@
  * Who may do what:
  * - Read: anyone who can open Reports & executive, Damage & needs, Command & response or Incident reports. Each figure
  *   is shown only to those who can see its source page, and only for their barangays (counts only, never people).
- * - Start, change or close: "Manage disasters" on Reports & executive, or "Consolidate assessments" on Damage & needs
+ * - Start, change (its start date too) or close: "Manage disasters" on Reports & executive, or "Consolidate assessments" on Damage & needs
  *   (who could add a disaster event before), with municipal scope.
  */
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { C, type CommandCaseRow, type DamageRow } from '../../data/collections.ts';
+import { C, type CommandCaseRow, type DamageEventRow, type DamageRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { formatDate } from '../../lib/format-date.ts';
 import { NextCursor, PageQuery } from '../../lib/http-schemas.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { findWithin } from '../../lib/row-limits.ts';
@@ -31,6 +32,7 @@ import { canReadEvacueeRecords, evacueesRecorded } from './evacuee-records.ts';
 import type { Person } from '../access/portal/types.ts';
 import { disasterKey } from './key.ts';
 import { canReadDisasters, noticeDisasterStarted, opensSakuna } from './access.ts';
+import { recordsBefore } from './start-date.ts';
 
 const MANAGE_DISASTERS = 'Manage disasters';
 const opens = opensSakuna;
@@ -101,9 +103,21 @@ const Update = z
     hazard: Hazard.optional(),
     level: Level.optional(),
     state: DisasterState.optional(),
+    started_on: z.iso
+      .date()
+      .optional()
+      .meta({
+        description:
+          'Server items (25 Dec 2026): correct the day the disaster began. Not in the future (400 INVALID_EVENT_DATE), not after its end ' +
+          '(400 INVALID_END_DATE), not the name and day of another disaster (409 EVENT_ALREADY_EXISTS), and not after a record it ' +
+          'already has (409 RECORDS_BEFORE_START, with how many of each)',
+      }),
     ended_on: z.iso.date().nullable().optional(),
   })
   .strict();
+
+const startsInFuture = () =>
+  new AppError(400, 'INVALID_EVENT_DATE', 'A disaster can’t start in the future', { field: 'started_on', reason: 'IN_FUTURE' });
 
 /** A stored event as a disaster; an event from before step 2 is an active "other" with no signal. */
 export function asDisaster(e: z.infer<typeof Event>): DisasterOut {
@@ -111,6 +125,25 @@ export function asDisaster(e: z.infer<typeof Event>): DisasterOut {
   void _h;
   void _k;
   return { ...rest, hazard: e.hazard ?? 'other', level: e.level ?? 'none', state: e.state ?? 'active', ended_on: e.ended_on ?? null };
+}
+
+/** The key of a disaster whose start is corrected to `day`, or why it can't be: a namesake that day, or records before it. */
+async function newStart(tx: RepositoryFactory, d: DamageEventRow, day: string): Promise<string> {
+  const key = disasterKey(d.name, day);
+  const same = await tx.repo(C.damageEvents).findOne({ key });
+  if (same && same.id !== d.id)
+    throw new AppError(409, 'EVENT_ALREADY_EXISTS', 'A disaster with this name and start date already exists. Open that one.', {
+      field: 'started_on',
+    });
+  const { earliest, ...records } = day > d.started_on ? await recordsBefore(tx, d.id, day) : { earliest: null };
+  if (earliest)
+    throw new AppError(
+      409,
+      'RECORDS_BEFORE_START',
+      `This disaster has records from ${formatDate(earliest)}, before that start date. Choose a start date on or before ${formatDate(earliest)}.`,
+      { field: 'started_on', earliest, records },
+    );
+  return key;
 }
 
 const sumOf = (vals: (number | null)[]) => (vals.every((v) => v === null) ? null : vals.reduce<number>((a, v) => a + (v ?? 0), 0));
@@ -295,7 +328,7 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
           markNoChange(req);
           return asDisaster(old);
         }
-        if (b.started_on > manilaDate(clock.now())) throw new AppError(400, 'INVALID_EVENT_DATE', 'A disaster can’t start in the future');
+        if (b.started_on > manilaDate(clock.now())) throw startsInFuture();
         const key = disasterKey(b.name, b.started_on);
         if (await tx.repo(C.damageEvents).findOne({ key }))
           throw new AppError(409, 'EVENT_ALREADY_EXISTS', 'A disaster with this name and start date already exists. Open that one.');
@@ -315,7 +348,8 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'updateDisaster',
-        summary: 'Change a disaster’s type, signal level or state; completing it records the end date (today if none is given)',
+        summary:
+          'Change a disaster’s type, signal level or state, or correct the day it began; completing it records the end date (today if none is given)',
         params,
         body: Update,
         response: { 200: Disaster, ...errors },
@@ -330,16 +364,31 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
         const state = req.body.state ?? was.state;
         const level = req.body.level ?? was.level;
         const hazard = req.body.hazard ?? was.hazard;
+        const started = req.body.started_on ?? was.started_on;
         let ended = req.body.ended_on !== undefined ? req.body.ended_on : was.ended_on;
         if (state === 'completed') ended ??= manilaDate(clock.now());
         else ended = null;
-        if (ended && ended < was.started_on) throw new AppError(400, 'INVALID_END_DATE', 'A disaster can’t end before it started');
-        if (ended && ended > manilaDate(clock.now())) throw new AppError(400, 'INVALID_END_DATE', 'A disaster can’t end in the future');
-        if (state === was.state && level === was.level && hazard === was.hazard && ended === was.ended_on && old.state !== undefined) {
+        const moved = started !== was.started_on;
+        if (moved && started > manilaDate(clock.now())) throw startsInFuture();
+        if (ended && ended < started)
+          throw new AppError(400, 'INVALID_END_DATE', 'A disaster can’t end before it started', {
+            field: moved && req.body.ended_on === undefined ? 'started_on' : 'ended_on',
+          });
+        if (ended && ended > manilaDate(clock.now()))
+          throw new AppError(400, 'INVALID_END_DATE', 'A disaster can’t end in the future', { field: 'ended_on' });
+        if (
+          !moved &&
+          state === was.state &&
+          level === was.level &&
+          hazard === was.hazard &&
+          ended === was.ended_on &&
+          old.state !== undefined
+        ) {
           markNoChange(req);
           return was;
         }
-        const saved = await tx.repo(C.damageEvents).update(old.id, { hazard, level, state, ended_on: ended }, old.version);
+        const start = moved ? { started_on: started, key: await newStart(tx, old, started) } : {};
+        const saved = await tx.repo(C.damageEvents).update(old.id, { hazard, level, state, ended_on: ended, ...start }, old.version);
         await appendAudit(tx, req, { action: 'disaster.update', entity: 'damage_event', entity_id: saved.id, before: old, after: saved });
         return asDisaster(saved);
       }),
