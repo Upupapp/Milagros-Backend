@@ -898,6 +898,61 @@ describe('BE-S03 command and citizen lifecycle', () => {
     assert.equal((await traverse('/staff/command-resources?barangay_id=' + f.bundle.incident.barangay_id)).length, 3);
     assert.equal((await call('GET', '/staff/command-incidents?cursor=garbage', sa)).statusCode, 400);
   });
+  it('live test S2.33 (25 Dec 2026): open reports can come first, or alone, and the pages skip and repeat nothing', async () => {
+    // Closed ones are received first, so the default order (oldest first) shows them before the open ones.
+    const made: { id: string; closed: boolean }[] = [];
+    for (const phase of ['closed', 'closed', 'closed', 'received', 'validated', 'received'] as const) {
+      made.push({ id: (await commandFixture(app, sa, phase)).bundle.incident.id, closed: phase === 'closed' });
+      clock.advance(1000);
+    }
+    const open = made.filter((m) => !m.closed).map((m) => m.id);
+    const closed = made.filter((m) => m.closed).map((m) => m.id);
+    const pages = async (query: string, limit: number) => {
+      const ids: string[] = [];
+      const cursors: string[] = [];
+      let cursor: string | null = null;
+      do {
+        const at: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+        const r = await call('GET', `/staff/command-incidents?limit=${limit}${query}${at}`, sa);
+        assert.equal(r.statusCode, 200, r.body);
+        assert.ok(r.json().items.length <= limit);
+        ids.push(...r.json().items.map((x: { id: string }) => x.id));
+        cursor = r.json().next_cursor;
+        if (cursor) cursors.push(cursor);
+      } while (cursor);
+      return { ids, cursors };
+    };
+    // Every page size, so the change from open to closed falls inside a page, at its end and at the list's end.
+    for (const limit of [1, 2, 3, 4, 5, 6, 25]) {
+      assert.deepEqual((await pages('&order=open_first', limit)).ids, [...open, ...closed], `open first, ${limit} a page`);
+      assert.deepEqual((await pages('&open_only=true', limit)).ids, open, `open only, ${limit} a page`);
+      assert.deepEqual((await pages('&open_only=true&order=open_first', limit)).ids, open);
+      assert.deepEqual((await pages('', limit)).ids, [...closed, ...open], 'the default order is unchanged');
+      assert.deepEqual((await pages('&order=received', limit)).ids, [...closed, ...open]);
+    }
+    assert.deepEqual((await pages('&order=open_first&phase=closed', 2)).ids, closed);
+    assert.deepEqual((await pages('&open_only=true&phase=closed', 2)).ids, []);
+    // A report received while someone pages joins the open part; a cursor taken before it still leads to every other one.
+    const first = await call('GET', '/staff/command-incidents?limit=2&order=open_first', sa);
+    const late = (await commandFixture(app, sa)).bundle.incident.id;
+    const rest = await call(
+      'GET',
+      `/staff/command-incidents?limit=25&order=open_first&cursor=${encodeURIComponent(first.json().next_cursor)}`,
+      sa,
+    );
+    assert.deepEqual(
+      [...first.json().items, ...rest.json().items].map((x: { id: string }) => x.id),
+      [...open, late, ...closed],
+    );
+    // One order's cursor is refused in the other, not read as the start of the list.
+    const received = (await pages('', 2)).cursors[0]!;
+    const openFirst = (await pages('&order=open_first', 2)).cursors[0]!;
+    for (const url of [`order=open_first&cursor=${received}`, `cursor=${openFirst}`, 'order=open_first&cursor=open.garbage']) {
+      const r = await call('GET', `/staff/command-incidents?${url}`, sa);
+      assert.equal(r.statusCode, 400, url);
+      assert.equal(r.json().error.code, 'INVALID_CURSOR');
+    }
+  });
   it('keeps command records out of legacy dashboard/queue/export and automatic legacy retention', async () => {
     const f = await commandFixture(app, sa, 'closed');
     const dash = (await call('GET', '/staff/dashboard', sa)).json();

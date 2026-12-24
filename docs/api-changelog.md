@@ -2,6 +2,17 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: server items from the live tests (25 Dec 2026)
+
+New query parameters, refusals and additive fields only; nothing removed or renamed, no request field made required.
+
+- **Incident queue: open reports first, or alone** (live test S2.33). `GET /staff/command-incidents` gains optional
+  `order` (`received`, the default and unchanged: oldest first; `open_first`: every open report, then the closed ones,
+  each part oldest first) and `open_only=true` (leaves out `closed` and `legacy_closed`; combines with `phase` and
+  `event_id`). A cursor belongs to the order it came from: the other order answers it with 400 `INVALID_CURSOR`. A report
+  that closes between two pages can come again in the closed part, so match rows by id. An older server ignores both
+  parameters and answers oldest first.
+
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 
 New routes, refusals and additive fields only; nothing removed or renamed, no request field made required.

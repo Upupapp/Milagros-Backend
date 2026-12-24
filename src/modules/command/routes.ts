@@ -20,6 +20,7 @@ import { acknowledgeHandoff, handoffView, requestHandoff } from './handoffs.ts';
 import { DisasterStatus, disasterStatus } from '../damage/schemas.ts';
 import { adopt } from './legacy.ts';
 import { bytes, evidence, staffBundle } from './media.ts';
+import { incidentQueue } from './queue.ts';
 import {
   allocatedElsewhere,
   canonicalPerson,
@@ -547,19 +548,25 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
             .union([z.uuid(), z.literal('none')])
             .optional()
             .meta({ description: 'A disaster id, or "none" for reports not linked to a disaster (Sakuna step 6)' }),
+          open_only: z.enum(['true']).optional().meta({
+            description:
+              'Live test S2.33 (25 Dec 2026): leave out closed reports (closed, or closed before adoption). Combines with phase.',
+          }),
+          order: z
+            .enum(['received', 'open_first'])
+            .optional()
+            .meta({
+              description:
+                'Live test S2.33 (25 Dec 2026): `received` (the default) lists reports as they were received, oldest first. `open_first` ' +
+                'lists every open report before the closed ones, each part oldest first. A cursor belongs to the order it came ' +
+                'from; the other order answers it with 400 INVALID_CURSOR. A report that closes between two pages can come ' +
+                'again in the closed part, so match rows by id.',
+            }),
         }),
         response: { 200: z.object({ items: z.array(Case), next_cursor: z.string().nullable() }), ...errors },
       },
     },
-    async (req) =>
-      store.repo(C.commandCases).list({
-        ...req.query,
-        where: {
-          ...(req.query.phase ? { phase: req.query.phase } : {}),
-          ...(req.query.event_id ? { event_id: req.query.event_id === 'none' ? null : req.query.event_id } : {}),
-        },
-        in: await filters(req, store),
-      }),
+    async (req) => incidentQueue(store, req.query, await filters(req, store)),
   );
   app.post(
     '/staff/command-incidents',
