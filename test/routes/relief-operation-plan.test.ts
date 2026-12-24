@@ -218,6 +218,8 @@ describe('relief operations: drafts and the distribution plan', () => {
         planned_quantity: '4.000',
         giveable_now: '4.000',
         approved_waiting: 0,
+        released_waiting: 0,
+        released_waiting_quantity: '0.000',
         handed_out: 0,
         handed_out_quantity: '0.000',
         unit_code: 'synthetic_kg',
