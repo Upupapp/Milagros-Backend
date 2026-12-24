@@ -14,6 +14,7 @@ import { canonicalFamily } from '../evacuees/identity.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { atoms, positive } from '../relief/quantity.ts';
+import { requestsIn } from '../relief/open-requests.ts';
 import { provenance } from '../relief/service.ts';
 import { preview } from './preview.ts';
 import * as S from './schemas.ts';
@@ -847,13 +848,10 @@ export async function revokeImpact(req: FastifyRequest, tx: RepositoryFactory, k
   // program staff chose for them (the request itself keeps the resident's choice, usually none).
   const claims = await approvalsByState(tx, key);
   const claimed = (...states: string[]) => states.reduce((n, state) => n + (claims[state] ?? 0), 0);
-  const reviewing = await tx.repo(C.reliefIntakes).find({ in: { stage: ['under_review', 'waiting'] }, limit: 501 });
-  assertWithin(reviewing.length, 500, 'relief requests', { message: 'Too many relief requests in review to count here' });
   let under_review = 0,
     waiting = 0;
-  for (const row of reviewing) {
-    const op = await tx.repo(C.reliefOperations).findOne({ intake_id: row.id });
-    if ((op?.mapping.program.key ?? row.program_key) !== key) continue;
+  for (const row of await requestsIn(tx, ['under_review', 'waiting'])) {
+    if ((row.chosen?.program_key ?? row.program_key) !== key) continue;
     if (row.stage === 'waiting') waiting++;
     else under_review++;
   }

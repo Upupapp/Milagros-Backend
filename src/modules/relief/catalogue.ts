@@ -13,6 +13,7 @@ import { access, office, warehouseReference, provenance, replay, remember, item 
 import type { WarehouseData, ItemData, CycleData, WarehouseRow, ItemRow, CycleRow } from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 import { liveDefinition } from '../catalog/service.ts';
+import { requestsIn } from './open-requests.ts';
 import { planOnEdit, presentSite } from './plan.ts';
 import { pendingDraft } from '../relief-rules/pending.ts';
 
@@ -333,17 +334,10 @@ export async function closeImpact(req: FastifyRequest, tx: RepositoryFactory, id
   const ctx = await access(req, tx);
   const row = await current(tx, ctx, 'cycle', id);
   const { programs, incoming } = await operationPrograms(tx, id);
-  const open = await tx
-    .repo(C.reliefIntakes)
-    .project({ in: { stage: ['under_review', 'waiting', 'make_up_pending', 'appeal_under_review', 'approved', 'reserved'] }, limit: 501 }, [
-      'id',
-      'stage',
-    ]);
-  assertWithin(open.length, 500, 'relief requests', { message: 'Too many open relief requests to count here' });
+  const open = await requestsIn(tx, ['under_review', 'waiting', 'make_up_pending', 'appeal_under_review', 'approved', 'reserved']);
   const count = { approved: 0, under_review: 0, waiting: 0 };
   for (const r of open) {
-    const op = await tx.repo(C.reliefOperations).findOne({ intake_id: r.id });
-    if (op?.mapping.cycle.id !== id) continue;
+    if (r.chosen?.cycle_id !== id) continue;
     if (r.stage === 'approved' || r.stage === 'reserved') count.approved++;
     else if (r.stage === 'waiting') count.waiting++;
     else count.under_review++;

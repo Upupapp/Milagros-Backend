@@ -268,24 +268,19 @@ export async function reliefSummary(
   // Relief plan 4.10 (18 Dec 2026): requests waiting are the families' own requests to review (the Requests tab's To
   // review), in the barangays this person may see; the old staff-draft queue is not counted. Now, not range-based.
   let pending: number | null = null,
-    pendingReason: 'ANALYTICS_LOCAL_LIMIT' | 'NOT_BY_BARANGAY' | 'NOT_BY_EVENT' | null = null;
+    pendingReason: 'NOT_BY_BARANGAY' | 'NOT_BY_EVENT' | null = null;
   if (eventId) pendingReason = 'NOT_BY_EVENT';
   else if (!barangay) {
-    const open = await tx
+    // Every open request, however many (it was withheld past 500): counted by barangay in the store, except the waiting
+    // ones, which come back for review by themselves on their day.
+    const byBarangayNow = await tx
       .repo(C.reliefIntakes)
-      .project({ in: { stage: ['requested', 'under_review', 'waiting', 'make_up_pending', 'appeal_under_review'] }, limit: 501 }, [
-        'id',
-        'stage',
-        'eligible_from',
-        'barangay_id',
-      ]);
-    if (open.length > 500) pendingReason = 'ANALYTICS_LOCAL_LIMIT';
-    else {
-      const { person } = await requireStaff(req),
-        names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name])),
-        at = req.server.deps.clock.now();
-      pending = open.filter((r) => effectiveStage(r, at) !== 'waiting' && inScope(person, 'sakuna', names.get(r.barangay_id) ?? '')).length;
-    }
+      .countBy('barangay_id', { in: { stage: ['requested', 'under_review', 'make_up_pending', 'appeal_under_review'] } });
+    const at = req.server.deps.clock.now();
+    for (const r of await tx.repo(C.reliefIntakes).project({ where: { stage: 'waiting' } }, ['stage', 'eligible_from', 'barangay_id']))
+      if (effectiveStage(r, at) !== 'waiting') byBarangayNow[r.barangay_id] = (byBarangayNow[r.barangay_id] ?? 0) + 1;
+    pending = 0;
+    for (const [id, n] of Object.entries(byBarangayNow)) if (inScope(person, 'sakuna', names.get(id) ?? '')) pending += n;
   } else pendingReason = 'NOT_BY_BARANGAY';
   return {
     basis: 'server_recorded_at' as const,

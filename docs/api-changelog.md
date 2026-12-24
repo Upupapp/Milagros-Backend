@@ -135,6 +135,10 @@ Optional query parameters, additive fields and refusals only; nothing removed or
   warehouse. It counts them all now, and the code is no longer given. Figures, digests and `record_count` are made as
   before. A saved report made from more than 10,000 records keeps beside it, privately, only the ones that opening it
   later checks again (incidents, families, centers, warehouses, batches, items); those checks are the same.
+- **Previews and the waiting count, past 500 open relief requests.** `GET /staff/relief-cycles/{id}/close-impact` and
+  `GET /staff/relief-programs/{key}/rules/revoke-impact` answered 409 `TOO_MANY_RECORDS`, and `relief.data.pending_review`
+  of `GET /staff/sakuna-analytics/summary` was null (`ANALYTICS_LOCAL_LIMIT`), once more than 500 requests were open in the
+  whole municipality. They count them all now.
 
 ## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
 
