@@ -78,6 +78,22 @@ New routes, refusals and additive fields only; nothing removed or renamed, no re
   quantity). Only the same words (any case or spacing) in the same unit add up.
 - **Damage needs: households** (S1/S7 data note). A damage assessment need's `unit` also takes `households`.
 
+## Unreleased: lists that stopped as records grew, and uploads by barangay (edge checks, 25 Dec 2026)
+
+Optional query parameters, additive fields and refusals only; nothing removed or renamed, no request field made required.
+
+- **Registered evacuee families, at any size** (edge check X3). `GET /staff/evacuation-families` no longer answers 409
+  `TOO_MANY_RECORDS` once more than 500 families were ever registered. Order (oldest first), default page (25) and cursor
+  are as before; `next_cursor` is null only at the true end. New optional filters, all applied before the page:
+  `centre_id` (a member is checked in there now), `barangay` or `barangay_id` (the barangay it was registered from; 403
+  `OUT_OF_SCOPE` outside the person's barangays, 400 for an unknown one), `status` (`inside`, `transit`, `left`, `none`)
+  and `q` (at least 2 letters: the family name, its head's or any member's). One request reads at most 2,000 families, so
+  with a filter that few families match a page can be short or empty with `next_cursor` set: follow it. Keep the filters
+  the same while following a cursor. One family whose household record can't be read (its parts disagree, one is missing,
+  or the account is blocked) made the whole list fail; it is now listed with optional `family_check: { code, message }`,
+  no members named, `private_needs` null and `identity_current` false. Opening that family is still refused, with the
+  same reason.
+
 ## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
 
 New refusals and additive fields only; nothing removed or renamed, no request field made required.

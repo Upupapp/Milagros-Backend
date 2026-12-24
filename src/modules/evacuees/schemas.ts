@@ -13,6 +13,8 @@ export const FamilyDisplay = z.object({
   family_name: z.string(),
   members: z.array(z.object({ member_id: z.uuid(), name: z.string(), is_head: z.boolean() })),
 });
+/** Why a family on a staff list needs its household record checked (edge check X5, 25 Dec 2026). */
+export const FamilyCheck = z.object({ code: z.string(), message: z.string() });
 export const OwnRequest = z.object({
   id: z.uuid(),
   version: z.number().int().positive(),
@@ -41,6 +43,37 @@ export const AggregateData = z.object({
   state: StateSchema,
 });
 export const Aggregate = AggregateData.extend(Row);
+const Paging = z.object({ limit: z.coerce.number().int().min(1).max(50).default(25), cursor: z.string().optional() });
+/** The registered families' filters (edge check X3, 25 Dec 2026), all applied before the page. */
+export const FamilyListQuery = Paging.extend({
+  centre_id: z.uuid().optional().meta({ description: 'Only families with a member checked in at this center now' }),
+  barangay: z
+    .string()
+    .min(1)
+    .max(100)
+    .optional()
+    .meta({ description: "Only families registered from this barangay, by name. 403 OUT_OF_SCOPE outside the person's barangays" }),
+  barangay_id: z.uuid().optional().meta({ description: 'As `barangay`, by id' }),
+  status: z
+    .enum(['inside', 'transit', 'left', 'none'])
+    .optional()
+    .meta({
+      description:
+        'inside: a member is checked in now; transit: a member is on the way to another center; left: everyone checked in ' +
+        'has checked out; none: registered, never checked in',
+    }),
+  q: z
+    .string()
+    .trim()
+    .max(100)
+    .refine((s) => s.length !== 1, 'Type at least 2 letters of the name')
+    .optional()
+    .meta({
+      description:
+        "Name search, at least 2 characters (empty means none), ignoring case and accents: the family name, its head's name " +
+        "or any member's name contains it",
+    }),
+});
 const Key = z.object({ client_uuid: z.uuid(), expected_version: z.number().int().positive() }).strict();
 export const RegistryInput = z.object({ client_uuid: z.uuid(), family_id: z.uuid(), office_id: z.uuid() }).strict();
 const DraftFields = z
@@ -154,6 +187,12 @@ export const StaffBundle = z.object({
   dependencies: z.object({ admission: z.enum(['unavailable', 'test_only']), relief: z.literal('unavailable') }),
   private_needs: VulnerabilityState.nullable(),
   identity_current: z.boolean(),
+  family_check: FamilyCheck.optional().meta({
+    description:
+      "In the list only: the family's household record can't be read as it stands (its parts disagree, one is missing, or " +
+      'the account is blocked), with the reason. Its evacuation record is listed with no members named, `private_needs` ' +
+      'null and `identity_current` false; opening it gives the same reason.',
+  }),
 });
 export const MutationResult = z.object({ snapshot: Aggregate, current: StaffBundle });
 export const OwnBundle = z.object({

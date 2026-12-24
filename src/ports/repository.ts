@@ -56,6 +56,14 @@ export interface ListQuery<T extends Row> {
 }
 
 /**
+ * The cursor `list` answers for a page that ends at `row`: the next page starts right after it, by (created_at, id).
+ * Both adapters use it, and so does a list that decides row by row where its page ends (lib/pagination.ts `scanPage`).
+ */
+export function cursorAfter(row: Pick<Row, 'id' | 'created_at'>): string {
+  return Buffer.from(JSON.stringify({ c: row.created_at, i: row.id })).toString('base64url');
+}
+
+/**
  * A portable filtered read: `WHERE a = $1 AND b = ANY($2) AND c >= $3 AND c < $4 ORDER BY created_at, id LIMIT n`.
  * Declared indexes make it cheap; without one the adapter scans (still correct).
  */

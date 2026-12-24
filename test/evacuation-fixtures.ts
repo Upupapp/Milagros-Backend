@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { C } from '../src/data/collections.ts';
+import { C, type EvacuationRow } from '../src/data/collections.ts';
 import { AppError } from '../src/lib/errors.ts';
 import type { Clock } from '../src/ports/clock.ts';
-import { defineCollection, type Row } from '../src/ports/repository.ts';
+import { defineCollection, type Row, type RowData } from '../src/ports/repository.ts';
 import type { EvacuationAuthority } from '../src/ports/evacuation-authority.ts';
 import { assertInScope, loadPerson } from '../src/modules/access/service.ts';
 import { canonicalFamily } from '../src/modules/evacuees/identity.ts';
@@ -74,6 +74,78 @@ export class SyntheticEvacuationAuthority implements EvacuationAuthority {
     }
     if (this.failAfterWrite) throw new AppError(409, 'TEST_ROLLBACK', 'Synthetic fault after counter writes');
   }
+}
+/** A stored row's own fields, to insert as another row. */
+export function dataOf<T extends Row>(row: T): RowData<T> {
+  const data = structuredClone(row) as Record<string, unknown>;
+  for (const k of ['id', 'version', 'created_at', 'updated_at']) delete data[k];
+  return data as RowData<T>;
+}
+/**
+ * `n` more families registered as evacuees, copied from a registered one and inserted directly, so a test can have
+ * hundreds quickly. Each is a whole household record of one person with no app sign-in. Synthetic names only.
+ */
+export async function copyRegisteredFamilies(
+  app: FastifyInstance,
+  registrationId: string,
+  n: number,
+  change: { last_name?: string; barangay?: string; centre?: { centre_id: string; room_id: string } } = {},
+) {
+  return app.deps.store.run(async (tx) => {
+    const source = await tx.repo(C.evacuationFamilies).require(registrationId),
+      family = await tx.repo(C.families).require(source.family_id),
+      household = await tx.repo(C.households).require(family.household_id),
+      head = await tx.repo(C.individuals).require(family.head_individual_id),
+      account = await tx.repo(C.residentAccounts).require(family.owner_account_id),
+      place = change.barangay ? await tx.repo(C.barangays).findOne({ name: change.barangay }) : null,
+      where = place ? { barangay: place.name, barangay_id: place.id } : {},
+      last_name = change.last_name ?? 'Synthetic';
+    const made: EvacuationRow[] = [];
+    for (let i = 0; i < n; i++) {
+      const owner = await tx.repo(C.residentAccounts).insert({
+        ...dataOf(account),
+        ...where,
+        last_name,
+        user_id: null,
+        resident_no: `SYNTHETIC-${randomUUID()}`,
+        email: null,
+        mobile: null,
+      });
+      const person = await tx.repo(C.individuals).insert({
+        ...dataOf(head),
+        ...where,
+        last_name,
+        account_id: owner.id,
+        user_id: null,
+        email: null,
+        mobile: null,
+      });
+      const home = await tx.repo(C.households).insert({ ...dataOf(household), ...where, owner_account_id: owner.id });
+      const own = await tx.repo(C.families).insert({
+        ...dataOf(family),
+        ...where,
+        owner_account_id: owner.id,
+        household_id: home.id,
+        head_individual_id: person.id,
+        family_name: `${last_name} family`,
+      });
+      made.push(
+        await tx.repo(C.evacuationFamilies).insert({
+          family_id: own.id,
+          household_id: home.id,
+          owner_account_id: owner.id,
+          owner_user_id: null,
+          barangay_id: own.barangay_id,
+          office_id: source.office_id,
+          state: {
+            stays: change.centre ? [{ member_id: person.id, family_id: own.id, placement: change.centre, state: 'present' }] : [],
+            transfers: [],
+          },
+        }),
+      );
+    }
+    return made;
+  });
 }
 export async function evacuationFixture(app: FastifyInstance, email = PERLITA, password = email === PERLITA ? 'demo' : 'Sample-Pass1') {
   const call = caller(app);

@@ -7,6 +7,7 @@ import {
   ReadOnlyUnitError,
   UniqueViolationError,
   VersionConflictError,
+  cursorAfter,
   type CollectionSpec,
   type DataStore,
   type FindQuery,
@@ -569,7 +570,7 @@ class EngineRepository<T extends Row> implements Repository<T> {
     }
     const items = rows.slice(0, limit);
     const last = items[items.length - 1];
-    return { items: items.map((r) => clone(r) as T), next_cursor: rows.length > limit && last ? encodeCursor(last) : null };
+    return { items: items.map((r) => clone(r) as T), next_cursor: rows.length > limit && last ? cursorAfter(last) : null };
   }
 
   insert(data: NewRow<T>, opts?: InsertOptions): Promise<T> {
@@ -639,9 +640,6 @@ function isEqual(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-function encodeCursor(r: Row): string {
-  return Buffer.from(JSON.stringify({ c: r.created_at, i: r.id })).toString('base64url');
-}
 function decodeCursor(cursor: string): OrderKey {
   try {
     const k = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')) as OrderKey;

@@ -9,6 +9,7 @@ import {
   ReadOnlyUnitError,
   UniqueViolationError,
   VersionConflictError,
+  cursorAfter,
   type CollectionSpec,
   type DataStore,
   type FindQuery,
@@ -485,7 +486,7 @@ class PgRepository<T extends Row> implements Repository<T> {
       const rows = r.rows.map((row) => toRow<T>(row));
       const items = rows.slice(0, limit);
       const last = items[items.length - 1];
-      return { items, next_cursor: rows.length > limit && last ? encodeCursor(last) : null };
+      return { items, next_cursor: rows.length > limit && last ? cursorAfter(last) : null };
     });
   }
 
@@ -597,10 +598,6 @@ function toRow<T extends Row>(r: {
   data: Record<string, unknown>;
 }): T {
   return { ...r.data, id: r.id, version: r.version, created_at: r.created_at, updated_at: r.updated_at } as unknown as T;
-}
-
-function encodeCursor(r: Row): string {
-  return Buffer.from(JSON.stringify({ c: r.created_at, i: r.id })).toString('base64url');
 }
 
 function decodeCursor(cursor: string): { c: string; i: string } {

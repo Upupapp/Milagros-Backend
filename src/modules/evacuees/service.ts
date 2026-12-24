@@ -2,14 +2,15 @@ import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { C, type EvacuationRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import type { RepositoryFactory } from '../../ports/repository.ts';
+import { cursorAfter, type RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
-import { can } from '../access/engine.ts';
+import { can, inScope } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
-import { canonicalFamily, evacuationFamily, qrFamily } from './identity.ts';
+import { barangayFilter } from '../reference/barangay-ref.ts';
+import { canonicalFamily, evacuationFamily, familyIdsNamed, familyRecordFault, qrFamily } from './identity.ts';
 import {
   arrive,
   assertPhysicalConfirmation,
@@ -26,6 +27,7 @@ import type {
   DraftCreate,
   DraftEdit,
   DraftRow,
+  FamilyListQuery,
   Operate,
   RegistryInput,
   RequestInput,
@@ -35,6 +37,7 @@ import { Assistance, AssistanceRequest, type CompleteInput, type HistoryDetail }
 import { indexEvacuationCentres } from './centre-index.ts';
 import { recordCoverageLineage } from './coverage-index.ts';
 import { isSessionRevoked } from '../identity/sessions.ts';
+import { scanPage } from '../../lib/pagination.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 
 export const item = 'Evacuee monitoring';
@@ -103,7 +106,16 @@ export async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: str
 }
 export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: EvacuationRow) {
   const { ctx } = await scoped(req, tx, row.id);
-  const current = await evacuationFamily(tx, row.family_id);
+  return describe(req, tx, ctx, row, await evacuationFamily(tx, row.family_id));
+}
+/** What the staff screens show of a family whose scope was just checked (`scoped`). */
+async function describe(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  ctx: Context,
+  row: EvacuationRow,
+  current: Pick<Awaited<ReturnType<typeof evacuationFamily>>, 'display' | 'household_id' | 'owner_account_id' | 'member_ids'>,
+) {
   const needs = can(ctx.person, 'sakuna', item, 'View evacuee needs')
     ? await tx.repo(C.vulnerability).findOne({ family_id: row.family_id })
     : null;
@@ -121,6 +133,70 @@ export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: Ev
       current.household_id === row.household_id &&
       row.state.stays.every((s) => current.member_ids.includes(s.member_id)),
   };
+}
+
+/** Evacuation records one page of the list reads at most (all the families of a town are registered over the years). */
+export const FAMILY_LIST_READS = 2000;
+const STATUS: Record<NonNullable<z.infer<typeof FamilyListQuery>['status']>, (state: EvacuationRow['state']) => boolean> = {
+  inside: (s) => s.stays.some((m) => m.state === 'present'),
+  transit: (s) => s.stays.some((m) => m.state === 'in_transit'),
+  left: (s) => s.stays.length > 0 && s.stays.every((m) => m.state === 'departed'),
+  none: (s) => !s.stays.length && !s.transfers.length,
+};
+/**
+ * The registered families the person may see, oldest first, a page at a time at any size (edge check X3, 25 Dec 2026:
+ * it read every family first and refused past 500, which a typhoon passes on its first night). Filters come before the
+ * page; each family on it still passes the full scope check (`scoped`: its barangays then and now, its office, and every
+ * center it has been in).
+ */
+export async function listFamilies(req: FastifyRequest, tx: RepositoryFactory, q: z.infer<typeof FamilyListQuery>) {
+  const ctx = await access(req, tx);
+  const barangay = await barangayFilter(tx, { barangay: q.barangay, barangay_id: q.barangay_id });
+  if (barangay !== undefined) assertInScope(ctx.person, 'sakuna', barangay);
+  const mine = (await tx.repo(C.barangays).find({})).filter((b) => inScope(ctx.person, 'sakuna', b.name));
+  const allowed = new Set(mine.map((b) => b.id));
+  const page = await scanPage(
+    tx.repo(C.evacuationFamilies),
+    {
+      in: {
+        barangay_id: mine.filter((b) => barangay === undefined || b.name === barangay).map((b) => b.id),
+        ...(ctx.offices ? { office_id: ctx.offices } : {}),
+      },
+    },
+    { limit: q.limit, cursor: q.cursor ?? null, budget: FAMILY_LIST_READS },
+    async (rows) => {
+      const left = rows.filter(
+        ({ state }) =>
+          (!q.centre_id || state.stays.some((m) => m.state === 'present' && m.placement?.centre_id === q.centre_id)) &&
+          (!q.status || STATUS[q.status](state)),
+      );
+      if (!left.length) return left;
+      const ids = left.map((r) => r.family_id);
+      const home = new Map(
+        (await tx.repo(C.families).project({ in: { id: ids } }, ['id', 'barangay_id'])).map((f) => [f.id, f.barangay_id]),
+      );
+      const named = q.q ? await familyIdsNamed(tx, ids, q.q) : null;
+      return left.filter((r) => allowed.has(home.get(r.family_id) ?? '') && (!named || named.has(r.family_id)));
+    },
+    async (row) => {
+      try {
+        await scoped(req, tx, row.id);
+      } catch (error) {
+        if (error instanceof AppError && error.statusCode === 403) return null;
+        throw error;
+      }
+      try {
+        return await describe(req, tx, ctx, row, await evacuationFamily(tx, row.family_id));
+      } catch (error) {
+        const fault = familyRecordFault(error, ['EVAC_IDENTITY_INCONSISTENT', 'EVAC_ACCOUNT_BLOCKED']);
+        if (!fault) throw error;
+        const family = await tx.repo(C.families).require(row.family_id);
+        const unread = { ...row, member_ids: [], display: { family_name: family.family_name, members: [] } };
+        return { ...(await describe(req, tx, ctx, row, unread)), private_needs: null, identity_current: false, family_check: fault };
+      }
+    },
+  );
+  return { items: page.items, next_cursor: page.after && cursorAfter(page.after) };
 }
 async function replay(req: FastifyRequest, tx: RepositoryFactory, actorId: string, uuid: string, payload: unknown, aggregateId?: string) {
   const digest = hash({ path: req.routeOptions.url, actor_person: req.staffCtx?.person.id ?? null, payload });
