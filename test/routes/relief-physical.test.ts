@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { it } from 'node:test';
 import { buildDemoApp, bearer, signIn, NICANOR } from '../helpers.ts';
+import { caller, verifiedCitizen, withRequiredFiles } from '../request-helpers.ts';
 import { physicalFixture } from '../relief-physical-fixtures.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { PHYSICAL } from '../../src/modules/relief-physical/schemas.ts';
@@ -679,6 +681,56 @@ it('explicit separate issuer and receiver complete through their own current gra
     );
     assert.deepEqual(recovered.original, released.original);
     assert.equal(recovered.current.intake.stage, 'received');
+  } finally {
+    await app.close();
+  }
+});
+
+// 25 Dec 2026: applications no longer put a program's relief rule out of date. Stopping the program must still do so.
+it('"Stop giving relief now" stops hand-outs in a program with slots, and an application moves no count of the stop or the close', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-23T00:00:00.250Z') });
+  try {
+    const call = caller(app),
+      sa = bearer(await signIn(app, 'sa@milagros-admin.test'));
+    const set = await call('PUT', '/staff/programs/tulong_medical/window', sa, { window: { mode: 'always', from: '', to: '', slots: 5 } });
+    assert.equal(set.statusCode, 200, set.body);
+    const f = await physicalFixture(app),
+      { id } = await f.approved(),
+      releases = '/staff/relief-operations/' + id + '/releases';
+    await f.reserve(id);
+    const counts = async () => {
+      const stop = await f.okay('GET', f.path + '/revoke-impact?contract=S07-PROGRAM-RULES-2', f.reviewer);
+      const close = await f.okay('GET', '/staff/relief-cycles/' + f.cycle.id + '/close-impact', f.reviewer);
+      return [stop, close].map((x) => [x.approved, x.released, x.under_review, x.waiting]);
+    };
+    const one = [
+      [1, 0, 0, 0],
+      [1, 0, 0, 0],
+    ];
+    assert.deepEqual(await counts(), one);
+
+    const who = await verifiedCitizen(app, { first: 'Applicant', last: 'Generated', mobile: '09999998861', barangay: 'Tawad' });
+    const body = await withRequiredFiles(app, who.h, { client_uuid: randomUUID(), service_key: f.svc.key });
+    const filed = await call('POST', '/citizen/requests', who.h, body);
+    assert.equal(filed.statusCode, 201, filed.body);
+    assert.deepEqual(await counts(), one, 'an application is no relief pack');
+    assert.equal((await f.context(id)).capabilities.release.allowed, true);
+
+    const { head } = await f.okay('GET', f.path + '?contract=S07-PROGRAM-RULES-2', f.reviewer);
+    await f.okay('POST', f.path + '/revoke', f.reviewer, {
+      contract: 'S07-PROGRAM-RULES-2',
+      client_uuid: randomUUID(),
+      attempt_id: randomUUID(),
+      expected_record_version: head.version,
+      expected_active_revision: head.active.revision,
+      reason: 'Sample: stop giving relief now',
+    });
+    const stopped = await f.context(id);
+    assert.deepEqual([stopped.approved.source_status, stopped.capabilities.release.allowed], ['changed', false]);
+    const refused = await call('POST', releases, f.reviewer, await f.releaseBody(id));
+    assert.deepEqual([refused.statusCode, refused.json().error.code], [403, 'PHYSICAL_ACTION_UNAVAILABLE'], refused.body);
+    assert.equal((await f.context(id)).reservation.lot.balance.on_hand, '5.000', 'nothing left the warehouse');
+    assert.deepEqual(await counts(), one, 'the approved pack is still there to cancel or to go on with');
   } finally {
     await app.close();
   }
