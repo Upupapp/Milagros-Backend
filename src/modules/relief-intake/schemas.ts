@@ -24,6 +24,12 @@ export const QueueQuery = Paging.extend({
   q: text.max(100).optional(),
   /** 22 Dec 2026: only requests whose current step-2 mapping names this relief operation. */
   cycle_id: uuid.optional(),
+  /**
+   * Live test 24 Dec 2026 (M11): only requests from one barangay's families, by name or by id (as the other lists
+   * take it). A barangay outside the person's barangays is refused with 403 OUT_OF_SCOPE.
+   */
+  barangay: text.min(1).max(100).optional(),
+  barangay_id: uuid.optional(),
 }).refine((q) => !(q.program_key && q.unassigned_only), { message: 'Choose program_key or unassigned_only' });
 const Key = z.object({ contract: z.literal(INTAKE), client_uuid: uuid, attempt_id: uuid });
 export const Create = Key.extend({
@@ -202,6 +208,9 @@ const StaffItem = z.object({
     family_id: uuid,
     family_name: text,
     members: z.array(z.object({ member_id: uuid, name: text, is_head: z.boolean() })),
+    /** Live test 24 Dec 2026 (M11): the family's barangay, so a list can show and filter it. */
+    barangay: text.optional(),
+    barangay_id: uuid.optional(),
   }),
   program: Program.nullable(),
   /**

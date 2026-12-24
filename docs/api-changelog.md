@@ -55,6 +55,10 @@ New refusals and additive fields only; nothing removed or renamed, no request fi
 - **Disaster lists say open or completed** (F4.1, FI-39). Items of `GET /staff/command-events` and the `events` of
   `GET /staff/disaster-report-context` add `state` (`active`, `monitoring` or `completed`; a disaster saved without one
   reads `active`), `open` (false once completed) and `ended_on`. All optional; nothing renamed.
+- **Relief requests by barangay** (M11). `GET /staff/relief-intakes` takes `barangay` (name) or `barangay_id`, as the
+  other lists do: only that barangay's families' requests; a barangay outside the person's barangays is refused with
+  403 `OUT_OF_SCOPE`, an unknown one with 400 `VALIDATION_FAILED`. Each row's and the detail's `family` adds `barangay`
+  and `barangay_id`. The list already left out requests outside the person's barangays. Added fields only.
 
 ## Unreleased: the resident's tracking lines in plain words (23 Dec 2026)
 

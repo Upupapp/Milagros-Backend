@@ -326,6 +326,41 @@ it('own privacy, programme binding and scope/filter cursor reject stale or forei
     await app.close();
   }
 });
+it("the request list shows each family's barangay and filters by one, within the person's barangays (live test M11)", async () => {
+  const x = await setup();
+  const { app, call, reviewer } = x;
+  try {
+    await x.assign();
+    const d = await x.create();
+    await x.submit(d.id);
+    const list = '/staff/relief-intakes?contract=' + ASSESS;
+    const all = await call('GET', list, reviewer);
+    assert.equal(all.statusCode, 200, all.body);
+    const family = all.json().items[0].family as { barangay: string; barangay_id: string };
+    assert.ok(family.barangay && family.barangay_id);
+    const detail = await call('GET', '/staff/relief-intakes/' + d.id + '?contract=' + ASSESS, reviewer);
+    assert.equal(detail.json().family.barangay, family.barangay);
+    const elsewhere = family.barangay === 'Tawad' ? 'Bacolod' : 'Tawad';
+    const count = async (filter: string) => {
+      const r = await call('GET', list + filter, reviewer);
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json().items.length as number;
+    };
+    assert.equal(await count('&barangay=' + encodeURIComponent(family.barangay)), 1);
+    assert.equal(await count('&barangay_id=' + family.barangay_id), 1);
+    assert.equal(await count('&barangay=' + elsewhere), 0);
+    assert.equal((await call('GET', list + '&barangay=Nowhere', reviewer)).json().error.code, 'VALIDATION_FAILED');
+    // A person kept to another barangay: the family's barangay is refused as a filter and its request isn't listed.
+    await x.grant(['View', 'Approve relief'], [elsewhere]);
+    const out = await call('GET', list + '&barangay=' + encodeURIComponent(family.barangay), reviewer);
+    assert.equal(out.statusCode, 403);
+    assert.equal(out.json().error.code, 'OUT_OF_SCOPE');
+    assert.equal(await count(''), 0);
+    assert.equal(await count('&barangay=' + elsewhere), 0);
+  } finally {
+    await app.close();
+  }
+});
 it('concurrent versions and commit failure leave no partial command/history/audit; failed dispatch has no proof', async () => {
   const x = await setup();
   const { app, call, citizen, reviewer, store } = x;

@@ -13,6 +13,7 @@ import { loadPerson, assertSub, assertCan, assertInScope, type StaffContext as A
 import { can, canOpenSub } from '../access/engine.ts';
 import { assertEditable, findTarget } from '../access/admin.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
+import { barangayFilter } from '../reference/barangay-ref.ts';
 import { advancePublicTracking } from './tracking.ts';
 import { liveDefinition } from '../catalog/service.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -562,7 +563,8 @@ async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, ap
   const identity = await canonicalFamily(tx, row.family_id);
   if (identity.owner_user_id !== row.owner_user_id || identity.owner_account_id !== row.owner_account_id)
     throw new AppError(409, 'INTAKE_FAMILY_CHANGED', "The intake's owner needs to be checked first. Reload the intake.");
-  assertInScope(ctx.person, 'sakuna', (await tx.repo(C.barangays).require(identity.barangay_id)).name);
+  const barangay = await tx.repo(C.barangays).require(identity.barangay_id);
+  assertInScope(ctx.person, 'sakuna', barangay.name);
   const f = await tx.repo(C.families).require(row.family_id),
     head = await tx.repo(C.individuals).require(f.head_individual_id),
     members = await tx.repo(C.familyMembers).find({ where: { family_id: f.id }, limit: 501 });
@@ -574,6 +576,8 @@ async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, ap
       { member_id: head.id, name: displayName(head), is_head: true },
       ...members.map((m) => ({ member_id: m.id, name: m.full_name, is_head: false })),
     ],
+    barangay: barangay.name,
+    barangay_id: barangay.id,
   };
   return {
     ctx,
@@ -644,6 +648,9 @@ export async function queue(
     keys = assignments.flatMap((a) => (a.program_key ? [a.program_key] : []));
   if ((q.unassigned_only && !overall) || (q.program_key && !overall && !keys.includes(q.program_key)))
     throw new AppError(403, 'INTAKE_ASSIGNMENT_REQUIRED', 'Filter outside current assignments');
+  // Live test 24 Dec 2026 (M11): one barangay's requests; a barangay the person may not see is refused, not emptied.
+  const barangay = await barangayFilter(tx, { barangay: q.barangay, barangay_id: q.barangay_id });
+  if (barangay !== undefined) assertInScope(ctx.person, 'sakuna', barangay);
   const rows = await tx.repo(C.reliefIntakes).find({
     in: { stage: QUEUE_STAGES[q.stage ?? 'open'], ...(!overall ? { program_key: keys } : {}) },
     ...(q.program_key ? { where: { program_key: q.program_key } } : q.unassigned_only ? { where: { program_key: null } } : {}),
@@ -668,6 +675,7 @@ export async function queue(
       throw e;
     }
     if (q.q && ![d.family.family_name, row.id, row.need].some((x) => x.toLowerCase().includes(q.q!.trim().toLowerCase()))) continue;
+    if (barangay !== undefined && d.family.barangay !== barangay) continue;
     // A waiting request belongs to To review (and Under review) only once its date has come, and to Waiting until then.
     if (row.stage === 'waiting') {
       const due = effectiveStage(row, req.server.deps.clock.now()) !== 'waiting',
