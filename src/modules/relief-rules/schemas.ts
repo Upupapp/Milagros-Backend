@@ -371,7 +371,9 @@ export const RevokeImpact = z.object({
     description: 'Approved or reserved, the pack still in the warehouse; the released ones are in released, not here',
   }),
   released: zero.meta({ description: 'The pack left the warehouse and is not recorded as received' }),
-  under_review: zero,
+  under_review: zero.meta({
+    description: 'Under review, an appeal and a make-up pack waiting for its second approval included (25 Dec 2026)',
+  }),
   waiting: zero,
   server_time: text,
 });

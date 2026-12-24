@@ -840,7 +840,8 @@ export async function recover(req: FastifyRequest, tx: RepositoryFactory, uuid: 
 
 /**
  * Relief plan 4.2 (18 Dec 2026): before "Stop giving relief now" (the revoke), staff see how many of the program's
- * requests it affects: approved or reserved and not collected, released and not yet received, under review, and waiting.
+ * requests it affects: approved or reserved and not collected, released and not yet received, under review (an appeal and
+ * a make-up pack waiting for its second approval included, as in the request list's To review), and waiting.
  */
 export async function revokeImpact(req: FastifyRequest, tx: RepositoryFactory, key: string) {
   await program(req, tx, key);
@@ -849,16 +850,19 @@ export async function revokeImpact(req: FastifyRequest, tx: RepositoryFactory, k
   const claims = await approvalsByState(tx, key);
   const claimed = (...states: string[]) => states.reduce((n, state) => n + (claims[state] ?? 0), 0);
   let under_review = 0,
-    waiting = 0;
-  for (const row of await requestsIn(tx, ['under_review', 'waiting'])) {
+    waiting = 0,
+    makeUps = 0;
+  for (const row of await requestsIn(tx, ['under_review', 'waiting', 'make_up_pending', 'appeal_under_review'])) {
     if ((row.chosen?.program_key ?? row.program_key) !== key) continue;
     if (row.stage === 'waiting') waiting++;
     else under_review++;
+    if (row.stage === 'make_up_pending') makeUps++;
   }
   return S.RevokeImpact.parse({
     contract: S.RULES,
     program_key: key,
-    approved: claimed('approved', 'reserved'),
+    // A make-up pack holds an approval from the moment it is asked for; until the second one it is counted in review only.
+    approved: Math.max(0, claimed('approved', 'reserved') - makeUps),
     released: claimed('released'),
     under_review,
     waiting,

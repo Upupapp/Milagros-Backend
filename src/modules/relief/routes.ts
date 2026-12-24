@@ -475,7 +475,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'getReliefOperationPlan',
         summary:
-          "Relief redesign stage C (21 Dec 2026): the operation's distribution sites against stock now (giveable_now), with the operation's requests from each site's barangay for its item approved and not yet received (approved_waiting; released_waiting of them already out of the warehouse) and received (handed_out, handed_out_quantity). A plan reserves nothing. Bounded: 409 TOO_MANY_RECORDS over 2000 requests",
+          "Relief redesign stage C (21 Dec 2026): the operation's distribution sites against stock now (giveable_now), with the operation's requests from each site's barangay for its item approved and not yet received (approved_waiting; released_waiting of them already out of the warehouse) and received (handed_out, handed_out_quantity). A plan reserves nothing",
         params,
         response: { 200: CyclePlan, ...errors },
       },

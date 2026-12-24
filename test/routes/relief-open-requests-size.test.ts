@@ -33,15 +33,22 @@ it('counts every open request: closing an operation, stopping a program, and the
       const stop = await f.okay('GET', f.path + '/revoke-impact?contract=S07-PROGRAM-RULES-2', f.reviewer);
       const summary = await f.okay('GET', '/staff/sakuna-analytics/summary', f.sa);
       return {
-        close: [close.approved, close.under_review, close.waiting],
+        close: [close.approved, close.released, close.under_review, close.waiting],
         stop: [stop.under_review, stop.waiting],
         dashboard: [summary.relief.data.pending_review, summary.relief.data.pending_review_reason],
       };
     };
-    assert.deepEqual(await counts(), { close: [0, 1, 0], stop: [1, 0], dashboard: [1, null] });
+    assert.deepEqual(await counts(), { close: [0, 0, 1, 0], stop: [1, 0], dashboard: [1, null] });
     await more(501, {});
     await more(40, { stage: 'appeal_under_review' });
-    await more(30, { stage: 'approved' });
+    await more(3, { stage: 'make_up_pending' });
+    await more(20, { stage: 'approved' });
+    await more(10, { stage: 'reserved' });
+    // Out of the warehouse and not recorded as received: still approved, and named once more as released.
+    await more(5, { stage: 'released' });
+    await more(2, { stage: 'delivery_recorded' });
+    // The family has it: in neither figure.
+    await more(8, { stage: 'received' });
     await more(20, { stage: 'waiting', eligible_from: '2027-01-02' });
     await more(10, { stage: 'waiting', eligible_from: '2026-12-24' });
     // Another operation's, ones with none chosen yet, and closed ones.
@@ -49,9 +56,9 @@ it('counts every open request: closing an operation, stopping a program, and the
     await more(5, { program_key: null }, null);
     await more(9, { stage: 'declined' });
     assert.deepEqual(await counts(), {
-      close: [30, 542, 30],
-      stop: [502, 30],
-      dashboard: [1 + 501 + 40 + 10 + 7 + 5, null],
+      close: [37, 7, 545, 30],
+      stop: [545, 30],
+      dashboard: [1 + 501 + 40 + 3 + 10 + 7 + 5, null],
     });
   } finally {
     await app.close();

@@ -16,7 +16,7 @@ import { liveDefinition } from '../catalog/service.ts';
 import { requestsIn } from './open-requests.ts';
 import { planOnEdit, presentSite } from './plan.ts';
 import { pendingDraft } from '../relief-rules/pending.ts';
-import { RELEASED_STAGES } from '../relief-intake/stages.ts';
+import { APPROVED_STAGES, inStages, RELEASED_STAGES } from '../relief-intake/stages.ts';
 
 /**
  * Catalogue reference edits (warehouses, items, cycles). Same action and scope as create ("Manage relief catalogue"
@@ -331,39 +331,27 @@ async function operationPrograms(tx: RepositoryFactory, id: string) {
   }
   return { programs, incoming };
 }
-/** The operation's packs that left the warehouse and are not recorded as received. Read in batches, never cut short. */
-async function releasedIn(tx: RepositoryFactory, id: string) {
-  const rows = await tx.repo(C.reliefIntakes).project({ in: { stage: [...RELEASED_STAGES] } }, ['id']);
-  let n = 0;
-  for (let from = 0; from < rows.length; from += 1000) {
-    const ids = rows.slice(from, from + 1000).map((r) => r.id);
-    const ops = await tx.repo(C.reliefOperations).project({ in: { intake_id: ids } }, ['mapping']);
-    n += ops.filter((o) => o.mapping?.cycle.id === id).length;
-  }
-  return n;
-}
 export async function closeImpact(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   const ctx = await access(req, tx);
   const row = await current(tx, ctx, 'cycle', id);
   const { programs, incoming } = await operationPrograms(tx, id);
-  const open = await requestsIn(tx, ['under_review', 'waiting', 'make_up_pending', 'appeal_under_review', 'approved', 'reserved']);
-  const count = { approved: 0, under_review: 0, waiting: 0 };
+  const open = await requestsIn(tx, ['under_review', 'waiting', 'make_up_pending', 'appeal_under_review', ...APPROVED_STAGES]);
+  const count = { approved: 0, released: 0, under_review: 0, waiting: 0 };
   for (const r of open) {
     if (r.chosen?.cycle_id !== id) continue;
-    if (r.stage === 'approved' || r.stage === 'reserved') count.approved++;
-    else if (r.stage === 'waiting') count.waiting++;
+    if (inStages(APPROVED_STAGES, r.stage)) {
+      // Sakuna live test (25 Dec 2026): a pack handed over and not recorded as received is still an approved request.
+      count.approved++;
+      if (inStages(RELEASED_STAGES, r.stage)) count.released++;
+    } else if (r.stage === 'waiting') count.waiting++;
     else count.under_review++;
   }
-  // Sakuna live test (25 Dec 2026): a pack handed over and not recorded as received is still an approved request.
-  const released = await releasedIn(tx, id);
   return {
     cycle_id: id,
     open: row.active && !row.closed_at && !row.draft,
     programs,
     incoming,
     ...count,
-    approved: count.approved + released,
-    released,
     server_time: req.server.deps.clock.now().toISOString(),
   };
 }

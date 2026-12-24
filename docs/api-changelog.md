@@ -143,8 +143,10 @@ required.
     `approved_waiting` whose pack already left the warehouse, so they need no more stock.
   - `GET /staff/relief-cycles/{id}/close-impact`: `approved` counts the approved group (released packs were in no figure
     before). New `released`: those of `approved` whose pack already left the warehouse.
-  - Unchanged, because they already name what they count: `approved` and `released` are two separate figures in
-    `GET /staff/relief-programs/{program_key}/rules/revoke-impact`, and `releases_in_range` and the relief distribution report
+  - `GET /staff/relief-programs/{program_key}/rules/revoke-impact`: `under_review` now includes appeals (they were in no
+    figure) and make-up packs waiting for their second approval (they were in `approved`), as `close-impact` and the
+    request list's To review do. `approved` and `released` stay two separate figures there.
+  - Unchanged, because they already name what they count: `releases_in_range` and the relief distribution report
     count packs released, whether or not they were received.
 - **Relief requests: the list says which stages it covers.** The reply of `GET /staff/relief-intakes` gains `stages`, the
   request stages behind the `stage` asked for (or behind the default, `open`), for example `["approved", "reserved",

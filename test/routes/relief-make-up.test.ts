@@ -102,6 +102,14 @@ it('a make-up pack waits for a second person, then can be handed out; one per pe
     const early = await f.call('POST', root + '/reservations', f.reviewer, await f.reserveBody(second).catch(() => ({})));
     assert.notEqual(early.statusCode, 200);
 
+    // Until then it is in review, once, for whoever closes the operation or stops the program (25 Dec 2026).
+    const affected = async () => {
+      const close = await f.okay('GET', '/staff/relief-cycles/' + f.cycle.id + '/close-impact', f.reviewer),
+        stop = await f.okay('GET', f.path + '/revoke-impact?contract=S07-PROGRAM-RULES-2', f.reviewer);
+      return [close.approved, close.under_review, stop.approved, stop.under_review];
+    };
+    assert.deepEqual(await affected(), [0, 1, 0, 1]);
+
     // The action is needed, and the person who asked can't approve it.
     const noAction = await f.call('POST', root + '/make-up-approval', f.reviewer, approval(sent.current.intake.version, true));
     assert.equal(noAction.statusCode, 403);
@@ -114,6 +122,7 @@ it('a make-up pack waits for a second person, then can be handed out; one per pe
     const ok = await f.okay('POST', root + '/make-up-approval', f.sa, approval(sent.current.intake.version, true));
     assert.equal(ok.intake.stage, 'approved');
     assert.ok(ok.manual_decision.make_up.approval);
+    assert.deepEqual(await affected(), [1, 0, 1, 0]);
     await collect(f, second);
 
     // A make-up pack never moves the family's clock, and a second one in the period is refused.

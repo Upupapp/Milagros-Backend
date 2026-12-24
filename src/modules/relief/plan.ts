@@ -182,15 +182,15 @@ export async function planOnEdit(req: FastifyRequest, tx: RepositoryFactory, row
     );
 }
 
-const MAX_REQUESTS = 2000;
+/** Requests whose operation and release are looked up at once. */
+const REQUESTS_AT_ONCE = 2000;
 
 /**
- * GET /staff/relief-cycles/{id}/plan: each site against stock now, with the requests of this operation from its
- * barangay for its item, approved (until the pack is received; those whose pack already left the warehouse also counted
- * apart, with the quantity) and handed out (received, with the quantity released): the same groups as the request list.
- * A request is the operation's when step 2 mapped it to it; its barangay is the
- * request's. Bounded: more than 2000 such requests in the plan's barangays since the operation was made is 409
- * TOO_MANY_RECORDS no longer (edge check, 25 Dec 2026): every one is counted, that many looked up at a time.
+ * GET /staff/relief-cycles/{id}/plan: each site against stock now, with this operation's requests from its barangay for
+ * its item: approved (until the pack is received; those whose pack already left the warehouse are also counted apart,
+ * with the quantity) and handed out (received, with the quantity released). They are the same groups as the request
+ * list. A request is the operation's when step 2 mapped it to it, and its barangay is the request's own. Every such
+ * request is counted, however many there are (edge check, 25 Dec 2026), REQUESTS_AT_ONCE looked up at a time.
  */
 export async function cyclePlan(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   const ctx = await access(req, tx);
@@ -213,7 +213,7 @@ export async function cyclePlan(req: FastifyRequest, tx: RepositoryFactory, id: 
     // Of each request, only which operation and item it was mapped to is kept: a mapping is a whole saved plan.
     const ops = await inBatches(
       rows.map((r) => r.id),
-      MAX_REQUESTS,
+      REQUESTS_AT_ONCE,
       async (some) =>
         (await tx.repo(C.reliefOperations).project({ in: { intake_id: some } }, ['intake_id', 'mapping'])).map((o) => ({
           intake_id: o.intake_id,
@@ -224,7 +224,7 @@ export async function cyclePlan(req: FastifyRequest, tx: RepositoryFactory, id: 
     const left = [...RELEASED_STAGES, ...GIVEN_OUT_STAGES];
     const out = rows.filter((r) => mapped.has(r.id) && inStages(left, r.stage)).map((r) => r.id);
     const states = new Map(
-      await inBatches(out, MAX_REQUESTS, async (some) =>
+      await inBatches(out, REQUESTS_AT_ONCE, async (some) =>
         (await tx.repo(C.reliefPhysicalStates).project({ in: { intake_id: some } }, ['intake_id', 'data'])).map(
           (s) => [s.intake_id, { release: s.data.release }] as const,
         ),
