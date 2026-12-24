@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { autoCloseWindows } from '../../src/modules/tulong/service.ts';
+import { termsVersion, windowRowFor } from '../../src/modules/tulong/windows.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
 import { caller, staff, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
@@ -220,5 +221,39 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
     assert.equal(res.statusCode, 200, res.body);
     const p = await app.deps.store.repo(C.tulongPayouts).findOne({ request_id: id });
     assert.deepEqual([p!.form, p!.amount_centavos], ['Cash', 250000]);
+  });
+
+  // Relief rules are published for a program's terms (25 Dec 2026): only a change of those may make a rule out of date.
+  it('filings, closing, reopening and the auto-close job keep the terms version; new dates, slots or eligibility raise it', async () => {
+    const key = 'tulong_food',
+      { store } = app.deps;
+    const row = async () => (await windowRowFor(store, key))!;
+    const terms = async () => termsVersion(await row());
+    assert.equal(termsVersion(null), 0);
+    const slots = await win(sa, { window: { mode: 'always', from: '', to: '', slots: 5 } }, key);
+    assert.equal(slots.statusCode, 200, slots.body);
+    const set = await terms();
+    assert.equal(set, (await row()).version);
+    const filed = await apply(people[7]!.h, key);
+    assert.equal(filed.statusCode, 201, filed.body);
+    await win(sa, { open: false, reason: 'Counting the budget' }, key);
+    await win(sa, { open: true }, key);
+    await win(sa, { window: { mode: 'always', from: '', to: '', slots: 5 } }, key);
+    assert.deepEqual([await terms(), (await row()).version], [set, set + 3]);
+
+    // A row saved before the terms had their own version answers the row's, and the next filing keeps it.
+    const old = await store.repo(C.programWindows).update((await row()).id, { terms_version: undefined });
+    assert.equal(termsVersion(old), old.version);
+    const next = await apply(people[4]!.h, key);
+    assert.equal(next.statusCode, 201, next.body);
+    assert.deepEqual([await terms(), (await row()).version], [old.version, old.version + 1]);
+
+    await win(sa, { window: { mode: 'dates', from: '2026-09-01', to: '2026-10-03', slots: 5 } }, key);
+    const dated = await terms();
+    assert.equal(dated, (await row()).version);
+    assert.deepEqual(await autoCloseWindows(app.deps), [key]);
+    assert.deepEqual([await terms(), (await row()).version], [dated, dated + 1]);
+    await win(sa, { eligibility: { minAge: 18, maxAge: null, barangays: [], oncePer: 'none' } }, key);
+    assert.equal(await terms(), (await row()).version);
   });
 });

@@ -950,3 +950,66 @@ it("one family's approval leaves another's open decision standing, and imported 
     await f.app.close();
   }
 });
+
+// 25 Dec 2026: every application to a program with slots gave its window another version, and the published relief rule was
+// compared with that version. So one application stopped mapping, approving and declining until the rule was published again.
+it('ten applications between publishing and approving leave the rule standing, and two approvals at once share no last slot', async () => {
+  const window = { mode: 'always', from: '', to: '', slots: 12 };
+  const f = await fixture(undefined, { window }),
+    { store } = f.app.deps;
+  try {
+    const apply = async (h: Record<string, string>) =>
+      f.call(
+        'POST',
+        '/citizen/requests',
+        h,
+        await withRequiredFiles(f.app, h, { client_uuid: crypto.randomUUID(), service_key: f.svc.key }),
+      );
+    const evaluation = async (root: string) => (await f.okay('GET', root + '/decision?contract=' + DECISION, f.reviewer)).evaluation;
+    const codes = (ev: { reasons: { code: string }[] }) => ev.reasons.map((r) => r.code);
+    const a = await f.family('RuleOne', '09999998881'),
+      b = await f.family('RuleTwo', '09999998882');
+    const rule = (await f.context()).options.eligibility,
+      openBefore = await f.approveBody(a.root);
+
+    for (const [i, letter] of [...'ABCDEFGHIJ'].entries()) {
+      const who = await verifiedCitizen(f.app, {
+        first: 'Applicant' + letter,
+        last: 'Generated',
+        mobile: `0999999889${i}`,
+        barangay: 'Tawad',
+      });
+      const filed = await apply(who.h);
+      assert.equal(filed.statusCode, 201, filed.body);
+    }
+    assert.equal((await store.repo(C.programWindows).findOne({ service_key: f.svc.key }))!.claims, 10);
+    assert.deepEqual((await f.context()).options.eligibility, rule, 'a rule reviewed before them can still be published');
+    // A decision opened before they came is saved as it is, and a request mapped after them uses the same published rule.
+    await f.okay('POST', a.root + '/decision', f.reviewer, openBefore);
+    const c = await f.family('RuleThree', '09999998883');
+
+    // One slot is left: two families are approved for it at the same moment.
+    const two = [b, c];
+    const bodies = [await f.approveBody(b.root), await f.approveBody(c.root)];
+    const results = await Promise.all(two.map((x, i) => f.call('POST', x.root + '/decision', f.reviewer, bodies[i])));
+    assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 409], results.map((r) => r.body).join(' | '));
+    assert.equal(await slotsTaken(store, f.svc.key), 12, 'ten applications and two approvals');
+    const loser = two[results.findIndex((r) => r.statusCode === 409)]!;
+    const full = await evaluation(loser.root);
+    assert.deepEqual([full.status, codes(full)], ['ineligible', ['PROGRAMME_WINDOW_CLOSED']]);
+    const late = await apply(loser.h);
+    assert.deepEqual([late.statusCode, late.json().error.code], [409, 'SERVICE_CLOSED'], late.body);
+
+    // Slots offered are the program's own terms: changing them still needs the rule published again.
+    await f.okay('PUT', '/staff/programs/' + f.svc.key + '/window', f.sa, { window: { ...window, slots: 13 } });
+    const changed = await evaluation(loser.root);
+    assert.equal(changed.status, 'needs_configuration');
+    assert(codes(changed).includes('MAPPING_OR_PUBLICATION_CHANGED'));
+    await f.save();
+    await f.publish();
+    await f.okay('POST', loser.root + '/mapping', f.reviewer, f.mapBody(await f.operation(loser.root.split('/').at(-1)!)));
+    assert(!codes(await evaluation(loser.root)).includes('MAPPING_OR_PUBLICATION_CHANGED'));
+  } finally {
+    await f.app.close();
+  }
+});

@@ -5,7 +5,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
 import { bodyHash } from '../relief-intake/service.ts';
 import { ineligibleReason } from '../catalog/portal/service-def.ts';
-import { applyOverride, slotsTaken, windowReason } from '../tulong/windows.ts';
+import { applyOverride, slotsTaken, termsVersion, windowReason } from '../tulong/windows.ts';
 import { ageOn } from '../residents/profile.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { atoms } from '../relief/quantity.ts';
@@ -15,7 +15,7 @@ import { advancePublicTracking } from '../relief-intake/tracking.ts';
 import { effectiveStage } from '../relief-intake/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { authority, bounded } from './authority.ts';
-import { operationEnded, operationOpen, publicationHolds } from '../relief-rules/holds.ts';
+import { operationEnded, operationOpen, programHolds, publicationHolds } from '../relief-rules/holds.ts';
 import { allowanceFor, type AllowanceResult } from './allowance.ts';
 import { command, remember } from './service.ts';
 import * as S from './schemas.ts';
@@ -64,6 +64,8 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
       code: 'PROGRAMME_APPLICATION_EXISTS',
       detail: 'The canonical recipient already has an active or received program application',
     });
+  // Closed or full is checked here, in the unit that saves the approval: units run one at a time, so the last slot goes to
+  // one family or application only.
   const closed = windowReason(def, a.p.window, manilaDate(at), await slotsTaken(tx, m.program.key));
   if (closed) reasons.push({ code: 'PROGRAMME_WINDOW_CLOSED', detail: closed });
   const recipientClaims = await tx
@@ -93,9 +95,8 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
     item.version === m.line.item.version &&
     operationOpen(cycle, at.toISOString()) &&
     item.active &&
-    a.policy.eligibility.service_version === a.p.svc.published_version &&
-    a.policy.eligibility.window_version === (a.p.window?.version ?? 0) &&
-    m.eligibility.source_hash === bodyHash({ definition: a.p.def, window: a.p.window }) &&
+    a.p.svc.status === 'Published' &&
+    programHolds(a.policy, a.p.svc, a.p.window) &&
     m.identity_fingerprint === a.d.identity.fingerprint;
   const sourceCurrent =
     [cycle, item].every((r) => Date.parse(r.provenance.checked_at) <= at.getTime() && Date.parse(r.provenance.expires_at) > at.getTime()) &&
@@ -177,7 +178,8 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
           requests,
           // This family's own approvals only: another family's must not put this decision back to the start.
           earlier,
-          window: a.p.window,
+          // Not the whole row: another family's application must not send this decision back. A full program is refused above.
+          terms: termsVersion(a.p.window),
           active,
           cycle,
           item,

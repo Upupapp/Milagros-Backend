@@ -10,6 +10,11 @@ import { CONTRACT } from '../../src/modules/relief-qr/schemas.ts';
 import { PHYSICAL } from '../../src/modules/relief-physical/schemas.ts';
 import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
 import { randomIdGen } from '../../src/ports/idgen.ts';
+import { caller, verifiedCitizen, withRequiredFiles } from '../request-helpers.ts';
+import { bodyHash } from '../../src/modules/relief-intake/service.ts';
+import { canonicalFamily } from '../../src/modules/evacuees/identity.ts';
+import { ManualDecision } from '../../src/modules/relief-coverage/schemas.ts';
+import { liveDefinition } from '../../src/modules/catalog/service.ts';
 
 describe('normal opaque relief request reference', () => {
   let app: FastifyInstance, clock: ManualClock, f: Awaited<ReturnType<typeof physicalFixture>>, id: string, root: string;
@@ -402,6 +407,91 @@ it('generation commit failure rolls back reference/head/command/audit together; 
     );
     assert.equal(recovery.statusCode, 404);
     assert.equal(recovery.json().error.details, undefined);
+  } finally {
+    await app.close();
+  }
+});
+
+// 25 Dec 2026: one application to the program made every approved pack in it impossible to hold or release for good, and its
+// code out of date. Publishing the rule again did not help a pack approved before.
+it('applications to the program, even to its last slot, and closing it leave an approved pack and its code usable; new terms do not', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-23T00:00:00.250Z') });
+  try {
+    const { store } = app.deps,
+      call = caller(app),
+      program = '/staff/programs/tulong_medical/window',
+      window = { mode: 'always', from: '', to: '', slots: 3 };
+    const set = await call('PUT', program, bearer(await signIn(app, 'sa@milagros-admin.test')), { window });
+    assert.equal(set.statusCode, 200, set.body);
+    const f = await physicalFixture(app),
+      { id } = await f.approved(),
+      path = '/citizen/own-relief-intakes/' + id + '/distribution-reference',
+      staffPath = '/staff/relief-operations/' + id;
+    const own = () => f.okay('GET', path + '?contract=' + CONTRACT, f.citizen);
+    const apply = async (first: string, mobile: string) => {
+      const who = await verifiedCitizen(app, { first, last: 'Generated', mobile, barangay: 'Tawad' });
+      const body = await withRequiredFiles(app, who.h, { client_uuid: randomUUID(), service_key: f.svc.key });
+      const filed = await call('POST', '/citizen/requests', who.h, body);
+      assert.equal(filed.statusCode, 201, filed.body);
+    };
+    const made = await f.okay('POST', path, f.citizen, {
+      contract: CONTRACT,
+      client_uuid: randomUUID(),
+      expected_intake_version: (await own()).intake.version,
+      replace_reference: null,
+    });
+    const { id: refId, code, version } = made.current.reference;
+
+    // A code made before this change was bound to the whole window row: it still works.
+    const references = store.repo(C.reliefDistributionReferences),
+      { binding } = await references.require(refId),
+      intake = await store.repo(C.reliefIntakes).require(id),
+      identity = await canonicalFamily(store, intake.family_id),
+      { mapping } = (await store.repo(C.reliefOperations).findOne({ intake_id: id }))!,
+      decision = ManualDecision.parse((await store.repo(C.reliefDecisions).findOne({ intake_id: id }))!.decision),
+      svc = (await store.repo(C.services).findOne({ kind: 'tulong', key: f.svc.key }))!;
+    const oldBinding = bodyHash({
+      owner: intake.owner_user_id,
+      account: intake.owner_account_id,
+      intake_id: id,
+      identity: identity.fingerprint,
+      member: (await store.repo(C.families).require(intake.family_id)).head_individual_id,
+      decision,
+      op: mapping,
+      sourceFacts: {
+        active: (await store.repo(C.reliefRulePublications).require(decision.publication.id)).material,
+        service: svc.published_version,
+        definition: await liveDefinition(store, svc),
+        window: await store.repo(C.programWindows).findOne({ service_key: f.svc.key }),
+        item_version: (await store.repo(C.reliefItems).require(f.item.id)).version,
+        cycle_version: mapping.cycle.version,
+      },
+    });
+    assert.notEqual(oldBinding, binding);
+    for (const bound of [oldBinding, '0'.repeat(64), binding]) {
+      await store.repo(C.reliefDistributionReferences).update(refId, { binding: bound });
+      assert.equal((await own()).state, bound === '0'.repeat(64) ? 'stale' : 'available');
+    }
+
+    // Holding and releasing are both prepared before an application comes in, and saved after it.
+    const hold = await f.reserveBody(id);
+    await apply('AfterApproval', '09999998851');
+    assert.equal((await own()).state, 'available');
+    await f.okay('POST', staffPath + '/reservations', f.reviewer, hold);
+    const current = (await own()).reference;
+    assert.equal(current.code, code);
+    const release = { ...(await f.releaseBody(id)), distribution_reference: { reference: code, reference_version: current.version } };
+    assert(current.version > version);
+    await apply('AfterHold', '09999998852');
+    const closed = await f.okay('PUT', program, f.sa, { open: false, reason: 'Every slot is taken' });
+    assert.deepEqual([closed.slots_remaining, closed.closed_by_staff], [0, true]);
+    await f.okay('POST', staffPath + '/releases', f.reviewer, release);
+    assert.equal((await f.context(id)).approved.source_status, 'current');
+
+    // Slots offered are the program's own terms.
+    await f.okay('PUT', program, f.sa, { window: { ...window, slots: 4 } });
+    assert.equal((await f.context(id)).approved.source_status, 'changed');
+    assert.equal((await own()).state, 'stale');
   } finally {
     await app.close();
   }

@@ -1,5 +1,7 @@
 import type { z } from 'zod';
+import type { ProgramWindowRow } from '../../data/collections.ts';
 import { bodyHash } from '../relief-intake/service.ts';
+import { termsVersion } from '../tulong/windows.ts';
 import type { Material, Publication } from './schemas.ts';
 
 type Pub = z.infer<typeof Publication>;
@@ -23,6 +25,13 @@ export function operationEnded(cycle: CycleLike, at: string) {
   if (cycle.archived_at || cycle.closed_at) return true;
   return !cycle.draft && (!cycle.active || Date.parse(cycle.closes_at) < Date.parse(at));
 }
+
+/**
+ * Whether a rule was published for the program as it is now: the same published version of the service, and the same terms
+ * (`termsVersion`). Applications to the program do not change it.
+ */
+export const programHolds = (policy: Mat, svc: { published_version: number | null }, window: ProgramWindowRow | null) =>
+  policy.eligibility.service_version === svc.published_version && policy.eligibility.window_version === termsVersion(window);
 
 /**
  * Relief plan 4.2 (owner's decision D1, 18 Dec 2026): an approval is not stranded when the program's rule is published

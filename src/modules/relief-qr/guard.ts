@@ -19,12 +19,7 @@ export async function validateReference(req: FastifyRequest, tx: RepositoryFacto
   if (row.revoked || head?.reference_id !== row.id)
     throw new AppError(409, 'RELIEF_QR_REVOKED', 'Reference replaced; refresh the current own reference');
   const b = await recipientBinding(tx, row.intake_id, req.server.deps.clock.now().toISOString());
-  if (
-    row.owner_user_id !== b.intake.owner_user_id ||
-    row.binding !== b.binding ||
-    row.recipient_member_id !== b.member_id ||
-    !b.sourceCurrent
-  )
+  if (row.owner_user_id !== b.intake.owner_user_id || !b.boundTo(row) || row.recipient_member_id !== b.member_id || !b.sourceCurrent)
     throw new AppError(409, 'RELIEF_QR_STALE', 'Reference binding changed; review current request and source');
   return b;
 }

@@ -1504,6 +1504,11 @@ export interface ProgramWindowRow extends Row {
   auto_closed_at: string | null;
   /** Bumped by every slot claim: the optimistic-concurrency guard that makes the last slot go to exactly one filing. */
   claims: number;
+  /**
+   * The row's version when staff last changed the program's own terms (dates, slots offered, who qualifies); 0 = never.
+   * A filing or closing the applications changes the version but not this. See `termsVersion` in tulong/windows.ts.
+   */
+  terms_version?: number;
   updated_by: string | null;
 }
 
