@@ -155,7 +155,7 @@ it('day 30 is allowed and day 31 refused; staff may keep the decline on appeal, 
   }
 });
 
-it('live test G2.8 (24 Dec 2026): once the operation has ended, staff can still decline or keep the decline; no new appeal is taken', async () => {
+it('live test G2.8 (24 Dec 2026): once the operation has ended, an appeal is still taken within 30 days and staff can answer it', async () => {
   const clock = new ManualClock('2026-12-01T02:00:00.000Z'),
     app = await buildDemoApp({}, { clock });
   try {
@@ -170,13 +170,10 @@ it('live test G2.8 (24 Dec 2026): once the operation has ended, staff can still 
     clock.advance(2 * 86400000);
     await fresh(f);
     const before = await f.okay('GET', '/citizen/relief-intakes/' + unappealed + OWN, f.citizen);
-    assert.equal(before.appeal.allowed, false);
+    // The owner's 30 days hold after the operation ends; the app and portal are told it has ended.
+    assert.equal(before.appeal.allowed, true);
     assert.equal(before.appeal.operation_ended, true);
-    const refused = await appeal(f, unappealed, before.version);
-    assert.equal(refused.statusCode, 409, refused.body);
-    assert.equal(refused.json().error.code, 'RELIEF_APPEAL_OPERATION_ENDED');
-    assert.equal(typeof refused.json().error.details.cycle_id, 'string');
-    assert.equal((await app.deps.store.repo(C.reliefIntakes).require(unappealed)).stage, 'declined');
+    assert.equal((await appeal(f, unappealed, before.version)).statusCode, 200);
 
     const decision = (id: string) =>
       f.okay('GET', '/staff/relief-operations/' + id + '/decision?contract=S07-RELIEF-DECISION-1', f.reviewer);
@@ -190,6 +187,7 @@ it('live test G2.8 (24 Dec 2026): once the operation has ended, staff can still 
       });
     for (const [id, stage] of [
       [appealed, 'appeal_under_review'],
+      [unappealed, 'appeal_under_review'],
       [waiting, 'under_review'],
     ] as const) {
       const d = await decision(id);

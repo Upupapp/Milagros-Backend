@@ -32,10 +32,8 @@ New refusals and additive fields only; nothing removed or renamed, no request fi
   `POST /staff/relief-operations/{id}/decision` now takes a `decline` for them while Under review, and "Keep the decline"
   for an appeal, instead of 409 `DECISION_CONFIGURATION_CHANGED`; `capabilities.decline.allowed` says so, and the
   decision context's `operation` gains optional `ended`. So no appeal stays open for good and the family can send a new
-  request. `POST /citizen/relief-intakes/{id}/appeal` refuses an appeal once the operation has ended: 409
-  `RELIEF_APPEAL_OPERATION_ENDED` (`details.cycle_id`), "This relief operation has ended, so the decision can no longer
-  be appealed. Send a new request when relief is open again." (checked after the 30-day window). The resident's
-  `appeal` gains `operation_ended`, and `allowed` is false then.
+  request. An appeal is still taken within the owner's 30 days after the operation has ended (owner ruling, 3 Oct
+  2026; stopping it is the owner's call). The resident's `appeal` gains `operation_ended`.
 - **Relief: take a request off the waiting list** (G1.7). New `POST
   /staff/relief-operations/{intake_id}/waiting-list/back-to-review`, body as the waiting list's (`contract`
   `S07-RELIEF-DECISION-1`, `client_uuid`, `attempt_id`, `expected_intake_version`, `note`), Approve relief, answers

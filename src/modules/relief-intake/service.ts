@@ -240,7 +240,7 @@ function appealView(req: FastifyRequest, row: Intake, manual: { kind: string; re
   if (row.stage !== 'declined' || manual?.kind !== 'decline') return null;
   const last = reliefAppealLastDay(manual.recorded_at);
   return {
-    allowed: !ended && manilaDate(req.server.deps.clock.now()) <= last,
+    allowed: manilaDate(req.server.deps.clock.now()) <= last,
     last_day: last,
     sent_at: null,
     reason: null,
@@ -273,14 +273,9 @@ export async function appealOwn(req: FastifyRequest, tx: RepositoryFactory, id: 
   const last = reliefAppealLastDay(manual.recorded_at);
   if (manilaDate(req.server.deps.clock.now()) > last)
     throw new AppError(409, 'RELIEF_APPEAL_WINDOW_CLOSED', 'The 30 days to appeal have ended', { last_day: last });
-  const ended = await endedOperation(req, tx, id);
-  if (ended)
-    throw new AppError(
-      409,
-      'RELIEF_APPEAL_OPERATION_ENDED',
-      'This relief operation has ended, so the decision can no longer be appealed. Send a new request when relief is open again.',
-      { cycle_id: ended.id },
-    );
+  // The owner's ruling (3 Oct 2026): a decline can be appealed once within 30 days, even after its operation has ended;
+  // staff can then answer it (24 Dec 2026, live test G2.8). Whether to stop appeals once an operation ends is the
+  // owner's call: appeal.operation_ended tells the app and the portal, and nothing is refused for it.
   const row = await tx
     .repo(C.reliefIntakes)
     .update(
