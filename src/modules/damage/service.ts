@@ -12,6 +12,16 @@ import type { ContentType } from './schemas.ts';
 
 export const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const invalid = (message: string, details?: object) => new AppError(400, 'INVALID_DAMAGE_CONTENT', message, details);
+/**
+ * The first day a disaster typed by staff can start (edge check J2, 25 Dec 2026: 0026-12-24 and 1900-01-01 were saved). An earlier one is
+ * a mistyped year; disasters of long ago come in through the old-records import, which is not checked here.
+ */
+export const EARLIEST_START = '2000-01-01';
+export const startsTooEarly = () =>
+  new AppError(400, 'DISASTER_START_TOO_EARLY', 'A disaster can’t start before the year 2000. Check the year.', {
+    field: 'started_on',
+    earliest: EARLIEST_START,
+  });
 export async function identity(tx: RepositoryFactory, data: ContentType, barangayId: string) {
   for (const ids of [data.family_ids, data.person_ids, data.evidence_ids])
     if (new Set(ids).size !== ids.length) throw invalid('Repeated canonical or evidence reference');

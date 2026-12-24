@@ -230,6 +230,32 @@ describe('Sakuna step 2: disasters', () => {
     assert.equal(after.json().error.details.field, 'started_on');
   });
 
+  it('refuses a start before 2000, when starting one and when correcting one; an old one saved that way can still be edited', async () => {
+    const tooEarly = { field: 'started_on', earliest: '2000-01-01' };
+    for (const started_on of ['0026-12-24', '1900-01-01', '1999-12-31']) {
+      const refused = await start(sa, { started_on });
+      assert.equal(refused.statusCode, 400, started_on);
+      assert.equal(refused.json().error.code, 'DISASTER_START_TOO_EARLY');
+      assert.deepEqual(refused.json().error.details, tooEarly);
+    }
+    const first = await start(sa, { started_on: '2000-01-01' });
+    assert.equal(first.statusCode, 201, first.body);
+    const back = await move(first.json(), '1999-12-31');
+    assert.equal(back.json().error.code, 'DISASTER_START_TOO_EARLY');
+    assert.deepEqual(back.json().error.details, tooEarly);
+
+    // One saved before this rule, as an imported old record is.
+    const events = app.deps.store.repo(C.damageEvents),
+      row = await events.require(first.json().id),
+      old = await events.update(row.id, { started_on: '1991-11-05', key: 'sample typhoon:1991-11-05' }, row.version);
+    const monitored = await move(old, '1991-11-05', { state: 'monitoring' });
+    assert.equal(monitored.statusCode, 200, monitored.body);
+    assert.deepEqual([monitored.json().state, monitored.json().started_on], ['monitoring', '1991-11-05']);
+    const level = await call('PATCH', `/staff/disasters/${old.id}`, sa, { expected_version: monitored.json().version, level: 'signal_1' });
+    assert.equal(level.statusCode, 200, level.body);
+    assert.equal((await move(level.json(), '2024-11-05')).statusCode, 200, 'and its day can be corrected');
+  });
+
   it('server items (25 Dec 2026): a start date is refused when the disaster has a damage report or a SitRep from before it', async () => {
     const f = await damageFixture(app, sa);
     const read = async (id: string) => (await call('GET', `/staff/disasters/${id}`, sa)).json().disaster;

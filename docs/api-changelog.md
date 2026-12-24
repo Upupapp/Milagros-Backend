@@ -177,6 +177,11 @@ required.
   - Two columns of `incident-register` are renamed in place because they now hold words, not codes; the order is the same:
     `Store` is `Kept in` (`Command & response` or `Older app`) and `Event` is `Disaster` (name and dates). Nothing
     reads these files back. The audit row keeps the exact filters.
+- **A disaster can't start before the year 2000** (edge check J2). `POST /staff/disasters`, `PATCH /staff/disasters/{id}`
+  when it changes `started_on`, and `POST /staff/damage-events` answer 400 `DISASTER_START_TOO_EARLY` with
+  `details: { field: "started_on", earliest: "2000-01-01" }`: a year typed as "26" was saved as the year 0026. The
+  old-records import takes any past day as before, and a disaster already saved with an older day keeps it while its
+  other details are changed.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

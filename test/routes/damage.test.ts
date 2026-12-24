@@ -237,6 +237,15 @@ describe('BE-S08 damage assessment lifecycle and isolation', () => {
       source: 'Synthetic duplicate',
     });
     assert.equal(r.statusCode, 409, r.body);
+    // The year typed as "26" (edge check J2, 25 Dec 2026).
+    const early = await call('POST', '/staff/damage-events', sa, {
+      client_uuid: randomUUID(),
+      name: 'Sample flood',
+      started_on: '0026-10-15',
+    });
+    assert.equal(early.statusCode, 400, early.body);
+    assert.equal(early.json().error.code, 'DISASTER_START_TOO_EARLY');
+    assert.equal(early.json().error.details.field, 'started_on');
   });
   it('validates actual uploaded PDF content and dedicated upload access', async () => {
     const f = await damageFixture(app, sa);

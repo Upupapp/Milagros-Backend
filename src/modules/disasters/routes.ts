@@ -26,7 +26,7 @@ import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { DisasterState, Event, Hazard, Level } from '../damage/schemas.ts';
-import { hash } from '../damage/service.ts';
+import { EARLIEST_START, hash, startsTooEarly } from '../damage/service.ts';
 import { Sitrep, readSchedule, sitrep } from './sitrep.ts';
 import { canReadEvacueeRecords, evacueesRecorded } from './evacuee-records.ts';
 import type { Person } from '../access/portal/types.ts';
@@ -119,7 +119,7 @@ const Update = z
       .optional()
       .meta({
         description:
-          'Server items (25 Dec 2026): correct the day the disaster began. Not in the future (400 INVALID_EVENT_DATE), not after its end ' +
+          'Server items (25 Dec 2026): correct the day the disaster began. Not in the future (400 INVALID_EVENT_DATE), not before 2000 (400 DISASTER_START_TOO_EARLY), not after its end ' +
           '(400 INVALID_END_DATE), not the name and day of another disaster (409 EVENT_ALREADY_EXISTS), and not after a record it ' +
           'already has (409 RECORDS_BEFORE_START, with how many of each)',
       }),
@@ -346,7 +346,7 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'createDisaster',
-        summary: 'Start a disaster record (one per name and start date)',
+        summary: 'Start a disaster record (one per name and start date). A start before 2000 is 400 DISASTER_START_TOO_EARLY',
         body: Create,
         response: { 201: Disaster, ...errors },
       },
@@ -368,6 +368,7 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
           return asDisaster(old);
         }
         if (b.started_on > manilaDate(clock.now())) throw startsInFuture();
+        if (b.started_on < EARLIEST_START) throw startsTooEarly();
         const key = disasterKey(b.name, b.started_on);
         if (await tx.repo(C.damageEvents).findOne({ key }))
           throw new AppError(409, 'EVENT_ALREADY_EXISTS', 'A disaster with this name and start date already exists. Open that one.');
@@ -418,6 +419,8 @@ export const disasterRoutes: FastifyPluginAsyncZod = async (app) => {
         else ended = null;
         const moved = started !== was.started_on;
         if (moved && started > manilaDate(clock.now())) throw startsInFuture();
+        // One already saved with an older day keeps it, so its other details can still be changed.
+        if (moved && started < EARLIEST_START) throw startsTooEarly();
         if (ended && ended < started)
           throw new AppError(400, 'INVALID_END_DATE', 'A disaster can’t end before it started', {
             field: moved && req.body.ended_on === undefined ? 'started_on' : 'ended_on',

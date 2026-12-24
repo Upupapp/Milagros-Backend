@@ -23,7 +23,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { assertEventOpen, assertNotSender, filters, guard, permissions, scoped } from './access.ts';
 import { Assessment, Bundle, Category, Command, Create, Event, Hazard, History, Level, Save } from './schemas.ts';
-import { bundle, fileBytes, hash, history, identity, validateContent } from './service.ts';
+import { bundle, EARLIEST_START, fileBytes, hash, history, identity, startsTooEarly, validateContent } from './service.ts';
 import { evidenceBundle } from './service.ts';
 import type { ContentType } from './schemas.ts';
 import { fullName } from '../../lib/format-name.ts';
@@ -410,7 +410,7 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         ...base,
         operationId: 'createDamageEvent',
-        summary: 'Register an immutable canonical disaster event',
+        summary: 'Register an immutable canonical disaster event. A start before 2000 is 400 DISASTER_START_TOO_EARLY',
         body: EventWrite,
         response: { 201: Event, ...errors },
       },
@@ -437,6 +437,7 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
             field: 'started_on',
             reason: 'IN_FUTURE',
           });
+        if (b.started_on < EARLIEST_START) throw startsTooEarly();
         const key = `${b.name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')}:${b.started_on}`;
         if (await tx.repo(C.damageEvents).findOne({ key }))
           throw new AppError(409, 'EVENT_ALREADY_EXISTS', 'An event with this name and day already exists. Use that event.');

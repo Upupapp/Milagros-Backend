@@ -204,6 +204,13 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     const again = await run('disasters', await parse('disasters', 'past-disasters-sample.csv', DISASTERS));
     assert.deepEqual([again.out[2]!.outcome, again.out[3]!.outcome], ['duplicate', 'duplicate']);
     assert.match(again.out[2]!.message, /Already recorded as Sample Typhoon Uno \(2024-10-20\)/);
+    // Old records are exempt from the earliest start date a typed disaster has (25 Dec 2026).
+    const old = await parse(
+      'disasters',
+      'old-disasters-sample.csv',
+      [...DISASTERS.split('\r\n').slice(0, 1), 'Sample Typhoon Tres,typhoon,,1991-11-05,,,'].join('\r\n'),
+    );
+    assert.equal((await check('disasters', old))[2]!.outcome, 'ok');
   });
 
   it('past incident reports: closed on their own date, channel imported, linked to the disaster and counted in its figures', async () => {
