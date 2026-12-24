@@ -78,7 +78,9 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   members are stored under one full name, and their LAST NAME and FIRST NAME cells were left blank; the file now splits
   the name as the resident registry does ("Juan Miguel R. dela Cruz Jr." → dela Cruz, Juan Miguel, R, Jr.). A name of
   one word goes in FIRST NAME. The SEX cell reads `NOT RECORDED` for a person with no sex on record. The LGU's template
-  itself is unchanged: it has only Male and Female age columns, so it still counts such a person in none of them. `GET
+  itself is unchanged: it has only Male and Female age columns, so it still counts such a person in none of them.
+  The evacuee import reads `NOT RECORDED` and `Please Choose` in an optional choice as blank, so the file can come back in.
+  `GET
   /staff/evacuee-profiling/centres/{id}/summary` gains `names_split` (members whose name was split: look them over before
   sending the file), and `data_gaps.member_name_unplaced` now counts only names of one word or none.
 

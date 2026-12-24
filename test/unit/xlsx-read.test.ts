@@ -220,6 +220,18 @@ describe('historical imports: reading files', () => {
     ]);
   });
 
+  it('reads "NOT RECORDED" and "Please Choose" in an optional choice as no answer: our own family profiling export comes back in', () => {
+    const sex = (required: boolean): FieldDef[] => [
+      { key: 'sex', label: 'Sex', required, kind: 'enum', options: ['Male', 'Female'], headers: [], hint: '' },
+    ];
+    const read = (raw: string, required = false) => normalizeRow(sex(required), { fields: { sex: 0 }, values: {} }, [raw], '2026-12-25');
+    assert.deepEqual(read('NOT RECORDED'), { values: { sex: null }, errors: [] });
+    assert.deepEqual(read('Please Choose'), { values: { sex: null }, errors: [] });
+    assert.deepEqual(read('MALE'), { values: { sex: 'Male' }, errors: [] });
+    assert.equal(read('unknown').errors.length, 1);
+    assert.equal(read('NOT RECORDED', true).errors.length, 1, 'a required answer is still asked for');
+  });
+
   it('takes a header named exactly "Incident" as the type, never inside a longer header (QA, 1 Dec 2026)', () => {
     const fields: FieldDef[] = [
       { key: 'date', label: 'Date', required: true, kind: 'date', headers: [], hint: '' },

@@ -223,6 +223,9 @@ export const YES_NO_ALIASES: Record<string, string> = {
   wala: NO,
 };
 
+/** What the LGU form holds where nobody answered: its drop-downs start at "Please Choose", and our own export writes "NOT RECORDED". */
+const NO_ANSWER = new Set(['Please choose', 'Not recorded'].map(squash));
+
 /** The option a cell means: staff's own remap for this value first, then the option itself, then a known alias. */
 export function optionOf(f: FieldDef, raw: string, remap: Record<string, string> | undefined): string | null {
   const key = squash(raw);
@@ -270,6 +273,7 @@ export function normalizeRow(
       else values[f.key] = n;
     } else {
       const o = optionOf(f, raw, mapping.values[f.key]);
+      if (o === null && !f.required && NO_ANSWER.has(squash(raw))) continue; // read as blank
       if (o === null)
         errors.push(
           f.options && f.options.length <= 12
