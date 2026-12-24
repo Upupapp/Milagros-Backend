@@ -38,10 +38,17 @@ export function eventAllowed(events: string[] | null, id: string | null) {
 export async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, action = 'View') {
   const ctx = await access(req, tx, action);
   const incident = await tx.repo(C.commandCases).require(id);
+  caseAllowed(ctx, incident);
+  return { ctx, incident };
+}
+/** Whether someone with this command access may open this incident: its office, its disaster and its barangay. */
+export function caseAllowed(
+  ctx: Awaited<ReturnType<typeof access>>,
+  incident: Pick<CommandCaseRow, 'office_id' | 'event_id' | 'barangay'>,
+): void {
   officeAllowed(ctx.offices, incident.office_id);
   eventAllowed(ctx.events, incident.event_id);
   assertInScope(ctx.person, 'sakuna', incident.barangay);
-  return { ctx, incident };
 }
 export async function filters(req: FastifyRequest, tx: RepositoryFactory) {
   const ctx = await access(req, tx);

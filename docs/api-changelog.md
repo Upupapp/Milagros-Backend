@@ -130,6 +130,11 @@ Optional query parameters, additive fields and refusals only; nothing removed or
   is claimed before the provider is called, so a retried job never sends one twice. Semaphore's limit of 120 calls a
   minute is kept to (17 in each 10 seconds). Withdrawing cancels up to 500 waiting messages at once and the job cancels
   the rest. Shapes, codes, the daily SMS cap and the 100 attempts of one retry are as they were.
+- **The current executive report, at any size.** `POST /staff/disaster-reports` with `source_basis: current_scoped` gave
+  a source as `unavailable` (`CURRENT_REPORT_SOURCE_LIMIT`) past 500 incidents, 500 families or 500 batches in one
+  warehouse. It counts them all now, and the code is no longer given. Figures, digests and `record_count` are made as
+  before. A saved report made from more than 10,000 records keeps beside it, privately, only the ones that opening it
+  later checks again (incidents, families, centers, warehouses, batches, items); those checks are the same.
 
 ## Unreleased: rules from the portal's Sakuna live tests (24 Dec 2026)
 

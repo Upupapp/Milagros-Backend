@@ -1,12 +1,13 @@
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
-import { C } from '../../data/collections.ts';
+import { C, type FamilyMemberRow } from '../../data/collections.ts';
 import type { RepositoryFactory, Row } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
+import { ReadAhead } from '../../lib/read-ahead.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { assertCan, assertInScope, assertSub, requireStaff } from '../access/service.ts';
 import { inScope } from '../access/engine.ts';
-import { access as commandAccess, filters as commandFilters, scoped as commandScoped } from '../command/access.ts';
+import { access as commandAccess, caseAllowed, filters as commandFilters } from '../command/access.ts';
 import { Phase } from '../command/schemas.ts';
 import { assessmentGroup } from '../preparedness/service.ts';
 import { aggregate } from '../residents/vulnerability.ts';
@@ -14,7 +15,7 @@ import { access as readinessAccess } from '../centre-readiness/basis.ts';
 import { centres, view } from '../centre-readiness/service.ts';
 import { checkedInBetween } from '../disasters/checked-in.ts';
 import { access as reliefAccess, warehouse, office as reliefOffice } from '../relief/service.ts';
-import { stockContext, stockLot } from '../relief/stock.ts';
+import { lotsAhead, stockContext, stockLot } from '../relief/stock.ts';
 import { atoms, decimal } from '../relief/quantity.ts';
 import { hash } from '../damage/service.ts';
 import {
@@ -33,10 +34,22 @@ type Binding = z.infer<typeof SourceBinding>;
 type Name = z.infer<typeof SourceName>;
 const qualification =
   'Current scoped records at generation. Selected event is report context; these records are not attributed to that disaster.';
-const limit = (n: number) => {
-  if (n > 500)
-    throw new AppError(503, 'CURRENT_REPORT_SOURCE_LIMIT', 'There are too many records for one report. Choose fewer offices or barangays.');
-};
+/** Families read at once, with their owner, head, household, members and support record. */
+const FAMILIES_AT_ONCE = 500;
+/**
+ * The records a report was made from are kept with it, privately. Past this many only those a later reading rechecks
+ * (currentSourceAccess) are kept: a whole town's families, members and support records would make each saved report
+ * megabytes long. Its digest and its count of records are always of all of them.
+ */
+const LINEAGE_MAX = 10_000;
+const RECHECKED = new Set<string>([
+  C.commandCases.name,
+  C.families.name,
+  C.evacuationCentres.name,
+  C.reliefWarehouses.name,
+  C.reliefLots.name,
+  C.reliefItems.name,
+]);
 const noOffice = (s: Name) => ['household_support', 'preparedness', 'centre_readiness'].includes(s);
 const sourceKind = (s: Name) =>
   s === 'command' ? 'situation' : s === 'relief_inventory' ? 'relief' : s === 'centre_readiness' ? 'evacuation' : 'vulnerability';
@@ -58,6 +71,7 @@ async function simpleAuthority(req: FastifyRequest, tx: RepositoryFactory, p: P,
 /** Rechecks frozen source boundaries without regenerating or exposing its private lineage. */
 export async function currentSourceAccess(req: FastifyRequest, tx: RepositoryFactory, b: Binding) {
   const p = { office_ids: b.requested_office_ids, barangay_ids: b.requested_barangay_ids } as P;
+  const made = (spec: { name: string }) => b.private_source_refs.filter((r) => r.collection === spec.name).map((r) => r.id);
   req.staffCtx = undefined;
   if (b.source === 'command') {
     const ctx = await commandAccess(req, tx);
@@ -65,26 +79,25 @@ export async function currentSourceAccess(req: FastifyRequest, tx: RepositoryFac
       if (ctx.offices && !ctx.offices.includes(id))
         throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Command source office no longer assigned');
     for (const bar of await bars(tx, p.barangay_ids)) assertInScope(ctx.person, 'sakuna', bar.name);
-    for (const ref of b.private_source_refs)
-      if (ref.collection === C.commandCases.name) {
-        const row = await tx.repo(C.commandCases).get(ref.id);
-        if (row) await commandScoped(req, tx, row.id);
-      }
+    const cases = await tx.repo(C.commandCases).project({ in: { id: made(C.commandCases) } }, ['office_id', 'event_id', 'barangay']);
+    for (const row of cases) caseAllowed(ctx, row);
   } else if (b.source === 'household_support' || b.source === 'preparedness') {
     const a = await simpleAuthority(req, tx, p, b.source);
     if (a.selected.length !== p.barangay_ids.length)
       throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Source barangay scope changed');
-    if (b.source === 'household_support')
-      for (const ref of b.private_source_refs)
-        if (ref.collection === C.families.name) {
-          const f = await tx.repo(C.families).get(ref.id);
-          if (f) {
-            const owner = await tx.repo(C.residentAccounts).get(f.owner_account_id);
-            assertInScope(a.ctx.person, 'residents', f.barangay);
-            if (!owner) throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Source owner unavailable');
-            assertInScope(a.ctx.person, 'residents', owner.barangay);
-          }
-        }
+    if (b.source === 'household_support') {
+      const families = await tx.repo(C.families).project({ in: { id: made(C.families) } }, ['barangay', 'owner_account_id']);
+      const accounts = await tx
+        .repo(C.residentAccounts)
+        .project({ in: { id: [...new Set(families.map((f) => f.owner_account_id))] } }, ['id', 'barangay']);
+      const owners = new Map(accounts.map((x) => [x.id, x]));
+      for (const f of families) {
+        const owner = owners.get(f.owner_account_id);
+        assertInScope(a.ctx.person, 'residents', f.barangay);
+        if (!owner) throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Source owner unavailable');
+        assertInScope(a.ctx.person, 'residents', owner.barangay);
+      }
+    }
   } else if (b.source === 'centre_readiness') {
     const ctx = await readinessAccess(req, tx, 'View readiness private');
     for (const bar of await bars(tx, p.barangay_ids)) assertInScope(ctx.person, 'sakuna', bar.name);
@@ -101,17 +114,10 @@ export async function currentSourceAccess(req: FastifyRequest, tx: RepositoryFac
       if (ctx.offices && !ctx.offices.includes(id))
         throw new AppError(403, 'CURRENT_REPORT_SOURCE_REVOKED', 'Inventory source office no longer assigned');
     for (const bar of await bars(tx, p.barangay_ids)) assertInScope(ctx.person, 'sakuna', bar.name);
-    for (const ref of b.private_source_refs) {
-      if (ref.collection === C.reliefWarehouses.name) await warehouse(tx, ctx, ref.id);
-      if (ref.collection === C.reliefLots.name) {
-        const lot = await tx.repo(C.reliefLots).get(ref.id);
-        if (lot) await warehouse(tx, ctx, lot.warehouse_id);
-      }
-      if (ref.collection === C.reliefItems.name) {
-        const item = await tx.repo(C.reliefItems).get(ref.id);
-        if (item) reliefOffice(ctx, item.office_id);
-      }
-    }
+    const lots = await tx.repo(C.reliefLots).project({ in: { id: made(C.reliefLots) } }, ['warehouse_id']);
+    for (const id of new Set([...made(C.reliefWarehouses), ...lots.map((l) => l.warehouse_id)])) await warehouse(tx, ctx, id);
+    for (const item of await tx.repo(C.reliefItems).project({ in: { id: made(C.reliefItems) } }, ['office_id']))
+      reliefOffice(ctx, item.office_id);
   }
 }
 
@@ -157,12 +163,13 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
     const refs: Binding['private_source_refs'] = [],
       updates: string[] = [],
       expiry: string[] = [],
-      local: Metric[] = [];
-    const track = (collection: string, row: Row | null | undefined, expires?: string | null) => {
+      local: Metric[] = [],
+      tracked = new Set<string>();
+    const track = (collection: string, row: Pick<Row, 'id' | 'version' | 'updated_at'> | null | undefined, expires?: string | null) => {
       if (row) {
-        if (!refs.some((r) => r.collection === collection && r.id === row.id)) refs.push({ collection, id: row.id, version: row.version });
-        if (refs.length > 10000)
-          throw new AppError(503, 'CURRENT_REPORT_SOURCE_LIMIT', 'There are too many records for one report. Choose fewer sources.');
+        const key = collection + ':' + row.id;
+        if (!tracked.has(key)) refs.push({ collection, id: row.id, version: row.version });
+        tracked.add(key);
         updates.push(row.updated_at);
       }
       if (expires) expiry.push(expires);
@@ -209,8 +216,13 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
         base.office_ids = offices;
         const rows = await tx
           .repo(C.commandCases)
-          .find({ in: { ...permitted, office_id: offices, barangay_id: base.barangay_ids }, limit: 501 });
-        limit(rows.length);
+          .project({ in: { ...permitted, office_id: offices, barangay_id: base.barangay_ids } }, [
+            'id',
+            'version',
+            'updated_at',
+            'phase',
+            'barangay_id',
+          ]);
         base.known_records = rows.length;
         for (const r of rows) track(C.commandCases.name, r);
         const active = rows.filter((r) => !['closed', 'legacy_closed'].includes(r.phase));
@@ -220,8 +232,7 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
       } else if (name === 'preparedness') {
         const { selected } = await simpleAuthority(req, tx, p, name);
         base.barangay_ids = selected.map((b) => b.id);
-        const rows = await tx.repo(C.preparednessAssessments).find({ in: { barangay_id: base.barangay_ids }, limit: 501 });
-        limit(rows.length);
+        const rows = await tx.repo(C.preparednessAssessments).find({ in: { barangay_id: base.barangay_ids } });
         base.known_records = rows.length;
         const missing = selected.length - rows.length;
         if (missing) partial('PREPAREDNESS_ASSESSMENT_MISSING', missing);
@@ -242,8 +253,29 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
       } else if (name === 'household_support') {
         const { ctx, selected } = await simpleAuthority(req, tx, p, name);
         base.barangay_ids = selected.map((b) => b.id);
-        const families = await tx.repo(C.families).find({ in: { barangay_id: base.barangay_ids }, limit: 501 });
-        limit(families.length);
+        const families = await tx.repo(C.families).find({ in: { barangay_id: base.barangay_ids } });
+        /** This family's records, read with those of the families around it. */
+        let ahead = new ReadAhead(tx);
+        let membersOf = new Map<string, FamilyMemberRow[]>();
+        const readAhead = async (some: typeof families) => {
+          ahead = new ReadAhead(tx);
+          await ahead.byId(
+            C.residentAccounts,
+            some.map((f) => f.owner_account_id),
+          );
+          await ahead.byId(
+            C.individuals,
+            some.map((f) => f.head_individual_id),
+          );
+          await ahead.byId(
+            C.households,
+            some.map((f) => f.household_id),
+          );
+          const ids = some.map((f) => f.id);
+          await ahead.oneEach(C.vulnerability, 'family_id', ids);
+          membersOf = new Map(ids.map((id) => [id, []]));
+          for (const m of await tx.repo(C.familyMembers).find({ in: { family_id: ids } })) membersOf.get(m.family_id)!.push(m);
+        };
         let count = 0,
           recorded = 0,
           missing = 0,
@@ -252,20 +284,20 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
           unknown = 0,
           location = 0,
           pickup = 0;
-        for (const f of families) {
-          const owner = await tx.repo(C.residentAccounts).get(f.owner_account_id);
+        for (const [i, f] of families.entries()) {
+          if (i % FAMILIES_AT_ONCE === 0) await readAhead(families.slice(i, i + FAMILIES_AT_ONCE));
+          const owner = await ahead.repo(C.residentAccounts).get(f.owner_account_id);
           if (owner && !inScope(ctx.person, 'residents', owner.barangay)) continue;
           count++;
           track(C.families.name, f);
           track(C.residentAccounts.name, owner);
-          const head = await tx.repo(C.individuals).get(f.head_individual_id),
-            household = await tx.repo(C.households).get(f.household_id),
-            members = await tx.repo(C.familyMembers).find({ where: { family_id: f.id }, limit: 501 });
-          limit(members.length);
+          const head = await ahead.repo(C.individuals).get(f.head_individual_id),
+            household = await ahead.repo(C.households).get(f.household_id),
+            members = membersOf.get(f.id) ?? [];
           track(C.individuals.name, head);
           track(C.households.name, household);
           for (const m of members) track(C.familyMembers.name, m);
-          const state = await tx.repo(C.vulnerability).findOne({ family_id: f.id });
+          const state = await ahead.repo(C.vulnerability).findOne({ family_id: f.id });
           track(C.vulnerability.name, state);
           if (state) recorded++;
           const ids = [f.head_individual_id, ...members.map((m) => m.id)].sort();
@@ -424,14 +456,16 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
         >();
         for (const w of selected) {
           track(C.reliefWarehouses.name, await tx.repo(C.reliefWarehouses).require(w.id));
-          const lots = await tx.repo(C.reliefLots).find({ where: { warehouse_id: w.id }, limit: 501 });
-          limit(lots.length);
+          const lots = await tx.repo(C.reliefLots).find({ where: { warehouse_id: w.id } });
+          const ahead = await lotsAhead(tx, lots),
+            stockReq = ahead.request(req),
+            openings = ahead.repo(C.reliefStockMovements);
           for (const lot of lots) {
-            const v = await stockLot(req, tx, lot.id),
-              item = await tx.repo(C.reliefItems).require(lot.item_id);
+            const v = await stockLot(stockReq, ahead, lot.id),
+              item = await ahead.repo(C.reliefItems).require(lot.item_id);
             track(C.reliefLots.name, lot);
             track(C.reliefItems.name, item, item.provenance.expires_at);
-            track(C.reliefStockMovements.name, await tx.repo(C.reliefStockMovements).findOne({ lot_id: lot.id, kind: 'stock_opening' }));
+            track(C.reliefStockMovements.name, await openings.findOne({ lot_id: lot.id, kind: 'stock_opening' }));
             const dims = { warehouse_id: w.id, item_id: item.id, unit_code: v.unit.unit_code, precision: v.unit.precision },
               key = JSON.stringify(dims);
             let g = groups.get(key);
@@ -492,7 +526,7 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
         requested_office_ids: base.office_ids ?? p.office_ids,
         requested_barangay_ids: base.barangay_ids ?? [],
         authority_basis: base.scope_basis,
-        private_source_refs: refs,
+        private_source_refs: refs.length > LINEAGE_MAX ? refs.filter((r) => RECHECKED.has(r.collection)) : refs,
         digest,
       };
       // Reuse the same current authority check for generation and later frozen access.
