@@ -378,6 +378,9 @@ export async function mutate(
     const assignment = await allocate(req, tx, row, body as z.infer<typeof Dispatch>);
     next.active_assignment_id = assignment.id;
     next.phase = 'dispatched';
+    // S2.39: a unit sent outside its barangays keeps the reason in the incident's history too.
+    if (assignment.outside_area?.length)
+      source = 'Sent outside its usual barangays: ' + assignment.outside_area.map((o) => o.reason).join('; ');
   } else if (action === 'cancel') {
     const b = body as { reason: string; resource_versions: Record<string, number> };
     if (row.phase !== 'dispatched' || row.response_revision)

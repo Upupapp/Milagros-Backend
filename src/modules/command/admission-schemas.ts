@@ -129,8 +129,64 @@ export const AdmissionContext = z.object({
     confirm_reason: z.string().nullable(),
     can_mdrrmo_review: z.boolean(),
     review_reason: z.string().nullable(),
+    review: z
+      .object({
+        allowed: z.boolean(),
+        reasons: z.array(
+          z.enum([
+            'ACTUAL_MDRRMO_REVIEWER_REQUIRED',
+            'MISSING_ACTION',
+            'COMMAND_SCOPE_REQUIRED',
+            'MDRRMO_ASSIGNMENT_REQUIRED',
+            'MDRRMO_ASSIGNMENT_SUPER_ADMIN',
+            'INDEPENDENT_ADMISSION_REVIEW_REQUIRED',
+            'INDEPENDENT_CLOSURE_REVIEW_REQUIRED',
+          ]),
+        ),
+        mdrrmo_assignment: z.object({ held: z.boolean(), office_id: id.nullable(), can_assign: z.boolean() }),
+      })
+      .optional()
+      .meta({
+        description:
+          'Sakuna live test S3.19 (25 Dec 2026): whether this person may approve the closure of this transport, with every reason why not, before anything is filled in. ' +
+          'ACTUAL_MDRRMO_REVIEWER_REQUIRED viewing as someone else; MISSING_ACTION no Close on Command & response; COMMAND_SCOPE_REQUIRED the incident is outside their offices, disasters or barangays; ' +
+          'MDRRMO_ASSIGNMENT_REQUIRED no MDRRMO office in their Command & response office assignment (given with PUT /staff/command-office-access/{personId}); ' +
+          'MDRRMO_ASSIGNMENT_SUPER_ADMIN a Super Admin, who takes no office assignment, so another person reviews; ' +
+          'INDEPENDENT_ADMISSION_REVIEW_REQUIRED they recorded the admission; INDEPENDENT_CLOSURE_REVIEW_REQUIRED they proposed the closure. ' +
+          'mdrrmo_assignment.can_assign: they can give the assignment to someone else (Access › Permissions Grant and Revoke)',
+      }),
   }),
   canonical_trip: z.object({ reference: z.string(), incident_id: id.nullable() }).nullable(),
+});
+/** It covers fewer people than were transported, or it is already linked to another trip. */
+const SourceRefusal = z.enum(['FEWER_THAN_TRANSPORTED', 'LINKED_TO_ANOTHER_TRIP']);
+/** Sakuna live test S3.18 (25 Dec 2026): own completed arrivals and receipts the closure page can pick from. */
+export const AdmissionSources = z.object({
+  contract: z.literal('S03-TRANSPORT-ADMISSION-1'),
+  checked_at: stamp,
+  transport: z
+    .object({ history_id: id, people: v, occurred_at: stamp })
+    .nullable()
+    .meta({ description: 'The single transported trip; null when the incident has none (or more than one, unsupported)' }),
+  items: z.array(
+    z.object({
+      contract: SourceContract,
+      kind: z.enum(['arrive', 'receive']),
+      original_command_uuid: id,
+      reference: z.string().meta({ description: 'ARRIVAL:<uuid> or TRANSFER:<uuid>, as the check-in card shows it' }),
+      recorded_at: stamp,
+      centre_label: z.string(),
+      room_label: z.string(),
+      family_reference: z.string(),
+      selected_count: v,
+      usable: z.boolean(),
+      reason: SourceRefusal.nullable().meta({ description: 'Why it can not be linked here (null when it can)' }),
+      linked_here: z.boolean().meta({ description: 'Already linked to this incident' }),
+    }),
+  ),
+  complete: z
+    .boolean()
+    .meta({ description: 'False when more than 50 of one kind were recorded since the transport (the newest 50 are listed)' }),
 });
 export const OwnAdmission = z.object({
   contract: z.literal('S03-OWN-ADMISSION-1'),

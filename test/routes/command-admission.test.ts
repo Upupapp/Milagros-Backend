@@ -491,6 +491,103 @@ describe('normal transported incident admission evidence', () => {
     assert.equal(denied.statusCode, 403, denied.body);
     assert.equal(await app.deps.store.repo(C.commandAdmissionReviews).count(), 1);
   });
+  it('lists the recorder’s own completed arrivals since the transport, for the closure page to pick (S3.18)', async () => {
+    const list = await okay('GET', c.path + '/admission/sources', f.operator);
+    assert.equal(list.contract, 'S03-TRANSPORT-ADMISSION-1');
+    assert.equal(list.transport.people, 1);
+    assert.equal(list.complete, true);
+    assert.equal(list.items.length, 1);
+    const item = list.items[0];
+    assert.equal(item.contract, 'S06-ARRIVAL-1');
+    assert.equal(item.kind, 'arrive');
+    assert.equal(item.original_command_uuid, original.client_uuid);
+    assert.equal(item.reference, 'ARRIVAL:' + original.client_uuid);
+    assert.equal(item.selected_count, 1);
+    assert.equal(item.usable, true);
+    assert.equal(item.reason, null);
+    assert.equal(item.linked_here, false);
+    for (const key of ['private_needs', 'member_ids', 'family_id', 'aggregate_id'])
+      assert.equal(JSON.stringify(list).includes(key), false, key);
+    // Only the actual recorder can link an arrival, so another person's list leaves it out.
+    assert.deepEqual((await okay('GET', c.path + '/admission/sources', f.sa)).items, []);
+    const viewAs = await call('GET', c.path + '/admission/sources', { ...f.sa, 'x-view-as': 'viewer' });
+    assert.equal(viewAs.statusCode, 403, viewAs.body);
+    assert.equal(viewAs.json().error.code, 'ADMISSION_ACTUAL_RECORDER_REQUIRED');
+    // Respond is needed, as for the confirmation.
+    assert.equal((await call('GET', c.path + '/admission/sources', reviewer)).statusCode, 403);
+    // Picked from the list, previewed and confirmed: the same checks as before, and the list then says so.
+    const preview = await context(
+      f.operator,
+      '?mode=source_preview&source_contract=S06-ARRIVAL-1&original_command_uuid=' + item.original_command_uuid,
+    );
+    assert.equal(preview.preview.members.length, 1);
+    await confirm();
+    const after = await okay('GET', c.path + '/admission/sources', f.operator);
+    assert.equal(after.items[0].linked_here, true);
+    assert.equal(after.items[0].usable, true);
+    // An arrival recorded before the transport is not offered (the confirmation refuses it too).
+    const h = await app.deps.store.repo(C.commandHistory).require(list.transport.history_id);
+    await app.deps.store
+      .repo(C.commandHistory)
+      .update(h.id, { occurred_at: new Date(Date.parse(original.recorded_at) + 1).toISOString() }, h.version);
+    assert.deepEqual((await okay('GET', c.path + '/admission/sources', f.operator)).items, []);
+  });
+  it('lists nothing to pick for an incident with no transport', async () => {
+    const plain = await commandFixture(app, f.sa, 'responding');
+    const list = await okay('GET', plain.path + '/admission/sources', f.operator);
+    assert.equal(list.transport, null);
+    assert.deepEqual(list.items, []);
+  });
+  it('says before anything is filled in whether this person may approve the closure of a transport, and why not (S3.19)', async () => {
+    const mdrrmo = await app.deps.store.repo(C.offices).findOne({ key: 'mdrrmo' });
+    assert(mdrrmo);
+    await confirm();
+    await okay('POST', c.path + '/closure', f.operator, await closeBody());
+    const own = (await context(f.operator)).authority.review;
+    assert.equal(own.allowed, false);
+    assert.deepEqual(own.reasons, ['INDEPENDENT_ADMISSION_REVIEW_REQUIRED', 'INDEPENDENT_CLOSURE_REVIEW_REQUIRED']);
+    const ready = await context(reviewer);
+    assert.deepEqual(ready.authority.review, {
+      allowed: true,
+      reasons: [],
+      mdrrmo_assignment: { held: true, office_id: mdrrmo.id, can_assign: false },
+    });
+    assert.equal(ready.authority.can_mdrrmo_review, true);
+    // A Super Admin takes no office assignment, so another person reviews; they can give the assignment.
+    for (const p of (await app.deps.store.repo(C.staffProfiles).find({})).filter((x) => x.super_admin)) {
+      const acl = await app.deps.store.repo(C.commandAccess).findOne({ person_id: p.person_id });
+      if (acl) await app.deps.store.repo(C.commandAccess).delete(acl.id, acl.version);
+    }
+    const sa = (await context(f.sa)).authority.review;
+    assert.equal(sa.allowed, false);
+    assert.deepEqual(sa.reasons, ['MDRRMO_ASSIGNMENT_SUPER_ADMIN']);
+    assert.equal(sa.mdrrmo_assignment.can_assign, true);
+    // Close without the MDRRMO office (the incident filed under another office the reviewer still covers).
+    const other = (await app.deps.store.repo(C.offices).find({ limit: 100 })).find((o) => o.id !== mdrrmo.id);
+    assert(other);
+    const row = await app.deps.store.repo(C.commandCases).require(c.own.id);
+    await app.deps.store.repo(C.commandCases).update(row.id, { office_id: other.id }, row.version);
+    await commandOffice('viewer', [mdrrmo.id, other.id]);
+    await commandOffice('editor1', [other.id]);
+    const missing = (await context(reviewer)).authority.review;
+    assert.equal(missing.allowed, false);
+    assert.deepEqual(missing.reasons, ['MDRRMO_ASSIGNMENT_REQUIRED']);
+    assert.equal(missing.mdrrmo_assignment.held, false);
+    // And the review itself still refuses, whatever the page shows.
+    const proposal = await okay('GET', c.path, reviewer);
+    const r = await call('POST', c.path + '/review', reviewer, {
+      client_uuid: randomUUID(),
+      expected_version: proposal.incident.version,
+      decision: 'approve',
+      reason: 'Synthetic review without the MDRRMO office',
+      evidence_attested: true,
+      evidence_digest: proposal.evidence_digest,
+      expected_admission_revision: 1,
+      admission_review_attested: true,
+    });
+    assert.equal(r.statusCode, 403, r.body);
+    assert.equal(r.json().error.code, 'MDRRMO_ASSIGNMENT_REQUIRED');
+  });
   it('retains exact link/claim and safe own outcome across a fresh OS process', async () => {
     await app.close();
     const dir = await mkdtemp(join(tmpdir(), 'milagros-admission-'));

@@ -325,6 +325,75 @@ describe('BE-S03 command and citizen lifecycle', () => {
     assert.deepEqual(r.json().allocated_to, []);
     assert.equal(r.json().reason, 'readiness_missing_or_expired');
   });
+  it('live test S2.39 (25 Dec 2026): a team that does not serve the barangay can still be sent, with the reason kept', async () => {
+    const b = await commandFixture(app, sa, 'validated');
+    const here = b.bundle.incident.barangay_id as string;
+    const elsewhere = (await app.deps.store.repo(C.barangays).find({ limit: 100 })).find((x) => x.id !== here);
+    assert(elsewhere);
+    const team = await b.request('POST', '/staff/command-resources', {
+      client_uuid: randomUUID(),
+      ...resourceData(b.office.id, elsewhere.id),
+    });
+    const ready = await b.request('POST', `/staff/command-resources/${team.id}/readiness`, {
+      client_uuid: randomUUID(),
+      expected_version: team.version,
+      readiness: {
+        state: 'available',
+        source: 'Synthetic inspection',
+        checked_at: clock.now().toISOString(),
+        expires_at: new Date(clock.now().getTime() + 3600000).toISOString(),
+        roster_checked: true,
+        equipment_checked: true,
+        comms_checked: true,
+      },
+    });
+    // Not among the serving units; listed under the other units.
+    const ids = (r: { json: () => { items: Array<{ resource: { id: string; barangay_ids: string[] } }> } }) =>
+      r.json().items.map((i) => i.resource.id);
+    assert.ok(!ids(await call('GET', `/staff/command-resources?barangay_id=${here}`, sa)).includes(team.id));
+    const others = await call('GET', `/staff/command-resources?barangay_id=${here}&area=other&limit=50`, sa);
+    assert.equal(others.statusCode, 200, others.body);
+    assert.ok(ids(others).includes(team.id));
+    assert.ok(
+      others.json().items.every((i: { resource: { barangay_ids: string[] } }) => !i.resource.barangay_ids.includes(here)),
+      'no serving unit among the others',
+    );
+    const dispatch = (headers: Record<string, string>, extra: object = {}) =>
+      call('POST', `${b.path}/dispatch`, headers, {
+        client_uuid: randomUUID(),
+        expected_version: b.bundle.incident.version,
+        resources: [{ resource_id: team.id, expected_version: ready.version, quantity: 1, ...extra }],
+        lead_person_id: 'sa',
+        instructions: 'Nearest team to the road accident',
+        suitability_attested: true,
+        proposed_destination: '',
+      });
+    // Without a reason: the same refusal as before, now saying why and how to go on.
+    let r = await dispatch(sa);
+    assert.equal(r.statusCode, 409, r.body);
+    assert.equal(r.json().error.code, 'RESOURCE_NOT_AVAILABLE');
+    assert.deepEqual(r.json().error.details, { resource_id: team.id, reason: 'outside_area' });
+    assert.equal((await dispatch(sa, { outside_area_reason: '   ' })).statusCode, 400);
+    // A dispatcher with some barangays still reaches only units that serve one of theirs (access rules unchanged).
+    await grant(['View', 'Dispatch'], [b.bundle.incident.barangay]);
+    await assign('viewer', [b.office.id]);
+    const scoped = await call('GET', `/staff/command-resources?barangay_id=${here}&area=other&limit=50`, viewer);
+    assert.equal(scoped.statusCode, 200, scoped.body);
+    assert.ok(!ids(scoped).includes(team.id));
+    assert.equal((await dispatch(viewer, { outside_area_reason: 'Nearest available team' })).statusCode, 403);
+    assert.equal(await app.deps.store.repo(C.commandAssignments).count({ incident_id: b.own.id }), 0);
+    // With the reason: sent, and the reason stays with the dispatch and in the incident's history.
+    r = await dispatch(sa, { outside_area_reason: 'Nearest available team; none serves this barangay' });
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().incident.phase, 'dispatched');
+    const assignment = await app.deps.store.repo(C.commandAssignments).require(r.json().incident.active_assignment_id);
+    assert.deepEqual(assignment.outside_area, [{ resource_id: team.id, reason: 'Nearest available team; none serves this barangay' }]);
+    const listed = await call('GET', `${b.path}/assignments`, sa);
+    assert.equal(listed.statusCode, 200, listed.body);
+    assert.equal(listed.json().items[0].outside_area[0].reason, 'Nearest available team; none serves this barangay');
+    const history = await app.deps.store.repo(C.commandHistory).find({ where: { incident_id: b.own.id, action: 'dispatch' } });
+    assert.ok(history.some((h) => h.source.includes('Nearest available team')));
+  });
   it('E2E 10 Dec 2026 (flow 05): the sample responder script adds a second responder, so a team can be sent while the first is out', async () => {
     const a = await commandFixture(app, sa, 'dispatched');
     const b = await commandFixture(app, sa, 'validated');

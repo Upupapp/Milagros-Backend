@@ -22,7 +22,9 @@ import { record, legacySync } from './cases.ts';
 import { staffBundle, citizenDto } from './media.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
-import { type ConfirmAdmission, type AdmissionQuery, OwnAdmission } from './admission-schemas.ts';
+import { type ConfirmAdmission, type AdmissionQuery, type AdmissionContext, OwnAdmission } from './admission-schemas.ts';
+
+type ReviewReason = NonNullable<z.infer<typeof AdmissionContext>['authority']['review']>['reasons'][number];
 
 const time = (req: FastifyRequest) => req.server.deps.clock.now().toISOString();
 const fail = (message: string) => new AppError(409, 'ADMISSION_REVIEW_REQUIRED', message);
@@ -82,12 +84,9 @@ async function head(tx: RepositoryFactory, id: string) {
   if (rows.length > 1000) throw fail('Admission revision limit reached');
   return rows.sort((a, b) => b.revision - a.revision)[0] ?? null;
 }
-async function source(tx: RepositoryFactory, contract: 'S06-ARRIVAL-1' | 'S06-TRANSFER-1', actor: string, uuid: string) {
-  const command =
-    contract === 'S06-ARRIVAL-1'
-      ? await tx.repo(C.normalArrivalCommands).findOne({ actor_user_id: actor, client_uuid: uuid })
-      : await tx.repo(C.normalTransferCommands).findOne({ actor_user_id: actor, client_uuid: uuid });
-  if (!command) throw new AppError(404, 'ADMISSION_SOURCE_UNAVAILABLE', 'No own completed physical source');
+type SourceContractName = 'S06-ARRIVAL-1' | 'S06-TRANSFER-1';
+/** A stored arrival or transfer command as a completed physical original, or null when it is a draft, reservation or other step. */
+function completed(contract: SourceContractName, command: { original: unknown }) {
   const original = contract === 'S06-ARRIVAL-1' ? ArrivalOriginal.parse(command.original) : TransferOriginal.parse(command.original);
   if (
     (original.namespace === 'S06-ARRIVAL-1'
@@ -96,9 +95,7 @@ async function source(tx: RepositoryFactory, contract: 'S06-ARRIVAL-1' | 'S06-TR
     !original.selection ||
     !original.counter_results.length
   )
-    throw fail('Select a completed normal physical arrival or destination receipt, not a draft/reservation');
-  if (original.actor_user_id !== actor || original.client_uuid !== uuid || original.acting_person_id !== command.acting_person_id)
-    throw fail('Physical original actor/reference integrity changed');
+    return null;
   const selection = original.selection;
   const destination =
     'placement' in selection
@@ -109,6 +106,19 @@ async function source(tx: RepositoryFactory, contract: 'S06-ARRIVAL-1' | 'S06-TR
           room_label: selection.room_label,
         }
       : selection.destination;
+  return { original, selection, destination };
+}
+async function source(tx: RepositoryFactory, contract: SourceContractName, actor: string, uuid: string) {
+  const command =
+    contract === 'S06-ARRIVAL-1'
+      ? await tx.repo(C.normalArrivalCommands).findOne({ actor_user_id: actor, client_uuid: uuid })
+      : await tx.repo(C.normalTransferCommands).findOne({ actor_user_id: actor, client_uuid: uuid });
+  if (!command) throw new AppError(404, 'ADMISSION_SOURCE_UNAVAILABLE', 'No own completed physical source');
+  const done = completed(contract, command);
+  if (!done) throw fail('Select a completed normal physical arrival or destination receipt, not a draft/reservation');
+  const { original, selection, destination } = done;
+  if (original.actor_user_id !== actor || original.client_uuid !== uuid || original.acting_person_id !== command.acting_person_id)
+    throw fail('Physical original actor/reference integrity changed');
   const profile = await tx.repo(C.staffProfiles).findOne({ user_id: actor });
   if (!profile || profile.person_id !== original.acting_person_id) throw fail('Original recorder identity no longer resolves');
   return { original, selection, destination, profile };
@@ -306,6 +316,7 @@ export async function admissionContext(req: FastifyRequest, tx: RepositoryFactor
   } catch (e) {
     if (!known(e)) throw e;
   }
+  const review = await reviewCapability(tx, ctx, row, link);
   const canConfirm = !ctx.viewingAs && can(ctx.person, 'sakuna', 'Command & response', 'Respond');
   let preview = null;
   let canonicalTrip: null | { reference: string; incident_id: string | null } = null;
@@ -394,9 +405,151 @@ export async function admissionContext(req: FastifyRequest, tx: RepositoryFactor
         : 'Actual Command Respond required; source confirmation separately checks original recorder and S06 authority',
       can_mdrrmo_review: canReview,
       review_reason: canReview ? null : 'Actual Close and explicit canonical MDRRMO assignment required',
+      review,
     },
     canonical_trip: canonicalTrip,
   };
+}
+/**
+ * Sakuna live test S3.19 (25 Dec 2026): whether this person may approve the closure of this transport, and every reason
+ * why not, worked out before anything is filled in (the same checks as the review: reviewer() and the closure's own
+ * independence rules), so the page can say so up front. `mdrrmo_assignment.can_assign`: this person can give the MDRRMO
+ * assignment to someone else (Access › Permissions Grant and Revoke, PUT /staff/command-office-access/{personId}). A
+ * Super Admin can't hold it (SUPER_ADMIN_IMMUTABLE there), so for one the code is MDRRMO_ASSIGNMENT_SUPER_ADMIN.
+ */
+async function reviewCapability(
+  tx: RepositoryFactory,
+  ctx: Awaited<ReturnType<typeof scoped>>['ctx'],
+  row: CommandCaseRow,
+  link: CommandAdmissionRow | null,
+) {
+  const reasons: ReviewReason[] = [];
+  if (ctx.viewingAs) reasons.push('ACTUAL_MDRRMO_REVIEWER_REQUIRED');
+  if (!can(ctx.person, 'sakuna', 'Command & response', 'Close')) reasons.push('MISSING_ACTION');
+  if (
+    (ctx.offices && !ctx.offices.includes(row.office_id)) ||
+    (ctx.events && row.event_id && !ctx.events.includes(row.event_id)) ||
+    !inScope(ctx.person, 'sakuna', row.barangay)
+  )
+    reasons.push('COMMAND_SCOPE_REQUIRED');
+  const office = await tx.repo(C.offices).findOne({ key: 'mdrrmo' }),
+    acl = await tx.repo(C.commandAccess).findOne({ person_id: ctx.person.id }),
+    held = !!office && !!acl?.office_ids.includes(office.id);
+  if (!held) reasons.push(ctx.person.superAdmin ? 'MDRRMO_ASSIGNMENT_SUPER_ADMIN' : 'MDRRMO_ASSIGNMENT_REQUIRED');
+  if (link && link.source_actor_user_id === ctx.user.id) reasons.push('INDEPENDENT_ADMISSION_REVIEW_REQUIRED');
+  if (row.closure?.proposed_by_user_id === ctx.user.id) reasons.push('INDEPENDENT_CLOSURE_REVIEW_REQUIRED');
+  return {
+    allowed: !reasons.length,
+    reasons,
+    mdrrmo_assignment: {
+      held,
+      office_id: office?.id ?? null,
+      can_assign: !ctx.viewingAs && can(ctx.person, 'access', 'Permissions', 'Grant') && can(ctx.person, 'access', 'Permissions', 'Revoke'),
+    },
+  };
+}
+const SOURCES_MAX = 50;
+/**
+ * Sakuna live test S3.18 (25 Dec 2026): the closure page picks the admission from the server instead of a reference kept
+ * in one browser. Lists the caller's own completed arrivals and destination receipts that could support this incident's
+ * single transported trip: recorded at or after the transport and not in the future, newest first, at most 50 of each
+ * kind (`complete` false past that). Only the actual recorder can confirm a source (confirmAdmission), so only their own
+ * are listed, and only families in their barangays. Choosing one still goes through the source preview and the
+ * confirmation, which recheck everything; this read decides nothing and writes nothing.
+ */
+export async function admissionSources(req: FastifyRequest, tx: RepositoryFactory, id: string) {
+  await liveStaff(req, tx);
+  const { ctx, incident: row } = await scoped(req, tx, id, 'Respond');
+  if (ctx.viewingAs)
+    throw new AppError(
+      403,
+      'ADMISSION_ACTUAL_RECORDER_REQUIRED',
+      'Return to your own account: only the person who recorded the arrival can link it.',
+    );
+  const a = await anchors(tx, row),
+    now = time(req);
+  for (const anchor of a) eventAllowed(ctx.events, anchor.event?.id ?? null);
+  const out = {
+    contract: 'S03-TRANSPORT-ADMISSION-1' as const,
+    checked_at: now,
+    transport: null as null | { history_id: string; people: number; occurred_at: string },
+    items: [] as Array<{
+      contract: SourceContractName;
+      kind: 'arrive' | 'receive';
+      original_command_uuid: string;
+      reference: string;
+      recorded_at: string;
+      centre_label: string;
+      room_label: string;
+      family_reference: string;
+      selected_count: number;
+      usable: boolean;
+      reason: 'FEWER_THAN_TRANSPORTED' | 'LINKED_TO_ANOTHER_TRIP' | null;
+      linked_here: boolean;
+    }>,
+    complete: true,
+  };
+  if (!row.evacuees_transported || a.length !== 1) return out;
+  const trip = a[0]!;
+  out.transport = { history_id: trip.history_id, people: trip.people, occurred_at: trip.occurred_at };
+  const since = { field: 'created_at' as const, gte: trip.occurred_at };
+  const lists = [
+    {
+      contract: 'S06-ARRIVAL-1' as const,
+      rows: await tx
+        .repo(C.normalArrivalCommands)
+        .find({ where: { actor_user_id: ctx.user.id, kind: 'arrive' }, range: since, order: 'desc', limit: SOURCES_MAX + 1 }),
+    },
+    {
+      contract: 'S06-TRANSFER-1' as const,
+      rows: await tx
+        .repo(C.normalTransferCommands)
+        .find({ where: { actor_user_id: ctx.user.id, kind: 'receive' }, range: since, order: 'desc', limit: SOURCES_MAX + 1 }),
+    },
+  ];
+  for (const { contract, rows } of lists) {
+    if (rows.length > SOURCES_MAX) out.complete = false;
+    for (const command of rows.slice(0, SOURCES_MAX)) {
+      const done = completed(contract, command);
+      if (!done || done.original.actor_user_id !== ctx.user.id || done.original.acting_person_id !== ctx.person.id) continue;
+      const { original, selection, destination } = done;
+      // The confirmation's own time rules: at or after the transport, never in the future.
+      if (original.recorded_at < trip.occurred_at || original.recorded_at > now) continue;
+      const aggregate = await tx.repo(C.evacuationFamilies).get(original.aggregate_id),
+        barangay = aggregate ? await tx.repo(C.barangays).get(aggregate.barangay_id) : null,
+        family = await tx.repo(C.families).get(original.family_id);
+      if (!aggregate || !barangay || !family || !inScope(ctx.person, 'sakuna', barangay.name)) continue;
+      const key = contract + ':' + ctx.user.id + ':' + original.client_uuid;
+      let here = false,
+        elsewhere = false;
+      for (const member_id of selection.member_ids) {
+        const claim = await tx.repo(C.commandAdmissionClaims).findOne({ source_key: key, member_id });
+        if (claim?.incident_id === id) here = true;
+        else if (claim) elsewhere = true;
+      }
+      const reason = elsewhere
+        ? ('LINKED_TO_ANOTHER_TRIP' as const)
+        : selection.member_ids.length < trip.people
+          ? ('FEWER_THAN_TRANSPORTED' as const)
+          : null;
+      out.items.push({
+        contract,
+        kind: contract === 'S06-ARRIVAL-1' ? 'arrive' : 'receive',
+        original_command_uuid: original.client_uuid,
+        reference: (contract === 'S06-ARRIVAL-1' ? 'ARRIVAL:' : 'TRANSFER:') + original.client_uuid,
+        recorded_at: original.recorded_at,
+        centre_label: destination.centre_label,
+        room_label: destination.room_label,
+        family_reference: family.family_name,
+        selected_count: selection.member_ids.length,
+        usable: !reason,
+        reason,
+        linked_here: here,
+      });
+    }
+  }
+  out.items.sort((x, y) => y.recorded_at.localeCompare(x.recorded_at) || x.reference.localeCompare(y.reference));
+  return out;
 }
 export async function confirmAdmission(req: FastifyRequest, tx: RepositoryFactory, id: string, b: z.infer<typeof ConfirmAdmission>) {
   await liveStaff(req, tx);

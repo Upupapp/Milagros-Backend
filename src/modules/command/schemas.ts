@@ -232,7 +232,15 @@ export const ResourceCreate = ResourceFields.extend({ client_uuid: z.uuid() }).s
 export const ResourceEdit = Key.extend({ data: ResourceFields }).strict();
 export const ResourceCheck = Key.extend({ readiness: Readiness }).strict();
 const Allocation = z
-  .object({ resource_id: z.uuid(), expected_version: z.number().int().min(1), quantity: z.number().int().min(1).max(10000) })
+  .object({
+    resource_id: z.uuid(),
+    expected_version: z.number().int().min(1),
+    quantity: z.number().int().min(1).max(10000),
+    outside_area_reason: z.string().trim().min(1).max(500).optional().meta({
+      description:
+        "Sakuna live test S2.39 (25 Dec 2026): why a unit that does not serve the incident's barangay is sent anyway (for example, the nearest available team). Required for such a unit, kept with the dispatch; ignored for a unit that serves the barangay",
+    }),
+  })
   .strict();
 export const Dispatch = Key.extend({
   resources: z.array(Allocation).min(1).max(20),
@@ -255,6 +263,10 @@ export const AssignmentData = z.object({
   release_reason: z.string().nullable(),
   released_at: z.string().nullable(),
   released_by_user_id: z.string().nullable(),
+  outside_area: z
+    .array(z.object({ resource_id: z.uuid(), reason: z.string() }))
+    .optional()
+    .meta({ description: "Units sent outside the barangays they serve, each with the dispatcher's reason (S2.39); absent when none" }),
 });
 export type AssignmentDataType = z.infer<typeof AssignmentData>;
 export const Assignment = AssignmentData.extend(row);

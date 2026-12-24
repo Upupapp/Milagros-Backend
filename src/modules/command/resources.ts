@@ -310,11 +310,25 @@ export async function allocate(req: FastifyRequest, tx: RepositoryFactory, incid
   const teamPeople = new Set<string>();
   let leadFound = false;
   const capacities = new Map<string, number>();
+  const outside: { resource_id: string; reason: string }[] = [];
   for (const selection of body.resources) {
     const { resource: r } = await resourceScoped(req, tx, selection.resource_id, 'Dispatch');
     assertVersion('command_resources', r, selection.expected_version);
+    // Sakuna live test S2.39 (25 Dec 2026): a unit that does not serve the incident's barangay can still be sent, with the
+    // dispatcher's reason (nearest available, say), so a barangay no team covers is not a dead end at night. The
+    // dispatcher's own access to the unit (resourceScoped), readiness, capacity and crew checks stay as they are.
+    const serves = r.barangay_ids.includes(incident.barangay_id),
+      reason = serves ? null : (selection.outside_area_reason?.trim() ?? '');
+    if (reason === '')
+      throw new AppError(
+        409,
+        'RESOURCE_NOT_AVAILABLE',
+        `${r.name} does not usually serve ${incident.barangay}. To send it there anyway, give the reason (for example, the nearest available team).`,
+        { resource_id: r.id, reason: 'outside_area' },
+      );
+    if (reason) outside.push({ resource_id: r.id, reason });
     // E2E 10 Dec 2026 (flow 05): a unit, or its crew, deployed elsewhere is reported as that, before readiness.
-    const busy = r.barangay_ids.includes(incident.barangay_id) ? await allocatedElsewhere(tx, r) : [];
+    const busy = await allocatedElsewhere(tx, r);
     const crew = busy.find((b) => b.responder_person_ids.length);
     if (crew)
       throw new AppError(
@@ -330,11 +344,7 @@ export async function allocate(req: FastifyRequest, tx: RepositoryFactory, incid
         `${r.name} is deployed on ${[...new Set(busy.map((b) => b.reference ?? 'another incident'))].join(', ')}. Release it there first, or choose another unit.`,
         { resource_id: r.id, reason: 'allocated_to_incident', allocated_to: busy },
       );
-    if (
-      !r.barangay_ids.includes(incident.barangay_id) ||
-      !(await effectiveReady(tx, r, now)).available ||
-      r.quantity - r.reserved_quantity < selection.quantity
-    )
+    if (!(await effectiveReady(tx, r, now)).available || r.quantity - r.reserved_quantity < selection.quantity)
       throw new AppError(409, 'RESOURCE_NOT_AVAILABLE', 'Review current area/readiness/capacity before allocating', { resource_id: r.id });
     await validFields(tx, r);
     if (r.kind === 'team') {
@@ -408,6 +418,7 @@ export async function allocate(req: FastifyRequest, tx: RepositoryFactory, incid
     release_reason: null,
     released_at: null,
     released_by_user_id: null,
+    ...(outside.length ? { outside_area: outside } : {}),
   });
   for (const selected of resources) {
     const saved = await tx

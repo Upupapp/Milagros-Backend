@@ -1,8 +1,8 @@
 import { OperationalFields } from './overview-schemas.ts';
 import { noticeOfficeAccess } from '../staff-notices/service.ts';
 import { operationalOverview } from './overview.ts';
-import { admissionContext, confirmAdmission, ownAdmission } from './admission.ts';
-import { AdmissionContext, AdmissionQuery, ConfirmAdmission } from './admission-schemas.ts';
+import { admissionContext, admissionSources, confirmAdmission, ownAdmission } from './admission.ts';
+import { AdmissionContext, AdmissionQuery, AdmissionSources, ConfirmAdmission } from './admission-schemas.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -613,6 +613,29 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
       return store.read((tx) => admissionContext(req, tx, req.params.id, req.query));
     },
   );
+  // Sakuna live test S3.18 (25 Dec 2026): the closure page lists the arrivals it can link, instead of a pasted reference.
+  app.get(
+    '/staff/command-incidents/:id/admission/sources',
+    {
+      preHandler: staffGuard(guard),
+      schema: {
+        ...base,
+        operationId: 'listCommandAdmissionSources',
+        summary:
+          "Own completed arrivals and destination receipts recorded since this incident's transport, to pick one for the source preview; decides and writes nothing",
+        description:
+          'Respond on Command & response and the incident in scope, signed in as yourself (403 ADMISSION_ACTUAL_RECORDER_REQUIRED when viewing as someone else). ' +
+          'Only the person who recorded an arrival can link it, so only their own are listed, for families in their barangays, newest first, at most 50 of each kind. ' +
+          'Choose one, read GET /staff/command-incidents/{id}/admission with mode=source_preview, then confirm with POST; both recheck everything as before.',
+        params,
+        response: { 200: AdmissionSources, ...errors, ...errorResponses(503) },
+      },
+    },
+    (req, reply) => {
+      reply.header('cache-control', 'private, no-store');
+      return store.read((tx) => admissionSources(req, tx, req.params.id));
+    },
+  );
   app.post(
     '/staff/command-incidents/:id/admission',
     {
@@ -865,7 +888,11 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'listCommandResources',
         summary: 'Resource service-area and office filters before pagination',
-        querystring: z.object({ ...paging, barangay_id: z.uuid() }),
+        description:
+          'area=serving (default): the units that serve the barangay. area=other (Sakuna live test S2.39, 25 Dec 2026): the units in your offices that do not, ' +
+          'which a dispatch can still send with an outside_area_reason; for staff with some barangays, only units that serve one of theirs. ' +
+          'Pages are taken before the serving units are left out, so a page of other units can hold fewer than limit; follow next_cursor.',
+        querystring: z.object({ ...paging, barangay_id: z.uuid(), area: z.enum(['serving', 'other']).optional() }),
         response: { 200: z.object({ items: z.array(ResourceBundle), next_cursor: z.string().nullable() }), ...errors },
       },
     },
@@ -873,6 +900,20 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
       const ctx = await access(req, store);
       const b = await store.repo(C.barangays).require(req.query.barangay_id);
       assertInScope(ctx.person, 'sakuna', b.name);
+      if (req.query.area === 'other') {
+        const { area: _area, barangay_id: _b, ...pageQuery } = req.query;
+        const mine =
+          ctx.person.scope === 'lgu' ? null : (await store.repo(C.barangays).find({ in: { name: ctx.person.scope } })).map((x) => x.id);
+        const page = await store
+          .repo(C.commandResources)
+          .list({ ...pageQuery, ...(ctx.offices ? { in: { office_id: ctx.offices } } : {}) });
+        const items = [];
+        for (const r of page.items) {
+          if (r.barangay_ids.includes(b.id) || (mine && !r.barangay_ids.some((id) => mine.includes(id)))) continue;
+          items.push(await resourceDto(req, r));
+        }
+        return { items, next_cursor: page.next_cursor };
+      }
       const page = await store
         .repo(C.commandResourceAreas)
         .list({ ...req.query, where: { barangay_id: b.id }, ...(ctx.offices ? { in: { office_id: ctx.offices } } : {}) });
