@@ -52,7 +52,7 @@ export const evacueeProfilingRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getFamilyProfilingSummary',
         summary: 'Before export: counts, age distribution, template formula defects and data gaps; no names (Sakuna v2 §5)',
         description:
-          "Evacuee monitoring View + View evacuee needs, office and barangay scope, the center in scope. `template_differences` counts the people the template's own formulas count differently from its headers (defects D-1, D-2, Q-25): show them before download. `data_gaps.member_name_unplaced` counts members whose names are not stored in parts (their name cells stay blank).",
+          "Evacuee monitoring View + View evacuee needs, office and barangay scope, the center in scope. `template_differences` counts the people the template's own formulas count differently from its headers (defects D-1, D-2, Q-25): show them before download. A family member is stored under one full name, so the file splits it into last, first and middle name: `names_split` counts them, to be checked before sending. `data_gaps.member_name_unplaced` counts members whose stored name is one word or none (the last name cell stays blank). Column K reads NOT RECORDED for a person with no sex on record; the template counts them in no age column.",
         params: Params,
         querystring: z.object({ room_id: z.uuid().optional() }),
         response: {
@@ -62,6 +62,7 @@ export const evacueeProfilingRoutes: FastifyPluginAsyncZod = async (app) => {
             timezone: z.literal('Asia/Manila'),
             families: n,
             people: n,
+            names_split: n.meta({ description: 'Family members whose last and first name were taken from one full name' }),
             withheld_families: n,
             withheld_people: n,
             rows: z.object({ template_rows: n, rows_needed: n, rows_added: n }),

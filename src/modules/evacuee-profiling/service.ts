@@ -9,6 +9,7 @@ import { can, inScope } from '../access/engine.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { centreScope, type Context as ReadinessContext } from '../centre-readiness/basis.ts';
 import { access as evacuationAccess, item as EVACUEES } from '../evacuees/service.ts';
+import { splitFullName } from '../imports/fields.ts';
 import { buildWorkbook, headerClass, sha256, templateDifferences, TEMPLATE_ROWS, type PersonRow, type Sex } from './workbook.ts';
 import { findWithin } from '../../lib/row-limits.ts';
 
@@ -112,6 +113,21 @@ export function familyAddressOf(
     };
   return { address: permanentAddress(null, familyRecordBarangay, null), barangay: familyRecordBarangay };
 }
+/**
+ * A family member is stored under one full name, so it is split as the resident registry splits it ("Dela Cruz, Juan M."
+ * or "Juan M. dela Cruz Jr."). Live tests FI-25 and D10.5 (25 Dec 2026): these cells were left blank, so people added at
+ * the desk had a row with no name. One word alone is written as the first name; the last name stays blank.
+ */
+export function memberName(full: string) {
+  const n = splitFullName(full);
+  const oneWord = !n.first && !full.includes(',');
+  return {
+    last: oneWord ? null : n.last || null,
+    first: oneWord ? n.last || null : n.first || null,
+    middle: n.middle,
+    suffix: n.suffix,
+  };
+}
 const validDate = (d: string | null | undefined, today: string) =>
   d && /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && d <= today ? d : null;
 
@@ -142,6 +158,7 @@ interface Person {
   room: string;
   room_id: string | null;
   member_name_unplaced: boolean;
+  name_split: boolean;
   flags_without_sex: boolean;
   birthdate_invalid: boolean;
 }
@@ -212,12 +229,15 @@ async function roster(
       const K = (sexText && SEX[sexText]) || null;
       const pwd = !!(ind?.is_pwd || member?.is_pwd || needPwd(memberId));
       const solo = !!(ind?.is_solo_parent || member?.is_solo_parent);
+      const name = ind
+        ? { last: ind.last_name, first: ind.first_name, middle: ind.middle_name, suffix: ind.suffix }
+        : memberName(member?.full_name ?? '');
       const row: PersonRow = {
         A,
-        C: ind?.last_name ?? null,
-        D: ind?.first_name ?? null,
-        E: ind?.middle_name ?? null,
-        F: ind?.suffix ?? null,
+        C: name.last,
+        D: name.first,
+        E: name.middle,
+        F: name.suffix,
         G: memberId === family.head_individual_id ? 'Head' : (member?.relationship_to_head ?? null),
         H,
         J: ind?.place_of_birth ?? null,
@@ -236,7 +256,8 @@ async function roster(
         family_id: family.id,
         room: room ?? '',
         room_id: stay.room_id ?? null,
-        member_name_unplaced: !ind,
+        member_name_unplaced: !ind && !(name.last && name.first),
+        name_split: !ind && !!(name.last && name.first),
         flags_without_sex: !K && (pwd || solo),
         birthdate_invalid: !!rawDate && !H,
       });
@@ -310,6 +331,7 @@ export async function profilingSummary(req: FastifyRequest, centreId: string, ro
       timezone: 'Asia/Manila' as const,
       families: new Set(r.people.map((p) => p.family_id)).size,
       people: rowsNeeded,
+      names_split: r.people.filter((p) => p.name_split).length,
       withheld_families: r.withheld_families,
       withheld_people: r.withheld_people,
       rows: { template_rows: TEMPLATE_ROWS, rows_needed: rowsNeeded, rows_added: Math.max(0, rowsNeeded - TEMPLATE_ROWS) },

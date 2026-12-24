@@ -353,6 +353,29 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
       assert.deepEqual(bare.slice(1), [bare[0], bare[0]]);
     });
 
+    it('live tests FI-25 and D10.5: people added at the desk have their names, and a person with no sex on record says so', async () => {
+      const f = await normalArrivalFixture(app);
+      await f.arrive(f.memberIds);
+      await f.grantOps(['View', 'Register evacuees', 'Manage evacuation', 'View evacuee needs', 'Export reports']);
+      const exporter = await f.login('viewer@milagros-admin.test');
+      const members = app.deps.store.repo(C.familyMembers);
+      const [first, second] = (await members.find({ where: { family_id: f.familyId } })).sort((a, b) => a.position - b.position);
+      await members.update(first!.id, { full_name: 'Juan Miguel R. dela Cruz Jr.', sex: null }, first!.version);
+      await members.update(second!.id, { full_name: 'Marites', sex: 'Female' }, second!.version);
+      const file = await app.inject({ method: 'GET', url: `/api/v1/staff/evacuee-profiling/centres/${f.id}/export`, headers: exporter });
+      assert.equal(file.statusCode, 200, file.body);
+      const rows = rowsOf(unzip(file.rawPayload).get('xl/worksheets/sheet1.xml')!.toString('utf8'));
+      const read = (n: number) =>
+        ['C', 'D', 'E', 'F', 'K'].map((col) => /<t xml:space="preserve">([^<]*)<\/t>/.exec(cell(rows.get(n)!, col + n))?.[1] ?? null);
+      assert.ok(read(7)[0] && read(7)[1], 'the head is named, as before');
+      assert.deepEqual(read(8), ['dela Cruz', 'Juan Miguel', 'R', 'Jr.', 'NOT RECORDED']);
+      assert.deepEqual(read(9), [null, 'Marites', null, null, 'FEMALE'], 'one word is the first name');
+      const summary = (await f.call('GET', `/staff/evacuee-profiling/centres/${f.id}/summary`, exporter)).json();
+      assert.equal(summary.names_split, 1);
+      assert.equal(summary.data_gaps.member_name_unplaced, 1);
+      assert.equal(summary.distribution.not_classified.unknown_sex + summary.distribution.not_classified.unknown_birthdate >= 1, true);
+    });
+
     it('exports the people present, gated, audited, and refused attempts are audited too', async () => {
       const f = await normalArrivalFixture(app);
       await f.arrive();

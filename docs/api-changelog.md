@@ -74,6 +74,13 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   every room in `result.counts.rooms`, whether or not the family is in it. Without the parameter nothing changes, as the
   portal refuses a count with a key it doesn't know. An older server answers the parameter with 400 `VALIDATION_FAILED`:
   read again without it.
+- **Family profiling export: every person has a name, and a missing sex says so** (live tests FI-25, D10.5). Family
+  members are stored under one full name, and their LAST NAME and FIRST NAME cells were left blank; the file now splits
+  the name as the resident registry does ("Juan Miguel R. dela Cruz Jr." → dela Cruz, Juan Miguel, R, Jr.). A name of
+  one word goes in FIRST NAME. The SEX cell reads `NOT RECORDED` for a person with no sex on record. The LGU's template
+  itself is unchanged: it has only Male and Female age columns, so it still counts such a person in none of them. `GET
+  /staff/evacuee-profiling/centres/{id}/summary` gains `names_split` (members whose name was split: look them over before
+  sending the file), and `data_gaps.member_name_unplaced` now counts only names of one word or none.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 
