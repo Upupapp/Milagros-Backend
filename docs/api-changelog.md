@@ -10,19 +10,28 @@ New routes, refusals and additive fields only; nothing removed or renamed, no re
   /staff/command-incidents/{id}/admission/sources` (`listCommandAdmissionSources`), Respond on the incident, signed in
   as yourself (view-as: 403 `ADMISSION_ACTUAL_RECORDER_REQUIRED`). For an incident with one recorded transport it lists
   the caller's own completed arrivals (`S06-ARRIVAL-1`) and transfer receipts (`S06-TRANSFER-1`) recorded
-  from the transport time up to now, in the caller's barangays, newest first: `{ contract: 'S03-TRANSPORT-ADMISSION-1',
+  from the transport time up to now, newest first, leaving out any family outside the caller's barangays (the evacuation
+  record's, the family's or the selection's): `{ contract: 'S03-TRANSPORT-ADMISSION-1',
   checked_at, transport: { history_id, people, occurred_at } | null, items, complete }`. Each item: `contract`, `kind`
   (`arrive` or `receive`), `original_command_uuid`, `reference` (`ARRIVAL:<uuid>` or `TRANSFER:<uuid>`, what the
   confirm body takes), `recorded_at`, `centre_label`, `room_label`, `family_reference`, `selected_count`, `usable`,
-  `reason` (`LINKED_TO_ANOTHER_TRIP`, `FEWER_THAN_TRANSPORTED` or null) and `linked_here`. At most 50 (`complete` false
-  past that). No transport, or more than one: `transport` null and no items. The confirm route still checks everything.
-  New indexes `normal_arrival_commands (actor_user_id, kind)` and `normal_transfer_commands (actor_user_id, kind)`
-  (migration 0020).
+  `reason` (`LINKED_TO_ANOTHER_TRIP`; `RECORDER_CHECK_FAILED` when the confirmation's checks on the recorder refuse it
+  now: permissions, evacuation office or receiving center, the family's members or past barangays;
+  `FEWER_THAN_TRANSPORTED`; or null) and `linked_here`. At most 50 arrivals and 50 receipts (`complete` false past
+  either). No transport, or more than one: `transport` null and no items. The confirm route still checks everything. A
+  stored command that no longer reads as an original is left out. No new index: a recorder's commands are found through
+  the unique key's index.
 - **Transport closure: who may approve, said up front** (S3.19). `GET /staff/command-incidents/{id}/admission` gains
-  optional `authority.review`: `{ allowed, reasons, mdrrmo_assignment: { held, office_id, can_assign } }`. `reasons`, in
-  order: `ACTUAL_MDRRMO_REVIEWER_REQUIRED`, `MISSING_ACTION`, `COMMAND_SCOPE_REQUIRED`, `MDRRMO_ASSIGNMENT_SUPER_ADMIN`
-  (a Super Admin can't be given the MDRRMO assignment, so can't approve; question for the owner),
-  `MDRRMO_ASSIGNMENT_REQUIRED`, `INDEPENDENT_ADMISSION_REVIEW_REQUIRED`, `INDEPENDENT_CLOSURE_REVIEW_REQUIRED`.
+  optional `authority.review`: `{ allowed, reasons, mdrrmo_assignment: { held, office_id, can_assign } }`, or null when
+  the incident has no transport (approving it then needs only Close, scope and someone other than the proposer).
+  `reasons`, in the order the approval checks them: `MISSING_ACTION`, `COMMAND_SCOPE_REQUIRED`,
+  `CLOSURE_PROPOSAL_REQUIRED` (no closure proposal waiting), `INDEPENDENT_CLOSURE_REVIEW_REQUIRED` (they proposed it),
+  `CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE` (no confirmed admission, or not the one the closure names),
+  `ADMISSION_REVIEW_REQUIRED` (the admission needs correcting or confirming again), `ACTUAL_MDRRMO_REVIEWER_REQUIRED`
+  (viewing as someone else), `MDRRMO_ASSIGNMENT_REQUIRED`, `MDRRMO_ASSIGNMENT_SUPER_ADMIN` (a Super Admin can't be
+  given the MDRRMO assignment, so can't approve; question for the owner), `INDEPENDENT_ADMISSION_REVIEW_REQUIRED` (they
+  recorded the admission). `allowed` covers who may approve and whether the closure and admission are ready; what the
+  approval body attests (evidence, originals, response revision, handoff) is still checked when it is sent.
   `can_assign` is true when the caller may give the assignment (Access › Permissions Grant and Revoke, through `PUT
   /staff/command-office-access/{personId}`). The review rules themselves are unchanged.
 - **Dispatch outside a team's barangays** (S2.39). `POST /staff/command-incidents/{id}/dispatch`: an allocation gains
@@ -36,10 +45,13 @@ New routes, refusals and additive fields only; nothing removed or renamed, no re
 - **Next relief round: move a program in one step** (S7.11, S7.13). New `POST
   /staff/relief-programs/{program_key}/rules/move` (`moveReliefProgramRule`), body as save's without
   `draft_form` (`contract`, `client_uuid`, `attempt_id`, `expected_record_version`, `expected_draft_version`,
-  `expected_active_revision`) plus `cycle_id`, Manage relief rules: points the program's
-  published allowance at the new operation, saving and publishing together (one audit row), with the same checks as
-  save and publish. It refuses 409 `RELIEF_ALLOWANCE_DRAFT_PENDING` when the saved draft holds other unpublished
-  changes (publish or put them back first), 409 `RULE_NOT_ACTIVE` when the program gives no relief yet, 409
+  `expected_active_revision`) plus `cycle_id`, with the same access as saving and publishing (a program or overall
+  relief assignment, else 403 `RULE_ASSIGNMENT_REQUIRED`; View and Approve on the program): points the program's
+  published allowance at the new operation, saving and publishing together (one audit row; nothing is kept if either
+  step fails), with the same checks as save and publish. Its refusals carry, like save and publish,
+  `details.rejection` (the no-commit proof) and `details.reason` (the refusal's own details): 409
+  `RELIEF_ALLOWANCE_DRAFT_PENDING` (`details.reason: { program_key, label }`) when the saved draft holds other
+  unpublished changes (publish or put them back first), 409 `RULE_NOT_ACTIVE` when the program gives no relief yet, 409
   `RELIEF_OPERATION_DRAFT` for a draft operation. A program already in the operation answers with no change. The rule
   context gains optional `draft_pending` (`{ draft_version, saved_at, cycle_id, moves_operation }` or null): a saved
   draft that differs from the published allowance and was never published, so a move left half done shows.
@@ -58,9 +70,10 @@ New routes, refusals and additive fields only; nothing removed or renamed, no re
 - **Evacuation report counts who came** (S2.84). The current evacuation report (`kind: 'evacuation'`,
   `source_basis: 'current_scoped'`) gains two `Flow` metrics from the center source: `people_checked_in_in_period` and
   `families_checked_in_in_period`, the check-ins at the report's centers from `from` through `through`, each person and
-  family once, whoever has left since (null and the source partial, reason `CHECK_INS_TOO_MANY_TO_COUNT`, past 5000).
+  family once, whoever has left since; a transfer received into those centers from another center counts as coming to
+  them (null and the source partial, reason `CHECK_INS_TOO_MANY_TO_COUNT`, past 5000).
 - **Damage & needs report carries the needs** (S7-DATA-2). The legacy damage report (`kind: 'damage'`) gains one metric
-  per need and unit on the chosen assessments: `metric` `need:<words in lower case>`, `label` "Need: <words>", `unit` the
+  per need and unit on the chosen assessments: `metric` `need:<the need's words, in lower case>`, `label` "Need: <words>", `unit` the
   need's unit, `value` the sum of the known quantities (null when none is known; `unknown` counts the needs with no
   quantity). Only the same words (any case or spacing) in the same unit add up.
 - **Damage needs: households** (S1/S7 data note). A damage assessment need's `unit` also takes `households`.
