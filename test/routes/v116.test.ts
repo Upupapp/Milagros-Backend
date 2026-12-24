@@ -83,11 +83,12 @@ describe('v1.1.6', () => {
           ['treasurer1', 'treasurer'],
           ['tawadtreas', 'barangay-treasurer'],
           ['mcr1', 'civil-registrar-staff'],
+          ['mcr-head', 'civil-registrar'],
           ['mio1', 'information'],
           ['miostaff1', 'information-staff'],
           ['mpdc1', 'mpdc'],
         ],
-      ); // BE-12: + Civil Registrar staff; BE-13: + Information office; Sakuna step 7: + MPDC head
+      ); // BE-12: + Civil Registrar staff (and its head, 25 Dec 2026); BE-13: + Information office; Sakuna step 7: + MPDC head
       const dev = (await app.inject({ method: 'GET', url: '/api/v1/dev/users' })).json();
       assert.ok(['treasurer1', 'tawadtreas'].every((id) => dev.staff.some((s: { person_id: string }) => s.person_id === id)));
       const methods = (await app.inject({ method: 'GET', url: '/api/v1/auth/methods' })).json();

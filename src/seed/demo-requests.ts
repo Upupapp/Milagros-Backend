@@ -51,8 +51,11 @@ const BIRTH_REASON =
  * the Civil Registrar on the resident's screens, also where MSWDO staff process the request.
  * BE-18 (owner, 18 Nov 2026): the step history names who moved the request, the office that handles it: MSWDO staff, as on
  * the Tulong stories (the request's `office` stays the Civil Registrar).
+ * Kim (25 Dec 2026) reversed BE-12: the Civil Registrar documents are the Municipal Civil Registrar's, not the MSWDO's, so the
+ * Dokyu stories are moved by the Civil Registrar staff; Educational Assistance is handled by the MSWDO.
  */
 const MSWDO_STAFF = 'Municipal Social Welfare and Development Office Staff';
+const MCR_STAFF = "Municipal Civil Registrar's Office Staff";
 const EDU_REASON =
   'Submitted school enrollment document could not be verified for the current academic term. Please submit an updated Certificate of Enrollment or Registration issued by the school.';
 export const DEMO_REQUESTS: DemoRequest[] = [
@@ -62,7 +65,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     service: 'dokyu_mcro_live_birth',
     purpose: 'For submission as a scholarship and school enrollment requirement.',
     status: 'Approved',
-    actor: MSWDO_STAFF,
+    actor: MCR_STAFF,
     remarks: 'Your Certificate of Live Birth (Certified Copy) request has been approved.',
     method: 'GCash',
     receipt: 'PAY-2026-0014',
@@ -73,7 +76,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     service: 'dokyu_mcro_death_certificate',
     purpose: 'Insurance claim requirement',
     status: 'Under Verification',
-    actor: MSWDO_STAFF,
+    actor: MCR_STAFF,
     remarks: 'Your Death Certificate (Certified Copy) request is being verified.',
     method: 'GCash',
   },
@@ -83,19 +86,18 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     service: 'dokyu_mcro_live_birth',
     purpose: 'Passport application',
     status: 'Rejected',
-    actor: MSWDO_STAFF,
+    actor: MCR_STAFF,
     remarks: BIRTH_REASON,
     adminRemarks: BIRTH_REASON,
   },
-  // BE-18 (owner, 18 Nov 2026): a Dokyu request in MSWDO Staff 2's barangays (Tawad, Bacolod). Every other demo request is
-  // Perlita's (Matanglad), so the sample MSWDO staff member, scoped to Tawad and Bacolod, had nothing to process or approve.
+  // BE-18 (owner, 18 Nov 2026): a Dokyu request filed from Tawad, so not every demo request is Perlita's (Matanglad).
   {
     id: 'demo-dokyu-live-birth-tawad',
     reference: 'DOK-2026-0017',
     service: 'dokyu_mcro_live_birth',
     purpose: 'School enrollment requirement for a child (sample).',
     status: 'Under Verification',
-    actor: MSWDO_STAFF,
+    actor: MCR_STAFF,
     remarks: 'Your Certificate of Live Birth (Certified Copy) request is being verified.',
     owner: 'rosario.villanueva@example.com',
   },
@@ -123,7 +125,7 @@ export const DEMO_REQUESTS: DemoRequest[] = [
     service: 'tulong_educational',
     purpose: 'Tuition and allowance support',
     status: 'Rejected',
-    actor: 'Office of the Mayor Staff',
+    actor: MSWDO_STAFF,
     remarks: EDU_REASON,
     adminRemarks: EDU_REASON,
     guidance: 'Upload an updated school document and submit a new Educational Assistance application.',

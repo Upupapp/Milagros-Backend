@@ -73,7 +73,7 @@ describe('staff RBAC (Sprint 4)', () => {
     );
     assert.deepEqual(
       me.sidebar.map((t: { key: string }) => t.key),
-      ['dashboard', 'residents', 'dokyu', 'tulong'],
+      ['dashboard', 'residents', 'tulong'], // no Dokyu since 25 Dec 2026 (the Civil Registrar documents)
     );
     assert.deepEqual(me.sidebar.find((t: { key: string }) => t.key === 'tulong').visible_barangays, ['Tawad', 'Bacolod']);
     assert.equal(me.viewing_as, null);

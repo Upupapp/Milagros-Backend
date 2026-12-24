@@ -50,11 +50,8 @@ describe('BE-18: MIO closes problem reports; MSWDO staff approve (owner, 18 Nov 
       'information-staff': { support: { subs: [], items: { 'Problem reports': ['Close'] } } },
     });
     assert.deepEqual(Object.keys(MSWDO.adds), ['mswdo-staff']);
-    assert.deepEqual(Object.keys(MSWDO.adds['mswdo-staff']!.dokyu!.items).sort(), [
-      'Death Certificate copy',
-      'Live Birth copy',
-      'Senior Citizen ID',
-    ]);
+    // Kim, 25 Dec 2026: the Civil Registrar documents are no longer the MSWDO's, so its Dokyu item is the Senior Citizen ID.
+    assert.deepEqual(Object.keys(MSWDO.adds['mswdo-staff']!.dokyu!.items), ['Senior Citizen ID']);
     assert.deepEqual(Object.keys(MSWDO.adds['mswdo-staff']!.tulong!.items), Object.keys(roleByKey('mswdo-staff')!.grant['tulong']!.items));
     assert.ok(Object.values(MSWDO.adds['mswdo-staff']!.tulong!.items).every((a) => a.join() === 'Approve'));
     assert.deepEqual([MIO.decided, MSWDO.decided, MIO.officeToolsStay, MSWDO.officeToolsStay], ['2026-11-18', '2026-11-18', false, false]);
@@ -75,33 +72,12 @@ describe('BE-18: MIO closes problem reports; MSWDO staff approve (owner, 18 Nov 
     assert.deepEqual([allowed('Approved'), allowed('Rejected'), allowed('Under Review')], [true, true, true]);
   });
 
-  it('the sample MSWDO Staff 2 (Tawad, Bacolod) finds a Dokyu request in its barangays, and processes and approves it', async () => {
+  it("the sample MSWDO Staff 2 (Tawad, Bacolod) finds no Dokyu request: the two documents are the Civil Registrar's", async () => {
+    // BE-18 gave MSWDO Staff 2 the Tawad request DOK-2026-0017 to approve; Kim (25 Dec 2026) gave the documents back.
     const m2 = bearer(await signIn(app, staff('mswdo2')));
-    const queue = (await call('GET', '/staff/requests?kind=dokyu&status=all', m2)).json() as {
-      items: Array<{ id: string; reference_no: string; barangay: string }>;
-    };
-    // Every other demo Dokyu request is Perlita's (Matanglad), outside MSWDO Staff 2's barangays.
-    assert.deepEqual(
-      queue.items.map((x) => [x.reference_no, x.barangay]),
-      [['DOK-2026-0017', 'Tawad']],
-    );
-    const id = queue.items[0]!.id;
-    const d = (await call('GET', `/staff/requests/${id}`, m2)).json() as {
-      steps: Array<{ to: string; allowed: boolean }>;
-      requirements: Array<{ label: string; mandatory: boolean }>;
-    };
-    assert.deepEqual(
-      ['Approved', 'Under Review', 'Rejected'].map((to) => d.steps.find((x) => x.to === to)?.allowed),
-      [true, true, true],
-    );
-    for (const q of d.requirements.filter((x) => x.mandatory))
-      assert.equal(
-        (await call('POST', `/staff/requests/${id}/requirements`, m2, { requirement: q.label, received: true })).statusCode,
-        200,
-      );
-    const approved = await call('POST', `/staff/requests/${id}/transition`, m2, { to: 'Approved' });
-    assert.equal(approved.statusCode, 200, approved.body);
-    assert.equal(approved.json().status ?? approved.json().request?.status, 'Approved');
+    // The portal sample holds no Dokyu tab at all now, so the list is refused.
+    const res = await call('GET', '/staff/requests?kind=dokyu&status=all', m2);
+    assert.equal(res.statusCode, 403, res.body);
   });
 
   it('the paid demo request and Payments › Transactions agree: the receipt is a payment record', async () => {
@@ -125,14 +101,17 @@ describe('BE-18: MIO closes problem reports; MSWDO staff approve (owner, 18 Nov 
     const profile = async (id: string) => (await store.repo(C.staffProfiles).findOne({ person_id: id }))!;
     const grantRow = async (id: string, tab: string) => store.repo(C.staffGrants).findOne({ staff_id: (await profile(id)).id, tab });
     // As before BE-18: the MIO head with Reply but not Close; MIO staff whose Support was taken away; MSWDO Staff 2 (Tawad
-    // and Bacolod, two Tulong items) without Approve on the two Dokyu copies.
+    // and Bacolod, two Tulong items) without Approve on the Senior Citizen ID (its Dokyu item since 25 Dec 2026).
     await store.repo(C.staffGrants).update((await grantRow('mio1', 'support'))!.id, {
       items: { 'Problem reports': ['View', 'Reply'], 'Help & FAQ': ['View', 'Reply'] },
     });
     await store.repo(C.staffGrants).delete((await grantRow('miostaff1', 'support'))!.id);
-    const dokyu = (await grantRow('mswdo2', 'dokyu'))!;
-    await store.repo(C.staffGrants).update(dokyu.id, {
-      items: { 'Live Birth copy': ['View', 'Process', 'Release'], 'Death Certificate copy': ['View', 'Process', 'Release'] },
+    assert.equal(await grantRow('mswdo2', 'dokyu'), null, 'the portal sample has no Dokyu now');
+    await store.repo(C.staffGrants).insert({
+      staff_id: (await profile('mswdo2')).id,
+      tab: 'dokyu',
+      subs: ['request-queue'],
+      items: { 'Senior Citizen ID': ['View', 'Process', 'Release'] },
     });
     const tulongBefore = (await grantRow('mswdo2', 'tulong'))!;
     for (const r of [MIO, MSWDO])
@@ -148,10 +127,7 @@ describe('BE-18: MIO closes problem reports; MSWDO staff approve (owner, 18 Nov 
       'Help & FAQ': ['View', 'Reply'],
     });
     assert.equal(await grantRow('miostaff1', 'support'), null, 'a tab they do not work is not given');
-    assert.deepEqual((await grantRow('mswdo2', 'dokyu'))!.items, {
-      'Live Birth copy': ['View', 'Process', 'Release', 'Approve'],
-      'Death Certificate copy': ['View', 'Process', 'Release', 'Approve'],
-    });
+    assert.deepEqual((await grantRow('mswdo2', 'dokyu'))!.items, { 'Senior Citizen ID': ['View', 'Process', 'Release', 'Approve'] });
     const tulong = (await grantRow('mswdo2', 'tulong'))!;
     assert.deepEqual(
       [tulong.subs, tulong.items],

@@ -266,7 +266,8 @@ interface NewRequest {
   source: RequestRow['source'];
   encodedBy: string | null;
   history: { actor: string; remarks: string; by_user_id: string };
-  /** Requirements ticked as received at filing; undefined = those with an attachment. */
+  /** Requirements ticked as received at filing (a walk-in: staff have the papers in hand). Undefined = none: staff open and tick
+   * each file the resident sent (E2E 24 Dec 2026; before, every attached file started ticked). */
   received?: string[] | undefined;
   at: string;
 }
@@ -323,7 +324,7 @@ export async function createRequest(tx: RepositoryFactory, refs: Pick<ReferenceS
   };
   const row = await tx.repo(C.requests).insert(base);
   const attachments = await collectAttachments(tx, def, n.attachments, row.id, n.attachOwner, at);
-  const received = n.received ?? [...new Set(attachments.map((a) => a.requirement_label))];
+  const received = n.received ?? [];
   for (const label of received) {
     if (!def.requirements.includes(label))
       throw new AppError(400, 'UNKNOWN_REQUIREMENT', `"${label}" is not a requirement of ${def.name}`, { field: 'received' });
@@ -537,13 +538,13 @@ export async function resubmitMine(req: FastifyRequest, id: string) {
     if (r.flagged_requirements.some((f) => !f.resolved_at))
       throw new AppError(409, 'FLAGS_OPEN', 'Replace every flagged requirement first');
     const at = clock.now().toISOString();
-    const labels = r.flagged_requirements.map((f) => f.requirement_label);
     const updated = await tx.repo(C.requests).update(
       r.id,
       {
         status: 'Resubmitted',
-        // The replaced papers count as received again; staff can untick them while re-verifying.
-        received_requirements: [...new Set([...r.received_requirements, ...labels])],
+        // A replaced file stays unticked (flagging unticked it), like every file the resident sends: staff open the new copy and
+        // tick it (E2E 24 Dec 2026; before, resubmitting ticked the replaced files).
+        received_requirements: r.received_requirements,
         // BE-11: a Dokyu request is a request; a Tulong application keeps the app's wording.
         status_history: [
           ...r.status_history,

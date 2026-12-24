@@ -136,7 +136,8 @@ it('separate normal synthetic verification and Food AICS submit/review/readback 
     assert.equal(current.json().statusHistory.length, 2);
     assert.equal(current.json().referenceNumber, b.referenceNumber);
     const saved = await store.repo(C.requests).require(b.id);
-    assert.equal(saved.claimed_by_user_id, null);
+    // E2E 24 Dec 2026: Start verification claims the request for whoever started it.
+    assert.equal(saved.claimed_by_user_id, (await call('GET', '/auth/me', reviewer)).json().user.id);
     assert.equal(saved.release, null);
     assert.equal(saved.receipt, null);
     assert.equal(saved.status_history[1]!.by_user_id, (await call('GET', '/auth/me', reviewer)).json().user.id);

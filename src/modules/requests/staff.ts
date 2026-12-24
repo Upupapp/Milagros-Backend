@@ -30,6 +30,8 @@ export type Kind = 'dokyu' | 'tulong';
 export const PICKUP_SUBS: Record<Kind, string> = { dokyu: 'Release & pickup', tulong: 'Payouts' };
 /** Statuses in which staff tick requirements as received (portal request-page canTick). */
 const TICKABLE = new Set(['Submitted', 'Pending Review', 'Resubmitted', 'Under Verification', 'Under Review']);
+/** The statuses a request is new or back in, from which Start verification moves it (and claims it when nobody holds it). */
+const STARTS_VERIFICATION = new Set(['Submitted', 'Pending Review', 'Resubmitted']);
 
 /** The name written into history and audit: the real actor, also while viewing as someone. */
 const actorName = (ctx: StaffContext) => ctx.actor.name;
@@ -418,6 +420,11 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
         received_requirements: def.requirements.filter((q) => r.received_requirements.includes(q) || labels.includes(q)),
       };
       remarks ||= 'Resident sent the corrected requirement.';
+    }
+    // E2E 24 Dec 2026 (process gap): starting verification on a request nobody holds also claims it for whoever started,
+    // so the page and the queues show who is handling it without a separate Claim it. A request someone holds stays theirs.
+    if (body.to === 'Under Verification' && STARTS_VERIFICATION.has(r.status) && !r.claimed_by_user_id && !patch.claimed_by_user_id) {
+      patch = { ...patch, claimed_by_user_id: ctx.user.id, claimed_by_name: actor };
     }
     // BE-11: rejecting (final or not) voids pending payments; a payment already made is flagged to refund.
     const notes = body.to === 'Rejected' ? await closeRequestPayments(tx, r, body.to, at, { actor, user_id: ctx.user.id }) : [];

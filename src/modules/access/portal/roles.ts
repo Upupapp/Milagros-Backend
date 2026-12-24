@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ b9f9668 (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/roles.ts @ 68f22ee (read-only copy; keep in sync, see test/unit/portal-parity.test.ts and npm run parity:refresh).
 // VENDORED edits, each undone by the parity test: OFFICES, OfficeSpec and Line exported for the offices seed; non-null assertions and .ts
 // VENDORED import paths for strict TS; TabGrant from ./types.ts; and the tab list comes from ./defaults.ts instead of ./nav.ts, so the broad
 // VENDORED defaults leave out the withheld disaster-response sub functions (see defaults.ts; P1-PRE-03, Q-01, Q-02, Q-03, Q-15).
@@ -234,11 +234,12 @@ const DECIDING = [
 ];
 const CIVIL = roleDefaultItems('dokyu')![1]!.items;
 const BARANGAY_DOCS = roleDefaultItems('dokyu')![0]!.items;
-/**
- * Owner, 17 Nov 2026 (FE-19): the MSWDO processes the two certified copies Dokyu offers. The Civil Registrar stays the
- * issuing office and keeps them too; the MSWDO head approves, its staff process and release.
+/*
+ * Owner, 17 Nov 2026 (FE-19) gave the MSWDO the two certified copies Dokyu offers. Kim, 25 Dec 2026, reversed it: civil
+ * registry documents are approved by the Municipal Civil Registrar or authorized Civil Registry personnel, not the MSWDO,
+ * MIO or MDRRMO. The MSWDO keeps only the Senior Citizen ID (backend ruling mswdo_no_civil_docs takes the two copies off
+ * people who already hold the MSWDO roles).
  */
-const MSWDO_CIVIL = ['Live Birth copy', 'Death Certificate copy'];
 /**
  * Owner, 18 Nov 2026 (FE-26): "anyone [in MSWDO] can approve for now, but it should be head only later". MSWDO staff keep
  * Approve (Approve and Reject) on the Tulong applications and Dokyu requests they work. To make it head only, set this to
@@ -453,7 +454,7 @@ export const OFFICES: OfficeSpec[] = [
     staff: 'MSWDO staff',
     lines: [
       ['tulong', ['Applications', 'Programs', 'Windows & eligibility', 'Payouts'], '*', ['View', 'Process', 'Approve', 'Release']],
-      ['dokyu', ['Request queue', 'Release & pickup'], ['Senior Citizen ID', ...MSWDO_CIVIL], ['View', 'Process', 'Approve', 'Release']],
+      ['dokyu', ['Request queue', 'Release & pickup'], ['Senior Citizen ID'], ['View', 'Process', 'Approve', 'Release']],
       ['residents', ['Resident registry', 'Households'], '*', ['View']],
       ['dashboard', ['My work queue'], '*', ['View']],
     ],

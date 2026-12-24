@@ -27,7 +27,8 @@ import { notifyStaff } from '../staff-notices/service.ts';
 import { commandCounts, commandWorkItems } from '../command/work.ts';
 import { DAY_MS, manilaDate, manilaDays, manilaMonth } from '../../lib/time.ts';
 import { fullName, sortedName } from '../../lib/format-name.ts';
-import { OPEN_REQUEST_STATUSES } from '../requests/dto.ts';
+import { OPEN_REQUEST_STATUSES, isOpenRequest } from '../requests/dto.ts';
+import { isCashier } from '../payments/cashier.ts';
 import { nextSteps } from '../requests/portal/workflow.ts';
 import { wrongLevel } from '../requests/staff.ts';
 import { didYouMean, highlight, index, search, type Entry } from './search-text.ts';
@@ -287,9 +288,11 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
     if (!canQueue(person, kind)) continue;
     for (const r of await openRequests(store, person, kind)) {
       if (wrongLevel(person, r)) continue;
-      if (r.claimed_by_user_id && r.claimed_by_user_id !== user.id) continue;
       const step = nextSteps(kind, r.status).find((s) => can(person, kind, r.item, s.action));
       if (!step) continue;
+      // Someone else's request stays theirs to work, except the decision: an approver sees it waiting to be approved even
+      // when the staff member who verified it holds it (Start verification claims it, E2E 24 Dec 2026).
+      if (r.claimed_by_user_id && r.claimed_by_user_id !== user.id && step.action !== 'Approve') continue;
       items.push({
         kind,
         id: r.id,
@@ -301,6 +304,29 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
         since: r.updated_at,
         action: step.action,
         link: `/${kind}/${subSlug(kind === 'dokyu' ? 'Request queue' : 'Applications')}?open=${r.reference_no}`,
+      });
+    }
+  }
+  // E2E 24 Dec 2026 (process gap): a fee waiting at the counter is the cashier's work. The same people Mark paid allows
+  // (payments/cashier.ts): the Treasurer's offices and the Super Admin, a Barangay Treasurer only for barangay fees, within
+  // the person's Payments scope, and only while the request is open. It opens the payment in Payments › Transactions.
+  if (isCashier(person) && canOpenSub(person, 'payments', subSlug('Transactions'))) {
+    for (const p of await store
+      .repo(C.payments)
+      .find({ in: { status: ['pending'], provider: ['counter'], ...scopeIn<PaymentRow>(person, 'payments') } })) {
+      const r = await store.repo(C.requests).get(p.request_id);
+      if (!r || !isOpenRequest(r) || wrongLevel(person, r)) continue;
+      items.push({
+        kind: 'payment',
+        id: p.id,
+        ref: p.ref,
+        title: `${r.type_name}: pay at the counter`,
+        who: r.applicant_name,
+        barangay: p.barangay,
+        status: 'Pending',
+        since: p.created_at,
+        action: 'Mark paid',
+        link: `/payments/transactions?open=${p.ref}`,
       });
     }
   }

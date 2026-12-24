@@ -94,7 +94,34 @@ export async function seedCatalog(store: DataStore): Promise<number> {
     n++;
   }
   await publishSeededErpat(store);
+  await rewordSeededServices(store);
   return n;
+}
+
+/** The steps the two Dokyu documents were seeded with before 25 Dec 2026. */
+const OLD_DOKYU_STEPS = ['Submit Request', 'Records Verification', 'Payment', 'Release'];
+/**
+ * Kim, 25 Dec 2026, for existing data: Educational Assistance is handled by the MSWDO, and the two Dokyu documents list
+ * payment before records verification (it is online at submission or at the counter before release). Only a service still
+ * exactly as seeded (its one version, published by the seed, never edited) is brought up to the seed's new wording, and
+ * only the field named, while it still reads as the old seed had it. Anything staff changed is left alone.
+ */
+const SEED_REWORDS: ReadonlyArray<{ key: string; field: 'office' | 'process'; was: unknown }> = [
+  { key: 'tulong_educational', field: 'office', was: 'Office of the Mayor' },
+  { key: 'dokyu_mcro_live_birth', field: 'process', was: OLD_DOKYU_STEPS },
+  { key: 'dokyu_mcro_death_certificate', field: 'process', was: OLD_DOKYU_STEPS },
+];
+async function rewordSeededServices(store: DataStore): Promise<void> {
+  const seeded = new Map(seedDefinitions().map(({ def }) => [def.key, def]));
+  for (const { key, field, was } of SEED_REWORDS) {
+    const seed = seeded.get(key);
+    const svc = await store.repo(C.services).findOne({ key });
+    if (!seed || !svc || svc.created_by_user_id !== null || svc.published_version !== 1 || svc.draft_version !== null) continue;
+    if ((await store.repo(C.serviceVersions).count({ service_key: key })) !== 1) continue;
+    const v1 = await store.repo(C.serviceVersions).findOne({ service_key: key, number: 1 });
+    if (!v1 || v1.published_by !== 'Seed' || !isDeepStrictEqual(v1.definition[field], was)) continue;
+    await store.repo(C.serviceVersions).update(v1.id, { definition: { ...v1.definition, [field]: structuredClone(seed[field]) } });
+  }
 }
 
 /**
