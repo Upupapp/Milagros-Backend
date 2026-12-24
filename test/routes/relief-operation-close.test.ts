@@ -99,8 +99,17 @@ it('creates regular and disaster operations, counts who closing affects, and clo
       later.programs.some((p: { program: { key: string } }) => p.program.key === f.svc.key),
       false,
     );
+    // Portal batch (25 Dec 2026): until the family has it, the pack counts as approved, and is also named as released.
+    const counted = async () => {
+      const n = await f.okay('GET', '/staff/relief-cycles/' + f.cycle.id + '/close-impact', f.reviewer);
+      return [n.approved, n.released];
+    };
     await f.reserve(approved.id);
+    assert.deepEqual(await counted(), [1, 0]);
     await f.release(approved.id);
+    assert.deepEqual(await counted(), [1, 1]);
+    await f.okay('POST', '/staff/relief-operations/' + approved.id + '/receipts', f.reviewer, await f.receiveBody(approved.id));
+    assert.deepEqual(await counted(), [0, 0]);
   } finally {
     await app.close();
   }

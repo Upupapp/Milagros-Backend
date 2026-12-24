@@ -268,7 +268,7 @@ it('rules are not published for a draft operation; the plan counts its requests 
       ((await f.okay('GET', f.path + '?contract=' + RULES, f.reviewer)).options.cycles as { id: string }[]).map((c) => c.id);
     assert(!(await offered()).includes(draft.id), 'the rule form does not offer a draft');
 
-    // One request handed out, one approved and waiting, in the fixture's operation.
+    // One request whose pack left the warehouse, one approved and waiting, in the fixture's operation.
     const given = await f.approved();
     await f.reserve(given.id);
     await f.release(given.id);
@@ -292,18 +292,22 @@ it('rules are not published for a draft operation; the plan counts its requests 
     });
     assert.equal(patched.statusCode, 200, patched.body);
     const planned = patched.json();
-    const read = await f.okay('GET', `/staff/relief-cycles/${f.cycle.id}/plan`, f.sa);
-    assert.deepEqual(
-      read.sites.map((s: Record<string, unknown>) => [
+    const counted = async () =>
+      (await f.okay('GET', `/staff/relief-cycles/${f.cycle.id}/plan`, f.sa)).sites.map((s: Record<string, unknown>) => [
         s.id,
         s.planned_quantity,
         s.giveable_now,
         s.approved_waiting,
+        s.released_waiting,
+        s.released_waiting_quantity,
         s.handed_out,
         s.handed_out_quantity,
-      ]),
-      [[planned.sites[0].id, '15.000', '18.750', 1, 1, '1.250']],
-    );
+      ]);
+    // Portal batch (25 Dec 2026): a released pack is approved until it is received, as in the request list.
+    const site = planned.sites[0].id;
+    assert.deepEqual(await counted(), [[site, '15.000', '18.750', 2, 1, '1.250', 0, '0.000']]);
+    await f.okay('POST', `/staff/relief-operations/${given.id}/receipts`, f.reviewer, await f.receiveBody(given.id));
+    assert.deepEqual(await counted(), [[site, '15.000', '18.750', 1, 0, '0.000', 1, '1.250']]);
     assert.equal((await f.options(waiting.id)).site_warehouse_id, f.warehouse.id);
 
     // A rule naming a draft operation is shown as such and refused.

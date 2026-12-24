@@ -124,10 +124,17 @@ export const CyclePlan = z.object({
           'Available stock of the item in the warehouse now: counted batches, expiry known (not past, Manila) or not applicable; set-aside stock is not available',
       }),
       approved_waiting: z.number().int().nonnegative().meta({
-        description: "Requests in this operation from the site's barangay for the item, approved or reserved and not yet handed out",
+        description:
+          "Requests in this operation from the site's barangay for the item, approved and not yet recorded as received: the approved group of GET /staff/relief-intakes, packs already released included (25 Dec 2026)",
       }),
+      released_waiting: z.number().int().nonnegative().optional().meta({
+        description:
+          'Of approved_waiting, those whose pack already left the warehouse (released or delivery recorded) and is not recorded as received; they need no more stock (25 Dec 2026)',
+      }),
+      released_waiting_quantity: z.string().optional().meta({ description: 'The quantity released for released_waiting' }),
       handed_out: z.number().int().nonnegative().meta({
-        description: "Requests in this operation from the site's barangay for the item that were released, delivered or received",
+        description:
+          "Requests in this operation from the site's barangay for the item recorded as received: the given_out group of GET /staff/relief-intakes (25 Dec 2026)",
       }),
       handed_out_quantity: z.string().meta({ description: 'The quantity released for those requests' }),
       unit_code: z.string(),
@@ -177,7 +184,13 @@ export const CloseImpact = z.object({
       description:
         'Programs saved as moving into this operation whose move was not published: they give in another operation still. Finish with POST /staff/relief-programs/{program_key}/rules/move',
     }),
-  approved: z.number().int().nonnegative(),
+  approved: z.number().int().nonnegative().meta({
+    description:
+      "The operation's requests approved and not yet recorded as received: the approved group of GET /staff/relief-intakes, packs already released included (25 Dec 2026)",
+  }),
+  released: z.number().int().nonnegative().optional().meta({
+    description: 'Of approved, those whose pack already left the warehouse and is not recorded as received (25 Dec 2026)',
+  }),
   under_review: z.number().int().nonnegative(),
   waiting: z.number().int().nonnegative(),
   server_time: z.string(),

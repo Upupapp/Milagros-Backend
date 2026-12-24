@@ -461,7 +461,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'getReliefOperationCloseImpact',
         summary:
-          'Relief plan 4.1 (owner, 18 Dec 2026): before closing a relief operation, its programs and the requests it affects: approved (still valid until their hold ends), under review and waiting',
+          'Relief plan 4.1 (owner, 18 Dec 2026): before closing a relief operation, its programs and the requests it affects: approved and not yet received (still valid until their hold ends; released of them already out of the warehouse), under review and waiting',
         params,
         response: { 200: CloseImpact, ...errors },
       },
@@ -475,7 +475,7 @@ export const reliefRoutes: FastifyPluginAsyncZod = async (app) => {
         ...base,
         operationId: 'getReliefOperationPlan',
         summary:
-          "Relief redesign stage C (21 Dec 2026): the operation's distribution sites against stock now (giveable_now), with the operation's requests from each site's barangay for its item approved or reserved (approved_waiting) and handed out (handed_out, handed_out_quantity). A plan reserves nothing. Bounded: 409 TOO_MANY_RECORDS over 2000 requests",
+          "Relief redesign stage C (21 Dec 2026): the operation's distribution sites against stock now (giveable_now), with the operation's requests from each site's barangay for its item approved and not yet received (approved_waiting; released_waiting of them already out of the warehouse) and received (handed_out, handed_out_quantity). A plan reserves nothing. Bounded: 409 TOO_MANY_RECORDS over 2000 requests",
         params,
         response: { 200: CyclePlan, ...errors },
       },

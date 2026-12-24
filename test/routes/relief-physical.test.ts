@@ -579,6 +579,46 @@ it('full usable receipt policy rejects variance and accepts an exact complete re
   }
 });
 
+// Portal batch (25 Dec 2026): a family has its pack only when it is recorded as received. Until then the request stays
+// in the approved list, at every step of the hand-out; the citizen's own reads keep naming each step.
+it('a released or delivered pack is still listed as approved; given out is only the received ones', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app, { delivery: true }),
+      a = await f.approved();
+    const list = (stage: string) =>
+      f.okay('GET', '/staff/relief-intakes?contract=S07-ASSESSMENT-1&stage=' + stage, f.reviewer) as Promise<{
+        items: { intake: { id: string; stage: string } }[];
+      }>;
+    const where = async () => {
+      const seen: Record<string, string | undefined> = {};
+      for (const g of ['open', 'approved', 'given_out', 'closed'])
+        seen[g] = (await list(g)).items.find((i) => i.intake.id === a.id)?.intake.stage;
+      const own = await f.okay('GET', '/citizen/relief-intakes/' + a.id + '?contract=S07-OWN-RELIEF-1', f.citizen);
+      return { ...seen, own: own.stage };
+    };
+    const none = { open: undefined, approved: undefined, given_out: undefined, closed: undefined };
+    assert.deepEqual(await where(), { ...none, approved: 'approved', own: 'approved' });
+    await f.reserve(a.id);
+    assert.deepEqual(await where(), { ...none, approved: 'reserved', own: 'reserved' });
+    await f.release(a.id);
+    assert.deepEqual(await where(), { ...none, approved: 'released', own: 'released' });
+    const c = await f.context(a.id);
+    await f.okay('POST', a.root + '/deliveries', f.reviewer, {
+      ...f.expected(c),
+      ...f.attest(),
+      expected_release: { id: c.release.id, version: c.release.version },
+      unit: c.release.unit,
+      quantity: c.release.quantity,
+    });
+    assert.deepEqual(await where(), { ...none, approved: 'delivery_recorded', own: 'delivery_recorded' });
+    await f.okay('POST', a.root + '/receipts', f.reviewer, await f.receiveBody(a.id));
+    assert.deepEqual(await where(), { ...none, given_out: 'received', own: 'received' });
+  } finally {
+    await app.close();
+  }
+});
+
 it('explicit separate issuer and receiver complete through their own current grants and assignment', async () => {
   const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
   try {

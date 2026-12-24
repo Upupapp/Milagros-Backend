@@ -9,6 +9,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { atoms, decimal, positive } from './quantity.ts';
 import { access, office } from './service.ts';
 import { giveableAtoms } from './stock.ts';
+import { APPROVED_STAGES, GIVEN_OUT_STAGES, inStages, RELEASED_STAGES } from '../relief-intake/stages.ts';
 import type { CycleData, CycleRow, ItemRow, Site, SiteView } from './schemas.ts';
 
 /**
@@ -175,14 +176,13 @@ export async function planOnEdit(req: FastifyRequest, tx: RepositoryFactory, row
     );
 }
 
-const WAITING = ['approved', 'reserved'] as const,
-  HANDED_OUT = ['released', 'delivery_recorded', 'received'] as const,
-  MAX_REQUESTS = 2000;
+const MAX_REQUESTS = 2000;
 
 /**
  * GET /staff/relief-cycles/{id}/plan: each site against stock now, with the requests of this operation from its
- * barangay for its item, approved or reserved (waiting to be handed out) and handed out (released, delivered or
- * received, with the quantity released). A request is the operation's when step 2 mapped it to it; its barangay is the
+ * barangay for its item, approved (until the pack is received; those whose pack already left the warehouse also counted
+ * apart, with the quantity) and handed out (received, with the quantity released): the same groups as the request list.
+ * A request is the operation's when step 2 mapped it to it; its barangay is the
  * request's. Bounded: more than 2000 such requests in the plan's barangays since the operation was made is 409
  * TOO_MANY_RECORDS, never a partial count.
  */
@@ -192,14 +192,14 @@ export async function cyclePlan(req: FastifyRequest, tx: RepositoryFactory, id: 
   office(ctx, row.office_id);
   const at = req.server.deps.clock.now(),
     sites = (row.sites ?? []).map(presentSite);
-  const tally = new Map<string, { waiting: number; out: number; released: bigint }>(),
+  const tally = new Map<string, { approved: number; released: number; releasedAtoms: bigint; out: number; outAtoms: bigint }>(),
     items = new Map<string, ItemRow>();
   for (const s of sites) if (!items.has(s.item_id)) items.set(s.item_id, await tx.repo(C.reliefItems).require(s.item_id));
   if (sites.length) {
     // Only requests touched since the operation was made can have been mapped to it (and moved on since).
     const rows = await tx.repo(C.reliefIntakes).project(
       {
-        in: { barangay_id: [...new Set(sites.map((s) => s.barangay_id))], stage: [...WAITING, ...HANDED_OUT] },
+        in: { barangay_id: [...new Set(sites.map((s) => s.barangay_id))], stage: [...APPROVED_STAGES, ...GIVEN_OUT_STAGES] },
         range: { field: 'updated_at', gte: row.created_at },
         limit: MAX_REQUESTS + 1,
       },
@@ -210,7 +210,8 @@ export async function cyclePlan(req: FastifyRequest, tx: RepositoryFactory, id: 
       ? await tx.repo(C.reliefOperations).project({ in: { intake_id: rows.map((r) => r.id) } }, ['intake_id', 'mapping'])
       : [];
     const mapped = new Map(ops.filter((o) => o.mapping?.cycle.id === id).map((o) => [o.intake_id, o.mapping]));
-    const out = rows.filter((r) => mapped.has(r.id) && (HANDED_OUT as readonly string[]).includes(r.stage)).map((r) => r.id);
+    const left = [...RELEASED_STAGES, ...GIVEN_OUT_STAGES];
+    const out = rows.filter((r) => mapped.has(r.id) && inStages(left, r.stage)).map((r) => r.id);
     const states = new Map(
       (out.length ? await tx.repo(C.reliefPhysicalStates).project({ in: { intake_id: out } }, ['intake_id', 'data']) : []).map((s) => [
         s.intake_id,
@@ -221,14 +222,16 @@ export async function cyclePlan(req: FastifyRequest, tx: RepositoryFactory, id: 
       const m = mapped.get(r.id);
       if (!m) continue;
       const key = `${r.barangay_id}:${m.line.item.id}`,
-        t = tally.get(key) ?? { waiting: 0, out: 0, released: 0n };
-      if ((WAITING as readonly string[]).includes(r.stage)) t.waiting++;
-      else {
-        t.out++;
+        t = tally.get(key) ?? { approved: 0, released: 0, releasedAtoms: 0n, out: 0, outAtoms: 0n },
+        given = inStages(GIVEN_OUT_STAGES, r.stage);
+      if (given) t.out++;
+      else t.approved++;
+      if (given || inStages(RELEASED_STAGES, r.stage)) {
+        if (!given) t.released++;
         const release = states.get(r.id)?.release,
           item = items.get(m.line.item.id);
         if (release && item && release.unit.unit_code === item.unit_code && release.unit.precision === item.precision)
-          t.released += atoms(release.quantity, item.precision);
+          t[given ? 'outAtoms' : 'releasedAtoms'] += atoms(release.quantity, item.precision);
       }
       tally.set(key, t);
     }
@@ -248,9 +251,11 @@ export async function cyclePlan(req: FastifyRequest, tx: RepositoryFactory, id: 
       item_id: s.item_id,
       planned_quantity: s.planned_quantity,
       giveable_now: decimal(giveable.get(stockKey)!, item.precision),
-      approved_waiting: t?.waiting ?? 0,
+      approved_waiting: t?.approved ?? 0,
+      released_waiting: t?.released ?? 0,
+      released_waiting_quantity: decimal(t?.releasedAtoms ?? 0n, item.precision),
       handed_out: t?.out ?? 0,
-      handed_out_quantity: decimal(t?.released ?? 0n, item.precision),
+      handed_out_quantity: decimal(t?.outAtoms ?? 0n, item.precision),
       unit_code: item.unit_code,
     });
   }

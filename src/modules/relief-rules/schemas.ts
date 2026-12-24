@@ -367,8 +367,10 @@ export type FormType = z.infer<typeof Form>;
 export const RevokeImpact = z.object({
   contract: z.literal(RULES),
   program_key: text,
-  approved: zero,
-  released: zero,
+  approved: zero.meta({
+    description: 'Approved or reserved, the pack still in the warehouse; the released ones are in released, not here',
+  }),
+  released: zero.meta({ description: 'The pack left the warehouse and is not recorded as received' }),
   under_review: zero,
   waiting: zero,
   server_time: text,

@@ -4,7 +4,12 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 
 ## Unreleased: server items from the live tests (25 Dec 2026)
 
-New query parameters, refusals and additive fields only; nothing removed or renamed, no request field made required.
+**Deploy order: this server goes live only after the new portal.** `GET /staff/relief-intakes?stage=approved` now also
+lists released packs, and the portal before 25 Dec 2026 refuses to show an Approved list with a released pack in it. The
+new portal reads both servers. See "Relief requests: approved until received" at the end of this section.
+
+Otherwise new query parameters, refusals and additive fields only; nothing removed or renamed, no request field made
+required.
 
 - **Incident queue: open reports first, or alone** (live test S2.33). `GET /staff/command-incidents` gains optional
   `order` (`received`, the default and unchanged: oldest first; `open_first`: every open report, then the closed ones,
@@ -128,6 +133,19 @@ New query parameters, refusals and additive fields only; nothing removed or rena
   `decision` on each item. On `GET /staff/dashboard`, `incidents.oldest_unvalidated`, `newest_unvalidated` and the
   "has not been validated yet" line leave them out too. They stay active (`active_now`, `resolution.active`), and
   `phase=received` still lists them.
+- **Relief requests: approved until received. Server live after the new portal** (see the top of this section). A family
+  has its pack only when it is recorded as received. `GET /staff/relief-intakes`: `stage=approved` covers `approved`,
+  `reserved`, `released` and `delivery_recorded` (was the first two), and `stage=given_out` covers `received` alone (was
+  `released`, `delivery_recorded` and `received`). The other groups, each request's own `stage` and every citizen read
+  are unchanged. The counts beside the list mean the same:
+  - `GET /staff/relief-cycles/{id}/plan`: `approved_waiting` counts the approved group and `handed_out` and
+    `handed_out_quantity` the received requests. New `released_waiting` and `released_waiting_quantity`: those of
+    `approved_waiting` whose pack already left the warehouse, so they need no more stock.
+  - `GET /staff/relief-cycles/{id}/close-impact`: `approved` counts the approved group (released packs were in no figure
+    before). New `released`: those of `approved` whose pack already left the warehouse.
+  - Unchanged, because they already name what they count: `approved` and `released` are two separate figures in
+    `GET /staff/relief-programs/{program_key}/revoke-impact`, and `releases_in_range` and the relief distribution report
+    count packs released, whether or not they were received.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

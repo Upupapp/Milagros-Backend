@@ -13,8 +13,8 @@ export const OwnQuery = Paging.extend({ contract: z.literal(OWN) });
 export const QueueQuery = Paging.extend({
   contract: z.literal(ASSESS),
   // requested and under_review are the work queue (the default). The groups let staff see every submitted request
-  // for their records: open, approved (incl. reserved), given out (released, delivery recorded, received), closed
-  // (declined, cancelled) and all. Resident drafts are never listed.
+  // for their records: open, approved (until the pack is received: reserved, released and delivery recorded too), given
+  // out (received), closed (declined, cancelled) and all. Resident drafts are never listed.
   stage: z.enum(['requested', 'under_review', 'open', 'waiting', 'approved', 'given_out', 'closed', 'all']).optional(),
   program_key: text.min(1).optional(),
   unassigned_only: z

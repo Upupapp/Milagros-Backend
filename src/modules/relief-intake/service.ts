@@ -25,6 +25,7 @@ import { allowanceFor } from '../relief-coverage/allowance.ts';
 import { operationEnded } from '../relief-rules/holds.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
 import { displayName } from '../../lib/format-name.ts';
+import { APPROVED_STAGES, GIVEN_OUT_STAGES } from './stages.ts';
 
 type Intake = S.IntakeData & Row;
 type Binding = S.AssignmentData & Row;
@@ -611,8 +612,8 @@ const QUEUE_STAGES: Record<NonNullable<z.infer<typeof S.QueueQuery>['stage']>, I
   // Relief plan 4.5: To review includes waiting requests whose next pack date has come (filtered below).
   open: ['requested', 'under_review', 'waiting', 'make_up_pending', 'appeal_under_review'],
   waiting: ['waiting'],
-  approved: ['approved', 'reserved'],
-  given_out: ['released', 'delivery_recorded', 'received'],
+  approved: [...APPROVED_STAGES],
+  given_out: [...GIVEN_OUT_STAGES],
   closed: ['declined', 'cancelled'],
   all: [
     'requested',
