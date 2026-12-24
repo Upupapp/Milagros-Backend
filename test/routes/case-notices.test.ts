@@ -565,7 +565,10 @@ describe('resident case-update notices: relief and family evacuation', () => {
       [
         ['accepted', 'Staff accepted your relief request. Open it to see the item and quantity.'],
         ['supplies held for you', 'Supplies are being held for your request. Open it to follow it; this is not yet the handover.'],
-        ['supplies sent out', 'Staff recorded supplies for your request leaving the warehouse. Open it to see the quantity.'],
+        [
+          'pack being handed out',
+          'Staff are handing out your pack. It is not yet recorded as collected. Open your request to see the quantity.',
+        ],
       ],
     );
     for (const n of notes) {

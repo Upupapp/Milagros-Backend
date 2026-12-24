@@ -191,9 +191,9 @@ const commandNotice = (phase: keyof typeof COMMAND_PHASE_LABEL, when: string): C
 /**
  * Relief wording (owner turned these on, 18 Nov 2026; BE-22). Relief stages have no app_status label (Q-05), so a notice
  * says what changed in plain words and carries no status word. The title names the request by its relief program (the
- * request has no reference number); the body is one sentence on what it means and what to do, in the words the app's
- * relief tracking uses ("supplies", "held", "leaving the warehouse"). Nothing is said that the record does not hold: no
- * claim time or place, which a relief request does not record.
+ * request has no reference number); the body says briefly what it means and what to do, in the words the app's relief
+ * tracking uses ("supplies", "held", "being handed out"). Nothing is said that the record does not hold: no claim time or
+ * place, which a relief request does not record, and no delivery unless staff recorded one.
  */
 const RELIEF_WORDING: Record<ReliefChange, [string, string]> = {
   approve: ['accepted', 'Staff accepted your relief request. Open it to see the item and quantity.'],
@@ -204,7 +204,11 @@ const RELIEF_WORDING: Record<ReliefChange, [string, string]> = {
     'hold on supplies ran out',
     'The hold on supplies for your request ran out; your request is still accepted. Open it to see the latest.',
   ],
-  release: ['supplies sent out', 'Staff recorded supplies for your request leaving the warehouse. Open it to see the quantity.'],
+  // The app's own words for this step (25 Dec 2026): a released pack is one the family fetches, not one on its way.
+  release: [
+    'pack being handed out',
+    'Staff are handing out your pack. It is not yet recorded as collected. Open your request to see the quantity.',
+  ],
   deliver: ['delivery recorded', 'A delivery for your request was recorded. Open it to check what was delivered.'],
   receive: ['receipt recorded', 'Staff recorded that your family received the supplies. Open it to check the quantity.'],
   resolve_variance: [

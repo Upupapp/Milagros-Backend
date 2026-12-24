@@ -191,6 +191,9 @@ required.
   report is now saved with its position and accuracy as sent, and `observed_at` is the time the server received it when
   the phone's time was ahead. Sending the same report again still finds the first one. A position time staff type is
   checked as before.
+- **The notice for a released pack says what the app says.** `relief.release` read "supplies sent out … leaving the
+  warehouse". It now reads "pack being handed out" and "Staff are handing out your pack. It is not yet recorded as
+  collected. Open your request to see the quantity." Same kind, link and data.
 
 ## Unreleased: rules from the Part S real-use scenarios (25 Dec 2026)
 

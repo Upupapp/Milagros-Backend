@@ -89,7 +89,7 @@ place), and a status word is used only where the app has that label.
   and payment.
 - **Relief**: relief stages have no app_status label, so no status word. Title `Relief request, <program>: <what
   changed>` (`Relief request: …` when the request names no program; a relief request has no reference number). The words
-  follow the app's relief tracking ("supplies", "held", "leaving the warehouse"). It opens relief tracking on that request.
+  follow the app's relief tracking ("supplies", "held", "being handed out"). It opens relief tracking on that request.
 
 ## Q-06 ruling for advisories (owner, 12 Nov 2026)
 
@@ -151,7 +151,7 @@ On: every `command.*`, `relief.*` key and `request.fee_assessed` (owner, 18 Nov 
 | `relief.reserve` (on) | Stock held for the request | `…: supplies held for you` / `Supplies are being held for your request. Open it to follow it; this is not yet the handover.` | same |
 | `relief.cancel` (on) | Allocation cancelled before release | `…: supplies no longer held` / `The supplies held for your request are no longer held for it. Open it to see the latest.` | same |
 | `relief.expire` (on) | Stock hold expired (the approval stays) | `…: hold on supplies ran out` / `The hold on supplies for your request ran out; your request is still accepted. Open it to see the latest.` | same |
-| `relief.release` (on) | Goods released | `…: supplies sent out` / `Staff recorded supplies for your request leaving the warehouse. Open it to see the quantity.` | same |
+| `relief.release` (on) | Goods released | `…: pack being handed out` / `Staff are handing out your pack. It is not yet recorded as collected. Open your request to see the quantity.` | same |
 | `relief.deliver` (on) | Delivery recorded | `…: delivery recorded` / `A delivery for your request was recorded. Open it to check what was delivered.` | same |
 | `relief.receive` (on) | Receipt recorded | `…: receipt recorded` / `Staff recorded that your family received the supplies. Open it to check the quantity.` | same |
 | `relief.resolve_variance` (on) | Receipt variance follow-up resolved | `…: follow-up finished` / `The follow-up on damaged or missing supplies is finished. Open your request to read the result.` | same |
