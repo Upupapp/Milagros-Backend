@@ -164,6 +164,19 @@ describe('BE-S09 frozen reports, privacy and accountable plans', () => {
       const r = await call('POST', '/staff/disaster-reports', sa, { ...f.body, client_uuid: randomUUID(), ...patch });
       assert.ok([400, 404].includes(r.statusCode), r.body);
     }
+    // 25 Dec 2026: each mistake in the period has its own answer, and names the date to correct.
+    for (const [patch, code, field] of [
+      [{ from: '2026-10-15T00:00:00Z', through: '2026-10-14T00:00:00Z' }, 'REPORT_PERIOD_REVERSED', 'through'],
+      [{ from: '2030-01-01T00:00:00Z', through: '2030-01-02T00:00:00Z' }, 'REPORT_PERIOD_IN_FUTURE', 'from'],
+      [{ through: '2030-01-01T00:00:00Z' }, 'REPORT_PERIOD_IN_FUTURE', 'through'],
+      [{ cutoff: '2030-01-01T00:00:00Z' }, 'INVALID_REPORT_PERIOD', 'cutoff'],
+      [{ from: '2025-01-01T00:00:00Z' }, 'INVALID_REPORT_PERIOD', 'from'],
+    ] as const) {
+      const refused = await call('POST', '/staff/disaster-reports', sa, { ...f.body, client_uuid: randomUUID(), ...patch });
+      assert.equal(refused.statusCode, 400, refused.body);
+      assert.equal(refused.json().error.code, code, JSON.stringify(patch));
+      assert.equal(refused.json().error.details.field, field);
+    }
     const r = await call('POST', '/staff/disaster-reports', sa, { ...f.body, client_uuid: randomUUID(), kind: 'executive' });
     assert.equal(r.statusCode, 201, r.body);
     const m = r.json().manifest;

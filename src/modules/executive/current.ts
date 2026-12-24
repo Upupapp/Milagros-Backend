@@ -130,7 +130,7 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
   const req = new Proxy(original, { get: (target, key, receiver) => (key === 'server' ? server : Reflect.get(target, key, receiver)) });
   const event = await tx.repo(C.damageEvents).require(p.event_id);
   if (event.created_at > at || manilaDate(new Date(p.through)) < event.started_on)
-    throw new AppError(400, 'INVALID_REPORT_PERIOD', 'Filing event must be known and period end cannot precede its start');
+    throw new AppError(400, 'INVALID_REPORT_PERIOD', 'The period ends before the event started. Check the dates.', { field: 'through' });
   const metrics: Metric[] = [],
     sources: Source[] = [],
     bindings: Binding[] = [];

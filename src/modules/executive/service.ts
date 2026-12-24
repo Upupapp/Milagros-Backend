@@ -22,19 +22,21 @@ export const normalize = (p: ParamsType): ParamsType =>
     through: new Date(p.through).toISOString(),
     cutoff: p.cutoff ? new Date(p.cutoff).toISOString() : null,
   }) as ParamsType;
+/** Refuses a report period that can't be reported on, saying which date is wrong (`details.field`), one mistake at a time. */
 export function validPeriod(req: FastifyRequest, p: ParamsType) {
   const now = req.server.deps.clock.now().toISOString();
-  if (
-    p.from > p.through ||
-    p.through > (p.cutoff ?? now) ||
-    (p.cutoff && p.cutoff > now) ||
-    Date.parse(p.through) - Date.parse(p.from) > 366 * 86400000
-  )
-    throw new AppError(
-      400,
-      'INVALID_REPORT_PERIOD',
-      'The period must start before it ends, end no later than now (or the cut-off), and cover 366 days or less.',
-    );
+  const refuse = (code: string, field: 'from' | 'through' | 'cutoff', message: string) => new AppError(400, code, message, { field });
+  if (p.from > p.through)
+    throw refuse('REPORT_PERIOD_REVERSED', 'through', 'The report period ends before it starts. Choose an end after its start.');
+  if (p.from > now)
+    throw refuse('REPORT_PERIOD_IN_FUTURE', 'from', 'The report period starts in the future. Choose a start no later than now.');
+  if (p.through > now)
+    throw refuse('REPORT_PERIOD_IN_FUTURE', 'through', 'The report period ends in the future. Choose an end no later than now.');
+  if (p.cutoff && p.cutoff > now) throw refuse('INVALID_REPORT_PERIOD', 'cutoff', 'The cut-off can’t be in the future.');
+  if (p.cutoff && p.through > p.cutoff)
+    throw refuse('INVALID_REPORT_PERIOD', 'through', 'The report period ends after the cut-off. Choose an end no later than the cut-off.');
+  if (Date.parse(p.through) - Date.parse(p.from) > 366 * 86400000)
+    throw refuse('INVALID_REPORT_PERIOD', 'from', 'The report period can cover 366 days at most. Choose a later start.');
 }
 const metricSpecs = [
   ['families', 'Reported affected families', 'families'],
@@ -75,7 +77,7 @@ export async function makeManifest(req: FastifyRequest, tx: RepositoryFactory, p
       "This event was recorded after the report's cut-off time. Choose a later cut-off or another event.",
     );
   if (manilaDate(new Date(p.through)) < event.started_on)
-    throw new AppError(400, 'INVALID_REPORT_PERIOD', 'The period ends before the event started. Check the dates.');
+    throw new AppError(400, 'INVALID_REPORT_PERIOD', 'The period ends before the event started. Check the dates.', { field: 'through' });
   const manifest: z.infer<typeof LegacyManifest> = {
     schema_version: 'S09-1',
     kind: p.kind,
