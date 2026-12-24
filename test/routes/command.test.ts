@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { AsyncResource } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -987,25 +988,40 @@ describe('BE-S03 command and citizen lifecycle', () => {
   });
   it('open reports first: a page reads its open and closed parts as one, so a report closing meanwhile is not on it twice', async () => {
     const opened = (await commandFixture(app, sa)).bundle.incident.id as string;
-    // Every read of the reports goes through the page's own read unit; one made on the store itself could see a later state.
     const store = app.deps.store,
-      real = store.repo.bind(store) as (spec: { name: string }) => unknown;
-    let outside = 0;
-    (store as { repo: unknown }).repo = (spec: { name: string }) => {
-      if (spec.name === C.commandCases.name) outside++;
-      return real(spec);
+      real = store.repo.bind(store) as typeof store.repo;
+    // Someone else closes it right after the page has read its open part. Bound here, so it is not part of the page's unit.
+    const close = AsyncResource.bind(async () => {
+      const cases = real(C.commandCases);
+      return cases.update(opened, { phase: 'closed' }, (await cases.require(opened)).version);
+    });
+    let closing: Promise<unknown> | null = null;
+    const hooked = (spec: { name: string }) => {
+      const cases = real(spec as typeof C.commandCases);
+      if (spec.name !== C.commandCases.name) return cases;
+      const list: typeof cases.list = async (q) => {
+        const page = await cases.list(q);
+        closing ??= close();
+        // Time for it to be saved, if nothing holds it back until the page is done.
+        for (let i = 0; i < 20; i++) await new Promise((next) => setImmediate(next));
+        return page;
+      };
+      return { list };
     };
-    try {
+    (store as { repo: unknown }).repo = hooked;
+    const read = async () => {
       const r = await call('GET', '/staff/command-incidents?limit=25&order=open_first', sa);
       assert.equal(r.statusCode, 200, r.body);
-      assert.deepEqual(
-        r.json().items.map((x: { id: string }) => x.id),
-        [opened],
-      );
-      assert.equal(outside, 0);
+      return r.json().items.map((x: { id: string; phase: string }) => [x.id, x.phase]);
+    };
+    try {
+      assert.deepEqual(await read(), [[opened, 'received']]);
     } finally {
       (store as { repo: unknown }).repo = real;
     }
+    assert.ok(closing);
+    await closing;
+    assert.deepEqual(await read(), [[opened, 'closed']]);
   });
   it('keeps command records out of legacy dashboard/queue/export and automatic legacy retention', async () => {
     const f = await commandFixture(app, sa, 'closed');
