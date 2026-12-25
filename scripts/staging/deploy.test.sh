@@ -51,8 +51,11 @@ case "\$1" in
                   "\$SRV/main-bbebb24-old" "\$SRV/support/secrets/f.json" "\$SRV/support/data" "\$SRV/support/uploads" ;;
       *Config.Env*) printf 'NODE_ENV=development\nPORT=3401\nFIREBASE_WEB_API_KEY=secret-value\nPATH=/usr/bin\nNODE_VERSION=24\nYARN_VERSION=1\n' ;;
     esac ;;
-  stop) echo stopped >"\$S/\$2" ;;
-  start) echo running >"\$S/\$2" ;;
+  stop) # like the real daemon: with $T/slow-stop the stop goes on for a second even if the client is killed
+    if [[ -e "$T/slow-stop" && "\$(cat "\$S/\$2")" == running ]]; then
+      ( trap '' HUP INT TERM; /usr/bin/sleep 1; echo stopped >"\$S/\$2" ) >/dev/null 2>&1 & wait
+    else echo stopped >"\$S/\$2"; fi ;;
+  start) [[ -e "$T/start-fails" ]] && exit 1; echo running >"\$S/\$2" ;;
   rm) [[ "\$2" == -f ]] && shift; rm -f "\$S/\$2" ;;
   logs) echo "fake logs" ;;
   network) exit 0 ;;
@@ -72,6 +75,7 @@ echo "{\"status\":\"ok\",\"uptime_s\":1,\"build\":{\"commit\":\$c,\"built_at\":n
 EOF
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/sleep"
 command -v flock >/dev/null || printf '#!/bin/sh\nexit 0\n' >"$T/bin/flock" # Git Bash on Windows has none
+command -v setsid >/dev/null || printf '#!/bin/sh\nshift\nexec "$@"\n' >"$T/bin/setsid"
 chmod +x "$T/bin/"*
 
 run() { PATH="$T/bin:$PATH" BASE="$T/srv" REPO_DIR="$T/repo" BACKUP_DIR="$T/srv/backups" LOG="$T/log" LOCK="$T/lock" \
@@ -132,6 +136,25 @@ setup; touch "$T/never-healthy"
 for _ in $(seq 1 100); do [[ -e "$T/finished" ]] && break; /usr/bin/sleep 0.1; done
 check "rolls back even when the caller hangs up" '[[ "$(cat "$T/state/milagros-staging-bbebb24")" == running && ! -e "$T/state/milagros-staging-$SHORT" ]] && grep -q "answers /health/live again" "$T/log"'
 rm -f "$T/never-healthy"
+
+# Ctrl-C, a dropped terminal or a kill while the old container is stopping: the deploy still reaches its verdict.
+for sig in HUP INT TERM; do
+  setup; : >"$T/docker.calls"; touch "$T/slow-stop" "$T/never-healthy"
+  set -m
+  PATH="$T/bin:$PATH" BASE="$T/srv" REPO_DIR="$T/repo" BACKUP_DIR="$T/srv/backups" LOG="$T/log" LOCK="$T/lock" MIN_FREE_KB=0 \
+    SETTINGS_FILE="$T/settings.env" TMPDIR="$T" HEALTH_TRIES=2 bash "$DEPLOY" "$SHORT" >"$T/out" 2>&1 & pid=$!
+  set +m
+  for _ in $(seq 1 200); do grep -q "docker stop" "$T/docker.calls" && break; /usr/bin/sleep 0.1; done
+  /usr/bin/sleep 0.3; kill -"$sig" -- "-$pid" 2>/dev/null || true
+  wait "$pid" || true; /usr/bin/sleep 1.2
+  check "$sig during the swap: the old container is running at the end" '[[ "$(cat "$T/state/milagros-staging-bbebb24")" == running && ! -e "$T/state/milagros-staging-$SHORT" ]]'
+done
+rm -f "$T/slow-stop"
+
+setup; touch "$T/start-fails"
+run "$SHORT" || true
+check "says staging is down when the old container will not start" 'grep -q "STAGING IS DOWN" "$T/out" && ! grep -q "is back" "$T/out"'
+rm -f "$T/start-fails" "$T/never-healthy"
 
 # Failed attempts keep every backup; a good deploy trims to the last five.
 setup; mkdir -p "$T/srv/backups"; for i in 1 2 3 4 5 6; do echo x >"$T/srv/backups/milagros-data-2026010${i}T000000Z-before-x.tgz"; done

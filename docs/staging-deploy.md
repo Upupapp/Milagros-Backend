@@ -179,8 +179,8 @@ sudo docker exec ebpco-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adap
 ```
 
 Never restart Caddy. Right after the reload, check that eBPCO and the other sites still open. If the diff shows
-anything else, or validation fails, put the copies back (write the live file in place, `cat $B/Caddyfile | sudo tee
-Caddyfile`, so the container keeps seeing the same file; `cp -p` for the other two), do not reload, and ask the owner
+anything else, or validation fails, put the copies back (`sudo test -s $B/Caddyfile && sudo cp
+$B/Caddyfile Caddyfile`, a plain `cp`, so the container keeps seeing the same file; `cp -p` for the other two), do not reload, and ask the owner
 of the other change.
 
 ## 5. The token
@@ -217,7 +217,7 @@ on the VM shows every run.
 
 `deploy.sh` copies the live container's environment, so a new setting goes in `/opt/milagros/staging-settings.env`
 (mode 600, `NAME=value` lines), which every deploy applies on top of the copied settings. Install the helper once
-(`sudo install -m 750 scripts/staging/set-setting.sh /opt/milagros/set-setting.sh`), then set a secret without it
+(`sudo git -C /opt/milagros/Milagros-Backend show origin/main:scripts/staging/set-setting.sh | sudo install -m 750 /dev/stdin /opt/milagros/set-setting.sh`), then set a secret without it
 appearing on screen, in the shell history or in a log:
 
 ```sh
@@ -238,7 +238,9 @@ docker ps -a --filter name=milagros-staging- --format '{{.Names}}\t{{.Status}}'
 sudo docker stop milagros-staging-<new> && sudo docker start milagros-staging-<previous>
 ```
 
-A failed deploy puts the old code back by itself, but never the old data. Its release folder is still in `/srv/milagros-support-staging`, so it starts exactly as before. To restore data, stop
+A failed deploy puts the old code back by itself, but never the old data. Its release folder is still in `/srv/milagros-support-staging`, so it starts exactly as before. If the server lost power or was
+restarted in the middle of a deploy, no Milagros container may be running: start the previous one the same way. To
+restore data, stop
 the Milagros container, extract a backup over the data folders (`sudo tar -xzf <backup>.tgz -C /`), then start it.
 
 ## What it does not do

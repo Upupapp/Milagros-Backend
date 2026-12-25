@@ -56,7 +56,8 @@ DOCKER="${DOCKER:-docker}"                                  # overridable for th
 # A log line that cannot be written (the caller hung up, the disk is full) must never stop the script: it could be mid-swap.
 log() { printf '%s [deploy] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" | tee -p -a "$LOG" || true; }
 fail() { log "FAILED: $*"; exit 1; }
-d() { "$DOCKER" "$@"; }
+DETACH=() # set to (setsid -w) during the swap, so a Ctrl-C or a dropped terminal does not reach the docker command
+d() { "${DETACH[@]}" "$DOCKER" "$@"; }
 
 exec 9>"$LOCK"
 flock -n 9 || { echo "Another deploy is running; try again shortly." >&2; exit 75; }
@@ -109,9 +110,8 @@ ENV_TMP="$(mktemp "${TMPDIR:-/run}/milagros-deploy-env.XXXXXX")"
 SWAPPING=0; REL=""
 on_exit() { # putting the old container back comes first; tidying up after it
   if [[ "$SWAPPING" == 1 ]]; then # an unexpected error between stopping the old container and the verdict
-    SWAPPING=0; log "unexpected error during the swap; putting $OLD back"
-    d rm -f "$NEW" >/dev/null 2>&1 || true
-    restore_old
+    log "unexpected error during the swap; putting $OLD back"
+    restore_old || true
   fi
   rm -f "$ENV_TMP" "$ENV_TMP.next" || true
   [[ -z "$REL" ]] || rm -rf -- "$REL.partial" || true
@@ -164,11 +164,29 @@ healthy() { # $1 = commit to expect, or "" for any healthy answer
   done
   return 1
 }
-restore_old() {
-  d start "$OLD" >/dev/null && log "started $OLD again"
-  if healthy ""; then log "$OLD answers /health/live again"; else log "WARNING: $OLD did not answer /health/live; check it by hand"; fi
+restore_old() { # 0 = the old container runs and answers again; SWAPPING stays 1 until there is nothing more to try
+  local _
+  for _ in 1 2 3 4 5; do
+    d rm -f "$NEW" >/dev/null 2>&1 || true
+    d stop "$OLD" >/dev/null 2>&1 || true # waits for a stop still under way: starting before it ends does nothing
+    if d start "$OLD" >/dev/null 2>&1 && [[ "$(d inspect -f '{{.State.Running}}' "$OLD" 2>/dev/null)" == true ]]; then
+      log "started $OLD again"
+      SWAPPING=0
+      if healthy ""; then log "$OLD answers /health/live again"; return 0; fi
+      log "WARNING: $OLD runs but did not answer /health/live; check it by hand"
+      return 1
+    fi
+    sleep 3
+  done
+  SWAPPING=0
+  log "STAGING IS DOWN: could not start $OLD; run by hand: docker start $OLD"
+  return 1
 }
 
+# From here to the verdict the script finishes what it started: a hang-up, Ctrl-C or a polite kill in mid-swap would
+# leave no container running. The wait is bounded by HEALTH_TRIES.
+trap '' HUP INT TERM
+DETACH=(setsid -w)
 SWAPPING=1
 d stop "$OLD" >/dev/null
 log "stopped $OLD (kept for rollback)"
@@ -182,8 +200,8 @@ if tar -czf "$BACKUP.partial" -C / "${DATA_SRCS[@]#/}" 2>>"$LOG" && mv "$BACKUP.
 else
   rm -f -- "$BACKUP.partial"
   log "backup failed; not deploying"
-  SWAPPING=0; restore_old
-  fail "$SHORT not deployed (backup failed)"
+  if restore_old; then fail "$SHORT not deployed (backup failed); $OLD is back"; fi
+  fail "$SHORT not deployed (backup failed), and $OLD needs a check by hand"
 fi
 
 BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -203,6 +221,5 @@ fi
 
 log "health check did not report $SHORT; rolling back"
 d logs --tail 50 "$NEW" >>"$LOG" 2>&1 || true
-d rm -f "$NEW" >/dev/null 2>&1 || true
-SWAPPING=0; restore_old
-fail "$SHORT not deployed; $OLD is back. If the new build changed data before failing, the copy from before is $BACKUP"
+if restore_old; then BACK="$OLD is back"; else BACK="$OLD needs a check by hand"; fi
+fail "$SHORT not deployed; $BACK. If the new build changed data before failing, the copy from before is $BACKUP"
