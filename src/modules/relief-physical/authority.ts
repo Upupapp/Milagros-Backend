@@ -19,6 +19,7 @@ import { Material } from '../relief-rules/schemas.ts';
 import { closedButHeld, programHolds, publicationHolds } from '../relief-rules/holds.ts';
 import { termsVersion } from '../tulong/windows.ts';
 import { bounded } from '../relief-coverage/authority.ts';
+import { sameFamily } from '../relief-coverage/recipient.ts';
 import * as S from './schemas.ts';
 
 export const actions: Record<S.KindType, string> = {
@@ -210,9 +211,9 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     // Relief plan 4.2: a later publication of the same item and unit (a new operation or allowance) keeps the approval.
     publicationHolds(active, decision.publication, policy) &&
     programHolds(policy, svc, window) &&
-    identity.fingerprint === decision.identity_fingerprint &&
     identity.identity === 'verified_account' &&
     !aliases.ambiguous &&
+    (await sameFamily(tx, identity, decision, claimRow, members)) &&
     // R2 (25 Dec 2026): the item may be edited (its name, its low-stock level); it must be given in the same unit and not closed.
     sameUnit(item, decision.line.unit) &&
     item.active &&

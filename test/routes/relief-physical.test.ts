@@ -11,6 +11,17 @@ import { bodyHash } from '../../src/modules/relief-intake/service.ts';
 import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
 import { randomIdGen } from '../../src/ports/idgen.ts';
 
+/** Adds a member to the family from the app, as a newborn is; answers the member's id. */
+async function addMember(f: Awaited<ReturnType<typeof physicalFixture>>, full_name: string): Promise<string> {
+  const added = await f.call('POST', '/citizen/family-members', f.citizen, {
+    full_name,
+    relationship_to_head: 'Daughter',
+    birthdate: '2026-10-18',
+  });
+  assert.equal(added.statusCode, 201, added.body);
+  return added.json().individualId;
+}
+
 it('normal full physical journey preserves allocation, exact stock ledger, safe receipts and variance-only tracking', async () => {
   const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00.250Z') });
   try {
@@ -639,6 +650,123 @@ it('a pack approved before an edit of the item still counts: the rule, not publi
     assert.equal(second.evaluation.status, 'ineligible');
     assert(second.evaluation.reasons.some((r: { code: string }) => r.code === 'COVERAGE_ALREADY_ALLOCATED'));
     assert.equal(second.capabilities.approve.allowed, false);
+  } finally {
+    await app.close();
+  }
+});
+
+// R3 (25 Dec 2026): an approval compared every row of the household record, so a newborn added or an address corrected
+// stopped a pack already approved, and the family at the desk was sent away.
+it('a newborn or a corrected address never stops an approved pack, and the newborn is not offered as its recipient', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app, { delivery: true }),
+      { id, root } = await f.approved(),
+      people = (c: { recipients: { label: string }[] }) => c.recipients.map((r) => r.label),
+      before = people(await f.context(id));
+    await addMember(f, 'SYNTHETIC Newborn');
+    const c = await f.context(id);
+    assert.equal(c.approved.source_status, 'current');
+    assert.equal(c.capabilities.reserve.allowed, true);
+    assert.deepEqual(people(c), before);
+    await f.reserve(id);
+    await f.okay('PUT', '/citizen/household', f.citizen, { household: { complete_address: 'SYNTHETIC corrected address' } });
+    await f.release(id);
+    const out = await f.context(id);
+    await f.okay('POST', root + '/deliveries', f.reviewer, {
+      ...f.expected(out),
+      ...f.attest(),
+      expected_release: { id: out.release.id, version: out.release.version },
+      unit: out.release.unit,
+      quantity: out.release.quantity,
+    });
+    const received = await f.okay('POST', root + '/receipts', f.reviewer, await f.receiveBody(id));
+    assert.equal(received.current.intake.stage, 'received');
+  } finally {
+    await app.close();
+  }
+});
+
+it('an approved pack stops when its head has another name, someone counted is gone, or someone added had a pack', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      { store } = app.deps,
+      counted = await addMember(f, 'SYNTHETIC Counted member'),
+      { id } = await f.approved(),
+      claim = (await store.repo(C.reliefCoverageClaims).findOne({ intake_id: id }))!,
+      status = async () => {
+        const c = await f.context(id);
+        assert.equal(c.capabilities.reserve.allowed, c.approved.source_status === 'current');
+        return c.approved.source_status;
+      };
+    const { head_individual_id } = await store.repo(C.families).require((await store.repo(C.reliefIntakes).require(id)).family_id),
+      { first_name } = await store.repo(C.individuals).require(head_individual_id);
+    await store.repo(C.individuals).update(head_individual_id, { first_name: 'SYNTHETIC other person' });
+    assert.equal(await status(), 'changed');
+    await store.repo(C.individuals).update(head_individual_id, { first_name });
+    assert.equal(await status(), 'current');
+
+    // Someone who joins the family with a pack of their own from this program: together they would get two.
+    const joined = 'member:' + (await addMember(f, 'SYNTHETIC Joined member')),
+      link = { member_key: joined, program_key: f.svc.key, cycle_id: f.cycle.id, item_id: f.item.id };
+    assert.equal(await status(), 'current');
+    const theirs = await store.repo(C.reliefCoverageClaims).insert({
+      scope_id: randomUUID(),
+      intake_id: randomUUID(),
+      program_key: f.svc.key,
+      claim: { ...claim.claim, id: randomUUID(), state: 'received' },
+    });
+    await store.repo(C.reliefCoverageClaimMembers).insert({ claim_id: theirs.id, ...link });
+    assert.equal(await status(), 'changed');
+    await store.repo(C.reliefCoverageClaims).update(theirs.id, { claim: { ...theirs.claim, state: 'cancelled' } });
+    assert.equal(await status(), 'current');
+    const paper = await store.repo(C.reliefCoverageEntryMembers).insert({ entry_id: randomUUID(), ...link });
+    assert.equal(await status(), 'changed');
+    await store.repo(C.reliefCoverageEntryMembers).delete(paper.id);
+    assert.equal(await status(), 'current');
+
+    const removed = await f.call('DELETE', '/citizen/family-members/' + counted, f.citizen);
+    assert.equal(removed.statusCode, 200, removed.body);
+    assert.equal(await status(), 'changed');
+  } finally {
+    await app.close();
+  }
+});
+
+it("a second pack of the same family, approved after its newborn came, doesn't stop the first one", async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      first = await f.approved();
+    await addMember(f, 'SYNTHETIC Newborn');
+    const second = await f.approved();
+    for (const { id } of [first, second]) {
+      assert.equal((await f.context(id)).approved.source_status, 'current');
+      await f.reserve(id);
+      await f.release(id);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+it('a pack approved before this server holds after a newborn, while the record of its head is not changed', async () => {
+  const clock = new ManualClock('2026-10-19T00:00:00Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app),
+      { store } = app.deps;
+    clock.advance(1000);
+    const { id } = await f.approved(),
+      claim = (await store.repo(C.reliefCoverageClaims).findOne({ intake_id: id }))!;
+    await store.repo(C.reliefCoverageClaims).update(claim.id, { approved_head: undefined });
+    clock.advance(1000);
+    await addMember(f, 'SYNTHETIC Newborn');
+    assert.equal((await f.context(id)).approved.source_status, 'current');
+    const { head_individual_id } = await store.repo(C.families).require((await store.repo(C.reliefIntakes).require(id)).family_id);
+    await store.repo(C.individuals).update(head_individual_id, { first_name: 'SYNTHETIC other person' });
+    assert.equal((await f.context(id)).approved.source_status, 'changed');
   } finally {
     await app.close();
   }

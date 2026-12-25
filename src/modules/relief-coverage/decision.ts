@@ -17,6 +17,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { authority, bounded } from './authority.ts';
 import { operationEnded, operationOpen, programHolds, publicationHolds } from '../relief-rules/holds.ts';
 import { allowanceFor, type AllowanceResult } from './allowance.ts';
+import { headOf } from './recipient.ts';
 import { command, remember } from './service.ts';
 import * as S from './schemas.ts';
 
@@ -360,7 +361,7 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
       recorded_at: a.server_time,
       ...(makeUp ? { make_up: { reason_code: makeUp.reason_code, note: makeUp.note } } : {}),
     });
-    const saved = { scope_id: a.scope.id, intake_id: id, program_key: m.program.key, claim };
+    const saved = { scope_id: a.scope.id, intake_id: id, program_key: m.program.key, claim, approved_head: headOf(a.d.identity) };
     if (cancelled) {
       await tx.repo(C.reliefCoverageClaims).update(cancelled.id, saved, cancelled.version);
       const links = await tx.repo(C.reliefCoverageClaimMembers).find({ where: { claim_id: claimId } });

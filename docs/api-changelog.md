@@ -28,6 +28,12 @@ payment (which the resident starts again in the app) open nothing.
 - **The Super Admin reviews the relief of families in a center.** Reading or deciding such a request was 403
   `COVERAGE_EVAC_OFFICE_SCOPE` for a Super Admin with no evacuation office of their own, though Evacuee monitoring shows them
   every office's families. Other staff still need the office that registered the family.
+- **A newborn no longer stops an approved pack (R3).** Any edit of the household record after the approval made it
+  `changed` (`APPROVED_SOURCE_CHANGED`) and the family's QR code stale. The pack and its code now hold while the head is the
+  same person with the same name, everyone counted at the approval is still in the household record and the account is
+  verified. Someone added since is not a possible recipient; if they have a pack or a paper record of their own in the
+  program, the approval still stops. Approvals made before this server hold too, unless the head's own record was changed
+  after them.
 
 ## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
 

@@ -7,6 +7,7 @@ import { sameUnit } from '../relief/quantity.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
 import { bodyHash } from '../relief-intake/service.ts';
 import { ManualDecision, Claim } from '../relief-coverage/schemas.ts';
+import { sameFamily } from '../relief-coverage/recipient.ts';
 import { Material } from '../relief-rules/schemas.ts';
 import { closedButHeld, programHolds, publicationHolds } from '../relief-rules/holds.ts';
 import { termsVersion } from '../tulong/windows.ts';
@@ -78,18 +79,18 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
       office?.id === op.mapping.line.item.office.id &&
       publicationHolds(active, decision.publication, policy) &&
       programHolds(policy, svc, window) &&
-      identity.fingerprint === decision.identity_fingerprint &&
       identity.identity === 'verified_account' &&
       !aliases.ambiguous &&
+      (await sameFamily(tx, identity, decision, stored, members)) &&
       sameUnit(item, decision.line.unit) &&
       item.active &&
       Date.parse(item.provenance.checked_at) <= Date.parse(at) &&
       Date.parse(item.provenance.expires_at) > Date.parse(at) &&
       closedButHeld(cycle, at, policy, physicalReservation);
     // Relief plan 4.2: the code stays usable when the rule is published again for the same item and unit, or the
-    // operation is renamed or closed while the pack is held, and (R2, 25 Dec 2026) when the item is edited. The binding names
-    // the approved publication, the operation as mapped and the item as approved, which are what it was before whenever
-    // nothing has changed, so existing codes keep working.
+    // operation is renamed or closed while the pack is held, and (R2 and R3, 25 Dec 2026) when the item is edited or the
+    // family adds a newborn. The binding names the approved publication, the operation as mapped, and the item and the family
+    // as approved, which are what it was before whenever nothing has changed, so existing codes keep working.
     sourceFacts = {
       active: sourceCurrent ? publication.material : active,
       service: svc?.published_version,
@@ -109,7 +110,7 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
       owner: intake.owner_user_id,
       account: intake.owner_account_id,
       intake_id: id,
-      identity: identity.fingerprint,
+      identity: sourceCurrent && decision ? decision.identity_fingerprint : identity.fingerprint,
       member: family.head_individual_id,
       decision,
       op: op?.mapping,
