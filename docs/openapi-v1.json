@@ -156967,6 +156967,13 @@
                         }
                       ]
                     },
+                    "submission_current": {
+                      "description": "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
                     "counter": {
                       "anyOf": [
                         {
@@ -159338,6 +159345,13 @@
                             }
                           ]
                         },
+                        "submission_current": {
+                          "description": "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
                         "counter": {
                           "anyOf": [
                             {
@@ -161499,6 +161513,13 @@
                             {
                               "type": "null"
                             }
+                          ]
+                        },
+                        "submission_current": {
+                          "description": "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+                          "type": [
+                            "boolean",
+                            "null"
                           ]
                         },
                         "counter": {
@@ -163684,6 +163705,13 @@
                             }
                           ]
                         },
+                        "submission_current": {
+                          "description": "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
                         "counter": {
                           "anyOf": [
                             {
@@ -165864,6 +165892,13 @@
                             {
                               "type": "null"
                             }
+                          ]
+                        },
+                        "submission_current": {
+                          "description": "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+                          "type": [
+                            "boolean",
+                            "null"
                           ]
                         },
                         "counter": {
@@ -169696,6 +169731,13 @@
                             {
                               "type": "null"
                             }
+                          ]
+                        },
+                        "submission_current": {
+                          "description": "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+                          "type": [
+                            "boolean",
+                            "null"
                           ]
                         },
                         "counter": {
@@ -197459,7 +197501,7 @@
                         "transfers"
                       ],
                       "additionalProperties": false,
-                      "description": "Incoming transfers to this center held by families outside your office or barangay scope, across all pages: counted, never listed or identified"
+                      "description": "Incoming transfers to this center held by families outside your office or barangay scope, or whose household record can't be read, across all pages: counted, never listed or identified"
                     },
                     "next_cursor": {
                       "type": [
@@ -341411,7 +341453,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Same person: the second sign-up is blocked and its open verification rejected as a duplicate; with `merge_requests` its requests move to the kept account in the same unit of work. Different people: it goes on to verification. Neither account is deleted.",
+        "description": "Same person: the second sign-up is blocked and its open verification rejected as a duplicate; with `merge_requests` its requests move to the kept account in the same unit of work. Refused while the second account's family is inside an evacuation center or on the way to one (409 `DUPLICATE_STILL_INSIDE`). Different people: it goes on to verification. Neither account is deleted.",
         "requestBody": {
           "required": true,
           "content": {
@@ -360561,6 +360603,31 @@
                                         "items": {
                                           "type": "string"
                                         }
+                                      },
+                                      "present": {
+                                        "description": "People recorded inside a center that is left out (its approval ended, its setup changed): in none of the totals. Null when it could not be read.",
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "present_families": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
                                       }
                                     },
                                     "required": [
