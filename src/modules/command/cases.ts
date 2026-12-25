@@ -10,6 +10,7 @@ import { assertInScope } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
+import { COMMAND_TEAM_CALLED_BACK } from '../notifications/case-notices.ts';
 import { access, officeAllowed, eventAllowed, scoped } from './access.ts';
 import { attachStage, evidence, staffBundle, citizenDto, reviewOutcome } from './media.ts';
 import { allocate, canonicalPerson, release } from './resources.ts';
@@ -577,7 +578,7 @@ export async function mutate(
         closed: 'Closure reviewed',
         legacy_closed: 'Legacy closure requires command review',
       }[next.phase];
-    if (action === 'cancel') publicMessage = 'Dispatch cancelled; response assignment pending';
+    if (action === 'cancel') publicMessage = COMMAND_TEAM_CALLED_BACK;
     if (next.phase === 'closed' && next.closure?.outcome === 'unable_to_complete' && !('public_message' in body && body.public_message))
       publicMessage = 'Closure reviewed; unresolved need and accountable follow-up recorded';
     next.public_updates.push({

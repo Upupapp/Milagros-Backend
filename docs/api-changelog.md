@@ -65,6 +65,14 @@ Nothing is removed, renamed or newly required; today's portal and app read every
   touched it for 5 minutes (a transfer is stopped after 60 seconds); a late one still can't be published. A younger one is
   refused as before, and nobody else's upload is touched.
 
+## Unreleased: what a resident is told about their report (25 Dec 2026)
+
+No contract change; only the words, in the notice and in the report's progress.
+
+- **A dispatch cancelled before the team started.** "The team assigned to your report was called back, so no team is on the
+  way now. The MDRRMO is looking at your report again." (the notice was "The MDRRMO has checked your report and is
+  reviewing it.", the progress line "Dispatch cancelled; response assignment pending").
+
 ## Unreleased: server items from the live tests (25 Dec 2026)
 
 **Deploy order: this server goes live only after the new portal.** `GET /staff/relief-intakes?stage=approved` now also

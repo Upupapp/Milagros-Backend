@@ -278,6 +278,21 @@ describe('resident case notices registry', () => {
     }
   });
 
+  it('25 Dec 2026: a cancelled dispatch tells the resident that no team is on the way now', () => {
+    const body = (p: Record<string, unknown>) => {
+      const made = caseNotice(event(CASE_EVENTS.command, { user_id: 'u-1', ref: 'IR-2026-0005', phase: 'validated', ...p }))!;
+      assert.equal(made.key, 'command.validated');
+      assert.equal(made.notice.title, 'Incident report IR-2026-0005 · Under Review');
+      return made.notice.body;
+    };
+    assert.equal(
+      body({ previous_phase: 'dispatched', action: 'cancel' }),
+      'The team assigned to your report was called back, so no team is on the way now. The MDRRMO is looking at your report again.',
+    );
+    // A report that is validated the first time keeps the owner's line of 18 Nov 2026.
+    assert.equal(body({ previous_phase: 'received', action: 'verify' }), 'The MDRRMO has checked your report and is reviewing it.');
+  });
+
   it('BE-22: fee and relief notices name the request and what changed, and say what to do next', () => {
     const fee = CASE_NOTICES['request.fee_assessed']!;
     const p = { reference: 'DOK-2026-000001', type_name: 'Community Tax Certificate (Cedula)', fee: '₱1,250', corrected: false };

@@ -113,6 +113,14 @@ export const COMMAND_NOTICE_BODY: Record<keyof typeof COMMAND_PHASE_LABEL, strin
  */
 const COMMAND_CLOSING_WITHOUT_RESPONSE = 'Staff reviewed your report and are closing it without sending a response team.';
 /**
+ * 25 Dec 2026: staff cancelled the dispatch before the team started, which puts the report back at Under Review. The stock
+ * line for that status read as if nothing had happened, so a family told a team was assigned kept waiting for it. It
+ * promises no other team: the report may also be closed next. The report's progress says the same (command/cases.ts
+ * `mutate`).
+ */
+export const COMMAND_TEAM_CALLED_BACK =
+  'The team assigned to your report was called back, so no team is on the way now. The MDRRMO is looking at your report again.';
+/**
  * E2E 10 Dec 2026: the notice for a review that found the report not actionable or a duplicate. The title carries Under
  * Review (an app_status.dart label); the body says what staff found and what happens next, in plain words.
  */
@@ -180,9 +188,11 @@ const commandNotice = (phase: keyof typeof COMMAND_PHASE_LABEL, when: string): C
     const body =
       phase === 'closure_review' && str(p['previous_phase']) === 'received'
         ? COMMAND_CLOSING_WITHOUT_RESPONSE
-        : phase === 'closed' && outcome
-          ? COMMAND_CLOSED_AFTER_REVIEW[outcome]
-          : COMMAND_NOTICE_BODY[phase];
+        : phase === 'validated' && str(p['previous_phase']) === 'dispatched'
+          ? COMMAND_TEAM_CALLED_BACK
+          : phase === 'closed' && outcome
+            ? COMMAND_CLOSED_AFTER_REVIEW[outcome]
+            : COMMAND_NOTICE_BODY[phase];
     return withMessage(body, p);
   },
   deepLink: (_p, id) => `milagros://command-reports/${id}`,
