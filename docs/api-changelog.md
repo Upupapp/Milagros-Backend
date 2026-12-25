@@ -16,6 +16,8 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
   `/sakuna/incident-reports/{id}` for a report from an older app) and its `open` is null.
 - **Work queue place.** `barangay` of an `advisory_approval` item is "Whole LGU" when the advisory is for the whole
   municipality. The `ref` of a `payment` item is its payment number, as before.
+- **Mayor and Vice Mayor.** `GET /directory` and `/staff/directory/offices` read the head, head title and subtitle of the
+  Mayor's and the Vice Mayor's offices from the official who is shown, so one change in Elected officials reaches both.
 - **Resident record.** `GET /staff/residents/{id}` has `closed_at_request`: when a completed deletion request closed the
   account, else null.
 - **Balita summary PDF.** The numbers beside a post have words: "2 comments · 1 like · 5 views".

@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type BarangayHallRow, type DirectoryOfficeRow, type OfficeHoursRow, type OfficialRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import type { CollectionSpec, DataStore, NewRow, Row } from '../../ports/repository.ts';
+import type { CollectionSpec, DataStore, NewRow, RepositoryFactory, Row } from '../../ports/repository.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, changedOnly, markNoChange, saveChange } from '../audit/no-change.ts';
@@ -35,18 +35,48 @@ interface CrudSpec<T extends Row> {
   unique?: keyof T & string;
 }
 
+/**
+ * The Mayor's and the Vice Mayor's offices read their head from Elected officials, so one change there shows on the office
+ * for staff and residents alike (desk-X01). An office whose official is missing or hidden keeps what is stored on it.
+ */
+export function withElectedHead(office: DirectoryOfficeRow, officials: OfficialRow[]): DirectoryOfficeRow {
+  if (office.key !== 'mayors-office' && office.key !== 'vice-mayor') return office;
+  const vice = office.key === 'vice-mayor';
+  const o = [...officials]
+    .sort((a, b) => a.sort - b.sort)
+    .find((x) => x.shown && x.kind === 'executive' && x.name.trim() && /mayor/i.test(x.position) && /vice/i.test(x.position) === vice);
+  if (!o) return office;
+  const name = o.name.trim();
+  return {
+    ...office,
+    subtitle: `${name} · ${o.position.split(' · ')[0]!.trim()}`,
+    head_name: name,
+    head_title: o.position,
+    // The office's own photo is of the head stored on it.
+    head_photo_file_id: name === office.head_name ? office.head_photo_file_id : null,
+  };
+}
+/** What staff see of a directory row: an office with its present head. */
+async function shownRows<T extends Row>(store: RepositoryFactory, c: CrudSpec<T>, rows: T[]): Promise<T[]> {
+  if (c.entity !== 'directory_office') return rows;
+  const officials = await store.repo(C.officials).all();
+  return rows.map((r) => withElectedHead(r as unknown as DirectoryOfficeRow, officials) as unknown as T);
+}
+
 export async function listRows<T extends Row & { sort?: number }>(req: FastifyRequest, c: CrudSpec<T>) {
   await staffFor(req, DIR_TAB, c.sub, 'View');
-  const rows = await req.server.deps.store.repo(c.spec).all();
+  const { store } = req.server.deps;
+  const rows = await shownRows(store, c, await store.repo(c.spec).all());
   return { items: rows.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0)) };
 }
 /** v1.1.5: one office (id or key) or official, for the portal's edit forms. */
 export async function getRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string) {
   await staffFor(req, DIR_TAB, c.sub, 'View');
-  const repo = req.server.deps.store.repo(c.spec);
+  const { store } = req.server.deps;
+  const repo = store.repo(c.spec);
   const r = (await repo.get(id)) ?? (c.unique ? await repo.findOne({ [c.unique]: id } as Partial<T>) : null);
   if (!r) throw new AppError(404, 'NOT_FOUND', `No ${c.label} "${id}"`);
-  return r;
+  return (await shownRows(store, c, [r]))[0]!;
 }
 /**
  * DIR-01 (25 Dec 2026): the portal asks for no key, so it is made from the name. An office the app knows by its key (the
@@ -85,7 +115,7 @@ export async function createRow<T extends Row>(req: FastifyRequest, c: CrudSpec<
         { purposes: ['portrait'], field: c.photoField },
       );
     await appendAudit(tx, req, { action: `${c.entity}.create`, entity: c.entity, entity_id: row.id, before: null, after: row });
-    return row;
+    return (await shownRows(tx, c, [row]))[0]!;
   });
 }
 export async function updateRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string, input: Record<string, unknown>) {
@@ -107,7 +137,7 @@ export async function updateRow<T extends Row>(req: FastifyRequest, c: CrudSpec<
     const { saved } = await saveChange(tx, req, repo, r, diff, {
       audit: (saved) => ({ action: `${c.entity}.update`, entity: c.entity, entity_id: r.id, before: r, after: saved }),
     });
-    return saved;
+    return (await shownRows(tx, c, [saved]))[0]!;
   });
 }
 export async function deleteRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string, expectedVersion?: number | undefined) {
@@ -279,6 +309,7 @@ export async function directory(store: DataStore) {
     offices: offices
       .filter((o) => o.shown)
       .sort((a, b) => a.sort - b.sort)
+      .map((o) => withElectedHead(o, officials))
       .map((o) => ({
         id: o.key,
         name: o.name,

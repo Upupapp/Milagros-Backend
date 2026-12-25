@@ -37,6 +37,39 @@ describe('directory and settings (Sprint 24)', () => {
     assert.equal(again.statusCode, 304);
   });
 
+  it("reads the Mayor's and Vice Mayor's offices from Elected officials, for staff and residents (desk-X01)", async () => {
+    type Item = Record<string, string> & { version: number };
+    const officials = (await call('GET', '/staff/directory/officials', sa)).json().items as Item[];
+    const officeOf = async (key: string) =>
+      ((await call('GET', '/staff/directory/offices', sa)).json().items as Item[]).find((o) => o['key'] === key)!;
+    const [mayor, vice] = [/^Municipal Mayor/, /Vice Mayor/].map((p) => officials.find((o) => p.test(o['position']!))!);
+    const before = await officeOf('mayors-office');
+    for (const [o, key, name, title] of [
+      [mayor!, 'mayors-office', 'Hon. TEST Mayor', 'Municipal Mayor'],
+      [vice!, 'vice-mayor', 'Hon. TEST Vice Mayor', 'Municipal Vice Mayor'],
+    ] as const) {
+      assert.equal((await call('PATCH', `/staff/directory/officials/${o['id']}`, sa, { name })).statusCode, 200);
+      const staff = await officeOf(key);
+      assert.equal(staff['head_name'], name);
+      assert.equal(staff['subtitle'], `${name} · ${title}`);
+      assert.equal((await call('GET', `/staff/directory/offices/${key}`, sa)).json().head_name, name);
+      const pub = (await call('GET', '/directory')).json().offices.find((x: { id: string }) => x.id === key);
+      assert.equal(pub.headName, name);
+      assert.equal(pub.subtitle, `${name} · ${title}`);
+    }
+    // An edit of the office itself still saves, on the version staff read, and answers with the present head.
+    const saved = await call('PATCH', '/staff/directory/offices/mayors-office', sa, {
+      phone: '0917 000 0000',
+      expected_version: before.version,
+    });
+    assert.equal(saved.statusCode, 200, saved.body);
+    assert.equal(saved.json().head_name, 'Hon. TEST Mayor');
+    // With no official shown, the office keeps its own head.
+    await call('PATCH', `/staff/directory/officials/${mayor!['id']}`, sa, { shown: false });
+    assert.equal((await officeOf('mayors-office'))['head_name'], before['head_name']);
+    for (const o of [mayor!, vice!]) await call('PATCH', `/staff/directory/officials/${o['id']}`, sa, { name: o['name'], shown: true });
+  });
+
   it('lets directory editors change offices, officials, hours and halls', async () => {
     assert.equal((await call('PATCH', '/staff/directory/offices/treasurer', viewer, { phone: '0917 000 0000' })).statusCode, 403);
     assert.equal((await call('GET', '/staff/directory/offices', editor)).statusCode, 403);
