@@ -382,5 +382,15 @@ describe('resident case notices cannot drift from what the services emit', () =>
       [update.notice.title, update.notice.body, update.notice.data?.['kind']],
       ['Incident report IR-2026-0004 · Processing', 'Staff posted an update on your report.\nThe road is clear.', 'update'],
     );
+    // 25 Dec 2026: a check that asks for more details says so instead, at Submitted.
+    const details = own(CASE_EVENTS.commandUpdate, { phase: 'received', action: 'verify', needs_details: true })!;
+    assert.deepEqual(
+      [details.key, details.notice.title, details.notice.body],
+      [
+        'command.update_posted',
+        'Incident report IR-2026-0004 · Submitted',
+        'Staff need more details about your report. Open the report and tell them in the chat.',
+      ],
+    );
   });
 });

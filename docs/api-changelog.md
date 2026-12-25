@@ -72,6 +72,11 @@ No contract change; only the words, in the notice and in the report's progress.
 - **A dispatch cancelled before the team started.** "The team assigned to your report was called back, so no team is on the
   way now. The MDRRMO is looking at your report again." (the notice was "The MDRRMO has checked your report and is
   reviewing it.", the progress line "Dispatch cancelled; response assignment pending").
+- **A check that finds the report needs more details.** "Staff need more details about your report. Open the report and
+  tell them in the chat." (the progress line was "Staff need more details about your report. Please check your messages
+  from the office."). It is now also a notice (`command.update_posted`): the report stays Submitted, so none went out. Once
+  per check; the same answer saved again sends nothing. A validated report put back for this carries the same line under
+  its Submitted notice.
 
 ## Unreleased: server items from the live tests (25 Dec 2026)
 

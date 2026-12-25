@@ -10,7 +10,7 @@ import { assertInScope } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
-import { COMMAND_TEAM_CALLED_BACK } from '../notifications/case-notices.ts';
+import { COMMAND_NEEDS_DETAILS, COMMAND_TEAM_CALLED_BACK } from '../notifications/case-notices.ts';
 import { access, officeAllowed, eventAllowed, scoped } from './access.ts';
 import { attachStage, evidence, staffBundle, citizenDto, reviewOutcome } from './media.ts';
 import { allocate, canonicalPerson, release } from './resources.ts';
@@ -559,13 +559,13 @@ export async function mutate(
   }
   // E2E 10 Dec 2026: a review that found the report not actionable or a duplicate (it stays Submitted).
   const outcome = action === 'verify' ? reviewOutcome(next) : null;
+  const needsDetails = action === 'verify' && next.triage?.decision === 'needs_information';
   if (action !== 'link') {
     // What the review found, not the stock "Staff review pending", which read as if nobody had looked at it.
     if (!publicMessage && outcome) publicMessage = REVIEW_OUTCOME_LINE[outcome];
     // Sakuna test matrix (23 Dec 2026): "needs more information" told the resident only "Staff review pending", and a
     // closure sent back read as a responder update; each now says what it means.
-    if (!publicMessage && action === 'verify' && next.triage?.decision === 'needs_information')
-      publicMessage = 'Staff need more details about your report. Please check your messages from the office.';
+    if (!publicMessage && needsDetails) publicMessage = COMMAND_NEEDS_DETAILS;
     if (!publicMessage && action === 'review' && 'decision' in body && body.decision === 'return')
       publicMessage = 'The office is still working on your report.';
     if (!publicMessage)
@@ -681,10 +681,24 @@ export async function mutate(
           phase: saved.phase,
           previous_phase: row.phase,
           action,
-          ...(typed ? { message: typed } : {}),
+          // A validated report put back because it needs more details says what is asked of the resident (25 Dec 2026).
+          ...(typed || needsDetails ? { message: typed || COMMAND_NEEDS_DETAILS } : {}),
           // The standing not-actionable or duplicate finding, so the Completed notice says why no team came (11 Dec 2026).
           ...(reviewOutcome(saved) ? { outcome: reviewOutcome(saved) } : {}),
         },
+      },
+      { actor_user_id: ctx.user.id, request_id: req.id },
+    );
+  // 25 Dec 2026: a check that newly finds the report needs more details, with no change of phase to tell. Once per check:
+  // the same answer saved again tells them nothing new.
+  else if (saved.owner_user_id && needsDetails && row.triage?.decision !== 'needs_information')
+    await req.server.deps.events.emit(
+      tx,
+      {
+        type: 'command.update_posted',
+        entity: 'incident',
+        entity_id: saved.id,
+        payload: { user_id: saved.owner_user_id, ref: saved.ref, phase: saved.phase, action, needs_details: true },
       },
       { actor_user_id: ctx.user.id, request_id: req.id },
     );

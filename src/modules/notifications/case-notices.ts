@@ -57,8 +57,9 @@ export const CASE_EVENTS = {
   commandArrival: 'command.responders_arrived',
   /**
    * command/cases.ts `mutate` (asked for 14 Dec 2026 after the live Flow 2 test): staff wrote a message for the resident on
-   * a change that sends no other notice (a later response update: en route, helping, ...; a re-recorded review). Payload:
-   * user_id, ref, phase, action, message.
+   * a change that sends no other notice (a later response update: en route, helping, ...; a re-recorded review); or, since
+   * 25 Dec 2026, a check that newly finds the report needs more details. Payload: user_id, ref, phase, action, message or
+   * needs_details.
    */
   commandUpdate: 'command.update_posted',
   /**
@@ -150,6 +151,12 @@ const COMMAND_NOTICE_MESSAGE_MAX = 500;
  * `command.update_posted`.
  */
 const COMMAND_UPDATE_BODY = 'Staff posted an update on your report.';
+/**
+ * 25 Dec 2026: a check that finds the report needs more details leaves it at Submitted, so the resident was told nothing
+ * and both sides waited. It names what to do and is true whether or not staff already wrote in the chat. The report's
+ * progress says the same (command/cases.ts `mutate`).
+ */
+export const COMMAND_NEEDS_DETAILS = 'Staff need more details about your report. Open the report and tell them in the chat.';
 /** The app's own line for an en route update (mobile `command_report_history.dart`, kind `en_route`). */
 const COMMAND_EN_ROUTE_BODY = 'Responders are on the way.';
 
@@ -349,12 +356,13 @@ export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
   'command.update_posted': {
     when:
       'Staff write a message for the resident on an SOS or incident report without changing its status (a later response ' +
-      'update such as en route or helping, or a re-recorded review). An update without a message sends nothing',
+      'update such as en route or helping, or a re-recorded review), or newly record that the report needs more details. ' +
+      'An update without a message sends nothing',
     title: (p) => {
       const phase = str(p['phase']);
       return `Incident report ${str(p['ref'])} · ${Object.hasOwn(COMMAND_PHASE_LABEL, phase) ? COMMAND_PHASE_LABEL[phase as keyof typeof COMMAND_PHASE_LABEL] : COMMAND_PHASE_LABEL.responding}`;
     },
-    body: (p) => withMessage(COMMAND_UPDATE_BODY, p),
+    body: (p) => withMessage(p['needs_details'] === true ? COMMAND_NEEDS_DETAILS : COMMAND_UPDATE_BODY, p),
     deepLink: (_p, id) => `milagros://command-reports/${id}`,
     data: (p, id) => {
       const phase = str(p['phase']);
