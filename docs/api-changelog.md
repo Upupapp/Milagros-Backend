@@ -10,8 +10,12 @@ One new route; nothing else changes, and nothing in the app.
   (`POST /citizen/own-evacuation/assistance-requests`) showed only on that one family's page, so no one was told. This
   lists the requests that are still open, oldest first: `id`, `aggregate_id` (the family's evacuation record),
   `family_name`, `centre_names` (where its members are checked in now; empty when nobody is), `request` and `created_at`.
-- **Open** means that no assistance was recorded for the family since it asked. No field is stored for it: recording
-  assistance (`POST /staff/evacuation-families/{id}/assistance`) answers every request the family sent before it.
+- **Open** means that the family was given no help in or after the minute it asked. No field is stored for it: recording
+  assistance (`POST /staff/evacuation-families/{id}/assistance`) answers every request sent up to the time the help was
+  given (`occurred_at`). Help given before a request is no answer to it, however late it is typed in.
+- **A family that went home** stays listed for 3 days after its last check-out, so somebody can still call it. After that,
+  what it asked before that check-out is no longer listed, until someone of the family is inside a center or on the way to
+  one again. Nothing is closed or changed: the family's page and the app go on showing its requests.
 - **Who sees what:** whoever can open the family's page (View on Evacuee monitoring, its barangays, office and centers).
   A family whose page is refused, also because its household record has to be corrected first, is not listed.
 - **Paging** as in the family list: `limit` 1 to 50 (default 25) and `cursor`. One call reads at most 2,000 requests, the
