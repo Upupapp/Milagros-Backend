@@ -19,5 +19,8 @@
     { "key": "verified", "label": "Verified" },
     { "key": "unverified", "label": "Unverified" }
   ],
-  "mobile_only_pending_decision": [{ "key": "waitingRequirements", "label": "Waiting Requirements" }]
+  "mobile_only_pending_decision": [
+    { "key": "waitingRequirements", "label": "Waiting Requirements" },
+    { "key": "revoked", "label": "Revoked" }
+  ]
 }

@@ -2494,6 +2494,13 @@ const CASES: Record<string, Case> = {
     const { h, m } = await freshMember(c);
     return { method: 'DELETE', url: `/staff/households/${h.id}/members/${m.id}` };
   },
+  // As the sample viewer: the Super Admin's own password is used by the other cases.
+  'POST /staff/me/password': async ({ app }) => ({
+    method: 'POST',
+    url: '/staff/me/password',
+    payload: { current_password: 'demo', new_password: 'Sample-Pass1' },
+    headers: bearer(await signIn(app, 'viewer@milagros-admin.test')),
+  }),
   'POST /staff/users': async () => ({
     method: 'POST',
     url: '/staff/users',
@@ -2863,6 +2870,19 @@ const CASES: Record<string, Case> = {
     url: `/staff/comments/${await comment(c)}/moderate`,
     payload: { action: 'hide', reason: 'Audit spam' },
   }),
+  'PUT /staff/comments/{id}/reply': async (c) => ({
+    method: 'PUT',
+    url: `/staff/comments/${await comment(c)}/reply`,
+    payload: { body: 'Audit reply', expected_version: 1 },
+  }),
+  'DELETE /staff/comments/{id}/reply': async (c) => {
+    const id = await comment(c);
+    const reply = { id: 'r', body: 'Audit reply', by_user_id: 'u', by_name: 'Audit', at: '2026-10-01T00:00:00.000Z' };
+    await c.app.deps.store
+      .repo(C.postComments)
+      .update(id, { reply: { ...reply, edited_by_user_id: null, edited_by: null, edited_at: null } });
+    return { method: 'DELETE', url: `/staff/comments/${id}/reply?expected_version=2` };
+  },
   'POST /staff/events': async () => ({
     method: 'POST',
     url: '/staff/events',
@@ -3054,6 +3074,16 @@ const CASES: Record<string, Case> = {
   }),
   'PATCH /staff/faq/{id}': async (c) => ({ method: 'PATCH', url: `/staff/faq/${await faqEntry(c)}`, payload: { status: 'Published' } }),
   'DELETE /staff/faq/{id}': async (c) => ({ method: 'DELETE', url: `/staff/faq/${await faqEntry(c)}` }),
+  'PUT /staff/privacy-settings': async () => ({
+    method: 'PUT',
+    url: '/staff/privacy-settings',
+    payload: { officer_name: 'Audit Officer', office_email: null, office_phone: null, in_app_requests: false, expected_version: 0 },
+  }),
+  'POST /staff/privacy-requests': async ({ app }) => ({
+    method: 'POST',
+    url: '/staff/privacy-requests',
+    payload: { resident_id: (await anyAccount(app)).id, type: 'access', received_via: 'counter' },
+  }),
   'POST /staff/privacy-requests/{id}/verify': async (c) => ({
     method: 'POST',
     url: `/staff/privacy-requests/${await privacy(c, 'Pending Review')}/verify`,
@@ -3237,7 +3267,9 @@ describe('no-change staff edits (v1.1.2)', () => {
               req.url.startsWith('/staff/relief-access/') ||
               req.url.startsWith('/staff/coordination-access/') ||
               req.url.startsWith('/staff/chat-quick-replies/') ||
-              req.url.startsWith('/staff/chat-settings')
+              req.url.startsWith('/staff/chat-settings') ||
+              req.url.startsWith('/staff/comments/') ||
+              req.url.startsWith('/staff/privacy-settings')
             ? { ...(req.payload as object), expected_version: first.res.json().version }
             : (req.payload ?? {});
       const replay = await send(req.method, req.url, replayPayload, req.headers);

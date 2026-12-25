@@ -136,6 +136,28 @@ export function firebaseGateway(
       const verified = await identityCall(() => auth.verifyIdToken(idToken, true));
       return { phone: typeof verified.phone_number === 'string' ? verified.phone_number : null, authTime: verified.auth_time };
     },
+    async changePassword(uid, email, currentPassword, newPassword) {
+      const origin = authEmulator ? `http://${authEmulator}/identitytoolkit.googleapis.com` : 'https://identitytoolkit.googleapis.com';
+      const account = async (method: 'signInWithPassword' | 'update', payload: Record<string, unknown>) => {
+        const response = await fetch(`${origin}/v1/accounts:${method}?key=${encodeURIComponent(apiKey)}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          signal: AbortSignal.timeout(15000),
+          body: JSON.stringify({ ...payload, returnSecureToken: true }),
+        });
+        const body = (await response.json()) as { idToken?: unknown; localId?: unknown; error?: { message?: string } };
+        return { status: response.status, body };
+      };
+      const signed = await account('signInWithPassword', { email: email.trim(), password: currentPassword });
+      if (signed.status >= 500 || signed.status === 429) throw new Error('Firebase authentication unavailable');
+      if (signed.status !== 200 || typeof signed.body.idToken !== 'string' || signed.body.localId !== uid)
+        throw new AuthError('INVALID_CREDENTIALS', 'Wrong password');
+      const updated = await account('update', { idToken: signed.body.idToken, password: newPassword });
+      if (updated.status === 200) return;
+      if (/^(WEAK_PASSWORD|PASSWORD_DOES_NOT_MEET_REQUIREMENTS|INVALID_PASSWORD)( |:|$)/.test(updated.body.error?.message ?? ''))
+        throw new AuthError('WEAK_PASSWORD', 'This new password is not accepted. Choose a stronger one.');
+      throw new Error('Firebase password change failed');
+    },
     async signIn(email, password) {
       if (!email.includes('@')) throw new AuthError('INVALID_CREDENTIALS', 'Use the provisioned email and password');
       const origin = authEmulator ? `http://${authEmulator}/identitytoolkit.googleapis.com` : 'https://identitytoolkit.googleapis.com';

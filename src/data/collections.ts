@@ -841,7 +841,7 @@ interface StatusLabelRow extends Row {
   allows_citizen_cancel: boolean;
   sort: number;
 }
-interface SystemSettingRow extends Row {
+export interface SystemSettingRow extends Row {
   key: string;
   value: unknown;
 }
@@ -966,7 +966,7 @@ interface FirebaseSessionRow extends Row {
 interface AuthRevocationRow extends Row {
   /** null when revoked by refresh-token reuse (the presenter is not trusted to name the owner). */
   auth_uid: string | null;
-  reason: 'sign_out' | 'refresh_reuse';
+  reason: 'sign_out' | 'refresh_reuse' | 'password_change';
   expires_at: string;
 }
 
@@ -985,9 +985,11 @@ const IdentityCollections = {
   devices: defineCollection<DeviceRow>('devices', [['push_token']], { indexes: [['user_id'], ['session_id']] }),
   authRevocations: defineCollection<AuthRevocationRow>('auth_revocations'),
   firebaseSessions: defineCollection<FirebaseSessionRow>('firebase_sessions', [['access_hash'], ['refresh_hash']], {
-    indexes: [['session_id']],
+    indexes: [['session_id'], ['auth_uid']],
   }),
-  mockRefreshTokens: defineCollection<MockRefreshTokenRow>('mock_refresh_tokens', [['token_hash']], { indexes: [['session_id']] }),
+  mockRefreshTokens: defineCollection<MockRefreshTokenRow>('mock_refresh_tokens', [['token_hash']], {
+    indexes: [['session_id'], ['identity_id']],
+  }),
   mockIdentities: defineCollection<MockIdentityRow>('mock_identities', [['email'], ['mobile']]),
   mockOtpChallenges: defineCollection<MockOtpChallengeRow>('mock_otp_challenges'),
 } as const;
@@ -1821,6 +1823,17 @@ interface PostViewerRow extends Row {
   day: string;
 }
 export type CommentStatus = 'Visible' | 'Hidden';
+/** B14: the LGU's one reply to a comment. Residents get the text and the time only, never the staff names. */
+export interface PostCommentReply {
+  id: string;
+  body: string;
+  by_user_id: string;
+  by_name: string;
+  at: string;
+  edited_by_user_id: string | null;
+  edited_by: string | null;
+  edited_at: string | null;
+}
 export interface PostCommentRow extends Row {
   post_id: string;
   user_id: string;
@@ -1830,6 +1843,8 @@ export interface PostCommentRow extends Row {
   moderated_by: string | null;
   moderated_at: string | null;
   moderation_reason: string | null;
+  /** Missing on comments made before B14: no reply. Kept while the comment is hidden. */
+  reply?: PostCommentReply | null;
 }
 export interface EventRow extends Row {
   title: string;
@@ -2450,6 +2465,8 @@ export interface PrivacyErasure {
   kept: Array<{ record: string; label: string; count: number; reason: string }>;
   profile_anonymised: boolean;
 }
+/** S1: how a privacy request reached the LGU: sent in the app, or recorded by staff. */
+export type PrivacyVia = 'app' | 'email' | 'counter';
 export interface PrivacyRequestRow extends Row {
   ref: string;
   user_id: string;
@@ -2466,6 +2483,10 @@ export interface PrivacyRequestRow extends Row {
   export_file_id: string | null;
   erasure: PrivacyErasure | null;
   completed_at: string | null;
+  /** S1. Missing on requests made before it: sent in the app. */
+  received_via?: PrivacyVia;
+  recorded_by_user_id?: string | null;
+  recorded_by?: string | null;
 }
 const SupportCollections = {
   problemReports: defineCollection<ProblemReportRow>('problem_reports', [['ref'], ['user_id', 'client_uuid']], {

@@ -90,7 +90,7 @@ import { paymentDevRoutes, paymentRoutes, paymentWebhookRoutes } from './modules
 import { verificationRoutes } from './modules/verification/routes.ts';
 import { catalogRoutes } from './modules/catalog/routes.ts';
 import { seedCatalog } from './modules/catalog/service.ts';
-import { applyDokyuTwoServices, markTemplateSamples } from './modules/catalog/dokyu-offer.ts';
+import { applyDokyuTwoServices, fillAppDescriptions, markTemplateSamples } from './modules/catalog/dokyu-offer.ts';
 import { requestRoutes } from './modules/requests/routes.ts';
 import { staffRequestRoutes } from './modules/requests/staff-routes.ts';
 import { requestChatRoutes } from './modules/request-chat/routes.ts';
@@ -177,6 +177,8 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
     // DOKYU-TWO-SERVICES.md: once per environment, switch off the Dokyu services other than the two offered (system audit).
     await applyDokyuTwoServices(deps.store, deps.clock);
     await markTemplateSamples(deps.store, deps.clock);
+    // T30: once per environment, services nobody described get the text the app already showed (system audit).
+    await fillAppDescriptions(deps.store, deps.clock);
     await seedSakuna(deps.store);
     // BE-24: advisories published before the recipient snapshot get one, so none reads "unverified" after an audience change.
     await recordEarlierPublications(deps.store, deps.clock);

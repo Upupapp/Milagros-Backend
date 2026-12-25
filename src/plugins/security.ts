@@ -19,6 +19,8 @@ const AUTH_PATHS = [
   /\/citizen\/register\/(email-code|phone-proof)/,
   /\/auth\/sign-in/,
   /\/auth\/refresh$/,
+  // W11: it checks the current password, so guesses are limited like sign-in (per signed-in person, and per IP).
+  /\/staff\/me\/password$/,
 ];
 export function routeClass(method: string, url: string): RouteClass {
   const path = url.split('?')[0]!;
@@ -114,7 +116,8 @@ export function registerSecurity(app: FastifyInstance, config: Config, clock: Cl
   if (enabled) {
     // preHandler: after auth parsed the token, so a signed-in user is limited as themselves, not by a shared IP.
     app.addHook('preHandler', async (req, reply) => {
-      const cls = routeClass(req.method, req.url);
+      // The matched route, not the address as typed: "/staff/me/passwor%64" opens the same route, so it has the same limit.
+      const cls = routeClass(req.method, req.routeOptions.url ?? req.url);
       if (cls === 'exempt') return;
       let r = limiter.hit(cls, cls === 'auth' ? authClientOf(req) : clientOf(req));
       if (cls === 'auth') {

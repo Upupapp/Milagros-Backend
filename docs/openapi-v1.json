@@ -3449,6 +3449,10 @@
           "refresh": {
             "type": "boolean"
           },
+          "password_change": {
+            "type": "boolean",
+            "description": "W11: staff can change their own password (POST /staff/me/password)"
+          },
           "dev_accounts": {
             "description": "v1.1.5: the seeded demo users, for dev sign-in pickers. Present ONLY with AUTH_PROVIDER=mock and NODE_ENV other than production; never in production. No passwords: `note` says every demo password is \"demo\".",
             "type": "object",
@@ -3474,7 +3478,8 @@
           "provider",
           "password",
           "phone_otp",
-          "refresh"
+          "refresh",
+          "password_change"
         ],
         "additionalProperties": false
       },
@@ -9226,6 +9231,34 @@
                 "hidden": {
                   "type": "boolean",
                   "description": "Q-76 (BL-33): hidden by the LGU; author and body are empty and the app shows \"Hidden by the LGU\""
+                },
+                "reply": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "author": {
+                          "type": "string"
+                        },
+                        "body": {
+                          "type": "string"
+                        },
+                        "time": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "author",
+                        "body",
+                        "time"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "B14: the LGU's reply, from the post's source (no staff name); null without one and on a hidden comment"
                 }
               },
               "required": [
@@ -9233,7 +9266,8 @@
                 "author",
                 "body",
                 "time",
-                "hidden"
+                "hidden",
+                "reply"
               ],
               "additionalProperties": false
             }
@@ -9771,6 +9805,54 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "B14: send it back as `expected_version` when replying; hiding moves it too"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "body": {
+                    "type": "string"
+                  },
+                  "by": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "type": "string"
+                  },
+                  "edited_by": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "edited_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "body",
+                  "by",
+                  "at",
+                  "edited_by",
+                  "edited_at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "B14: the LGU's one reply. The names are for staff only; residents see the post's source"
           }
         },
         "required": [
@@ -9783,7 +9865,9 @@
           "created_at",
           "moderated_by",
           "moderated_at",
-          "moderation_reason"
+          "moderation_reason",
+          "version",
+          "reply"
         ],
         "additionalProperties": false
       },
@@ -11826,6 +11910,15 @@
               "string",
               "null"
             ]
+          },
+          "received_via": {
+            "type": "string",
+            "enum": [
+              "app",
+              "email",
+              "counter"
+            ],
+            "description": "S1: sent in the app, or recorded by staff from an e-mail or at the counter"
           }
         },
         "required": [
@@ -11841,7 +11934,67 @@
           "erasure",
           "history",
           "created_at",
-          "completed_at"
+          "completed_at",
+          "received_via"
+        ],
+        "additionalProperties": false
+      },
+      "PrivacySettings": {
+        "type": "object",
+        "properties": {
+          "officer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "office_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "office_phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "in_app_requests": {
+            "type": "boolean",
+            "description": "The app lets residents send privacy requests and shows the officer"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "0 before the first save; send it back as `expected_version`"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "can_edit": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "officer_name",
+          "office_email",
+          "office_phone",
+          "in_app_requests",
+          "version",
+          "updated_at",
+          "updated_by",
+          "can_edit"
         ],
         "additionalProperties": false
       },
@@ -11996,6 +12149,15 @@
               "null"
             ]
           },
+          "received_via": {
+            "type": "string",
+            "enum": [
+              "app",
+              "email",
+              "counter"
+            ],
+            "description": "S1: sent in the app, or recorded by staff from an e-mail or at the counter"
+          },
           "name": {
             "type": "string"
           },
@@ -12007,6 +12169,13 @@
           },
           "overdue": {
             "type": "boolean"
+          },
+          "recorded_by": {
+            "description": "S1: who recorded it for the resident; null when sent in the app",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -12023,10 +12192,12 @@
           "history",
           "created_at",
           "completed_at",
+          "received_via",
           "name",
           "barangay",
           "handled_by",
-          "overdue"
+          "overdue",
+          "recorded_by"
         ],
         "additionalProperties": false
       },
@@ -17570,6 +17741,134 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/me/password": {
+      "post": {
+        "operationId": "changeMyStaffPassword",
+        "summary": "Change my own password (any signed-in staff member)",
+        "tags": [
+          "access"
+        ],
+        "description": "W11. Your other sessions are signed out (`sessions_ended`) and this one stays; `session_kept` false means you have to sign in again. 400: CURRENT_PASSWORD_WRONG, PASSWORD_SAME, VALIDATION_FAILED. 403 VIEW_AS_FORBIDDEN while viewing as someone else. 501 when this server cannot change passwords (`password_change` of GET /auth/methods). Limited like sign-in.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "current_password": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "example": "Sample-Pass1"
+                  },
+                  "new_password": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "minLength": 8,
+                    "description": "At least 8 and at most 128 characters, with at least 1 uppercase letter, 1 lowercase letter, 1 number and 1 special character (anything that is not a letter or a number; a space does not count). Letters and numbers from any alphabet count. A password that breaks the rule answers 400 VALIDATION_FAILED at path `/new_password`.",
+                    "example": "Sample-Pass2"
+                  }
+                },
+                "required": [
+                  "current_password",
+                  "new_password"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "changed": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "sessions_ended": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "session_kept": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "changed",
+                    "sessions_ended",
+                    "session_kept"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -363993,6 +364292,34 @@
                             "type": "boolean",
                             "description": "Q-76 (BL-33): hidden by the LGU; author and body are empty and the app shows \"Hidden by the LGU\""
                           },
+                          "reply": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "author": {
+                                    "type": "string"
+                                  },
+                                  "body": {
+                                    "type": "string"
+                                  },
+                                  "time": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "author",
+                                  "body",
+                                  "time"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "B14: the LGU's reply, from the post's source (no staff name); null without one and on a hidden comment"
+                          },
                           "mine": {
                             "type": "boolean",
                             "description": "The signed-in resident wrote it. BE-13: also true on their own hidden comment (hidden: true, still no author or text), so the app can tell them it was theirs"
@@ -364004,6 +364331,7 @@
                           "body",
                           "time",
                           "hidden",
+                          "reply",
                           "mine"
                         ],
                         "additionalProperties": false
@@ -364122,6 +364450,34 @@
                       "type": "boolean",
                       "description": "Q-76 (BL-33): hidden by the LGU; author and body are empty and the app shows \"Hidden by the LGU\""
                     },
+                    "reply": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "author": {
+                              "type": "string"
+                            },
+                            "body": {
+                              "type": "string"
+                            },
+                            "time": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "author",
+                            "body",
+                            "time"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "B14: the LGU's reply, from the post's source (no staff name); null without one and on a hidden comment"
+                    },
                     "mine": {
                       "type": "boolean"
                     }
@@ -364132,6 +364488,7 @@
                     "body",
                     "time",
                     "hidden",
+                    "reply",
                     "mine"
                   ],
                   "additionalProperties": false
@@ -366681,6 +367038,54 @@
                               "null"
                             ]
                           },
+                          "version": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "B14: send it back as `expected_version` when replying; hiding moves it too"
+                          },
+                          "reply": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "body": {
+                                    "type": "string"
+                                  },
+                                  "by": {
+                                    "type": "string"
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "edited_by": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "edited_at": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "body",
+                                  "by",
+                                  "at",
+                                  "edited_by",
+                                  "edited_at"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "B14: the LGU's one reply. The names are for staff only; residents see the post's source"
+                          },
                           "post_status": {
                             "anyOf": [
                               {
@@ -366709,6 +367114,8 @@
                           "moderated_by",
                           "moderated_at",
                           "moderation_reason",
+                          "version",
+                          "reply",
                           "post_status"
                         ],
                         "additionalProperties": false
@@ -366803,6 +367210,215 @@
           }
         },
         "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffComment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/comments/{id}/reply": {
+      "put": {
+        "operationId": "replyToComment",
+        "summary": "Reply to a comment as the LGU, or edit the reply (Publish on Balita posts)",
+        "tags": [
+          "balita"
+        ],
+        "description": "B14: one reply per comment. The app shows it under the comment, from the post's source. The author of the comment is told of the first reply only. The same text again changes nothing. 409: VERSION_CONFLICT, COMMENT_HIDDEN, POST_NOT_PUBLISHED.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "The comment's `version` you last read; 409 VERSION_CONFLICT if the comment moved on"
+                  }
+                },
+                "required": [
+                  "body",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffComment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeCommentReply",
+        "summary": "Remove the LGU's reply; the comment stays (Publish on Balita posts)",
+        "tags": [
+          "balita"
+        ],
+        "description": "B14: also on a hidden comment and on a post that is no longer in the app. 409 NO_REPLY when there is none.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number"
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": true
+          },
           {
             "schema": {
               "type": "string",
@@ -375757,6 +376373,65 @@
         }
       }
     },
+    "/api/v1/privacy-contact": {
+      "get": {
+        "operationId": "getPrivacyContact",
+        "summary": "Whether the app takes privacy requests, and the Data Protection Officer to contact",
+        "tags": [
+          "support"
+        ],
+        "description": "S1: public, no sign-in. `officer` is null while the LGU has not turned requests in the app on.",
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "in_app_requests": {
+                      "type": "boolean"
+                    },
+                    "officer": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string"
+                            },
+                            "email": {
+                              "type": "string"
+                            },
+                            "phone": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "name",
+                            "email",
+                            "phone"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "in_app_requests",
+                    "officer"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/citizen/account": {
       "delete": {
         "operationId": "requestAccountDeletion",
@@ -376697,6 +377372,407 @@
                   "required": [
                     "note",
                     "counts",
+                    "items"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "recordPrivacyRequest",
+        "summary": "Record a request a resident made by e-mail or at the counter (Reply)",
+        "tags": [
+          "support"
+        ],
+        "description": "S1: it then follows the same steps as one sent in the app, and the resident is told. 404 for no such resident or one outside your barangays. 409: PRIVACY_REQUEST_OPEN (`ref`, `id`), ACCOUNT_CLOSED.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "resident_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "access",
+                      "correct",
+                      "delete"
+                    ]
+                  },
+                  "details": {
+                    "description": "Required for `correct`: at least 10 characters",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "received_via": {
+                    "type": "string",
+                    "enum": [
+                      "email",
+                      "counter"
+                    ]
+                  }
+                },
+                "required": [
+                  "resident_id",
+                  "type",
+                  "received_via"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffPrivacyRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/privacy-settings": {
+      "get": {
+        "operationId": "getPrivacySettings",
+        "summary": "The Data Protection Officer and the switch for requests in the app (View on Privacy requests)",
+        "tags": [
+          "support"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putPrivacySettings",
+        "summary": "Change the officer and the switch (Super Admin only)",
+        "tags": [
+          "support"
+        ],
+        "description": "S1. 400 OFFICER_DETAILS_REQUIRED (`details.missing`) when requests in the app are on and the officer's name, e-mail or phone is empty. 403 SUPER_ADMIN_ONLY. While the switch is off the app hides its buttons; requests an installed app still sends are taken as before.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "officer_name": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "office_email": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "office_phone": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 30
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "in_app_requests": {
+                    "type": "boolean"
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "officer_name",
+                  "office_email",
+                  "office_phone",
+                  "in_app_requests",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/privacy-requests/residents": {
+      "get": {
+        "operationId": "searchPrivacyResidents",
+        "summary": "Residents a privacy request can be recorded for (Reply; at most 10)",
+        "tags": [
+          "support"
+        ],
+        "description": "S1: by name, resident number or mobile number. Only residents of your barangays with an open app account. The mobile number is masked.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 3,
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "q",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "barangay": {
+                            "type": "string"
+                          },
+                          "resident_no": {
+                            "type": "string"
+                          },
+                          "mobile_masked": {
+                            "type": "string",
+                            "description": "As \"09XX XXX 9002\"; empty without a number"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "barangay",
+                          "resident_no",
+                          "mobile_masked"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
                     "items"
                   ],
                   "additionalProperties": false

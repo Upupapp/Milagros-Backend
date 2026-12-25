@@ -11,7 +11,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FileStore } from '../../src/adapters/data/file/file-store.ts';
-import { currentPrincipal, rethrowFirebaseIdentityError } from '../../src/adapters/auth/firebase/gateway.ts';
+import { currentPrincipal, firebaseGateway, rethrowFirebaseIdentityError } from '../../src/adapters/auth/firebase/gateway.ts';
 
 async function fixture(directory?: string) {
   const clock = new ManualClock(),
@@ -207,6 +207,106 @@ describe('Firebase backend session boundary (injected gateway; no cloud)', () =>
       // This test created and owns the exact temporary directory; never a real/accepted cohort.
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('W11 a staff member changes their own password through Firebase (fake gateway; no cloud)', () => {
+  /** Firebase as the provider sees it: changing the password refuses every sign-in time before it. */
+  async function changing() {
+    const f = await fixture();
+    let password = 'synthetic-password';
+    let now = 100;
+    let validAfter = 0;
+    let offline = false;
+    const principal = (authTime: number): FirebasePrincipal => ({
+      uid: f.user.auth_uid,
+      email: f.user.email,
+      phone: null,
+      canonicalUserId: f.user.id,
+      authTime,
+    });
+    f.gateway.signIn = async (_email, given) => {
+      if (offline) throw new Error('synthetic offline');
+      if (given !== password) throw new AuthError('INVALID_CREDENTIALS', 'Wrong');
+      return principal(now);
+    };
+    f.gateway.current = async (_uid, authTime) => {
+      if (validAfter > authTime) throw new AuthError('INVALID_TOKEN', 'Revoked');
+      return principal(authTime);
+    };
+    f.gateway.changePassword = async (uid, _email, current, next) => {
+      if (uid !== f.user.auth_uid || current !== password) throw new AuthError('INVALID_CREDENTIALS', 'Wrong');
+      password = next;
+      now += 50;
+      validAfter = now;
+    };
+    const login = () => f.provider.signIn(f.user.email!, password, f.version);
+    const change = (sessionId: string | null, currentPassword = 'synthetic-password') =>
+      f.provider.changePassword({ uid: f.user.auth_uid, email: f.user.email, currentPassword, newPassword: 'Synthetic-Pass2', sessionId });
+    const goOffline = () => {
+      offline = true;
+    };
+    return { ...f, login, change, goOffline };
+  }
+
+  it('keeps this session, its refresh token included, and names the other ones that are still open', async () => {
+    const f = await changing();
+    const first = await f.login();
+    const here = await f.provider.refresh(first.refreshToken!, f.version);
+    const other = await f.login();
+    const ended = await f.login();
+    await f.provider.revokeSession(ended.sessionId!);
+    const r = await f.change(here.sessionId!);
+    assert.deepEqual([r.otherSessionIds, r.sessionKept], [[other.sessionId], true]);
+    assert.equal((await f.provider.verifyToken(here.token)).sessionId, here.sessionId);
+    assert.ok(await f.provider.refresh(here.refreshToken!, f.version));
+    await assert.rejects(f.provider.verifyToken(other.token), { code: 'INVALID_TOKEN' });
+  });
+  it('changes nothing when the current password is wrong', async () => {
+    const f = await changing();
+    const here = await f.login();
+    await assert.rejects(f.change(here.sessionId!, 'wrong'), { code: 'INVALID_CREDENTIALS' });
+    assert.ok(await f.provider.verifyToken(here.token));
+  });
+  it('says the session is lost, with the reason, when the new sign-in fails after the change', async () => {
+    const f = await changing();
+    const here = await f.login();
+    f.goOffline();
+    const r = await f.change(here.sessionId!);
+    assert.deepEqual([r.sessionKept, r.otherSessionIds], [false, []]);
+    assert.match(String(r.sessionError), /synthetic offline/);
+    await assert.rejects(f.provider.verifyToken(here.token), { code: 'INVALID_TOKEN' });
+  });
+  it('is offered only when the gateway can do it', async () => {
+    assert.equal((await fixture()).provider.methods.passwordChange, false);
+    assert.equal((await changing()).provider.methods.passwordChange, true);
+  });
+  it('the real gateway signs in as the person, then sets the new password with that sign-in (requests faked)', async (t) => {
+    const asked: Array<{ path: string; body: Record<string, unknown> }> = [];
+    let answers: Array<[number, unknown]> = [];
+    t.mock.method(globalThis, 'fetch', async (url: string, init: { body: string }) => {
+      asked.push({ path: new URL(url).pathname, body: JSON.parse(init.body) as Record<string, unknown> });
+      const [status, json] = answers.shift()!;
+      return new Response(JSON.stringify(json), { status });
+    });
+    const gateway = firebaseGateway('demo-synthetic-password', 'synthetic-key', 'map');
+    const change = (...next: Array<[number, unknown]>) => {
+      answers = next;
+      return gateway.changePassword!('uid-1', 'staff@example.test', 'Synthetic-Old1', 'Synthetic-New1');
+    };
+    const signedIn: [number, unknown] = [200, { idToken: 'synthetic-id-token', localId: 'uid-1' }];
+    await change(signedIn, [200, {}]);
+    assert.deepEqual(
+      asked.map((a) => a.path),
+      ['/v1/accounts:signInWithPassword', '/v1/accounts:update'],
+    );
+    assert.deepEqual(asked[1]!.body, { idToken: 'synthetic-id-token', password: 'Synthetic-New1', returnSecureToken: true });
+    const wrong = { code: 'INVALID_CREDENTIALS' };
+    await assert.rejects(change([400, { error: { message: 'INVALID_LOGIN_CREDENTIALS' } }]), wrong);
+    await assert.rejects(change([200, { idToken: 'synthetic-id-token', localId: 'someone-else' }]), wrong);
+    await assert.rejects(change(signedIn, [400, { error: { message: 'WEAK_PASSWORD : synthetic' } }]), { code: 'WEAK_PASSWORD' });
+    await assert.rejects(change([503, {}]), /unavailable/);
+    await assert.rejects(change(signedIn, [500, {}]), /failed/);
   });
 });
 

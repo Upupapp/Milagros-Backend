@@ -36,6 +36,7 @@ const AuthMethodsResponse = z
     password: z.boolean(),
     phone_otp: z.boolean(),
     refresh: z.boolean(),
+    password_change: z.boolean().meta({ description: 'W11: staff can change their own password (POST /staff/me/password)' }),
     dev_accounts: z
       .object({ note: z.string(), items: z.array(DevAccount) })
       .optional()
@@ -84,6 +85,7 @@ export const sessionRoutes: FastifyPluginAsyncZod = async (app) => {
         password: auth.methods.password,
         phone_otp: auth.methods.phoneOtp,
         refresh: auth.kind !== 'none',
+        password_change: auth.methods.passwordChange,
       };
       // v1.1.5: dev sign-in helper. Never in production, and only for the mock provider (whose users are all synthetic).
       if (auth.kind !== 'mock' || app.config.NODE_ENV === 'production') return base;

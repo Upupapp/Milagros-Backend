@@ -11,7 +11,9 @@ import {
   movePrivacyRequest,
   myPrivacyRequests,
   myProblems,
+  privacyResidents,
   publicFaq,
+  recordPrivacyRequest,
   replyProblem,
   staffFaq,
   staffPrivacyRequest,
@@ -22,6 +24,7 @@ import {
   updateFaq,
   writeBack,
 } from './service.ts';
+import { privacyContact, privacySettings, putPrivacySettings } from './privacy-settings.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['support'];
@@ -92,9 +95,38 @@ const Privacy = z
     history: z.array(z.object({ status: PStatus, by: z.string(), at: z.string(), note: z.string().nullable() })),
     created_at: z.string(),
     completed_at: z.string().nullable(),
+    received_via: z
+      .enum(['app', 'email', 'counter'])
+      .meta({ description: 'S1: sent in the app, or recorded by staff from an e-mail or at the counter' }),
   })
   .meta({ id: 'PrivacyRequest' });
-const StaffPrivacy = Privacy.extend({ name: z.string(), barangay: z.string(), handled_by: z.string(), overdue: z.boolean() }).meta({
+const PrivacySettings = z
+  .object({
+    officer_name: z.string().nullable(),
+    office_email: z.string().nullable(),
+    office_phone: z.string().nullable(),
+    in_app_requests: z.boolean().meta({ description: 'The app lets residents send privacy requests and shows the officer' }),
+    version: z.number().int().meta({ description: '0 before the first save; send it back as `expected_version`' }),
+    updated_at: z.string().nullable(),
+    updated_by: z.string().nullable(),
+    can_edit: z.boolean(),
+  })
+  .meta({ id: 'PrivacySettings' });
+/** A detail of the officer; blank or null clears it. */
+const Detail = (max: number, ok: (v: string) => boolean, message: string) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .refine((v) => v === '' || ok(v), message)
+    .nullable();
+const StaffPrivacy = Privacy.extend({
+  name: z.string(),
+  barangay: z.string(),
+  handled_by: z.string(),
+  overdue: z.boolean(),
+  recorded_by: z.string().nullable().meta({ description: 'S1: who recorded it for the resident; null when sent in the app' }),
+}).meta({
   id: 'StaffPrivacyRequest',
 });
 const Note = (min: number, label: string) =>
@@ -202,6 +234,24 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => myPrivacyRequests(req),
+  );
+  app.get(
+    '/privacy-contact',
+    {
+      schema: {
+        tags,
+        operationId: 'getPrivacyContact',
+        summary: 'Whether the app takes privacy requests, and the Data Protection Officer to contact',
+        description: 'S1: public, no sign-in. `officer` is null while the LGU has not turned requests in the app on.',
+        response: {
+          200: z.object({
+            in_app_requests: z.boolean(),
+            officer: z.object({ name: z.string(), email: z.string(), phone: z.string() }).nullable(),
+          }),
+        },
+      },
+    },
+    async (req) => privacyContact(req),
   );
   app.delete(
     '/citizen/account',
@@ -380,6 +430,91 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => staffPrivacyRequests(req, req.query),
+  );
+  app.get(
+    '/staff/privacy-settings',
+    {
+      schema: {
+        tags,
+        operationId: 'getPrivacySettings',
+        summary: 'The Data Protection Officer and the switch for requests in the app (View on Privacy requests)',
+        security: bearer,
+        response: { 200: PrivacySettings, ...errorResponses(401, 403) },
+      },
+    },
+    async (req) => privacySettings(req),
+  );
+  app.put(
+    '/staff/privacy-settings',
+    {
+      schema: {
+        tags,
+        operationId: 'putPrivacySettings',
+        summary: 'Change the officer and the switch (Super Admin only)',
+        description:
+          "S1. 400 OFFICER_DETAILS_REQUIRED (`details.missing`) when requests in the app are on and the officer's name, e-mail or phone is empty. 403 SUPER_ADMIN_ONLY. While the switch is off the app hides its buttons; requests an installed app still sends are taken as before.",
+        security: bearer,
+        body: z.object({
+          officer_name: Detail(120, (v) => v.length >= 2, "Write the officer's full name"),
+          office_email: Detail(200, (v) => z.email().safeParse(v).success, 'Office email: write a valid address'),
+          office_phone: Detail(30, (v) => /^[\d\s+()-]{7,}$/.test(v), 'Office phone: 7 to 30 digits, spaces, +, ( ) or -'),
+          in_app_requests: z.boolean(),
+          expected_version: z.number().int().min(0),
+        }),
+        response: { 200: PrivacySettings, ...errorResponses(400, 401, 403, 409) },
+      },
+    },
+    async (req) => putPrivacySettings(req, req.body),
+  );
+  app.get(
+    '/staff/privacy-requests/residents',
+    {
+      schema: {
+        tags,
+        operationId: 'searchPrivacyResidents',
+        summary: 'Residents a privacy request can be recorded for (Reply; at most 10)',
+        description:
+          'S1: by name, resident number or mobile number. Only residents of your barangays with an open app account. The mobile number is masked.',
+        security: bearer,
+        querystring: z.object({ q: z.string().trim().min(3).max(100) }),
+        response: {
+          200: z.object({
+            items: z.array(
+              z.object({
+                id: z.string(),
+                name: z.string(),
+                barangay: z.string(),
+                resident_no: z.string(),
+                mobile_masked: z.string().meta({ description: 'As "09XX XXX 9002"; empty without a number' }),
+              }),
+            ),
+          }),
+          ...errorResponses(400, 401, 403),
+        },
+      },
+    },
+    async (req) => privacyResidents(req, req.query.q),
+  );
+  app.post(
+    '/staff/privacy-requests',
+    {
+      schema: {
+        tags,
+        operationId: 'recordPrivacyRequest',
+        summary: 'Record a request a resident made by e-mail or at the counter (Reply)',
+        description:
+          'S1: it then follows the same steps as one sent in the app, and the resident is told. 404 for no such resident or one outside your barangays. 409: PRIVACY_REQUEST_OPEN (`ref`, `id`), ACCOUNT_CLOSED.',
+        security: bearer,
+        body: z.object({
+          resident_id: z.string().min(1),
+          type: z.enum(['access', 'correct', 'delete']),
+          details: z.string().max(2000).nullable().optional().meta({ description: 'Required for `correct`: at least 10 characters' }),
+          received_via: z.enum(['email', 'counter']),
+        }),
+        response: { 201: StaffPrivacy, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req, reply) => reply.code(201).send(await recordPrivacyRequest(req, req.body)),
   );
   app.get(
     '/staff/privacy-requests/:id',

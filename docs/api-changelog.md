@@ -2,6 +2,25 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: descriptions, comment replies, own password, privacy officer (26 Dec 2026)
+
+- **Service descriptions.** The description of a Dokyu or Tulong service is filled in once with the text the app showed, where
+  it was empty or still the seeded sample. What staff wrote, or emptied, stays. No change to the calls.
+- **Reply to a comment.** New `PUT /staff/comments/{id}/reply` `{body, expected_version}` and
+  `DELETE /staff/comments/{id}/reply?expected_version=` (Publish on Balita posts): one reply per comment. 409 `COMMENT_HIDDEN`,
+  `POST_NOT_PUBLISHED`, `NO_REPLY` or `VERSION_CONFLICT`. Comments in the app have `reply` (`author` is the post's source, never a
+  staff name) or null; staff comments have `version` and `reply` with who wrote and edited it. The writer of the comment gets one
+  notice, `post.comment_replied`. The Balita summary has the replies.
+- **Change my own password.** New `POST /staff/me/password` `{current_password, new_password}`: this session stays, the other ones
+  are signed out (`sessions_ended`, `session_kept`). 400 `CURRENT_PASSWORD_WRONG` or `PASSWORD_SAME`; 403 `VIEW_AS_FORBIDDEN`; 501
+  where the sign-in service cannot do it. `GET /auth/methods` has `password_change`. Migration `0022_password_sessions`.
+- **Privacy officer.** New `GET` and `PUT /staff/privacy-settings` (Super Admin to change) and the public `GET /privacy-contact`:
+  the Data Protection Officer's name, e-mail and phone, and whether the app takes requests. Off and empty until the LGU fills
+  it in; 400 `OFFICER_DETAILS_REQUIRED` when it is turned on without all three. The resident calls work as before either way.
+- **Privacy requests recorded by staff.** New `GET /staff/privacy-requests/residents?q=` and `POST /staff/privacy-requests`
+  `{resident_id, type, details, received_via: email or counter}` (Reply). 409 `PRIVACY_REQUEST_OPEN` (with `ref` and `id`) or
+  `ACCOUNT_CLOSED`. Requests have `received_via` (`app`, `email`, `counter`), and for staff `recorded_by`.
+
 ## Unreleased: fixes from the test of the other modules (25 Dec 2026)
 
 - **My work queue.** `GET /staff/work-queue` takes `sort=newest`. Items have `waiting_for`: staff, or resident for a
