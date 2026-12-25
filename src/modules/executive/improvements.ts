@@ -11,7 +11,15 @@ import { hash } from '../damage/service.ts';
 import { reportAccess } from './access.ts';
 import type { Close, ImprovementCreate, ImprovementSave, Plan } from './schemas.ts';
 
-async function validatePlan(req: FastifyRequest, tx: RepositoryFactory, eventId: string, officeId: string, plan: z.infer<typeof Plan>) {
+/** `kept`: the role the plan is in charge of already. It stays valid when that role was deleted or moved to another office since. */
+async function validatePlan(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  eventId: string,
+  officeId: string,
+  plan: z.infer<typeof Plan>,
+  kept?: string,
+) {
   const now = req.server.deps.clock.now();
   const event = await tx.repo(C.damageEvents).require(eventId);
   if (
@@ -24,7 +32,10 @@ async function validatePlan(req: FastifyRequest, tx: RepositoryFactory, eventId:
       'INVALID_IMPROVEMENT_DATE',
       'Observation must be nonfuture, on/after event start, and due day cannot precede it',
     );
-  const role = await tx.repo(C.roles).require(plan.owner_role_id);
+  if (plan.owner_role_id === kept) return;
+  const role = await tx.repo(C.roles).get(plan.owner_role_id);
+  if (!role || role.deleted_at)
+    throw new AppError(400, 'INVALID_ACCOUNTABLE_ROLE', 'That role isn’t in the list of roles any more. Choose another one.');
   const office = await tx.repo(C.offices).require(officeId);
   if (role.office !== office.name) throw new AppError(400, 'INVALID_ACCOUNTABLE_ROLE', 'Choose a role from the office you selected.');
 }
@@ -94,7 +105,7 @@ export async function writeImprovement(
         ...(body as z.infer<typeof ImprovementSave>).plan,
         observed_at: new Date((body as z.infer<typeof ImprovementSave>).plan.observed_at).toISOString(),
       };
-      await validatePlan(req, tx, report.event_id, original.office_id, plan);
+      await validatePlan(req, tx, report.event_id, original.office_id, plan, original.plan.owner_role_id);
       if (isDeepStrictEqual(plan, original.plan)) {
         markNoChange(req);
         result = original;
@@ -104,7 +115,7 @@ export async function writeImprovement(
           .update(original.id, { plan, stage: 'in_progress', completion: '', completed_at: null }, original.version);
     } else {
       const close = body as z.infer<typeof Close>;
-      await validatePlan(req, tx, report.event_id, original.office_id, original.plan);
+      await validatePlan(req, tx, report.event_id, original.office_id, original.plan, original.plan.owner_role_id);
       if (original.stage === 'completed') {
         if (original.completion !== close.evidence)
           throw new AppError(409, 'IMPROVEMENT_ALREADY_COMPLETED', 'Edit/reopen the plan before replacing completion evidence');

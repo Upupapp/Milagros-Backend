@@ -96,7 +96,8 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
         person_id: ctx.person.id,
         offices: offices.map((o) => ({ id: o.id, name: o.name })),
         barangays: barangays.map((b) => ({ id: b.id, name: b.name })),
-        roles: roles.map((r) => ({ id: r.id, title: r.title, office: r.office })),
+        // A deleted built-in role is kept to be put back; nobody can be put in charge under it meanwhile.
+        roles: roles.filter((r) => !r.deleted_at).map((r) => ({ id: r.id, title: r.title, office: r.office })),
         events: events.map((e) => ({ id: e.id, name: e.name, started_on: e.started_on, ...disasterStatus(e) })),
         server_time: clock.now().toISOString(),
       };
@@ -151,7 +152,7 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
         await noticeOfficeAccess(tx, {
           user_id: t.user.id,
           by: { user_id: ctx.user.id, role: ctx.actor.role },
-          area: 'Reports & executive',
+          area: 'Reports',
           before: before?.office_ids ?? [],
           after: ids,
           key: `report-offices:${after.id}:${after.version}`,
