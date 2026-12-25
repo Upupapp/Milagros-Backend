@@ -9,11 +9,12 @@
     "pass-arguments-to-command": [
       { "source": "payload", "name": "commit" }
     ],
+    "trigger-rule-mismatch-http-response-code": 403,
     "trigger-rule": {
       "match": {
         "type": "value",
-        "value": "REPLACE_WITH_THE_LONG_RANDOM_TOKEN",
-        "parameter": { "source": "header", "name": "X-Deploy-Token" }
+        "value": "Bearer REPLACE_WITH_THE_LONG_RANDOM_TOKEN",
+        "parameter": { "source": "header", "name": "Authorization" }
       }
     }
   }
