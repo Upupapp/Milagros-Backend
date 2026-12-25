@@ -7,7 +7,8 @@
  * starts a family, and the rows under it belong to it until the next Head (or until the Family # column changes, when it
  * is filled in). Each row becomes an `evacuee_records` row: who was listed, not a live admission. A person is linked to
  * the registry when exactly one registry person has the same first and last name and birthdate.
- * Duplicates: the same person (name and birthdate) already listed for the disaster. Undo removes the rows it added.
+ * Duplicates: the same person already listed for the disaster (name and birthdate; with no birthdate, name and name
+ * extension: `personOf`). Undo removes the rows it added.
  *
  * Imports QA (24 Nov 2026): a family is saved whole or not at all. When its head's row (or, with no head named, its first
  * row) needs fixing, the other rows are held with "Family not saved because the head's row needs fixing", so importing the
@@ -106,7 +107,7 @@ async function fields(_tx: RepositoryFactory): Promise<FieldDef[]> {
       kind: 'date',
       past: true,
       headers: ['date of birth (mm/dd/yyyy)', 'birthdate', 'birthday', 'birth date', 'dob', 'kaarawan'],
-      hint: 'Optional, but needed to link the person to the registry. mm/dd/yyyy or YYYY-MM-DD.',
+      hint: 'Optional. It links the person to the registry and tells two people with the same name apart. mm/dd/yyyy or YYYY-MM-DD.',
     },
     text('place_of_birth', 'Place of birth', ['birthplace', 'lugar ng kapanganakan']),
     {
@@ -166,6 +167,20 @@ const nameOf = (v: Normalized) =>
   });
 const evacueeKey = (first: string, last: string, birthdate: string | null) => `${personNameKey(first, last)}|${birthdate ?? ''}`;
 const keyOf = (v: Normalized) => evacueeKey(str(v, 'first_name') ?? '', str(v, 'last_name') ?? '', str(v, 'birthdate'));
+/** "Jr.", "JR", "Junior" → jr. What isn't a name extension ("N/A", "none") counts as none. */
+const extensionOf = (suffix: string | null) => {
+  const s = squash(suffix ?? '');
+  if (s === 'junior') return 'jr';
+  if (s === 'senior') return 'sr';
+  return /^(jr|sr|[ivx]+)$/.test(s) ? s : '';
+};
+/**
+ * Who a listed person is: name and birthdate (`person_key`). With no birthdate the name extension counts too, so a father
+ * and his son "Jr." are two people (25 Dec 2026). It is read from the record's own `suffix`, never saved in the key, so a
+ * list sent again still finds the people an earlier one saved.
+ */
+const personOf = (key: string, suffix: string | null) => (key.endsWith('|') ? key + extensionOf(suffix) : key);
+const whoIs = (v: Normalized) => personOf(keyOf(v), str(v, 'suffix'));
 /** Why a row is held when its family's first row (the head's, when one is named) needs fixing. */
 const heldFor = (anchor: { row_no: number; role: string | null }) =>
   anchor.role === 'head'
@@ -256,11 +271,10 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
     if (r.role === 'head' && !f.head) f.head = nameOf(r.values);
     families.set(r.group_key!, f);
   }
-  const listed = await c.memo(
-    'listed',
-    async () =>
-      new Set((await c.tx.repo(C.evacueeRecords).project({ where: { event_id: ev.id } }, ['person_key'])).map((x) => x.person_key)),
-  );
+  const listed = await c.memo('listed', async () => {
+    const people = await c.tx.repo(C.evacueeRecords).project({ where: { event_id: ev.id } }, ['person_key', 'suffix']);
+    return new Set(people.map((x) => personOf(x.person_key, x.suffix)));
+  });
   const inFile = new Map<string, number>();
   // The family's first row: when it needs fixing, the rest of the family is held (as the import does).
   const anchors = new Map<string, PreparedRow>();
@@ -278,7 +292,7 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
       out.push({ row_no: r.row_no, outcome: 'error', messages: [heldFor(anchor)] });
       continue;
     }
-    const key = keyOf(r.values);
+    const key = whoIs(r.values);
     if (listed.has(key)) {
       out.push({
         row_no: r.row_no,
@@ -287,8 +301,12 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
       });
       continue;
     }
-    if (inFile.has(key)) {
-      out.push({ row_no: r.row_no, outcome: 'duplicate', messages: [`The same person as row ${inFile.get(key)} of this file.`] });
+    const prior = inFile.get(key);
+    if (prior !== undefined) {
+      const same = str(r.values, 'birthdate')
+        ? `The same person as row ${prior} of this file.`
+        : `Same name as row ${prior} and no date of birth on either. If they are two people, add their dates of birth and check again.`;
+      out.push({ row_no: r.row_no, outcome: 'duplicate', messages: [same] });
       continue;
     }
     inFile.set(key, r.row_no);
@@ -337,10 +355,12 @@ async function plan(c: ImportContext, imp: ImportJobRow, rows: PreparedRow[]): P
   for (const r of sorted) families.set(r.group_key!, [...(families.get(r.group_key!) ?? []), r]);
   for (const [key, people] of families) {
     if (!key.startsWith(imp.id + ':')) continue;
-    const keys = people.filter((r) => !r.errors.length).map((r) => keyOf(r.values));
-    if (!keys.length) continue;
-    const listed = await c.tx.repo(C.evacueeRecords).find({ where: { event_id: ev.id }, in: { person_key: keys } });
-    const joined = new Set(listed.filter((x) => x.import_id !== imp.id).map((x) => x.family_key));
+    const read = people.filter((r) => !r.errors.length).map((r) => r.values);
+    if (!read.length) continue;
+    const who = new Set(read.map(whoIs));
+    const namesakes = await c.tx.repo(C.evacueeRecords).find({ where: { event_id: ev.id }, in: { person_key: read.map(keyOf) } });
+    const listed = namesakes.filter((x) => x.import_id !== imp.id && who.has(personOf(x.person_key, x.suffix)));
+    const joined = new Set(listed.map((x) => x.family_key));
     if (joined.size === 1) for (const r of people) r.group_key = [...joined][0]!;
   }
   return sorted;
@@ -361,7 +381,8 @@ async function write(c: ImportContext, imp: ImportJobRow, r: PreparedRow): Promi
     birthdate = str(v, 'birthdate');
   const key = evacueeKey(first, last, birthdate);
   const repo = c.tx.repo(C.evacueeRecords);
-  const dup = await repo.findOne({ event_id: ev.id, person_key: key });
+  const who = whoIs(v);
+  const dup = (await repo.find({ where: { event_id: ev.id, person_key: key } })).find((x) => personOf(x.person_key, x.suffix) === who);
   if (dup)
     return {
       outcome: 'duplicate',

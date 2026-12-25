@@ -6,6 +6,7 @@ import { readinessFixture } from './readiness-fixtures.ts';
 import { actions } from '../src/modules/centre-readiness/basis.ts';
 import { PERLITA } from './helpers.ts';
 import { CONTRACT, Outcome, Options } from '../src/modules/normal-arrival/schemas.ts';
+import { CONTRACT as CHECKOUT, Options as CheckoutOptions, Outcome as CheckoutOutcome } from '../src/modules/normal-checkout/schemas.ts';
 export async function normalArrivalFixture(app: FastifyInstance, twoRooms = false, subjectEmail = PERLITA, subjectPassword = 'demo') {
   const f = await readinessFixture(app);
   let room2: string | undefined;
@@ -150,6 +151,70 @@ export async function normalArrivalFixture(app: FastifyInstance, twoRooms = fals
     assert.equal(out.statusCode, 200, out.body);
     return { draft: d, confirmation: c, body, outcome: Outcome.parse(out.json()) };
   }
+  /** Checks members out of the one room they are in, by the check-out page's own steps. */
+  async function checkOut(ids: string[]) {
+    const path = '/staff/normal-checkout',
+      once = () => ({ contract: CHECKOUT, client_uuid: randomUUID(), attempt_id: randomUUID() }),
+      unknown = { status: 'not_known_or_not_provided' as const, detail: null };
+    let out = await f.call(
+      'GET',
+      path + '/families/' + aggregateId + '/source-options?contract=' + CHECKOUT + '&member_ids=' + ids.join(','),
+      operator,
+    );
+    assert.equal(out.statusCode, 200, out.body);
+    const { selection, aggregate_version } = CheckoutOptions.parse(out.json());
+    assert.ok(selection, out.body);
+    out = await f.call('POST', path + '/drafts', operator, {
+      ...once(),
+      aggregate_id: aggregateId,
+      expected_version: aggregate_version,
+      draft_id: null,
+      expected_draft_version: 0,
+      selection,
+      departure: { reported_destination: unknown, follow_up_note: unknown },
+    });
+    assert.equal(out.statusCode, 200, out.body);
+    const saved = CheckoutOutcome.parse(out.json()).original;
+    out = await f.call('POST', path + '/confirmations', operator, {
+      ...once(),
+      aggregate_id: aggregateId,
+      draft_id: saved.draft_id,
+      expected_draft_version: saved.draft_version,
+      selection_hash: saved.selection_hash,
+      physical_confirmed: true,
+      manual_source: 'SYNTHETIC departure seen by staff',
+    });
+    assert.equal(out.statusCode, 200, out.body);
+    const seen = CheckoutOutcome.parse(out.json()).original;
+    out = await f.call('POST', path + '/checkouts', operator, {
+      ...once(),
+      aggregate_id: aggregateId,
+      expected_version: seen.aggregate_version,
+      draft_id: seen.draft_id,
+      expected_draft_version: seen.draft_version,
+      confirmation_id: seen.confirmation_id,
+      selection_hash: seen.selection_hash,
+    });
+    assert.equal(out.statusCode, 200, out.body);
+    return CheckoutOutcome.parse(out.json());
+  }
+  /** Saves one more room in the center's setup, as staff do when a second building is opened. */
+  async function addRoom() {
+    const cfg = (await app.deps.store.repo(C.centreConfigurations).findOne({ centre_id: f.id }))!,
+      room = { ...cfg.inventory.rooms[0]!, id: randomUUID(), name: 'SYNTHETIC added room' };
+    const out = await f.call('POST', f.configPath + '/inventory', f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: cfg.version,
+      profile_revision: cfg.profile_revision,
+      inventory: { ...cfg.inventory, rooms: [...cfg.inventory.rooms, room] },
+    });
+    assert.equal(out.statusCode, 200, out.body);
+  }
+  /** Takes a member off the household, as staff do on the household page. */
+  async function removeMember(id: string) {
+    const out = await f.call('DELETE', '/staff/households/' + registered.current.aggregate.household_id + '/members/' + id, f.sa);
+    assert.equal(out.statusCode, 200, out.body);
+  }
   return {
     ...f,
     root,
@@ -170,5 +235,8 @@ export async function normalArrivalFixture(app: FastifyInstance, twoRooms = fals
     confirm,
     arrivalBody,
     arrive,
+    checkOut,
+    addRoom,
+    removeMember,
   };
 }

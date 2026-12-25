@@ -110,6 +110,14 @@ async function familiesInside(tx: RepositoryFactory, basis: BasisType | null) {
     };
   });
 }
+/**
+ * Whether what was sent for approval still stands: its own facts, and the center's profile and setup. Who is inside, their
+ * needs and the count are not part of it. People keep leaving a center in use while it waits, and all of that is checked
+ * again on whoever is inside when it is approved (25 Dec 2026).
+ */
+function sentStands(d: Pick<DeclarationType, 'material' | 'material_basis' | 'submission'>, basis: BasisType) {
+  return d.material_basis.source_hash === basis.source_hash && d.submission?.material_hash === hash(d.material);
+}
 export async function view(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   const ctx = await access(req, tx),
     c = await centreScope(tx, ctx, id);
@@ -140,6 +148,10 @@ export async function view(req: FastifyRequest, tx: RepositoryFactory, id: strin
       if (counter && !counterMatches(counter, basis)) reasons.push('CANONICAL_COUNTER_RECONCILIATION_REQUIRED');
     }
   }
+  // Not current either when the profile was edited after the setup was linked to it: nothing can be read until it follows.
+  let submission_current: boolean | null = null;
+  if (d?.state === 'submitted' && basis) submission_current = sentStands(d, basis);
+  else if (d?.state === 'submitted' && reasons.includes('READINESS_SOURCE_CHANGED')) submission_current = false;
   const available = reasons.length === 0;
   const assign =
     can(ctx.person, 'access', 'Permissions', 'View') &&
@@ -173,6 +185,7 @@ export async function view(req: FastifyRequest, tx: RepositoryFactory, id: strin
           decision: privateView ? d.decision : null,
         }
       : null,
+    submission_current,
     counter: privateView ? counter : null,
     applicability: {
       available,
@@ -418,15 +431,18 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
       'You sent this center for approval, so another assigned approver must approve it or ask for changes.',
     );
   const basis = await openingBasis(req, tx, ctx, id);
-  if (basis.basis_hash !== body.expected_basis_hash) throw fail('READINESS_BASIS_CHANGED', 'Read current source before a decision');
+  if (basis.basis_hash !== body.expected_basis_hash)
+    throw fail(
+      'READINESS_BASIS_CHANGED',
+      'The center changed since you opened this: someone left, a need was saved or its setup changed. Read it again, then decide.',
+    );
   let counter = await tx.repo(C.readinessCounters).findOne({ centre_id: id });
   if (body.decision === 'approved') {
-    if (
-      row.submission.basis_hash !== basis.basis_hash ||
-      row.material_basis.basis_hash !== basis.basis_hash ||
-      row.submission.material_hash !== hash(row.material)
-    )
-      throw fail('READINESS_BASIS_CHANGED', 'Material/source/opening changed since submission; explicit revision and review required');
+    if (!sentStands(row, basis))
+      throw fail(
+        'READINESS_BASIS_CHANGED',
+        "The center's profile or setup changed after this was sent, so it can't be approved as it is. Ask for changes, so its manager sends it again.",
+      );
     const preparer = await tx.repo(C.readinessAssignments).require(row.submission.assignment_id),
       profile = await tx.repo(C.staffProfiles).findOne({ person_id: row.submission.preparer_person_id });
     if (

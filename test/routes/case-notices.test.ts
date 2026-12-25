@@ -363,6 +363,32 @@ describe('resident case-update notices: command reports', () => {
     assert.equal((await respond('update', 'Synthetic: the road to the house is clear')).length, 5);
   });
 
+  it('25 Dec 2026: a dispatch cancelled before the team started tells the resident, in the notice and in the progress', async () => {
+    const perlita = await userIdOf(app, PERLITA);
+    const f = await commandFixture(app, sa, 'dispatched');
+    const unit = await app.deps.store.repo(C.commandResources).require(f.resource.id);
+    await f.request('POST', `${f.path}/cancel`, {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.incident.version,
+      reason: 'Private synthetic reason: sent to a more urgent call',
+      resource_versions: { [unit.id]: unit.version },
+    });
+    const said =
+      'The team assigned to your report was called back, so no team is on the way now. The MDRRMO is looking at your report again.';
+    const reviewed = (await caseNotes(app, perlita)).filter((n) => n.data['case_id'] === f.own.id && n.kind === 'case.command.validated');
+    assert.deepEqual(
+      reviewed.map((n) => [n.title, n.body]).sort(),
+      [
+        [`Incident report ${f.own.ref} · Under Review`, 'The MDRRMO has checked your report and is reviewing it.'],
+        [`Incident report ${f.own.ref} · Under Review`, said],
+      ].sort(),
+    );
+    const mine = await f.request('GET', `/citizen/command-reports/${f.own.id}`, undefined, f.citizen);
+    assert.equal(mine.phase, 'validated');
+    assert.equal(mine.tracking.at(-1).message, said);
+    assert.ok(!JSON.stringify(mine).includes('Private synthetic reason'), 'the reason stays with staff');
+  });
+
   it('11 Dec 2026: an arrival after an earlier response update still tells the resident; the Processing notice came first', async () => {
     const perlita = await userIdOf(app, PERLITA);
     const f = await commandFixture(app, sa, 'responding');

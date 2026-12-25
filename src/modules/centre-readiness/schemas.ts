@@ -217,6 +217,10 @@ export const View = z.object({
       description: 'The families with someone present in `basis`, by name; empty without it. Not part of what is approved.',
     }),
   declaration: DeclarationView.nullable(),
+  submission_current: z.boolean().nullable().optional().meta({
+    description:
+      "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+  }),
   counter: Counter.nullable(),
   applicability: z.object({
     available: z.boolean(),

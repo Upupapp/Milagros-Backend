@@ -278,6 +278,21 @@ describe('resident case notices registry', () => {
     }
   });
 
+  it('25 Dec 2026: a cancelled dispatch tells the resident that no team is on the way now', () => {
+    const body = (p: Record<string, unknown>) => {
+      const made = caseNotice(event(CASE_EVENTS.command, { user_id: 'u-1', ref: 'IR-2026-0005', phase: 'validated', ...p }))!;
+      assert.equal(made.key, 'command.validated');
+      assert.equal(made.notice.title, 'Incident report IR-2026-0005 · Under Review');
+      return made.notice.body;
+    };
+    assert.equal(
+      body({ previous_phase: 'dispatched', action: 'cancel' }),
+      'The team assigned to your report was called back, so no team is on the way now. The MDRRMO is looking at your report again.',
+    );
+    // A report that is validated the first time keeps the owner's line of 18 Nov 2026.
+    assert.equal(body({ previous_phase: 'received', action: 'verify' }), 'The MDRRMO has checked your report and is reviewing it.');
+  });
+
   it('BE-22: fee and relief notices name the request and what changed, and say what to do next', () => {
     const fee = CASE_NOTICES['request.fee_assessed']!;
     const p = { reference: 'DOK-2026-000001', type_name: 'Community Tax Certificate (Cedula)', fee: '₱1,250', corrected: false };
@@ -366,6 +381,16 @@ describe('resident case notices cannot drift from what the services emit', () =>
     assert.deepEqual(
       [update.notice.title, update.notice.body, update.notice.data?.['kind']],
       ['Incident report IR-2026-0004 · Processing', 'Staff posted an update on your report.\nThe road is clear.', 'update'],
+    );
+    // 25 Dec 2026: a check that asks for more details says so instead, at Submitted.
+    const details = own(CASE_EVENTS.commandUpdate, { phase: 'received', action: 'verify', needs_details: true })!;
+    assert.deepEqual(
+      [details.key, details.notice.title, details.notice.body],
+      [
+        'command.update_posted',
+        'Incident report IR-2026-0004 · Submitted',
+        'Staff need more details about your report. Open the report and tell them in the chat.',
+      ],
     );
   });
 });

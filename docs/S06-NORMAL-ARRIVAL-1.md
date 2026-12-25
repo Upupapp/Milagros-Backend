@@ -51,6 +51,8 @@ Draft save/edit changes only draft metadata/history/audit/command; edit/revert c
 
 If a legacy endpoint edits a normal draft, current projection lists its ID/version in `draft_conflicts` with EXTERNAL_CHANGE and withholds an invalid mixed draft/source projection. Known original GET still returns its unchanged original. The caller can then deliberately refresh options and save a new bound draft revision; it must not fabricate old confirmation validity. Unclassified old evacuation ledger entries are not converted into new typed receipts: normal GET returns unresolved404; a POST UUID collision returns ARRIVAL_LEGACY_COMMAND409 with no fresh-rejection proof.
 
+Someone who left a center and was then removed from the household is history and stops nobody (25 Dec 2026; check-in, check-out and moves alike). Their ended stay and finished moves stay in the record, its counts and its history, but the `current` answer leaves them out: its `aggregate.state` names only people who are in `display`. An own draft that names them is left out once it was used; an unused one can't be used any more and is listed in `draft_conflicts`. Someone still inside or on the way who isn't in the family stays a refusal: 409 ARRIVAL_IDENTITY_CHANGED here, CHECKOUT_RECONCILIATION_REQUIRED for check-outs and moves.
+
 Own UUID GET rechecks original action, actual actor/current and recorded scope/member authorization. A known result proves that original commit, not current eligibility. Same exact body/path/actor/UUID replay is idempotent and returns original+fresh current without history/audit churn; changed body/attempt/kind conflicts. This is a tested backend property, **not** permission for clients to POST-retry uncertainty.
 
 ## Definite fresh rejection versus uncertainty

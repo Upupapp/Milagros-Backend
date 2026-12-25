@@ -6,6 +6,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { matchOf, scanAll } from '../../src/modules/duplicates/matcher.ts';
 import { bearer, buildDemoApp, PERLITA, signIn } from '../helpers.ts';
+import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
 import { caller, staff, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 describe('duplicate accounts (Sprint 11)', () => {
@@ -262,5 +263,48 @@ describe('duplicate accounts (Sprint 11)', () => {
       (await call('POST', `/staff/duplicates/${d.id}/reopen`, sa, { reason: 'Again, for no reason at all.' })).json().error.code,
       'NOT_SETTLED',
     );
+  });
+
+  // Last: it gives the sample viewer other rights, to run a center.
+  it("Same person waits while anyone of the second account's family is inside a center; Reopen never does", async () => {
+    const ana = await verifiedCitizen(app, { first: 'Ana', last: 'Reyes', mobile: '09171235001', barangay: 'Tawad' });
+    const second = await secondSignUp('Ana', 'Reyes', '09171235002', 'Tawad');
+    const d = await pairOf(second.account.id);
+    assert.equal((await call('GET', '/citizen/household', second.h)).statusCode, 200);
+    const family = (await app.deps.store.repo(C.families).findOne({ owner_account_id: second.account.id }))!;
+    const son = await call('POST', `/staff/households/${family.household_id}/members`, sa, {
+      relationship_to_head: 'Son',
+      full_name: 'Sample Reyes',
+      birthdate: '2015-01-02',
+    });
+    assert.equal(son.statusCode, 201, son.body);
+    const center = await normalArrivalFixture(app, false, 'ana.reyes.2@example.com', 'Sample-Pass2');
+    const [head, child] = center.memberIds as [string, string];
+    const blocked = async () => (await app.deps.store.repo(C.residentAccounts).require(second.account.id)).blocked;
+    const settle = () => call('POST', `/staff/duplicates/${d.id}/resolve`, sa, { decision: 'same' });
+    const reopen = async () => {
+      const r = await call('POST', `/staff/duplicates/${d.id}/reopen`, sa, { reason: 'Checking the two records again.' });
+      assert.equal(r.statusCode, 200, r.body);
+    };
+
+    await center.arrive([child]);
+    const refused = await settle();
+    assert.deepEqual([refused.statusCode, refused.json().error?.code], [409, 'DUPLICATE_STILL_INSIDE'], refused.body);
+    assert.equal(await blocked(), false);
+    assert.equal((await call('GET', `/staff/duplicates/${d.id}`, sa)).json().status, 'open', 'nothing was changed');
+    await center.checkOut([child]);
+    const settled = await settle();
+    assert.equal(settled.statusCode, 200, settled.body);
+    assert.equal(await blocked(), true);
+
+    // The resident's own answer is not held back; Reopen is then the way to let the family be checked out.
+    await reopen();
+    await center.arrive([head]);
+    const own = await call('POST', `/citizen/duplicates/${d.id}/resolve`, ana.h, { response: 'confirmed' });
+    assert.equal(own.statusCode, 200, own.body);
+    assert.equal(await blocked(), true);
+    await reopen();
+    assert.equal(await blocked(), false);
+    await center.checkOut([head]);
   });
 });

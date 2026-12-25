@@ -28,9 +28,11 @@ Create draft version1/selectionrevision1; edit advances both and clears confirma
 
 ## Exit reconciliation
 
-Requires actual staff, active session, Manage evacuation, current office/source/full population scope, canonical identity/projections/index and trustworthy established counters. `openingBasis(...,exit=true)` reuses the full indexed population calculation, includes established archived rooms and skips profile/config admission rebinding. No decision/approval/expiry/readiness/capacity admission blocker is evaluated for exit. Unknown recorded room/counter or mismatched population/index fails reconciliation; no generation replacement, override or assumed occupancy. Safe blocker: record needs reconciliation/contact coordinator; this does not mean people must remain.
+Requires actual staff, active session, Manage evacuation, current office/source/full population scope, canonical identity/projections/index and trustworthy established counters. `openingBasis(...,exit=true)` reuses the full indexed population calculation, counts exactly the rooms of the established counter (one archived since stays in, one added to the setup since waits for the next approval; 25 Dec 2026) and skips profile/config admission rebinding. No decision/approval/expiry/readiness/capacity admission blocker is evaluated for exit. Unknown recorded room/counter or mismatched population/index fails reconciliation; no generation replacement, override or assumed occupancy. Safe blocker: record needs reconciliation/contact coordinator; this does not mean people must remain.
 
 Canonical checkout marks selected stays departed with null placement. Persons decrement by selected count. Room/centre distinct-family counts change only after the last same-family person in the corresponding scope. Other stays/reservations are retained. All affected centres update full population hashes, including unchanged numerical counts in another centre. Transaction rollback leaves all states/counters/draft/receipt untouched. Final current active set may be completely empty with unavailable checkout; original post-counters remain historical and do not create new current-counter permission.
+
+A departed stay of someone since removed from the household neither blocks the exit of the others nor is in the `current` answer (see "Someone who left a center" in `S06-NORMAL-ARRIVAL-1.md`). A present or in-transit stay of someone who isn't in the family still needs reconciliation.
 
 ## Ambiguity and errors
 

@@ -4,10 +4,12 @@ import { describe, it } from 'node:test';
 import { AppError } from '../../src/lib/errors.ts';
 import { UnavailableEvacuationAuthority } from '../../src/ports/evacuation-authority.ts';
 import {
+  activeOutsideFamily,
   arrive,
   assertPhysicalConfirmation,
   checkout,
   counts,
+  familyView,
   moveTransfer,
   reserveTransfer,
   validateState,
@@ -97,6 +99,30 @@ describe('S06 independent transition foundation (not an enabled admission API)',
     assert.deepEqual(counts(last.state, a.centre_id), { present_persons: 0, present_families: 0, reserved_persons: 0 });
     assert.throws(() => checkout(last.state, family, body([members[0]!])), error('EVAC_MEMBER_NOT_PRESENT'));
     assert.equal(counts(arrive(last.state, family, [members[0]!], a).state, a.centre_id).present_persons, 1);
+  });
+
+  it('a stay that ended is history once its person is taken off the household; anyone inside or on the way still counts', () => {
+    const [head, gone, other] = members as [string, string, string],
+      left = [head, other],
+      inside = registered();
+    assert.equal(activeOutsideFamily(inside, family, members), false);
+    assert.equal(activeOutsideFamily(inside, family, left), true);
+    assert.equal(activeOutsideFamily(inside, randomUUID(), members), true);
+    const id = randomUUID(),
+      reserved = reserveTransfer(inside, id, family, [gone, other], b).state,
+      moved = moveTransfer(moveTransfer(reserved, id, 'depart').state, id, 'receive', randomUUID()).state,
+      out = checkout(moved, family, body([gone])).state;
+    assert.equal(activeOutsideFamily(moved, family, left), true);
+    assert.equal(activeOutsideFamily(out, family, left), false);
+    const seen = familyView(out, left);
+    assert.deepEqual(seen.stays.map((s) => s.member_id).sort(), [...left].sort());
+    assert.deepEqual(
+      seen.transfers.map((t) => t.member_ids),
+      [[other]],
+    );
+    assert.deepEqual(familyView(out, [head]).transfers, []);
+    assert.deepEqual([out.stays.length, out.transfers[0]!.member_ids.length], [3, 2], 'the record itself keeps everyone');
+    assert.deepEqual(familyView(reserved, left), reserved, 'an open move and whoever is inside are never left out');
   });
 
   it('requires destination/follow-up and forbids unrelated families or same-centre transfer', () => {

@@ -10,7 +10,7 @@ import { loadPerson, requireStaff } from '../access/service.ts';
 import { can, canOpenSub, inScope } from '../access/engine.ts';
 import { hash } from '../damage/service.ts';
 import { canonicalFamily, evacuationFamily } from '../evacuees/identity.ts';
-import { validateState } from '../evacuees/transitions.ts';
+import { activeOutsideFamily, validateState } from '../evacuees/transitions.ts';
 import { isSessionRevoked } from '../identity/sessions.ts';
 import { centreScope, bounded } from '../centre-readiness/basis.ts';
 import { recover as recoverArrival } from '../normal-arrival/service.ts';
@@ -805,7 +805,7 @@ export async function ownAdmission(req: FastifyRequest, tx: RepositoryFactory, r
         link.member_ids.every((id) => family.member_ids.includes(id))
       ) {
         checkMovement(agg.state);
-        if (agg.state.stays.some((s) => s.family_id !== family.family_id || !family.member_ids.includes(s.member_id)))
+        if (activeOutsideFamily(agg.state, family.family_id, family.member_ids))
           throw new AppError(
             409,
             'ADMISSION_MOVEMENT_UNAVAILABLE',

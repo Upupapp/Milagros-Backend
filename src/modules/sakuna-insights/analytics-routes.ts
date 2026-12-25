@@ -146,7 +146,18 @@ const Managed = z.object({
       rooms: z.array(z.object({ room_id: z.string(), label: z.string().nullable(), present: n, reserved: n, limit: n.nullable() })),
     }),
   ),
-  excluded: z.array(z.object({ centre_id: z.string(), label: z.string(), reasons: z.array(z.string()) })),
+  excluded: z.array(
+    z.object({
+      centre_id: z.string(),
+      label: z.string(),
+      reasons: z.array(z.string()),
+      present: n.nullable().optional().meta({
+        description:
+          'People recorded inside a center that is left out (its approval ended, its setup changed): in none of the totals. Null when it could not be read.',
+      }),
+      present_families: n.nullable().optional(),
+    }),
+  ),
 });
 const Flows = z.object({
   bucket: Bucket,

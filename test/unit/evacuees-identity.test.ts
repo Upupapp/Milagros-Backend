@@ -95,13 +95,18 @@ describe('S06 current canonical identity foundation; no runtime admission API', 
       await tx.repo(C.residentAccounts).update(account.id, { user_id: userId });
       await tx.repo(C.users).update(userId!, { disabled_at: app.deps.clock.now().toISOString() });
       await assert.rejects(evacuationFamily(tx, family.id), error('EVAC_ACCOUNT_BLOCKED'));
+      // Only a count of who is at a center reads such a family: whoever is inside stays inside (25 Dec 2026).
+      const counted = async () => (await evacuationFamily(tx, family.id, { closedAccount: true })).member_ids;
+      assert.deepEqual(await counted(), walkIn.member_ids);
       await tx.repo(C.users).update(userId!, { disabled_at: null });
       await tx.repo(C.residentAccounts).update(account.id, { blocked: true });
       await assert.rejects(canonicalFamily(tx, family.id), error('EVAC_ACCOUNT_BLOCKED'));
       await assert.rejects(evacuationFamily(tx, family.id), error('EVAC_ACCOUNT_BLOCKED'));
+      assert.deepEqual(await counted(), walkIn.member_ids);
       await tx.repo(C.residentAccounts).update(account.id, { blocked: false });
       await tx.repo(C.households).update(household.id, { owner_account_id: 'unrelated' });
       await assert.rejects(canonicalFamily(tx, family.id), error('EVAC_IDENTITY_INCONSISTENT'));
+      await assert.rejects(counted(), error('EVAC_IDENTITY_INCONSISTENT'));
     } finally {
       await app.close();
     }

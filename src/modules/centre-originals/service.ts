@@ -93,8 +93,25 @@ function versions(
   if (a.profile.content_revision !== body.profile_revision || a.row.profile_revision !== body.profile_revision)
     throw conflict('Profile source changed; explicit comparison/rebind required');
 }
-async function audit(req: FastifyRequest, tx: RepositoryFactory, id: string, action: string) {
-  await appendAudit(tx, req, { action: 'centre_original.' + action, entity: 'centre_original_intent', entity_id: id });
+async function audit(req: FastifyRequest, tx: RepositoryFactory, id: string, action: string, after?: Record<string, unknown>) {
+  await appendAudit(tx, req, { action: 'centre_original.' + action, entity: 'centre_original_intent', entity_id: id, after });
+}
+/** The transfer is stopped after 60 seconds (routes.ts), so an upload nothing has touched for this long was cut off. */
+const CUT_OFF_AFTER_MS = 5 * 60_000;
+/**
+ * A person uploads one file at a time. An upload cut off by a lost line or a closed page used to stay open for good, and
+ * kept that person from uploading any evidence file, at every center. Their next start now closes it the way a
+ * cancellation does, so a late one still can't be published. One that may still be running is left alone and holds the
+ * new one back, as before. Returns the ids it closed, for the new start's audit row.
+ */
+async function closeCutOff(req: FastifyRequest, tx: RepositoryFactory, user: string) {
+  const intents = tx.repo(C.centreOriginalIntents),
+    open = await intents.find({ where: { actor_user_id: user }, in: { state: ['reserved', 'receiving'] } }),
+    cutOff = req.server.deps.clock.now().getTime() - CUT_OFF_AFTER_MS;
+  if (open.some((row) => Date.parse(row.updated_at) > cutOff))
+    throw conflict('Another upload of yours is still open. Wait 5 minutes or close that one first, then try again.');
+  for (const row of open) await intents.update(row.id, { state: 'closed_without_commit', closed_at: now(req) }, row.version);
+  return open.map((row) => row.id);
 }
 export async function reserve(req: FastifyRequest, tx: RepositoryFactory, id: string, evidence: string, body: z.infer<typeof Reserve>) {
   const a = await target(req, tx, id, evidence, true);
@@ -109,16 +126,14 @@ export async function reserve(req: FastifyRequest, tx: RepositoryFactory, id: st
   versions(a, body);
   if (await tx.repo(C.centreOriginalLinks).count({ configuration_id: id, evidence_id: evidence, active: true }))
     throw conflict('Unlink current original explicitly before reserving another');
-  for (const state of ['reserved', 'receiving'] as const)
-    if (await tx.repo(C.centreOriginalIntents).count({ actor_user_id: a.ctx.user.id, state }))
-      throw conflict('Resolve or explicitly close the existing upload intent');
+  const cutOff = await closeCutOff(req, tx, a.ctx.user.id);
   if (
     (await tx.repo(C.centreOriginalIntents).count({ configuration_id: id, has_declaration: true })) >= 64 ||
     (await tx.repo(C.centreOriginalIntents).count({ has_declaration: true })) >= 512
   )
     throw new AppError(503, 'ORIGINAL_QUOTA', 'Retained/journal byte quota, including cancelled attempts; no purge available');
   const row = await insertIntent(req, tx, a, body.client_uuid, body);
-  await audit(req, tx, row.id, 'reserve');
+  await audit(req, tx, row.id, 'reserve', cutOff.length ? { closed_unfinished_uploads: cutOff } : undefined);
   return receipt(row);
 }
 export async function getIntent(req: FastifyRequest, tx: RepositoryFactory, id: string, evidence: string, uuid: string) {

@@ -401,6 +401,75 @@ describe('historical imports: citizen registry', () => {
     ]);
   });
 
+  it('25 Dec 2026: two barangays that number their households alike are not made one family', async () => {
+    const line = (household: string, last: string, first: string, relation: string, born: string, barangay: string): Cell[] => [
+      household,
+      last,
+      first,
+      '',
+      relation,
+      relation === 'Head' ? 'Male' : 'Female',
+      born,
+      barangay,
+      '',
+      '',
+      '',
+      '',
+      '',
+    ];
+    const file = xlsxFile([
+      line('1', 'Tawadson', 'Ramon', 'Head', '1970-01-01', 'Tawad'),
+      line('1', 'Tawadson', 'Rosa', 'Spouse', '1972-02-02', 'Tawad'),
+      line('1', 'Matangson', 'Berto', 'Head', '1968-03-03', 'Matanglad'),
+      line('1', 'Matangson', 'Belen', 'Spouse', '1969-04-04', 'Matanglad'),
+    ]);
+    parsed = (await call('POST', '/staff/imports/residents/parse', sa, { filename: 'two.xlsx', content_base64: b64(file) })).json();
+    const why =
+      'Household 1 is already a family in Tawad, row 5. Give each household its own number, or import one barangay at a time. ' +
+      'If they are one family, write the same barangay on all its rows.';
+    const checked = await call('POST', '/staff/imports/residents/check', sa, { mapping, rows: rowsOf() });
+    assert.equal(checked.statusCode, 200, checked.body);
+    assert.deepEqual(
+      checked.json().items.map((i: { outcome: string; messages: string[] }) => [i.outcome, ...i.messages]),
+      [
+        ['ok', 'New registry record, heading household 1 (2 people).'],
+        ['ok', 'Member of this household (row 5).'],
+        ['error', why],
+        ['error', why],
+      ],
+    );
+    // The same on saving, when the second barangay's rows come later: nobody lands in the first barangay's family.
+    const imp = await start();
+    const rows = rowsOf();
+    const saved = [await send(imp.id, rows.slice(0, 2)), await send(imp.id, rows.slice(2))].flatMap((r) => r.json().items);
+    assert.deepEqual(
+      saved.map((i: { outcome: string }) => i.outcome),
+      ['created', 'created', 'failed', 'failed'],
+    );
+    assert.deepEqual([saved[2].message, saved[3].message], [why, why]);
+    const heads = await app.deps.store.repo(C.residentAccounts).find({ where: { import_id: imp.id } });
+    assert.deepEqual(
+      heads.map((h) => h.first_name),
+      ['Ramon'],
+    );
+    const family = await app.deps.store.repo(C.familyMembers).find({ where: { owner_account_id: heads[0]!.id } });
+    assert.deepEqual(
+      family.map((m) => m.full_name),
+      ['Rosa Tawadson'],
+    );
+    // With a number of their own they are saved as their own family.
+    const fixed = await send(
+      imp.id,
+      rows.slice(2).map((r) => ({ ...r, values: r.values.map((v, i) => (i === 0 ? 'M-1' : v)) })),
+    );
+    assert.deepEqual(
+      fixed.json().items.map((i: { outcome: string }) => i.outcome),
+      ['created', 'created'],
+      fixed.body,
+    );
+    assert.match(fixed.json().items[1].message, /Added to the household of Berto Matangson/);
+  });
+
   it('lists the imports; every write is audited once', async () => {
     const list = await call('GET', '/staff/imports?kind=residents', sa);
     assert.equal(list.statusCode, 200, list.body);

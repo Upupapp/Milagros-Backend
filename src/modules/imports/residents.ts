@@ -8,6 +8,7 @@
  * barangay, the duplicate check's strongest rule) is a duplicate: nothing is changed, and the rest of the household is
  * added to that person's household. When the resident later signs up in the app, the duplicate check pairs the two.
  * Keep a household's rows in one batch (the head is found in the batch or in the import's earlier batches).
+ * A household is in one barangay: a row of another barangay with the same number is refused, never put in that family.
  */
 import { AppError } from '../../lib/errors.ts';
 import {
@@ -99,7 +100,7 @@ async function fields(tx: RepositoryFactory): Promise<FieldDef[]> {
       kind: 'text',
       max: 60,
       headers: ['household no', 'household number', 'hh no', 'hh number', 'household id', 'hh id', 'sambahayan', 'bilang ng sambahayan'],
-      hint: 'Rows with the same household number are one household. Blank: the person is a household of their own.',
+      hint: 'Rows with the same household number are one household, in one barangay. Blank: the person is a household of their own.',
     },
     {
       key: 'last_name',
@@ -347,6 +348,13 @@ const groupOf = (r: PreparedRow) => {
   return h ? `hh:${h.toLowerCase()}` : `row:${r.row_no}`;
 };
 const householdLabel = (r: PreparedRow) => str(r.values, 'household_no') ?? `row ${r.row_no}`;
+/**
+ * Two barangays' lists put in one file often both start their household numbers at 1, so the second barangay's families
+ * landed in the first one's (25 Dec 2026). They aren't told apart by guessing: the rows are held, with what to do.
+ */
+const numberTaken = (r: PreparedRow, head: { barangay: string; row_no: number }) =>
+  `Household ${householdLabel(r)} is already a family in ${head.barangay}, row ${head.row_no}. Give each household its own number, ` +
+  'or import one barangay at a time. If they are one family, write the same barangay on all its rows.';
 
 /** Child → Son or Daughter by sex; problems the columns alone cannot show. */
 function rowProblems(c: ImportContext, r: PreparedRow, role: 'holder' | 'member'): string[] {
@@ -447,6 +455,12 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
   const holders = new Map<string, string>(); // person key → row (in-file duplicates)
   for (const [, members] of groups(rows)) {
     const holder = holderOf(members);
+    const home = str(holder.values, 'barangay');
+    const elsewhere = (m: PreparedRow) => {
+      const own = str(m.values, 'barangay');
+      return home !== null && own !== null && own !== home;
+    };
+    const people = members.filter((m) => !elsewhere(m)).length;
     const hp = rowProblems(c, holder, 'holder');
     let target: { family: string; members: FamilyMemberRow[] } | null = null;
     if (hp.length) out.set(holder.row_no, { row_no: holder.row_no, outcome: 'error', messages: hp });
@@ -473,7 +487,7 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
           row_no: holder.row_no,
           outcome: 'ok',
           messages: [
-            `New registry record${members.length > 1 ? `, heading household ${householdLabel(holder)} (${members.length} people)` : ''}.`,
+            `New registry record${people > 1 ? `, heading household ${householdLabel(holder)} (${people} people)` : ''}.`,
           ],
         });
       }
@@ -483,7 +497,8 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
     for (const m of members) {
       if (m === holder) continue;
       const problems = rowProblems(c, m, 'member');
-      if (m.values['relationship_to_head'] === HEAD)
+      if (elsewhere(m)) problems.push(numberTaken(m, { barangay: home!, row_no: holder.row_no }));
+      else if (m.values['relationship_to_head'] === HEAD)
         problems.push(`Row ${holder.row_no} is already the head of household ${householdLabel(m)}.`);
       if (problems.length) {
         out.set(m.row_no, { row_no: m.row_no, outcome: 'error', messages: problems });
@@ -616,14 +631,17 @@ async function writeHolder(c: ImportContext, imp: ImportJobRow, r: PreparedRow):
 
 async function writeMember(c: ImportContext, imp: ImportJobRow, r: PreparedRow): Promise<WriteResult> {
   const problems = rowProblems(c, r, 'member');
-  if (r.values['relationship_to_head'] === HEAD) problems.push(`Household ${householdLabel(r)} already has its head.`);
-  if (problems.length) throw new RowProblem(problems.join(' '));
   const holder = await savedHolder(c, imp, r.group_key!);
+  const account = holder && (await c.tx.repo(C.residentAccounts).get(holder.record_id!));
+  const own = (await c.memo('barangays', () => barangays(c.tx))).find((b) => b.name === r.values['barangay']);
+  if (holder && account && own && own.id !== account.barangay_id)
+    problems.push(numberTaken(r, { barangay: account.barangay, row_no: holder.row_no }));
+  else if (r.values['relationship_to_head'] === HEAD) problems.push(`Household ${householdLabel(r)} already has its head.`);
+  if (problems.length) throw new RowProblem(problems.join(' '));
   if (!holder)
     throw new RowProblem(
       `The head of household ${householdLabel(r)} is not imported yet. Fix the head’s row and send the household’s rows together.`,
     );
-  const account = await c.tx.repo(C.residentAccounts).get(holder.record_id!);
   if (!account) throw new RowProblem(`The head of household ${householdLabel(r)} is no longer in the registry.`);
   const { family } = await ensureHousehold(c.tx, account);
   const members = await membersOf(c.tx, family.id);
@@ -823,7 +841,8 @@ export const residentsImport: ImportHandler = {
     ],
   ],
   notes: [
-    'One row per person. Rows with the same household number are one household; mark its head “Head”.',
+    'One row per person. Rows with the same household number are one household, in one barangay; mark its head “Head”.',
+    'If the lists of two barangays use the same household numbers, import one barangay at a time.',
     'The head becomes a registry record (no sign-in yet, status Unverified). The others become members of that household.',
     'Someone already in the registry (same name, date of birth and barangay) is not added again and nothing about them is changed.',
     'When the resident signs up in the Milagros app, the duplicate check pairs the sign-up with the imported record.',

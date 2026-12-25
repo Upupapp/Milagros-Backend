@@ -663,11 +663,6 @@ describe('BE-S03 command and citizen lifecycle', () => {
       mine.tracking.at(-1)!.message,
       'Staff reviewed your report. It is the same as another report, which the office is handling.',
     );
-    // Needs more information: the resident is told to look at the office's messages, not "Staff review pending".
-    const n = await commandFixture(app, sa);
-    await verify(n.path, n.bundle.incident.version, { ...n.triage, decision: 'needs_information' });
-    mine = await own(n.own.id, n.citizen);
-    assert.equal(mine.tracking.at(-1)!.message, 'Staff need more details about your report. Please check your messages from the office.');
     // Responder updates carry their kind; the resident's other updates do not.
     const h = await commandFixture(app, sa, 'responding');
     const r = await call('POST', `${h.path}/response`, sa, {
@@ -694,6 +689,46 @@ describe('BE-S03 command and citizen lifecycle', () => {
     // The response schema documents both (OpenAPI).
     const doc = (await app.inject({ method: 'GET', url: '/openapi.json' })).json();
     assert.ok(JSON.stringify(doc).includes('review_outcome'));
+  });
+  it('25 Dec 2026: a report that needs more details tells the resident so, once per check, in a notice and in its progress', async () => {
+    const asked = 'Staff need more details about your report. Open the report and tell them in the chat.',
+      f = await commandFixture(app, sa),
+      needsMore = { ...f.triage, decision: 'needs_information' };
+    let version = f.bundle.incident.version as number;
+    /** Records a check and answers what the resident now has: the report's progress, and its notices without their order. */
+    const check = async (triage: object) => {
+      const r = await call('POST', `${f.path}/verify`, sa, { client_uuid: randomUUID(), expected_version: version, triage });
+      assert.equal(r.statusCode, 200, r.body);
+      version = r.json().incident.version;
+      await app.deps.background.drain();
+      const mine = await call('GET', `/citizen/command-reports/${f.own.id}`, f.citizen);
+      assert.equal(mine.statusCode, 200, mine.body);
+      return {
+        phase: mine.json().phase as string,
+        line: mine.json().tracking.at(-1).message as string,
+        notices: (await app.deps.store.repo(C.notifications).all())
+          .filter((n) => n.data['case_id'] === f.own.id)
+          .map((n) => [n.kind, n.title, n.body])
+          .sort(),
+      };
+    };
+    const told = ['case.command.update_posted', `Incident report ${f.own.ref} · Submitted`, asked];
+    // The report stays Submitted; before, no notice went out and the resident waited for the office, the office for them.
+    assert.deepEqual(await check(needsMore), { phase: 'received', line: asked, notices: [told] });
+    // The same answer saved again, with other notes, says nothing new.
+    assert.deepEqual((await check({ ...needsMore, notes: 'Synthetic second look at the same report' })).notices, [told]);
+    // Validated, then found to need more details after all: the one notice of that change says what is asked.
+    assert.equal((await check(f.triage)).phase, 'validated');
+    const back = await check(needsMore);
+    assert.deepEqual([back.phase, back.line, back.notices.length], ['received', asked, 3]);
+    assert.deepEqual(
+      back.notices.find(([kind]) => kind === 'case.command.received'),
+      [
+        'case.command.received',
+        `Incident report ${f.own.ref} · Submitted`,
+        `Your report is back in the MDRRMO queue for another look.\n${asked}`,
+      ],
+    );
   });
 
   it('separates actions and denies office/barangay/history/overview leakage with current grants', async () => {

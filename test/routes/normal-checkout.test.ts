@@ -127,6 +127,51 @@ describe('normal checkout exact scoped exit', () => {
     assert.deepEqual(replay.json().original, a.result.original);
     assert.equal(await app.deps.store.repo(C.normalCheckoutCommands).count({ kind: 'checkout' }), 3);
   });
+  it('someone who left and was taken off the household stops nobody: the same staff member, with others inside and after everyone left', async () => {
+    const [head, gone, other] = f.memberIds as [string, string, string],
+      opens = async () => {
+        for (const path of [
+          f.root + '/aggregates/' + f.aggregateId,
+          root + '/families/' + f.aggregateId + '?contract=S06-CHECKOUT-1',
+          '/staff/normal-transfer/families/' + f.aggregateId + '?contract=S06-TRANSFER-1',
+        ]) {
+          const r = await f.call('GET', path, f.operator);
+          assert.equal(r.statusCode, 200, path + ' ' + r.body);
+          assert.deepEqual(
+            r.json().display.members.map((m: { member_id: string }) => m.member_id),
+            [head, other],
+          );
+          // The portal refuses an answer that names anyone who is not in the family beside it.
+          assert.equal(r.body.includes(gone), false, path);
+        }
+      };
+    // Their own saves name her too: the used ones that checked her in and out, and one for her check-out never used.
+    const unused = (await draft([gone])).out.original.draft_id;
+    await exit([gone]);
+    await f.removeMember(gone);
+    await opens();
+    assert.deepEqual(
+      (await current()).draft_conflicts.map((d: { draft_id: string }) => d.draft_id),
+      [unused],
+    );
+    const page = await f.call('GET', '/staff/evacuation-families/' + f.aggregateId, f.operator);
+    assert.equal(page.json().identity_current, true, page.body);
+    await exit([head]);
+    await exit([other]);
+    await opens();
+    const back = await f.arrive([head]);
+    assert.equal(back.outcome.current.aggregate.state.stays.find((s) => s.member_id === head)?.state, 'present');
+    const record = await app.deps.store.repo(C.evacuationFamilies).require(f.aggregateId),
+      { placement } = record.state.stays.find((s) => s.member_id === head)!;
+    assert.equal(record.state.stays.find((s) => s.member_id === gone)?.state, 'departed', 'her own stay is kept');
+    // Someone still inside who isn't in the family is a mismatch: nothing more may be recorded, as before.
+    const stays = record.state.stays.map((s) => (s.member_id === gone ? { ...s, state: 'present' as const, placement } : s));
+    await app.deps.store.repo(C.evacuationFamilies).update(record.id, { state: { ...record.state, stays } }, record.version);
+    let refused = await f.call('GET', f.root + '/aggregates/' + f.aggregateId, f.operator);
+    assert.deepEqual([refused.statusCode, refused.json().error.code], [409, 'ARRIVAL_IDENTITY_CHANGED']);
+    refused = await f.call('GET', root + '/families/' + f.aggregateId + '?contract=S06-CHECKOUT-1', f.operator);
+    assert.deepEqual([refused.statusCode, refused.json().error.code], [409, 'CHECKOUT_RECONCILIATION_REQUIRED']);
+  });
   it('live test D6.8 (25 Dec 2026): the counts name every room, not only the ones this family is in', async () => {
     const cfg = (await app.deps.store.repo(C.centreConfigurations).findOne({ centre_id: f.id }))!;
     const path = root + '/families/' + f.aggregateId + '?contract=S06-CHECKOUT-1';
@@ -188,6 +233,44 @@ describe('normal checkout exact scoped exit', () => {
     const s = await select();
     assert.equal(s.selection!.source.inventory_status, 'archived');
     await exit();
+  });
+  it('a room added while people are inside holds nobody there: check-outs go on, check-ins wait for the new approval', async () => {
+    const rooms = async () => (await f.read()).counter!.counts.rooms.map((r) => r.room_id),
+      counted = await rooms();
+    await f.addRoom();
+    assert.ok((await select()).selection);
+    const e = await exit();
+    assert.equal(e.result.original.counter_results[0]!.counts.present, 2);
+    assert.equal((await current()).counters_complete, true);
+    // The room joins the count with the next approval, not by itself.
+    assert.deepEqual(await rooms(), counted);
+    const r = await f.call('GET', f.root + '/aggregates/' + f.aggregateId + '/options?member_ids=' + f.memberIds[0], f.operator);
+    assert.equal(r.statusCode, 200, r.body);
+    const here = r.json().items.find((c: { centre_id: string }) => c.centre_id === f.id);
+    assert.deepEqual([here.available, here.reasons], [false, ['ARRIVAL_SOURCE_CHANGED']]);
+  });
+  it('an approval can be finished while people keep leaving; one whose setup changed has to be sent again', async () => {
+    // The approver reads who is inside, so they hold the office the families are registered with.
+    await app.deps.store.repo(C.evacuationAccess).insert({ person_id: 'mswdo2', office_ids: [f.office.id], receiving_centre_ids: [] });
+    const send = async () => {
+      await f.save({ ...f.material, opening: { ...f.material.opening, intent: 'preserve' } });
+      await f.submit();
+      assert.equal((await f.read()).submission_current, true);
+    };
+    await send();
+    await exit();
+    assert.equal((await f.read()).submission_current, true);
+    await f.decide();
+    const approved = await f.read();
+    assert.deepEqual(approved.applicability.reasons, []);
+    assert.equal(approved.counter!.counts.present, 2);
+    assert.equal(approved.submission_current, null);
+    await f.arrive([f.memberIds[0]!]);
+    await send();
+    await f.addRoom();
+    assert.equal((await f.read()).submission_current, false);
+    const refused = await f.call('POST', '/staff/centre-readiness/' + f.id + '/decisions', f.mdrrmo, await f.decideBody());
+    assert.deepEqual([refused.statusCode, refused.json().error?.code], [409, 'READINESS_BASIS_CHANGED'], refused.body);
   });
   it('mixed room, missing population counter and corrupted index cannot invent a writable selection or zero count', async () => {
     const mixed = await select([f.memberIds[0]!, f.memberIds[2]!]);
@@ -341,6 +424,32 @@ describe('normal checkout exact scoped exit', () => {
     assert.equal(c.counts.present_families, 2);
     assert.equal(c.counts.rooms.find((r) => r.room_id === f.inventory.rooms[0]!.id)!.present_families, 1);
     assert.equal((await app.deps.store.repo(C.evacuationFamilies).require(other.aggregateId)).state.stays[0]!.state, 'present');
+  });
+  it('a family inside whose account was closed meanwhile is counted as before and stops nobody else at the center', async () => {
+    const who = await verifiedCitizen(app, { first: 'Closed', last: 'SyntheticCheckout', mobile: '09178887778', barangay: 'Matanglad' }),
+      other = await normalArrivalFixture(app, false, who.email, 'Sample-Pass1');
+    await f.grantOps();
+    await other.arrive([other.memberIds[0]!], f.id, f.inventory.rooms[0]!.id);
+    const before = await f.read();
+    assert.equal(before.counter!.counts.present, 4);
+    // A pair settled as the same person, or the resident's own "Yes, this is me"; a deletion request turns the sign-in off too.
+    await app.deps.store.repo(C.residentAccounts).update(who.accountId, { blocked: true });
+    await app.deps.store.repo(C.users).update(who.userId, { disabled_at: clock.now().toISOString() });
+    const after = await f.read();
+    assert.deepEqual(after.basis?.counts, before.basis!.counts);
+    assert.deepEqual(after.applicability, before.applicability);
+    const e = await exit();
+    assert.equal(e.result.original.counter_results.find((c) => c.centre_id === f.id)!.counts.present, 3);
+    await f.arrive([f.memberIds[0]!]);
+    assert.equal((await f.read()).counter!.counts.present, 4);
+    // Nothing is given to the family itself: its own steps wait until the account is put right.
+    for (const path of [
+      f.root + '/aggregates/' + other.aggregateId + '/options?member_ids=' + other.memberIds[0],
+      root + '/families/' + other.aggregateId + '?contract=S06-CHECKOUT-1',
+    ]) {
+      const r = await f.call('GET', path, f.operator);
+      assert.deepEqual([r.statusCode, r.json().error?.code], [403, 'EVAC_ACCOUNT_BLOCKED'], path);
+    }
   });
   it('two competing UUIDs for one exact confirmed selection yield one checkout without double decrement', async () => {
     const c = await confirmed(),

@@ -21,6 +21,78 @@ Additive only: no field is required, so older portals and apps carry on unchange
   to Approved; 400 `AMOUNT_NOT_ALLOWED` on any other move and for Dokyu. Requests return `amount_approved_centavos` and
   `amount_approved` ("₱5,000.00") while the approval stands. What was actually given is still the payout, on the release.
 
+## Unreleased: families in centers after a change in the household or the account (25 Dec 2026)
+
+Nothing is removed, renamed or newly required; today's portal and app read every answer as before.
+
+- **Someone who left a center and was then removed from the household no longer stops the others.** Until now the family
+  could never be opened again for a check-in, a check-out or a move (409 `ARRIVAL_IDENTITY_CHANGED` or
+  `CHECKOUT_RECONCILIATION_REQUIRED`, or 403 for whoever had saved a step naming that person). `GET
+  /staff/normal-arrival/aggregates/{id}`, `/staff/normal-checkout/families/{id}` and `/staff/normal-transfer/families/{id}`
+  now open it, and `aggregate.state` (and `transfers`) leaves out that person's ended stays and finished moves, which the
+  record keeps. An unused draft of the reader's that names them is in `draft_conflicts`; a used one is left out.
+  `identity_current` of `/staff/evacuation-families` stays true, and a report's `admission` keeps its movement. Someone
+  still inside or on the way who isn't in the family is refused as before.
+- **One family no longer closes a center's receiving list.** `GET /staff/normal-transfer/receiving-inbox` reads only the
+  families on their way there. One whose household record can't be read is counted in `restricted_incoming`.
+- **A family inside whose account was closed no longer stops its center.** Whoever is inside is counted whatever became of
+  their account (a pair settled as the same person, the resident's own "Yes, this is me", a completed deletion request), so
+  the center's readiness, the other families' check-ins, check-outs and moves, and the lists of centers at every desk keep
+  working. That family's own steps are refused as before (403 `EVAC_ACCOUNT_BLOCKED`).
+- **A room added to a center in use no longer holds people inside.** Saving another active room in the setup made the
+  center's saved count differ from a fresh one, so every check-out and move out of it was refused
+  (`POPULATION_RECONCILIATION_REQUIRED`) until the next approval. On the way out the count now uses the rooms of the saved
+  count. Check-ins still wait for the approval (`ARRIVAL_SOURCE_CHANGED`), which adds the room to the count.
+- **An approval can be finished while people keep leaving.** `POST /staff/centre-readiness/{id}/decisions` with `approved`
+  compares what was sent with the center's profile, setup and own facts; until now it also compared who was inside, their
+  needs and the count, so one check-out meant saving and sending everything again (409 `READINESS_BASIS_CHANGED`). Limits,
+  rooms, needs and the count are checked on whoever is inside at the approval, as before, and `expected_basis_hash` must
+  still be the one just read. New optional `submission_current` on the center's readiness: true or false while it waits for
+  approval (false: its profile or setup changed, send it again), null otherwise.
+- **The people in a center that is left out of the town's count are said.** Each entry of `managed.excluded` in
+  `GET /staff/sakuna-analytics/evacuation-centres` has optional `present` and `present_families` (null when they can't be
+  read): a center whose approval ended or whose setup changed can still have people inside. The totals and `by_centre` stay
+  as they are.
+- **Same person waits until the second account's family has left.** `POST /staff/duplicates/{id}/resolve` with `same`
+  answers 409 `DUPLICATE_STILL_INSIDE` while anyone of that family is inside a center or on the way to one; nothing is
+  changed. The resident's own answer in the app and `reopen` are not held back.
+
+## Unreleased: an evidence file whose upload was cut off (25 Dec 2026)
+
+- **A lost line during an evidence upload no longer blocks that person for good.** An upload that was cut off stayed open,
+  and `POST /staff/centre-configurations/{id}/evidence/{evidence_id}/originals/intents` refused that person every new one,
+  at every center (409 `ORIGINAL_CONFLICT`). The next start now closes that person's own older upload once nothing has
+  touched it for 5 minutes (a transfer is stopped after 60 seconds); a late one still can't be published. A younger one is
+  refused as before, and nobody else's upload is touched.
+
+## Unreleased: what a resident is told about their report (25 Dec 2026)
+
+No contract change; only the words, in the notice and in the report's progress.
+
+- **A dispatch cancelled before the team started.** "The team assigned to your report was called back, so no team is on the
+  way now. The MDRRMO is looking at your report again." (the notice was "The MDRRMO has checked your report and is
+  reviewing it.", the progress line "Dispatch cancelled; response assignment pending").
+- **A check that finds the report needs more details.** "Staff need more details about your report. Open the report and
+  tell them in the chat." (the progress line was "Staff need more details about your report. Please check your messages
+  from the office."). It is now also a notice (`command.update_posted`): the report stays Submitted, so none went out. Once
+  per check; the same answer saved again sends nothing. A validated report put back for this carries the same line under
+  its Submitted notice.
+
+## Unreleased: lists of people from a file (25 Dec 2026)
+
+No contract change; `POST /staff/imports/{kind}/check` and `/staff/imports/{id}/rows` answer other rows as errors or
+duplicates than before.
+
+- **Resident lists: two barangays that use the same household numbers are no longer mixed.** Rows were put together by
+  household number alone, so when two barangays both started at 1, the second one's spouse and children were saved in the
+  first one's family. A row whose barangay isn't the head's is now an error that says what to do: give each household its
+  own number, or import one barangay at a time. People who were already saved this way stay as they are; undo that import,
+  or correct the families by hand.
+- **Past evacuee lists: a father and his son "Jr." are two people when the list has no birth dates.** Without a birth date
+  the name extension now counts too (Jr., Sr., II, III, …), compared with the one saved with each record, so a list sent
+  again still adds nobody twice; the son who was left out before is added to his family. Two rows with the same name, no
+  birth date and no different extension stay one person, and the message now says how to keep both: add their birth dates.
+
 ## Unreleased: server items from the live tests (25 Dec 2026)
 
 **Deploy order: this server goes live only after the new portal.** `GET /staff/relief-intakes?stage=approved` now also

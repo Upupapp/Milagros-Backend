@@ -57,8 +57,9 @@ export const CASE_EVENTS = {
   commandArrival: 'command.responders_arrived',
   /**
    * command/cases.ts `mutate` (asked for 14 Dec 2026 after the live Flow 2 test): staff wrote a message for the resident on
-   * a change that sends no other notice (a later response update: en route, helping, ...; a re-recorded review). Payload:
-   * user_id, ref, phase, action, message.
+   * a change that sends no other notice (a later response update: en route, helping, ...; a re-recorded review); or, since
+   * 25 Dec 2026, a check that newly finds the report needs more details. Payload: user_id, ref, phase, action, message or
+   * needs_details.
    */
   commandUpdate: 'command.update_posted',
   /**
@@ -113,6 +114,14 @@ export const COMMAND_NOTICE_BODY: Record<keyof typeof COMMAND_PHASE_LABEL, strin
  */
 const COMMAND_CLOSING_WITHOUT_RESPONSE = 'Staff reviewed your report and are closing it without sending a response team.';
 /**
+ * 25 Dec 2026: staff cancelled the dispatch before the team started, which puts the report back at Under Review. The stock
+ * line for that status read as if nothing had happened, so a family told a team was assigned kept waiting for it. It
+ * promises no other team: the report may also be closed next. The report's progress says the same (command/cases.ts
+ * `mutate`).
+ */
+export const COMMAND_TEAM_CALLED_BACK =
+  'The team assigned to your report was called back, so no team is on the way now. The MDRRMO is looking at your report again.';
+/**
  * E2E 10 Dec 2026: the notice for a review that found the report not actionable or a duplicate. The title carries Under
  * Review (an app_status.dart label); the body says what staff found and what happens next, in plain words.
  */
@@ -142,6 +151,12 @@ const COMMAND_NOTICE_MESSAGE_MAX = 500;
  * `command.update_posted`.
  */
 const COMMAND_UPDATE_BODY = 'Staff posted an update on your report.';
+/**
+ * 25 Dec 2026: a check that finds the report needs more details leaves it at Submitted, so the resident was told nothing
+ * and both sides waited. It names what to do and is true whether or not staff already wrote in the chat. The report's
+ * progress says the same (command/cases.ts `mutate`).
+ */
+export const COMMAND_NEEDS_DETAILS = 'Staff need more details about your report. Open the report and tell them in the chat.';
 /** The app's own line for an en route update (mobile `command_report_history.dart`, kind `en_route`). */
 const COMMAND_EN_ROUTE_BODY = 'Responders are on the way.';
 
@@ -180,9 +195,11 @@ const commandNotice = (phase: keyof typeof COMMAND_PHASE_LABEL, when: string): C
     const body =
       phase === 'closure_review' && str(p['previous_phase']) === 'received'
         ? COMMAND_CLOSING_WITHOUT_RESPONSE
-        : phase === 'closed' && outcome
-          ? COMMAND_CLOSED_AFTER_REVIEW[outcome]
-          : COMMAND_NOTICE_BODY[phase];
+        : phase === 'validated' && str(p['previous_phase']) === 'dispatched'
+          ? COMMAND_TEAM_CALLED_BACK
+          : phase === 'closed' && outcome
+            ? COMMAND_CLOSED_AFTER_REVIEW[outcome]
+            : COMMAND_NOTICE_BODY[phase];
     return withMessage(body, p);
   },
   deepLink: (_p, id) => `milagros://command-reports/${id}`,
@@ -339,12 +356,13 @@ export const CASE_NOTICES: Record<string, CaseNoticeDef> = {
   'command.update_posted': {
     when:
       'Staff write a message for the resident on an SOS or incident report without changing its status (a later response ' +
-      'update such as en route or helping, or a re-recorded review). An update without a message sends nothing',
+      'update such as en route or helping, or a re-recorded review), or newly record that the report needs more details. ' +
+      'An update without a message sends nothing',
     title: (p) => {
       const phase = str(p['phase']);
       return `Incident report ${str(p['ref'])} · ${Object.hasOwn(COMMAND_PHASE_LABEL, phase) ? COMMAND_PHASE_LABEL[phase as keyof typeof COMMAND_PHASE_LABEL] : COMMAND_PHASE_LABEL.responding}`;
     },
-    body: (p) => withMessage(COMMAND_UPDATE_BODY, p),
+    body: (p) => withMessage(p['needs_details'] === true ? COMMAND_NEEDS_DETAILS : COMMAND_UPDATE_BODY, p),
     deepLink: (_p, id) => `milagros://command-reports/${id}`,
     data: (p, id) => {
       const phase = str(p['phase']);
