@@ -470,7 +470,7 @@ async function payoutsOf(tx: RepositoryFactory, rows: readonly RequestRow[]): Pr
 }
 
 /** The payments of each request with a fee, by request id. One indexed read for the whole list. */
-async function paymentsOf(tx: RepositoryFactory, rows: readonly RequestRow[]): Promise<Map<string, PaymentRow[]>> {
+export async function paymentsOf(tx: RepositoryFactory, rows: readonly RequestRow[]): Promise<Map<string, PaymentRow[]>> {
   const out = new Map<string, PaymentRow[]>();
   const ids = rows.filter((r) => r.requires_payment).map((r) => r.id);
   if (!ids.length) return out;

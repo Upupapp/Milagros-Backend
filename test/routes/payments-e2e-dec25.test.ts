@@ -404,6 +404,136 @@ describe('payments: full test of 25 Dec 2026', () => {
     );
   });
 
+  /** Paid at the counter and online, for the same fee: the counter payment has the receipt. */
+  const paidTwice = async (closed = false) => {
+    const r = await file({ payment_method: 'GCash' });
+    const p = (await call('POST', `/citizen/payments/${r.id}/intent`, perlita, { method: 'GCash' })).json().payment;
+    assert.equal((await call('POST', `/staff/requests/${r.id}/payment`, sa, { method: 'Onsite' })).statusCode, 200);
+    if (closed) await move(r.id, { to: 'Rejected', reason: REASON });
+    const row = await app.deps.store.repo(C.payments).require(p.id);
+    const late = gateway.signedEvent(row.provider_ref!, 'paid', row.amount_centavos, clock.now());
+    await app.inject({ method: 'POST', url: '/api/v1/webhooks/payments/mock', headers: late.headers, payload: late.body });
+    const all = await paymentsOf(r.id);
+    return { id: r.id, ref: r.referenceNumber, online: all.find((x) => x.id === p.id)!, cash: all.find((x) => x.provider === 'counter')! };
+  };
+  const listed = async (id: string) =>
+    ((await call('GET', '/citizen/requests', perlita)).json().items as { id: string; receipt: unknown; other_refund: unknown }[]).find(
+      (x) => x.id === id,
+    )!;
+
+  it('other_refund: a paid request also says that another payment goes back, for the resident and staff, until paid once is all', async () => {
+    const d = await paidTwice();
+    const both = async () => {
+      const m = await mine(d.id);
+      assert.deepEqual((await listed(d.id)).other_refund, m.other_refund);
+      assert.deepEqual((await call('GET', `/staff/requests/${d.id}`, sa)).json().request.other_refund, m.other_refund);
+      return m;
+    };
+    const due = await both();
+    assert.equal(due.refund, null, 'refund itself stays about the receipt');
+    assert.deepEqual(
+      [due.fee_status, due.other_refund.state, due.other_refund.amount, due.other_refund.reference, due.other_refund.at],
+      ['paid', 'due', '₱50.00', d.online.ref, null],
+    );
+    assert.equal(due.other_refund.office, `Barangay ${due.barangay} Treasurer's Office`);
+    await refund(d.online.id, { amount_centavos: 2000 });
+    assert.deepEqual([(await both()).other_refund.state, (await both()).other_refund.amount], ['due', '₱30.00']);
+    await refund(d.online.id);
+    const back = await both();
+    assert.deepEqual([back.refund, back.other_refund.state, back.other_refund.amount], [null, 'refunded', '₱50.00']);
+
+    const once = await file({ payment_method: 'Onsite' });
+    assert.equal((await mine(once.id)).other_refund, null, 'unpaid');
+    await markPaid((await pendingOf(once.id))[0]!.id);
+    assert.equal((await mine(once.id)).other_refund, null, 'paid once');
+
+    // Closed undelivered: refund counts both payments already.
+    const closed = await paidTwice(true);
+    const m = await mine(closed.id);
+    assert.deepEqual([m.refund.amount, m.other_refund], ['₱100.00', null]);
+  });
+
+  /** As stored when a double payment was refunded before 25 Dec 2026: no receipt, and a new fee waiting at the counter. */
+  const refundedBefore = async (online: Record<string, unknown> = {}) => {
+    const d = await paidTwice();
+    const { payments, requests } = { payments: app.deps.store.repo(C.payments), requests: app.deps.store.repo(C.requests) };
+    const at = clock.now().toISOString();
+    const amount = d.cash.amount_centavos;
+    await payments.update(d.cash.id, {
+      status: 'refunded',
+      refunded_centavos: amount,
+      refunds: [{ refund_ref: `${d.cash.ref}-R1`, amount_centavos: amount, reason: 'Sample', by: 'Sample Cashier', at }],
+    });
+    await payments.update(d.online.id, online);
+    await requests.update(d.id, { receipt: null, payment_method: 'Onsite' });
+    const { id: _id, version: _v, created_at: _c, updated_at: _u, ...copy } = d.cash;
+    const pending = await payments.insert({
+      ...copy,
+      ref: await app.deps.refs.next('PAY'),
+      status: 'pending',
+      paid_at: null,
+      or_number: null,
+    });
+    return { ...d, pending };
+  };
+
+  it('a double payment refunded before the change reads paid by the payment that stays, and staff acting on it store that', async () => {
+    const d = await refundedBefore();
+    const m = await mine(d.id);
+    assert.deepEqual(
+      [m.fee_status, m.amount_due_centavos, m.payment_instructions, m.paymentMethod, m.receipt.referenceNumber, m.refund],
+      ['paid', 0, null, 'GCash', d.online.ref, null],
+    );
+    assert.deepEqual([m.other_refund.state, m.other_refund.reference], ['refunded', d.cash.ref]);
+    assert.deepEqual((await listed(d.id)).receipt, m.receipt);
+    const detail = (await call('GET', `/staff/requests/${d.id}`, sa)).json();
+    assert.deepEqual(
+      [detail.paid, detail.payment.paid, detail.payment.refund_due, detail.payment.reference],
+      [true, true, false, d.online.ref],
+    );
+    const row = (await call('GET', `/staff/requests?kind=dokyu&q=${d.ref}`, sa)).json().items[0];
+    assert.equal(row.paid, true);
+    assert.deepEqual((await call('GET', `/staff/payments?refund_due=true&request=${d.id}`, sa)).json().items, []);
+    const own = (await call('GET', '/citizen/payments', perlita)).json().items as { id: string; refund_due: boolean }[];
+    assert.equal(own.find((x) => x.id === d.online.id)!.refund_due, false);
+    const q = await queue();
+    assert.ok(!q.some((i) => [d.online.ref, d.pending.ref].includes(i.ref)), 'nothing for the cashier to do');
+    // Nobody pays it again.
+    for (const res of [
+      await call('POST', `/staff/payments/${d.pending.id}/mark-paid`, sa, {}),
+      await call('POST', `/staff/requests/${d.id}/payment`, sa, { method: 'Onsite' }),
+      await call('POST', `/citizen/payments/${d.id}/intent`, perlita, { method: 'GCash' }),
+    ])
+      assert.deepEqual([res.statusCode, res.json().error.code], [409, 'ALREADY_PAID'], res.body);
+    assert.equal((await app.deps.store.repo(C.requests).require(d.id)).receipt, null, 'reading and refusals store nothing');
+
+    // The version the page read still works for the step, which stores the receipt.
+    await move(d.id, { to: 'Under Verification', version: detail.version });
+    const stored = await app.deps.store.repo(C.requests).require(d.id);
+    assert.deepEqual([stored.receipt!.reference_number, stored.payment_method], [d.online.ref, 'GCash']);
+    assert.equal((await app.deps.store.repo(C.payments).require(d.pending.id)).status, 'expired');
+    await tickAll(app, sa, d.id);
+    await move(d.id, { to: 'Approved' });
+    await move(d.id, { to: 'Mark to Release' });
+  });
+
+  it('refunding the payment that stays asks for the fee again, as for any paid request', async () => {
+    const d = await refundedBefore();
+    await refund(d.online.id);
+    const m = await mine(d.id);
+    assert.deepEqual([m.fee_status, m.receipt, m.other_refund, m.refund.reference], ['due', null, null, d.online.ref]);
+  });
+
+  it('no payment of exactly the fee, or part of it given back: the request stays unpaid and the money is owed back', async () => {
+    for (const change of [{ amount_centavos: 4900 }, { refunded_centavos: 100 }]) {
+      const d = await refundedBefore(change);
+      const m = await mine(d.id);
+      assert.deepEqual([m.fee_status, m.receipt, m.refund.state, m.other_refund], ['due', null, 'due', null]);
+      assert.equal((await call('GET', `/staff/requests/${d.id}`, sa)).json().payment.paid, false);
+      assert.ok((await queue()).some((i) => i.ref === d.pending.ref && i.action === 'Mark paid'));
+    }
+  });
+
   it('PAY-21: the audit entry of a refund names the payment', async () => {
     const r = await file({ payment_method: 'Onsite' });
     const [p] = await pendingOf(r.id);

@@ -2,6 +2,17 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: last round of the full test (25 Dec 2026)
+
+- **`other_refund`** in the request JSON (resident and staff), same fields as `refund`: the fee is paid, and another payment
+  of the request is owed back or was given back. Null otherwise. `refund` is unchanged.
+- **Waiting time in whole hours.** The sentences of the overviews and their files count true whole hours (3 h 45 min is
+  3 hours) and whole days, as Release & pickup does. New: `hours_waiting` beside every `days_waiting`, and
+  `oldest_waiting_hours` beside `oldest_waiting_days` (dashboard cards, Residents overview). The day fields are unchanged.
+- **Double payments refunded before 25 Dec 2026.** An open request without a receipt reads paid when one of its payments is
+  paid, not refunded, and exactly the current fee. Paying it again is 409 `ALREADY_PAID`. The receipt is stored at the
+  next step staff take, or when that payment is refunded; the leftover pending payment then ends.
+
 ## Unreleased: round three of the full test (25 Dec 2026)
 
 - **What cleared a flag.** `flaggedRequirements[]` has `cleared_by`: replacement (the resident sent or brought the

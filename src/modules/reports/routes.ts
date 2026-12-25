@@ -51,6 +51,10 @@ const DashItem = z
     status: z.string(),
     since: z.string(),
     days_waiting: z.number(),
+    hours_waiting: z
+      .number()
+      .int()
+      .meta({ description: 'Whole hours waited so far (3 h 45 min is 3): say the wait from this, not from the rounded days' }),
     link: z.string(),
     incident_type: z.string().nullable().meta({ description: 'Incidents: the stored type (sos, flood, …); null otherwise' }),
     target_working_days: z.number().int().nullable().meta({ description: 'Overdue requests: the published processing time (Q-58)' }),
@@ -123,6 +127,7 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
                   .number()
                   .nullable()
                   .meta({ description: 'DB-40: days the oldest item behind this card has waited; null where not applicable' }),
+                oldest_waiting_hours: z.number().int().nullable().meta({ description: 'The same wait in whole hours' }),
               }),
             ),
             ...DashboardExtras,

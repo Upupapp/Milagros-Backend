@@ -12107,6 +12107,12 @@
           "days_waiting": {
             "type": "number"
           },
+          "hours_waiting": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Whole hours waited so far (3 h 45 min is 3): say the wait from this, not from the rounded days"
+          },
           "link": {
             "type": "string"
           },
@@ -12153,6 +12159,7 @@
           "status",
           "since",
           "days_waiting",
+          "hours_waiting",
           "link",
           "incident_type",
           "target_working_days",
@@ -14404,6 +14411,58 @@
             ],
             "description": "Money going back to the resident. due: paid, and the request then closed undelivered, or paid for a fee the office has since corrected while the current fee is still unpaid; partial or refunded: what a cashier gave back (the receipt may still be there when it was refunded after release). Null otherwise, and again null once paid anew"
           },
+          "other_refund": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "due",
+                      "partial",
+                      "refunded"
+                    ]
+                  },
+                  "amount_centavos": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "amount": {
+                    "type": "string"
+                  },
+                  "reference": {
+                    "type": "string",
+                    "description": "The payment (PAY-…)"
+                  },
+                  "office": {
+                    "type": "string",
+                    "description": "Where the money is given back"
+                  },
+                  "at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "state",
+                  "amount_centavos",
+                  "amount",
+                  "reference",
+                  "office",
+                  "at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The fee is paid, and another payment of the request is owed back (due) or was given back (partial or refunded): paid twice, or an old amount paid before the fee was corrected. Same fields as refund; null otherwise"
+          },
           "appeal": {
             "anyOf": [
               {
@@ -14642,6 +14701,7 @@
           "paymentMethod",
           "receipt",
           "refund",
+          "other_refund",
           "appeal",
           "service_key",
           "service_version",
@@ -345064,6 +345124,58 @@
                       ],
                       "description": "Money going back to the resident. due: paid, and the request then closed undelivered, or paid for a fee the office has since corrected while the current fee is still unpaid; partial or refunded: what a cashier gave back (the receipt may still be there when it was refunded after release). Null otherwise, and again null once paid anew"
                     },
+                    "other_refund": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "due",
+                                "partial",
+                                "refunded"
+                              ]
+                            },
+                            "amount_centavos": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "amount": {
+                              "type": "string"
+                            },
+                            "reference": {
+                              "type": "string",
+                              "description": "The payment (PAY-…)"
+                            },
+                            "office": {
+                              "type": "string",
+                              "description": "Where the money is given back"
+                            },
+                            "at": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "amount_centavos",
+                            "amount",
+                            "reference",
+                            "office",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The fee is paid, and another payment of the request is owed back (due) or was given back (partial or refunded): paid twice, or an old amount paid before the fee was corrected. Same fields as refund; null otherwise"
+                    },
                     "appeal": {
                       "anyOf": [
                         {
@@ -345315,6 +345427,7 @@
                     "paymentMethod",
                     "receipt",
                     "refund",
+                    "other_refund",
                     "appeal",
                     "service_key",
                     "service_version",
@@ -376793,6 +376906,19 @@
                               "number",
                               "null"
                             ]
+                          },
+                          "oldest_waiting_hours": {
+                            "anyOf": [
+                              {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "The same wait in whole hours"
                           }
                         },
                         "required": [
@@ -376800,7 +376926,8 @@
                           "key",
                           "label",
                           "value",
-                          "oldest_waiting_days"
+                          "oldest_waiting_days",
+                          "oldest_waiting_hours"
                         ],
                         "additionalProperties": false
                       }
@@ -377069,6 +377196,12 @@
                               "days_waiting": {
                                 "type": "number"
                               },
+                              "hours_waiting": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Whole hours waited so far (3 h 45 min is 3): say the wait from this, not from the rounded days"
+                              },
                               "link": {
                                 "type": "string"
                               },
@@ -377132,6 +377265,7 @@
                               "status",
                               "since",
                               "days_waiting",
+                              "hours_waiting",
                               "link",
                               "incident_type",
                               "target_working_days",
@@ -378153,6 +378287,13 @@
                                     "null"
                                   ]
                                 },
+                                "oldest_waiting_hours": {
+                                  "description": "The same wait in whole hours",
+                                  "type": [
+                                    "number",
+                                    "null"
+                                  ]
+                                },
                                 "waiting_by_age": {
                                   "type": "array",
                                   "items": {
@@ -378255,6 +378396,7 @@
                                 "waiting",
                                 "by_status",
                                 "oldest_waiting_days",
+                                "oldest_waiting_hours",
                                 "waiting_by_age",
                                 "waiting_by_day",
                                 "waiting_by_day_basis",
@@ -381775,6 +381917,12 @@
                                           "days_waiting": {
                                             "type": "number"
                                           },
+                                          "hours_waiting": {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991,
+                                            "description": "Whole hours waited so far (3 h 45 min is 3): say the wait from this, not from the rounded days"
+                                          },
                                           "status": {
                                             "type": "string"
                                           },
@@ -381793,6 +381941,7 @@
                                           "barangay",
                                           "since",
                                           "days_waiting",
+                                          "hours_waiting",
                                           "status"
                                         ],
                                         "additionalProperties": false
@@ -381874,6 +382023,12 @@
                                               },
                                               "days_waiting": {
                                                 "type": "number"
+                                              },
+                                              "hours_waiting": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991,
+                                                "description": "Whole hours waited so far (3 h 45 min is 3): say the wait from this, not from the rounded days"
                                               }
                                             },
                                             "required": [
@@ -381882,7 +382037,8 @@
                                               "type_name",
                                               "barangay",
                                               "since",
-                                              "days_waiting"
+                                              "days_waiting",
+                                              "hours_waiting"
                                             ],
                                             "additionalProperties": false
                                           },
@@ -382050,6 +382206,12 @@
                                         },
                                         "days_waiting": {
                                           "type": "number"
+                                        },
+                                        "hours_waiting": {
+                                          "type": "integer",
+                                          "minimum": -9007199254740991,
+                                          "maximum": 9007199254740991,
+                                          "description": "Whole hours waited so far (3 h 45 min is 3): say the wait from this, not from the rounded days"
                                         }
                                       },
                                       "required": [
@@ -382058,7 +382220,8 @@
                                         "type_name",
                                         "barangay",
                                         "since",
-                                        "days_waiting"
+                                        "days_waiting",
+                                        "hours_waiting"
                                       ],
                                       "additionalProperties": false
                                     },
@@ -382168,6 +382331,12 @@
                                       },
                                       "days_waiting": {
                                         "type": "number"
+                                      },
+                                      "hours_waiting": {
+                                        "type": "integer",
+                                        "minimum": -9007199254740991,
+                                        "maximum": 9007199254740991,
+                                        "description": "Whole hours waited so far (3 h 45 min is 3): say the wait from this, not from the rounded days"
                                       }
                                     },
                                     "required": [
@@ -382176,7 +382345,8 @@
                                       "type_name",
                                       "barangay",
                                       "since",
-                                      "days_waiting"
+                                      "days_waiting",
+                                      "hours_waiting"
                                     ],
                                     "additionalProperties": false
                                   },

@@ -13,7 +13,7 @@ import { PICKUP_SUBS } from '../requests/staff.ts';
 import { CLASSES } from '../residents/options.ts';
 import { ageOn } from '../registry/people.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { dokyuSummary, tulongSummary } from './summary.ts';
+import { dokyuSummary, hoursBetween, tulongSummary } from './summary.ts';
 import { SERIES_MIN_N, endOfDay, medianPerDay, perDay, shiftDay, statusAt, weekdayWeeks, type Spark } from './series.ts';
 import {
   ANALYTICS_BOUND,
@@ -265,6 +265,7 @@ async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope
           barangay: o.barangay,
           since: sinceOf(o),
           days_waiting: round1(daysBetween(sinceOf(o), req.server.deps.clock.now().toISOString())),
+          hours_waiting: hoursBetween(sinceOf(o), req.server.deps.clock.now()),
         }
       : null;
   };
@@ -338,6 +339,7 @@ async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope
         status: r.status,
         since,
         days_waiting: round1(daysBetween(since, nowIso)),
+        hours_waiting: hoursBetween(since, nowIso),
         ...(s.kind === 'tulong' ? { amount_approved_centavos: r.amount_approved_centavos ?? null } : {}),
       };
     })
@@ -440,7 +442,7 @@ async function pickupFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scop
       since: r.release?.marked_at ?? sinceOf(r),
     }))
     .sort((a, b) => a.since.localeCompare(b.since) || a.reference_no.localeCompare(b.reference_no))
-    .map((x) => ({ ...x, days_waiting: round1(daysBetween(x.since, now)) }));
+    .map((x) => ({ ...x, days_waiting: round1(daysBetween(x.since, now)), hours_waiting: hoursBetween(x.since, now) }));
   return { waiting: items.length, oldest: items.slice(0, 50) };
 }
 

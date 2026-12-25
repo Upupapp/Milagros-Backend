@@ -51,12 +51,66 @@ export function insertPayment(tx: RepositoryFactory, r: RequestRow, p: NewPaymen
   });
 }
 
-type PayableRequest = Pick<RequestRow, 'status' | 'receipt'>;
+type PayableRequest = Pick<RequestRow, 'status' | 'receipt' | 'requires_payment' | 'fee'>;
+
+/**
+ * This payment pays an open request that carries no receipt: paid, nothing given back, exactly the fee as it stands. A
+ * double payment refunded before 25 Dec 2026 left requests like this (the receipt went with the refunded payment).
+ */
+const paysOnFile = (p: Pick<PaymentRow, 'status' | 'amount_centavos' | 'refunded_centavos'>, r: PayableRequest) =>
+  r.requires_payment && !r.receipt && isOpenRequest(r) && p.status === 'paid' && p.refunded_centavos === 0 && paysFee(p, r);
+
+const payerOf = (r: RequestRow, payments: readonly PaymentRow[]) =>
+  payments.filter((p) => paysOnFile(p, r)).sort((a, b) => a.ref.localeCompare(b.ref))[0];
+
+const paidWith = (r: RequestRow, p: PaymentRow) => ({
+  payment_method: p.method,
+  receipt: { ...receiptFor(r, p.method, p.ref, p.paid_at ?? p.updated_at), official_receipt_number: p.or_number ?? null },
+});
+
+/** The request as it reads: with the receipt of a payment that already pays it (paysOnFile). Nothing is stored. */
+export function withReceipt(r: RequestRow, payments: readonly PaymentRow[]): RequestRow {
+  const p = payerOf(r, payments);
+  return p ? { ...r, ...paidWith(r, p) } : r;
+}
+
+/** withReceipt, reading the request's own payments when it may need them. */
+export async function readWithReceipt(tx: RepositoryFactory, r: RequestRow): Promise<RequestRow> {
+  if (!r.requires_payment || r.receipt || !isOpenRequest(r)) return r;
+  return withReceipt(r, await tx.repo(C.payments).all({ request_id: r.id }));
+}
+
+/** Staff act on a request that a payment already pays (paysOnFile): stores its receipt and ends what still waits for the fee. */
+export async function storeReceipt(tx: RepositoryFactory, r: RequestRow, at: string): Promise<RequestRow> {
+  if (!r.requires_payment || r.receipt || !isOpenRequest(r)) return r;
+  const payments = await tx.repo(C.payments).all({ request_id: r.id });
+  const paid = payerOf(r, payments);
+  if (!paid) return r;
+  for (const p of payments) if (p.status === 'pending') await expirePayment(tx, p, 'superseded', at);
+  return tx.repo(C.requests).update(
+    r.id,
+    {
+      ...paidWith(r, paid),
+      status_history: [
+        ...r.status_history,
+        {
+          status: r.status,
+          at,
+          remarks: `Payment ${paid.ref} pays this ${recordNoun(r.kind)}. No refund is needed.`,
+          actor: 'System',
+          by_user_id: null,
+          kind: 'note',
+        },
+      ],
+    },
+    r.version,
+  );
+}
 
 /**
  * BE-11: a paid payment, not fully refunded yet, that is owed back: its request closed undelivered (Cancelled or
  * Rejected), or (E2E 25 Dec 2026) the request does not carry its receipt: another payment already paid it, or this one
- * was for an amount that is no longer the fee.
+ * was for an amount that is no longer the fee. A payment that pays a request with no receipt (paysOnFile) is not.
  */
 export const refundDue = (
   p: Pick<PaymentRow, 'ref' | 'status' | 'amount_centavos' | 'refunded_centavos'>,
@@ -65,6 +119,7 @@ export const refundDue = (
   p.status === 'paid' &&
   p.refunded_centavos < p.amount_centavos &&
   !!r &&
+  !paysOnFile(p, r) &&
   (r.status === 'Rejected' || r.status === 'Cancelled' || r.receipt?.reference_number !== p.ref);
 
 /** Ends a payment nobody can pay any more. A gateway that still takes the money is recorded all the same (settle). */
@@ -85,32 +140,11 @@ export async function ensureCounterPayment(
   at: string,
 ): Promise<RequestRow> {
   if (!r.requires_payment || r.receipt || !isOpenRequest(r) || parseFee(r.fee).amount === null) return r;
+  const settled = await storeReceipt(tx, r, at);
+  if (settled.receipt) return settled;
   const amount = feeCentavos(r.fee);
   const payments = await tx.repo(C.payments).all({ request_id: r.id });
   const pending = payments.filter((p) => p.status === 'pending');
-  const paid = payments.find((p) => p.status === 'paid' && p.refunded_centavos === 0 && paysFee(p, r));
-  if (paid) {
-    for (const p of pending) await expirePayment(tx, p, 'superseded', at);
-    return tx.repo(C.requests).update(
-      r.id,
-      {
-        payment_method: paid.method,
-        receipt: { ...receiptFor(r, paid.method, paid.ref, paid.paid_at ?? at), official_receipt_number: paid.or_number ?? null },
-        status_history: [
-          ...r.status_history,
-          {
-            status: r.status,
-            at,
-            remarks: `Payment ${paid.ref} pays this ${recordNoun(r.kind)}. No refund is needed.`,
-            actor: 'System',
-            by_user_id: null,
-            kind: 'note',
-          },
-        ],
-      },
-      r.version,
-    );
-  }
   for (const p of pending.filter((x) => x.amount_centavos !== amount)) await expirePayment(tx, p, 'superseded', at);
   if (payMethodOf(r) !== 'Onsite' || pending.some((p) => p.provider === 'counter' && p.amount_centavos === amount)) return r;
   await insertPayment(tx, r, { ref: await refs.next('PAY'), method: 'Onsite', provider: 'counter', status: 'pending' }, at);
@@ -148,7 +182,7 @@ export async function assertOrNumberFree(
  */
 export async function closeRequestPayments(
   tx: RepositoryFactory,
-  r: Pick<RequestRow, 'id' | 'handled_by' | 'barangay' | 'receipt'>,
+  r: PayableRequest & Pick<RequestRow, 'id' | 'handled_by' | 'barangay'>,
   status: string,
   at: string,
   by: { actor: string; user_id: string | null },
@@ -157,7 +191,7 @@ export async function closeRequestPayments(
   for (const p of await tx.repo(C.payments).all({ request_id: r.id })) {
     if (p.status === 'pending') {
       await expirePayment(tx, p, 'voided', at);
-    } else if (refundDue(p, { status, receipt: r.receipt })) {
+    } else if (refundDue(p, { ...r, status })) {
       notes.push({
         status,
         at,

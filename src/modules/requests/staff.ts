@@ -17,7 +17,7 @@ import { hasCapability } from '../identity/access-level.ts';
 import { findResident } from '../residents/service.ts';
 import { recordCounterPayment } from '../payments/service.ts';
 import { assertCashierFor } from '../payments/cashier.ts';
-import { closeRequestPayments, ensureCounterPayment, refundDue } from '../payments/rows.ts';
+import { closeRequestPayments, ensureCounterPayment, readWithReceipt, refundDue, storeReceipt, withReceipt } from '../payments/rows.ts';
 import { answerOf, historyWithKinds, isOpenRequest, liveClaimCode, payMethodOf } from './dto.ts';
 import { CASE_EVENTS } from '../notifications/case-notices.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
@@ -28,6 +28,7 @@ import {
   isAssessedFee,
   liveServiceFor,
   mobileRequest,
+  paymentsOf,
   type AttachmentInput,
 } from './service.ts';
 import { splitContact } from './form.ts';
@@ -226,7 +227,13 @@ export async function staffQueue(req: FastifyRequest, q: QueueQuery, brgy: strin
   rows.sort((a, b) => a.submitted_at.localeCompare(b.submitted_at) || a.reference_no.localeCompare(b.reference_no));
   const page = pageAfterId(rows, q.cursor, q.limit);
   const off = new Set((await req.server.deps.store.repo(C.services).all({ kind: q.kind })).filter(switchedOff).map((s) => s.key));
-  return { items: page.items.map((r) => queueRow(person, r, off.has(r.service_key))), total: rows.length, next_cursor: page.next_cursor };
+  // One read for the page: a request that a payment already pays reads paid, also before its receipt is stored.
+  const payments = await paymentsOf(
+    req.server.deps.store,
+    page.items.filter((r) => !isPaid(r) && isOpenRequest(r)),
+  );
+  const items = page.items.map((r) => queueRow(person, withReceipt(r, payments.get(r.id) ?? []), off.has(r.service_key)));
+  return { items, total: rows.length, next_cursor: page.next_cursor };
 }
 
 /** The labelled answers, in form order (hidden or unanswered questions left out). */
@@ -236,13 +243,15 @@ function labelledAnswers(def: ServiceDefinition, answers: Record<string, unknown
   );
 }
 
-export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r: RequestRow, now: Date) {
+export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, row: RequestRow, now: Date) {
+  const payments = row.requires_payment ? await tx.repo(C.payments).all({ request_id: row.id }) : [];
+  const r = withReceipt(row, payments);
   const def = await definitionAt(tx, r.service_key, r.service_version);
   const optional = await optionalAt(tx, r.service_key, r.service_version);
   const svc = await tx.repo(C.services).findOne({ key: r.service_key });
   const steps = stepsFor(ctx.person, r, def, { actor: actorName(ctx), actorUserId: ctx.user.id, now }, optional);
   // BE-11: a payment made for a request that then closed undelivered, or a second payment, is owed back until refunded.
-  const owed = r.requires_payment ? (await tx.repo(C.payments).all({ request_id: r.id })).filter((p) => refundDue(p, r)) : [];
+  const owed = payments.filter((p) => refundDue(p, r));
   return {
     ...queueRow(ctx.person, r, !!svc && switchedOff(svc)),
     // Staff never see the claim code: the resident shows it at pickup.
@@ -358,20 +367,21 @@ export function addAfterTransitionHook(h: AfterTransitionHook) {
 export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, ctx: StaffContext, id: string, body: TransitionInput) {
   const { clock, events } = req.server.deps;
   {
-    const r = await requestForStaff(tx, ctx.person, id);
+    const found = await requestForStaff(tx, ctx.person, id);
     // v1.1.5: 409 VERSION_CONFLICT (was STALE) like every other versioned write. `details.legacy_code: "STALE"` and
     // `details.version` keep older readers working until v1.2.0, which drops them.
-    if (body.version !== undefined && body.version !== r.version) {
-      throw new AppError(409, 'VERSION_CONFLICT', `Someone else changed this ${recordNoun(r.kind)}; reload it`, {
+    if (body.version !== undefined && body.version !== found.version) {
+      throw new AppError(409, 'VERSION_CONFLICT', `Someone else changed this ${recordNoun(found.kind)}; reload it`, {
         expected: body.version,
-        actual: r.version,
-        version: r.version,
+        actual: found.version,
+        version: found.version,
         legacy_code: 'STALE',
       });
     }
-    const def = await definitionAt(tx, r.service_key, r.service_version);
     const now = clock.now();
     const at = now.toISOString();
+    const r = await storeReceipt(tx, found, at);
+    const def = await definitionAt(tx, r.service_key, r.service_version);
     const actor = actorName(ctx);
     const steps = stepsFor(
       ctx.person,
@@ -565,7 +575,7 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
   const ctx = await requireStaff(req);
   const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
-    const r = await requestForStaff(tx, ctx.person, id);
+    const r = await readWithReceipt(tx, await requestForStaff(tx, ctx.person, id));
     assertWork(ctx.person, r, 'Process');
     if (!r.requires_payment || !(isAssessedFee(r.fee) || r.fee_assessed))
       throw new AppError(409, 'FEE_FIXED', `This ${recordNoun(r.kind)} has a fixed fee; only a fee the office assesses can be set`);
@@ -618,7 +628,7 @@ export async function recordPayment(req: FastifyRequest, id: string, method: str
   const ctx = await requireStaff(req);
   const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
-    const r = await findRequest(tx, id);
+    const r = await readWithReceipt(tx, await findRequest(tx, id));
     assertCashierFor(ctx.person, r);
     if (!r.requires_payment) throw new AppError(409, 'NO_FEE', `This ${recordNoun(r.kind)} has no fee`);
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', `This ${recordNoun(r.kind)} is already paid`);

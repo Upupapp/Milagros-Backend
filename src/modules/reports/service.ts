@@ -29,7 +29,7 @@ import { DAY_MS, manilaDate, manilaDays, manilaMonth } from '../../lib/time.ts';
 import { fullName, sortedName } from '../../lib/format-name.ts';
 import { OPEN_REQUEST_STATUSES, isOpenRequest } from '../requests/dto.ts';
 import { isCashier } from '../payments/cashier.ts';
-import { refundDue } from '../payments/rows.ts';
+import { refundDue, withReceipt } from '../payments/rows.ts';
 import { nextSteps } from '../requests/portal/workflow.ts';
 import { wrongLevel } from '../requests/staff.ts';
 import { didYouMean, highlight, index, search, type Entry } from './search-text.ts';
@@ -104,9 +104,29 @@ export async function dashboard(req: FastifyRequest) {
   const { store, clock } = req.server.deps;
   const now = clock.now();
   const today = manilaDate(now);
-  const cards: Array<{ tab: string; key: string; label: string; value: number; oldest_waiting_days: number | null }> = [];
-  const card = (tab: string, key: string, label: string, value: number, oldest: number | null = null) =>
-    cards.push({ tab, key, label, value, oldest_waiting_days: oldest });
+  const cards: Array<{
+    tab: string;
+    key: string;
+    label: string;
+    value: number;
+    oldest_waiting_days: number | null;
+    oldest_waiting_hours: number | null;
+  }> = [];
+  const card = (
+    tab: string,
+    key: string,
+    label: string,
+    value: number,
+    oldest: { days_waiting: number; hours_waiting: number } | null = null,
+  ) =>
+    cards.push({
+      tab,
+      key,
+      label,
+      value,
+      oldest_waiting_days: oldest?.days_waiting ?? null,
+      oldest_waiting_hours: oldest?.hours_waiting ?? null,
+    });
   // Dashboards DB-40 / Q-47: oldest waiting, Mark to Release, overdue and the urgent-task candidates, from the same sources.
   const extra = await dashboardExtras(store, person, now);
   if (canOpenTab(person, 'residents')) {
@@ -118,13 +138,7 @@ export async function dashboard(req: FastifyRequest) {
     const dups = await store.repo(C.duplicateCandidates).count({ status: 'open' });
     card('residents', 'registered', 'Registered residents', total(byStatus));
     card('residents', 'verified', 'Verified', byStatus['Approved'] ?? 0);
-    card(
-      'residents',
-      'pending_verification',
-      'Waiting for verification',
-      total(pending),
-      extra.verification.oldest_waiting?.days_waiting ?? null,
-    );
+    card('residents', 'pending_verification', 'Waiting for verification', total(pending), extra.verification.oldest_waiting);
     card(
       'residents',
       'open_duplicates',
@@ -141,13 +155,7 @@ export async function dashboard(req: FastifyRequest) {
   for (const kind of kinds) {
     if (!canOpenTab(person, kind)) continue;
     const open = await openRequests(store, person, kind);
-    card(
-      kind,
-      'open',
-      kind === 'dokyu' ? 'Open requests' : 'Open applications',
-      open.length,
-      extra.requests[kind]?.oldest_open?.days_waiting ?? null,
-    );
+    card(kind, 'open', kind === 'dokyu' ? 'Open requests' : 'Open applications', open.length, extra.requests[kind]?.oldest_open);
     const marked = extra.requests[kind]?.mark_to_release;
     if (marked !== null && marked !== undefined)
       card(
@@ -155,7 +163,7 @@ export async function dashboard(req: FastifyRequest) {
         'mark_to_release',
         kind === 'dokyu' ? READY_FOR_PICKUP : 'Waiting for payout',
         marked,
-        extra.requests[kind]?.oldest_mark_to_release?.days_waiting ?? null,
+        extra.requests[kind]?.oldest_mark_to_release,
       );
     card(kind, 'needs_attention', 'Waiting on staff', open.filter((r) => myStep(person, user.id, r) && !wrongLevel(person, r)).length);
     card(
@@ -319,11 +327,14 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
   // (payments/cashier.ts): the Treasurer's offices and the Super Admin, a Barangay Treasurer only for barangay fees, within
   // the person's Payments scope, and only while the request is open. It opens the payment in Payments › Transactions.
   if (isCashier(person) && canOpenSub(person, 'payments', subSlug('Transactions'))) {
+    const paid = await store.repo(C.payments).find({ in: { status: ['paid'], ...scopeIn<PaymentRow>(person, 'payments') } });
+    const paidOf = new Map<string, PaymentRow[]>();
+    for (const p of paid) paidOf.set(p.request_id, [...(paidOf.get(p.request_id) ?? []), p]);
     for (const p of await store
       .repo(C.payments)
       .find({ in: { status: ['pending'], provider: ['counter'], ...scopeIn<PaymentRow>(person, 'payments') } })) {
       const r = await store.repo(C.requests).get(p.request_id);
-      if (!r || !isOpenRequest(r) || wrongLevel(person, r)) continue;
+      if (!r || !isOpenRequest(r) || wrongLevel(person, r) || withReceipt(r, paidOf.get(r.id) ?? []).receipt) continue;
       items.push({
         kind: 'payment',
         id: p.id,
@@ -338,7 +349,6 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
       });
     }
     // E2E 25 Dec 2026: so is money owed back (the request closed after it was paid, or it was paid twice).
-    const paid = await store.repo(C.payments).find({ in: { status: ['paid'], ...scopeIn<PaymentRow>(person, 'payments') } });
     const ids = [...new Set(paid.map((p) => p.request_id))];
     const of = new Map((ids.length ? await store.repo(C.requests).find({ in: { id: ids } }) : []).map((r) => [r.id, r]));
     for (const p of paid) {

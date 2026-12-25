@@ -20,6 +20,15 @@ export const HistoryKind = z.enum(['step', 'note']).meta({
     'BE-11: `step` when the status moved (or the request was filed); `note` for an entry written without moving it (payment received, fee assessed or corrected, claim code reissued, refund due, refund, a move between duplicate accounts), whose `status` is just the status it was in. A timeline maps steps to its status entries and shows notes under them. Entries from before BE-11 are defaulted: same status as the entry before → note, else step.',
 });
 
+const Refund = z.object({
+  state: z.enum(['due', 'partial', 'refunded']),
+  amount_centavos: z.number().int(),
+  amount: z.string(),
+  reference: z.string().meta({ description: 'The payment (PAY-…)' }),
+  office: z.string().meta({ description: 'Where the money is given back' }),
+  at: z.string().nullable(),
+});
+
 export const MobileServiceRequest = z
   .object({
     id: z.string(),
@@ -93,20 +102,14 @@ export const MobileServiceRequest = z
           .meta({ description: 'The paper Official Receipt number, when the cashier recorded one' }),
       })
       .nullable(),
-    refund: z
-      .object({
-        state: z.enum(['due', 'partial', 'refunded']),
-        amount_centavos: z.number().int(),
-        amount: z.string(),
-        reference: z.string().meta({ description: 'The payment (PAY-…)' }),
-        office: z.string().meta({ description: 'Where the money is given back' }),
-        at: z.string().nullable(),
-      })
-      .nullable()
-      .meta({
-        description:
-          'Money going back to the resident. due: paid, and the request then closed undelivered, or paid for a fee the office has since corrected while the current fee is still unpaid; partial or refunded: what a cashier gave back (the receipt may still be there when it was refunded after release). Null otherwise, and again null once paid anew',
-      }),
+    refund: Refund.nullable().meta({
+      description:
+        'Money going back to the resident. due: paid, and the request then closed undelivered, or paid for a fee the office has since corrected while the current fee is still unpaid; partial or refunded: what a cashier gave back (the receipt may still be there when it was refunded after release). Null otherwise, and again null once paid anew',
+    }),
+    other_refund: Refund.nullable().meta({
+      description:
+        'The fee is paid, and another payment of the request is owed back (due) or was given back (partial or refunded): paid twice, or an old amount paid before the fee was corrected. Same fields as refund; null otherwise',
+    }),
     appeal: z
       .object({
         grounds: z.string(),

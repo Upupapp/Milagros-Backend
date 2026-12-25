@@ -73,6 +73,34 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
       sa = bearer(await signIn(app, staff('sa')));
     });
     afterEach(() => app.close());
+
+    it('a document ready for 3 h 45 min has waited 3 hours, on the overview, in its file and on the dashboard', async () => {
+      const repo = app.deps.store.repo(C.requests);
+      for (const r of await repo.find({ where: { kind: 'dokyu', status: 'Mark to Release' } })) await repo.delete(r.id);
+      const r = (await repo.find({ where: { kind: 'dokyu' } }))[0]!;
+      const since = '2026-11-10T22:15:00.000Z';
+      await repo.update(r.id, {
+        status: 'Mark to Release',
+        status_history: [
+          ...r.status_history,
+          { status: 'Mark to Release', at: since, remarks: null, actor: 'Synthetic', by_user_id: null },
+        ],
+        release: null,
+      });
+      const get = async (path: string) => {
+        const res = await call('GET', path, sa);
+        assert.equal(res.statusCode, 200, res.body);
+        return res.json();
+      };
+      const page = await get('/staff/service-analytics?kind=dokyu');
+      const said = '1 document is ready for pickup; it has waited 3 hours.';
+      assert.ok(page.summary.includes(said), page.summary.join('\n'));
+      assert.deepEqual([page.pickup.data.oldest[0].hours_waiting, page.pickup.data.oldest[0].days_waiting], [3, 0.2]);
+      assert.ok((await get('/staff/test-export-parts/dokyu')).summary.includes(said));
+      const board = await get('/staff/dashboard');
+      const card = board.cards.find((c: { tab: string; key: string }) => c.tab === 'dokyu' && c.key === 'mark_to_release');
+      assert.deepEqual([card.oldest_waiting_hours, card.oldest_waiting_days], [3, 0.2]);
+    });
     const audits = (action: string) => app.deps.store.repo(C.auditLog).find({ where: { action } });
     const get = async (path: string, h: H = sa) => {
       const r = await call('GET', path, h);

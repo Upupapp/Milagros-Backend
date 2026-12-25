@@ -24,7 +24,7 @@ import {
 } from './envelope.ts';
 import { resolveBarangay, spread, trendOf } from './service-analytics.ts';
 import { combineTables, suppressTable, type SuppressedTable } from './suppress.ts';
-import { residentSummary } from './summary.ts';
+import { hoursBetween, residentSummary } from './summary.ts';
 import { canExportOverview } from './policy.ts';
 import { SERIES_MIN_N, dayOf, endOfDay, medianPerDay, perDay, shiftDay, type Spark } from './series.ts';
 import { tooManyRecords } from '../../lib/row-limits.ts';
@@ -313,6 +313,7 @@ async function verification(req: FastifyRequest, tx: RepositoryFactory, s: Scope
       Resubmitted: open.filter((x) => x.status === 'Resubmitted').length,
     },
     oldest_waiting_days: waiting.length ? Math.round(Math.max(...waiting) * 10) / 10 : null,
+    oldest_waiting_hours: waiting.length ? Math.max(...open.map((x) => hoursBetween(x.submitted_at, now))) : null,
     waiting_by_age: [
       { band: 'under_1_day', count: band(0, 1) },
       { band: '1_to_2_days', count: band(1, 3) },

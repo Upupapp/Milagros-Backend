@@ -18,7 +18,17 @@ import { manilaDate } from '../../lib/time.ts';
 import { OPEN_REQUEST_STATUSES, cashierOffice, isOpenRequest, payMethodOf } from '../requests/dto.ts';
 import { receiptFor } from '../requests/service.ts';
 import { assertCashierFor, isCashierFor } from './cashier.ts';
-import { assertOrNumberFree, ensureCounterPayment, expirePayment, feeCentavos, insertPayment, paysFee, refundDue } from './rows.ts';
+import {
+  assertOrNumberFree,
+  ensureCounterPayment,
+  expirePayment,
+  feeCentavos,
+  insertPayment,
+  paysFee,
+  readWithReceipt,
+  refundDue,
+  storeReceipt,
+} from './rows.ts';
 import { formatPeso } from '../../lib/format-money.ts';
 import { formatDate } from '../../lib/format-date.ts';
 import { recordNoun } from '../../lib/display-words.ts';
@@ -51,7 +61,7 @@ function paymentDto(p: PaymentRow, req?: FastifyRequest) {
 }
 
 /** The paid request's level and status (null when the request is gone). */
-type RequestOf = Pick<RequestRow, 'handled_by' | 'status' | 'receipt'> | null;
+type RequestOf = Pick<RequestRow, 'handled_by' | 'status' | 'receipt' | 'requires_payment' | 'fee'> | null;
 
 /**
  * `handled_by` is the paid request's level (`barangay` or `lgu`), the value the cashier rule (`cashier.ts`) checks, so
@@ -174,7 +184,7 @@ export async function createIntent(req: FastifyRequest, requestId: string, metho
   const { store, clock, refs, payments } = req.server.deps;
   const minutes = req.server.config.PAYMENT_CHECKOUT_MINUTES;
   return store.run(async (tx) => {
-    const r = await myRequestRow(tx, user.id, requestId);
+    const r = await readWithReceipt(tx, await myRequestRow(tx, user.id, requestId));
     if (!r.requires_payment) throw new AppError(409, 'NO_FEE', `This ${recordNoun(r.kind)} has no fee`);
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', `This ${recordNoun(r.kind)} is already paid`);
     if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The ${recordNoun(r.kind)} is ${r.status}`);
@@ -233,7 +243,9 @@ export async function myPayments(req: FastifyRequest) {
   const rows = await store.repo(C.payments).all({ user_id: user.id });
   rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
   const ids = [...new Set(rows.filter((p) => p.status === 'paid').map((p) => p.request_id))];
-  const found = ids.length ? await store.repo(C.requests).project({ in: { id: ids } }, ['id', 'status', 'receipt']) : [];
+  const found = ids.length
+    ? await store.repo(C.requests).project({ in: { id: ids } }, ['id', 'status', 'receipt', 'requires_payment', 'fee'])
+    : [];
   const requests = new Map(found.map((r) => [r.id, r]));
   return { items: rows.map((p) => ({ ...paymentDto(p, req), refund_due: refundDue(p, requests.get(p.request_id)) })) };
 }
@@ -429,7 +441,7 @@ export async function staffPayments(
     const found = ids.length
       ? await req.server.deps.store
           .repo(C.requests)
-          .project({ in: { id: ids } }, ['id', 'handled_by', 'status', 'receipt', 'applicant_name', 'type_name'])
+          .project({ in: { id: ids } }, ['id', 'handled_by', 'status', 'receipt', 'requires_payment', 'fee', 'applicant_name', 'type_name'])
       : [];
     return new Map(found.map((r) => [r.id, r]));
   };
@@ -510,7 +522,7 @@ export async function markPaid(req: FastifyRequest, id: string, orNumber: string
   const deps = req.server.deps;
   return deps.store.run(async (tx) => {
     const p = await paymentForStaff(tx, ctx, id);
-    const r = await tx.repo(C.requests).require(p.request_id);
+    const r = await readWithReceipt(tx, await tx.repo(C.requests).require(p.request_id));
     assertCashierFor(ctx.person, r);
     // BE-11: as POST /staff/requests/{id}/payment: a closed request takes no payment (its pending one was voided).
     if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The ${recordNoun(r.kind)} is ${r.status}`, { status: r.status });
@@ -541,13 +553,14 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
   assertCan(ctx.person, 'payments', 'Transactions', 'Refund');
   return deps.store.run(async (tx) => {
     const p = await paymentForStaff(tx, ctx, id);
-    const r = await tx.repo(C.requests).require(p.request_id);
-    assertCashierFor(ctx.person, r);
+    const found = await tx.repo(C.requests).require(p.request_id);
+    assertCashierFor(ctx.person, found);
     if (p.status !== 'paid') throw new AppError(409, 'NOT_REFUNDABLE', `Payment ${p.ref} is ${p.status}`);
     const left = p.amount_centavos - p.refunded_centavos;
     const amount = body.amount_centavos ?? left;
     if (amount > left) throw new AppError(400, 'REFUND_TOO_LARGE', `At most ${formatPeso(left)} can be refunded`, { max_centavos: left });
     const at = deps.clock.now().toISOString();
+    const r = await storeReceipt(tx, found, at);
     // Cash and the app's instant mock payment are refunded at the counter; the gateway refunds its own payments.
     const refund_ref =
       p.provider === deps.payments.name && p.provider_ref

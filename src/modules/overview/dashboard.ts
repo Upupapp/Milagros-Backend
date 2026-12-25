@@ -11,6 +11,7 @@ import { PICKUP_SUBS } from '../requests/staff.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { ANALYTICS_BOUND, ANALYTICS_LIMIT } from './envelope.ts';
 import { isOverdue, sinceOf, targetsFor, workingDaysBetween } from './service-analytics.ts';
+import { hoursBetween } from './summary.ts';
 import { tooManyRecords } from '../../lib/row-limits.ts';
 
 /**
@@ -31,6 +32,7 @@ interface Item {
   status: string;
   since: string;
   days_waiting: number;
+  hours_waiting: number;
   link: string;
   /** Incidents: the stored type ("sos", "flood", …); null otherwise. The SOS wording reads this, never the title (QA1-14). */
   incident_type: string | null;
@@ -75,6 +77,7 @@ const requestItem = (r: Awaited<ReturnType<typeof openRequests>>[number], since:
   status: r.status,
   since,
   days_waiting: days(since, now),
+  hours_waiting: hoursBetween(since, now),
   link: `/${r.kind}/${subSlug(sub)}?open=${r.reference_no}`,
   ...extra,
 });
@@ -107,6 +110,7 @@ async function unvalidated(tx: RepositoryFactory, p: Person, now: Date): Promise
         status: r.status,
         since: r.created_at,
         days_waiting: days(r.created_at, now),
+        hours_waiting: hoursBetween(r.created_at, now),
         link: `/sakuna/incident-reports?open=${r.ref}`,
         ...extra,
         incident_type: r.type_key,
@@ -137,6 +141,7 @@ async function unvalidated(tx: RepositoryFactory, p: Person, now: Date): Promise
         status: r.phase,
         since: r.created_at,
         days_waiting: days(r.created_at, now),
+        hours_waiting: hoursBetween(r.created_at, now),
         link: `/sakuna/command-and-response/incident/${r.id}`,
         ...extra,
         incident_type: r.assessment.type,
@@ -252,6 +257,7 @@ export async function dashboardExtras(tx: RepositoryFactory, p: Person, now: Dat
           status: r.status,
           since: r.submitted_at,
           days_waiting: days(r.submitted_at, now),
+          hours_waiting: hoursBetween(r.submitted_at, now),
           link: `/residents/verification-queue?open=${r.id}`,
           ...extra,
         }))
