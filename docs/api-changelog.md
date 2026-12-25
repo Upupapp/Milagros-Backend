@@ -46,8 +46,8 @@ payment (which the resident starts again in the app) open nothing.
   their one date until they are taken off the list and put on it again.
 - **A make-up pack says nothing until it is approved (NS-2).** While it waits for the second person, the resident's reads
   (`S07-OWN-RELIEF-1` and `-2`) give no `decision`, `item`, `approved_quantity` or `assessment`, `relief-eligibility` no
-  longer says `RELIEF_PENDING_PACK` for it, and no hand-out code can be made (`RELIEF_QR_APPROVAL_REQUIRED`). Staff reads
-  are unchanged.
+  longer says `RELIEF_PENDING_PACK` for it, also when the family has a newer request open for another program, and no
+  hand-out code can be made (`RELIEF_QR_APPROVAL_REQUIRED`). Staff reads are unchanged.
 - **Changing the plan of a started operation.** The stock check of `PATCH /staff/relief-cycles/{id}` takes off, for each
   site, what is on hold for its families and what already left a warehouse for it (released and handed out), as in `GET
   …/plan`; never below 0. A pack on hold is already off `giveable`, so it was counted twice, and a plan could not be changed

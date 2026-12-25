@@ -124,6 +124,8 @@ export async function allowanceFor(
     memberCount: number;
     itemLabel: string;
     excludeIntakeId?: string | null;
+    /** For the family itself: a make-up pack still waiting for its second approval is no pack to collect yet (NS-2). */
+    forResident?: boolean;
     at: Date;
   },
 ): Promise<AllowanceResult> {
@@ -147,6 +149,7 @@ export async function allowanceFor(
     const claim = row.claim as typeof row.claim & { make_up?: { reason_code: string } | null };
     if (['approved', 'reserved', 'released'].includes(claim.state)) {
       const intake = await tx.repo(C.reliefIntakes).findOne({ id: row.intake_id });
+      if (o.forResident && intake?.stage === 'make_up_pending') continue;
       if (!pending) pending = { intake_id: row.intake_id, stage: intake?.stage ?? claim.state };
     }
     let day = manilaDate(new Date(claim.recorded_at));

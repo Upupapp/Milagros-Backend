@@ -1019,8 +1019,7 @@ export async function ownEligibility(req: FastifyRequest, tx: RepositoryFactory,
       familyId: family.family_id,
       memberCount: family.member_ids.length,
       itemLabel: item.name,
-      // A make-up pack still waiting for its second approval is no pack to collect yet (NS-2).
-      excludeIntakeId: open?.stage === 'make_up_pending' ? open.id : null,
+      forResident: true,
       at,
     });
     out.push({
