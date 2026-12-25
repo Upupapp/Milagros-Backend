@@ -57,6 +57,7 @@ case "\$1" in
   logs) echo "fake logs" ;;
   network) exit 0 ;;
   run)
+    if [[ "\$2" == --rm && -e "$T/npm-fails" ]]; then exit 1; fi
     if [[ "\$2" == --rm ]]; then app="\$(sed -n 's/^\(.*\):\/app\$/\1/p' <<<"\$4")"; mkdir -p "\$app/node_modules"; exit 0; fi
     name=""; args=("\$@"); for i in "\${!args[@]}"; do [[ "\${args[\$i]}" == --name ]] && name="\${args[\$((i+1))]}"; [[ "\${args[\$i]}" == --env-file ]] && cp "\${args[\$((i+1))]}" "$T/envfile.seen"; done
     printf '%s\n' "\$@" >"$T/run.args"; echo running >"\$S/\$name"; echo "\$name" >"\$S/.live" ;;
@@ -70,10 +71,11 @@ c="\${live#milagros-staging-}"; [[ "\$c" == bbebb24 ]] && c=null || c="\"\$c\""
 echo "{\"status\":\"ok\",\"uptime_s\":1,\"build\":{\"commit\":\$c,\"built_at\":null}}"
 EOF
 printf '#!/bin/sh\nexit 0\n' >"$T/bin/sleep"
+command -v flock >/dev/null || printf '#!/bin/sh\nexit 0\n' >"$T/bin/flock" # Git Bash on Windows has none
 chmod +x "$T/bin/"*
 
 run() { PATH="$T/bin:$PATH" BASE="$T/srv" REPO_DIR="$T/repo" BACKUP_DIR="$T/srv/backups" LOG="$T/log" LOCK="$T/lock" \
-  SETTINGS_FILE="$T/settings.env" TMPDIR="$T" HEALTH_TRIES=2 bash "$DEPLOY" "$@" >"$T/out" 2>&1; }
+  SETTINGS_FILE="$T/settings.env" TMPDIR="$T" HEALTH_TRIES=2 MIN_FREE_KB="${MIN_FREE_KB:-0}" bash "$DEPLOY" "$@" >"$T/out" 2>&1; }
 SHORT="${MAIN:0:7}"
 
 echo "deploy.sh"
@@ -115,6 +117,33 @@ check "logs setting names, never values" 'grep -q "MAIL_PROVIDER FIREBASE_WEB_AP
 setup; printf 'not a setting\n' >"$T/settings.env"
 if run "$SHORT"; then no "refuses a settings file with a stray line"; else check "refuses a settings file with a stray line" 'grep -q "not NAME=value" "$T/out" && [[ "$(cat "$T/state/milagros-staging-bbebb24")" == running ]]'; fi
 rm -f "$T/settings.env"
+
+setup; if MIN_FREE_KB=999999999999 run "$SHORT"; then no "refuses when the disk is nearly full"; else
+  check "refuses when the disk is nearly full, touching nothing" 'grep -q "free on the shared disk" "$T/out" && [[ "$(cat "$T/state/milagros-staging-bbebb24")" == running ]] && ! ls -d "$T"/srv/main-"$SHORT"-* >/dev/null 2>&1'; fi
+
+setup; touch "$T/npm-fails"
+if run "$SHORT"; then no "a failed install leaves nothing behind"; else check "a failed install leaves nothing behind" '! ls -d "$T"/srv/*.partial >/dev/null 2>&1 && [[ "$(cat "$T/state/milagros-staging-bbebb24")" == running ]]'; fi
+rm -f "$T/npm-fails"
+
+# The caller hangs up after the first line, and the new build never answers: the old container must still come back.
+setup; touch "$T/never-healthy"
+( PATH="$T/bin:$PATH" BASE="$T/srv" REPO_DIR="$T/repo" BACKUP_DIR="$T/srv/backups" LOG="$T/log" LOCK="$T/lock" MIN_FREE_KB=0 \
+  SETTINGS_FILE="$T/settings.env" TMPDIR="$T" HEALTH_TRIES=2 bash "$DEPLOY" "$SHORT" 2>/dev/null; echo done >"$T/finished" ) | head -n 1 >/dev/null || true
+for _ in $(seq 1 100); do [[ -e "$T/finished" ]] && break; /usr/bin/sleep 0.1; done
+check "rolls back even when the caller hangs up" '[[ "$(cat "$T/state/milagros-staging-bbebb24")" == running && ! -e "$T/state/milagros-staging-$SHORT" ]] && grep -q "answers /health/live again" "$T/log"'
+rm -f "$T/never-healthy"
+
+# Failed attempts keep every backup; a good deploy trims to the last five.
+setup; mkdir -p "$T/srv/backups"; for i in 1 2 3 4 5 6; do echo x >"$T/srv/backups/milagros-data-2026010${i}T000000Z-before-x.tgz"; done
+touch "$T/never-healthy"; run "$SHORT" || true; rm -f "$T/never-healthy"
+check "a failed deploy removes no backup" '[[ $(ls "$T"/srv/backups/*.tgz | wc -l) == 7 ]]'
+run "$SHORT" || true
+check "a good deploy keeps the last five backups" '[[ $(ls "$T"/srv/backups/*.tgz | wc -l) == 5 ]]'
+
+( cd "$T/work" && git checkout -q main && echo two >two.txt && git add . && git -c user.email=t@t -c user.name=t commit -qm two && git push -q origin main )
+NEWER="$(git -C "$T/work" rev-parse --short=7 main)"
+setup; run "$NEWER" || true
+if run "$SHORT"; then no "refuses a commit older than the live one"; else check "refuses a commit older than the live one" 'grep -q "older than the live commit" "$T/out" && [[ "$(cat "$T/state/milagros-staging-$NEWER")" == running ]]'; fi
 
 echo "set-setting.sh"
 printf 'OTHER=1\nBREVO_API_KEY=old\n' >"$T/s2.env"
