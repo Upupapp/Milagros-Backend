@@ -67,6 +67,16 @@ export async function ruleFixture(app: FastifyInstance, email = PERLITA) {
       provenance,
     },
   });
+  /** Edits the item as the Inventory page does: its name, its low-stock level, or closed (`active: false`). */
+  const editItem = async (patch: Record<string, unknown>) => {
+    const { id, version, created_at: _c, updated_at: _u, ...data } = await okay('GET', '/staff/relief-items/' + item.id, sa);
+    const r = await call('PATCH', '/staff/relief-items/' + id, sa, {
+      client_uuid: randomUUID(),
+      expected_version: version,
+      data: { ...data, ...patch },
+    });
+    assert.equal(r.statusCode, 200, r.body);
+  };
   const form = Form.parse({
     eligibility_key: svc.key,
     cycle_id: cycle.id,
@@ -166,6 +176,7 @@ export async function ruleFixture(app: FastifyInstance, email = PERLITA) {
     svc,
     office,
     item,
+    editItem,
     cycle,
     form,
     path,

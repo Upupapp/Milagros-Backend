@@ -533,8 +533,8 @@ it('source changes prevent issue but cannot silently strand an authorized due ho
     const f = await physicalFixture(app, { duration: 60 }),
       a = await f.approved();
     await f.reserve(a.id);
-    // Synthetic source edit simulates a new catalogue revision. Allocation units and lot atoms remain immutable.
-    await app.deps.store.repo(C.reliefItems).update(f.item.id, { name: 'SYNTHETIC renamed current item' }, f.item.version);
+    // The item is closed: it is given to no one any more. Allocation units and lot atoms remain immutable.
+    await f.editItem({ active: false });
     clock.advance(60000);
     const c = await f.context(a.id);
     assert.equal(c.approved.source_status, 'changed');
@@ -544,13 +544,76 @@ it('source changes prevent issue but cannot silently strand an authorized due ho
       ...f.expected(c),
       expected_reservation: { id: c.reservation.id, version: c.reservation.version },
       expected_lot_version: c.reservation.lot.lot_version,
-      source: 'SYNTHETIC due hold release despite later item metadata',
+      source: 'SYNTHETIC due hold release although the item is closed',
     });
     assert.equal(expired.current.current_claim.state, 'approved');
     assert.equal(expired.current.capabilities.reserve.allowed, false);
     assert.equal(expired.current.reservation.lot.balance.reserved, '0.000');
-    assert.equal(expired.original.stock_effect.unit.item_version, 1);
-    assert.equal(expired.current.reservation.lot.unit.item_version, 2);
+    assert.deepEqual(expired.original.stock_effect.unit, expired.current.approved.unit);
+    assert.deepEqual(expired.current.reservation.lot.unit, expired.current.approved.unit);
+  } finally {
+    await app.close();
+  }
+});
+
+// R2 (25 Dec 2026): an approval compared the item's version, so any edit of the item, even its low-stock level, stopped every
+// pack already approved. What is compared is the item, its unit and its decimal places; a closed item still stops the pack.
+it('an edit of the item, its low-stock level or its name, never stops an approved pack; closing the item does', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      a = await f.approved();
+    await f.editItem({ low_buffer: '2.000' });
+    const c = await f.context(a.id),
+      batch = (await f.options(a.id)).items[0];
+    assert.equal(c.approved.source_status, 'current');
+    assert.equal(c.capabilities.reserve.allowed, true);
+    assert.equal(batch.physical_operation.allowed, true);
+    // The hand-out page compares these with the approved unit, version included, and sends that version back.
+    assert.deepEqual(batch.unit, c.approved.unit);
+    assert.deepEqual(batch.item.unit, c.approved.unit);
+
+    // An edit between opening the page and saving still asks for a fresh look.
+    const early = await f.reserveBody(a.id);
+    await f.editItem({ name: 'SYNTHETIC renamed item' });
+    const changed = await f.call('POST', a.root + '/reservations', f.reviewer, early);
+    assert.equal(changed.statusCode, 409, changed.body);
+    assert.equal(changed.json().error.code, 'PHYSICAL_CHANGED');
+
+    await f.editItem({ active: false });
+    const closed = await f.context(a.id);
+    assert.equal(closed.approved.source_status, 'changed');
+    assert.equal(closed.capabilities.reserve.allowed, false);
+    await f.editItem({ active: true });
+
+    const hold = await f.reserveBody(a.id);
+    assert.equal(hold.expected_item_version, c.approved.unit.item_version);
+    const held = await f.okay('POST', a.root + '/reservations', f.reviewer, hold);
+    assert.deepEqual(held.current.reservation, held.original.reservation, 'the page checks what it reads against what it saved');
+    await f.editItem({ low_buffer: '3.000' });
+    const ready = await f.context(a.id);
+    assert.equal(ready.capabilities.release.allowed, true);
+    assert.deepEqual(ready.reservation.lot.unit, ready.approved.unit);
+    await f.release(a.id);
+    await f.editItem({ low_buffer: '4.000' });
+    const received = await f.okay('POST', a.root + '/receipts', f.reviewer, await f.receiveBody(a.id));
+    assert.equal(received.current.intake.stage, 'received');
+  } finally {
+    await app.close();
+  }
+});
+
+it('a pack approved before an edit of the item still counts: the rule, not published again, gives no second one', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app, { rule: { repeat_rule: 'once_per_cycle' } });
+    await f.approved();
+    await f.editItem({ low_buffer: '2.000' });
+    const second = await f.reviewed(await f.intake());
+    assert.notEqual(second.mapping.line.item.unit.item_version, f.item.version, 'step 2 took the item as it is now');
+    assert.equal(second.evaluation.status, 'ineligible');
+    assert(second.evaluation.reasons.some((r: { code: string }) => r.code === 'COVERAGE_ALREADY_ALLOCATED'));
+    assert.equal(second.capabilities.approve.allowed, false);
   } finally {
     await app.close();
   }

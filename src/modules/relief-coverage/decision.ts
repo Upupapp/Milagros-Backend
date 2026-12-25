@@ -8,7 +8,7 @@ import { ineligibleReason } from '../catalog/portal/service-def.ts';
 import { applyOverride, slotsTaken, termsVersion, windowReason } from '../tulong/windows.ts';
 import { ageOn } from '../residents/profile.ts';
 import { manilaDate } from '../../lib/time.ts';
-import { atoms } from '../relief/quantity.ts';
+import { atoms, sameUnit } from '../relief/quantity.ts';
 import { Evaluation } from '../relief-rules/schemas.ts';
 import { can } from '../access/engine.ts';
 import { advancePublicTracking } from '../relief-intake/tracking.ts';
@@ -92,7 +92,7 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
   // active rule gives the same item in the same unit; only an item or unit change needs the program chosen again.
   const current =
     publicationHolds(active, m.publication, a.policy) &&
-    item.version === m.line.item.version &&
+    sameUnit(item, m.line.item.unit) &&
     operationOpen(cycle, at.toISOString()) &&
     item.active &&
     a.p.svc.status === 'Published' &&
@@ -105,13 +105,13 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
   if (!current || !sourceCurrent)
     reasons.push({ code: 'MAPPING_OR_PUBLICATION_CHANGED', detail: 'Map a current active publication, cycle, unit and recipient' });
   const quantities = new Map<string, bigint>();
-  for (const e of a.entries.filter((e) => e.state === 'current' && bodyHash(e.unit) === bodyHash(m.line.item.unit))) {
+  for (const e of a.entries.filter((e) => e.state === 'current' && sameUnit(e.unit, m.line.item.unit))) {
     const n = atoms(e.quantity, e.unit.precision);
     quantities.set(e.assistance_key, n > (quantities.get(e.assistance_key) ?? 0n) ? n : quantities.get(e.assistance_key)!);
   }
   let consumed = [...quantities.values()].reduce((x, y) => x + y, 0n);
   for (const row of a.claims)
-    if (row.claim.state !== 'cancelled' && bodyHash(row.claim.unit) === bodyHash(m.line.item.unit))
+    if (row.claim.state !== 'cancelled' && sameUnit(row.claim.unit, m.line.item.unit))
       consumed += atoms(row.claim.quantity, row.claim.unit.precision);
   const quantity = atoms(m.line.quantity, item.precision),
     maximum = atoms(a.policy.items[0].quantity_rule.amount, item.precision);

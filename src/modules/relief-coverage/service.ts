@@ -7,7 +7,7 @@ import { pageAfterId } from '../../lib/pagination.ts';
 import { bodyHash } from '../relief-intake/service.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { atoms, positive } from '../relief/quantity.ts';
+import { atoms, positive, sameUnit } from '../relief/quantity.ts';
 import { authority, stableId, bounded } from './authority.ts';
 import { program } from '../relief-rules/service.ts';
 import { assertInScope } from '../access/service.ts';
@@ -350,7 +350,7 @@ export async function writeCoverage(
           (e) =>
             e.assistance_key === assistanceKey &&
             e.stage === fact.stage &&
-            (bodyHash(e.unit) !== bodyHash(fact.unit) || atoms(e.quantity, e.unit.precision) !== atoms(fact.quantity, fact.unit.precision)),
+            (!sameUnit(e.unit, fact.unit) || atoms(e.quantity, e.unit.precision) !== atoms(fact.quantity, fact.unit.precision)),
         )
       )
         throw new AppError(

@@ -12,8 +12,8 @@ import { can } from '../access/engine.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
 import { liveDefinition } from '../catalog/service.ts';
-import { StockReceipt } from '../relief/stock-schemas.ts';
-import { atoms, decimal } from '../relief/quantity.ts';
+import { StockReceipt, type StockUnit } from '../relief/stock-schemas.ts';
+import { atoms, decimal, sameUnit } from '../relief/quantity.ts';
 import { ManualDecision, Claim } from '../relief-coverage/schemas.ts';
 import { Material } from '../relief-rules/schemas.ts';
 import { closedButHeld, programHolds, publicationHolds } from '../relief-rules/holds.ts';
@@ -31,7 +31,17 @@ export const actions: Record<S.KindType, string> = {
   resolve_variance: 'Approve relief',
 };
 const cap = (okay: boolean, code: string, detail: string) => ({ allowed: okay, reasons: okay ? [] : [{ code, detail }] });
-export async function lotView(req: FastifyRequest, tx: RepositoryFactory, id: string, officeId: string) {
+/**
+ * The stock batch as this approval sees it. `approvedUnit`: the unit the pack was approved in. A batch in the same unit is
+ * shown in exactly that one, so the hand-out page, which compares the two, goes on after an edit of the item (R2, 25 Dec 2026).
+ */
+export async function lotView(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  id: string,
+  officeId: string,
+  approvedUnit: z.infer<typeof StockUnit>,
+) {
   const who = req.staffCtx!,
     acl = await tx.repo(C.reliefAccess).findOne({ person_id: who.person.id }),
     row = await tx.repo(C.reliefLots).require(id),
@@ -63,21 +73,21 @@ export async function lotView(req: FastifyRequest, tx: RepositoryFactory, id: st
     lot_label: row.lot_code,
     warehouse: { id: w.id, version: w.version, label: w.name },
     item_id: row.item_id,
-    unit: { unit_code: row.unit_code, precision: row.precision, item_version: item.version },
+    unit: sameUnit(row, approvedUnit) ? approvedUnit : { unit_code: row.unit_code, precision: row.precision, item_version: item.version },
     expiry_kind: row.expiry_kind,
     expires_on: row.expires_on,
     opening: known ? 'declared' : 'unknown',
     balance,
   });
 }
-function lotReasons(l: z.infer<typeof S.Lot>, unit: unknown, quantity: string, at: string) {
+function lotReasons(l: z.infer<typeof S.Lot>, unit: z.infer<typeof StockUnit>, quantity: string, at: string) {
   const out: string[] = [];
   if (l.opening !== 'declared' || !l.balance) out.push('OPENING_UNKNOWN');
-  if (bodyHash(l.unit) !== bodyHash(unit)) out.push('UNIT_CHANGED');
+  if (!sameUnit(l.unit, unit)) out.push('UNIT_CHANGED');
   if (l.expiry_kind === 'unknown') out.push('EXPIRY_UNKNOWN');
   // By the Manila day: the UTC day would let a batch go out until 8 AM the morning after it expired.
   if (l.expiry_kind === 'known' && (!l.expires_on || l.expires_on < manilaDate(new Date(at)))) out.push('LOT_EXPIRED');
-  if (l.balance && bodyHash(l.unit) === bodyHash(unit) && atoms(l.balance.available, l.unit.precision) < atoms(quantity, l.unit.precision))
+  if (l.balance && sameUnit(l.unit, unit) && atoms(l.balance.available, l.unit.precision) < atoms(quantity, l.unit.precision))
     out.push('STOCK_INSUFFICIENT');
   return out;
 }
@@ -173,7 +183,7 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
   if (state.reservation) {
     state.reservation = {
       ...state.reservation,
-      lot: await lotView(req, tx, state.reservation.lot.lot_id, officeId),
+      lot: await lotView(req, tx, state.reservation.lot.lot_id, officeId, decision.line.unit),
       due:
         state.reservation.state === 'active' &&
         state.reservation.expires_at !== null &&
@@ -203,7 +213,8 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     identity.fingerprint === decision.identity_fingerprint &&
     identity.identity === 'verified_account' &&
     !aliases.ambiguous &&
-    item.version === decision.line.unit.item_version &&
+    // R2 (25 Dec 2026): the item may be edited (its name, its low-stock level); it must be given in the same unit and not closed.
+    sameUnit(item, decision.line.unit) &&
     item.active &&
     Date.parse(item.provenance.checked_at) <= Date.parse(at) &&
     Date.parse(item.provenance.expires_at) > Date.parse(at) &&
@@ -243,7 +254,7 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     heldWarehouse.office_id === officeId &&
     Date.parse(heldWarehouse.provenance.checked_at) <= Date.parse(at) &&
     Date.parse(heldWarehouse.provenance.expires_at) > Date.parse(at) &&
-    bodyHash(reserved.lot.unit) === bodyHash(decision.line.unit) &&
+    sameUnit(reserved.lot.unit, decision.line.unit) &&
     atoms(reserved.lot.balance.reserved, reserved.lot.unit.precision) >= atoms(reserved.quantity, reserved.lot.unit.precision) &&
     !lotReasons({ ...reserved.lot, balance: { ...reserved.lot.balance, available: reserved.quantity } }, decision.line.unit, quantity, at)
       .length;
@@ -372,7 +383,8 @@ export async function stockOptions(req: FastifyRequest, tx: RepositoryFactory, i
   const lots = [];
   for (const row of rows) {
     const w = await tx.repo(C.reliefWarehouses).require(row.warehouse_id);
-    if (w.office_id === a.officeId) lots.push({ id: row.id, lot: await lotView(req, tx, row.id, a.officeId), warehouse: w });
+    if (w.office_id === a.officeId)
+      lots.push({ id: row.id, lot: await lotView(req, tx, row.id, a.officeId, a.context.approved.unit), warehouse: w });
   }
   const binding = bodyHash({ context: a.context.binding, lots }),
     items = lots.map(({ id, lot, warehouse }) => {

@@ -10,7 +10,7 @@ Discover the target through **GET /staff/relief-access-targets/:person_id** as t
 
 Programme options resolve published Tulong service definitions and live program-window overrides. An absent override has window_version=0. window_version is the version of the programme's own terms (dates, slots offered, who qualifies): applications, closing and reopening do not change it, and free slots are counted at each approval. Programme office must resolve by existing office key or exact name; unresolved labels are explicitly unavailable, never guessed. The seeded medical AICS programme tulong_medical resolves to the existing Municipal Social Welfare and Development Office. Some other seeded programme office labels differ from office registry names; those need an authoritative source correction before use. No automatic alias is installed.
 
-Create item/cycle references through the existing normal relief reference APIs in that office. No warehouse, opening-stock declaration or lot is required to save rules or map a need. Units are exact existing item unit_code/precision/item_version; no conversion or rounding.
+Create item/cycle references through the existing normal relief reference APIs in that office. No warehouse, opening-stock declaration or lot is required to save rules or map a need. Units are exact existing item unit_code/precision/item_version; no conversion or rounding. An edit of the item (its name, its low-stock level) raises only `item_version`: published rules, mappings, counted records and approvals made before it still hold, because the item, its unit and its decimal places are what is compared (R2, 25 Dec 2026). A closed item (`active: false`) stops them.
 
 ## Contracts and endpoints
 

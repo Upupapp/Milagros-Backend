@@ -429,6 +429,41 @@ it('referenced facts require explicit evidence dates; correction creates immutab
     await f.app.close();
   }
 });
+// R2 (25 Dec 2026): a paper record keeps the item's version of its day. After an edit of the item it is still the same unit.
+it('a paper record written before an edit of the item still counts when the program is chosen again', async () => {
+  const f = await fixture();
+  try {
+    const { id, root } = await f.mapped(),
+      c = await f.coverage(root),
+      source = c.sources.items.find((s: { kind: string }) => s.kind === 'reviewed_family_register');
+    await f.okay('POST', root + '/coverage-entries', f.reviewer, {
+      ...key(COVERAGE),
+      ...f.expected(c),
+      fact: {
+        source: { source_id: source.source_id, source_version: source.source_version },
+        external_record_key: 'Generated record 1',
+        assistance_key: null,
+        reference: 'Generated family register folio 1',
+        quantity: '1.000',
+        unit: c.scope.item.unit,
+        stage: 'issued',
+        occurred_at: c.server_time,
+        effective_at: c.server_time,
+      },
+    });
+    await f.editItem({ low_buffer: '2.000' });
+    await f.okay('POST', root + '/mapping', f.reviewer, f.mapBody(await f.operation(id)));
+    const after = await f.coverage(root);
+    assert.notEqual(after.scope.item.unit.item_version, after.entries.items[0].unit.item_version);
+    assert(!after.gaps.some((g: { code: string }) => g.code === 'COVERAGE_UNIT_CHANGED'));
+    await f.review(root, 'reconciled_records');
+    const d = await f.okay('GET', root + '/decision?contract=' + DECISION, f.reviewer);
+    assert.equal(d.evaluation.status, 'ineligible');
+    assert(d.evaluation.reasons.some((r: { code: string }) => r.code === 'COVERAGE_ALREADY_ALLOCATED'));
+  } finally {
+    await f.app.close();
+  }
+});
 class FaultStore extends MemoryEngine {
   protected override readonly persistsRows = true;
   fail = false;

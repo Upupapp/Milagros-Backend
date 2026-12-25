@@ -7,7 +7,7 @@ import { bodyHash, staffContext } from '../relief-intake/service.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertCan, assertInScope } from '../access/service.ts';
-import { atoms, decimal } from '../relief/quantity.ts';
+import { atoms, decimal, sameUnit } from '../relief/quantity.ts';
 import { advancePublicTracking } from '../relief-intake/tracking.ts';
 import { bounded } from '../relief-coverage/authority.ts';
 import { actions, load, lotView, stockOptions, scopedPage, type Loaded } from './authority.ts';
@@ -82,15 +82,11 @@ async function move(
   uuid: string,
   occurredAt = a.at,
 ) {
-  const lot = await lotView(req, tx, lotId, a.officeId),
+  const approvedUnit = a.context.approved.unit,
+    lot = await lotView(req, tx, lotId, a.officeId, approvedUnit),
     row = await tx.repo(C.reliefLots).require(lotId);
   changed(row.version === expected);
-  const approvedUnit = a.context.approved.unit,
-    compatible =
-      kind === 'stock_unreserve'
-        ? lot.unit.unit_code === approvedUnit.unit_code && lot.unit.precision === approvedUnit.precision
-        : bodyHash(lot.unit) === bodyHash(approvedUnit);
-  if (!lot.balance || lot.opening !== 'declared' || !compatible)
+  if (!lot.balance || lot.opening !== 'declared' || !sameUnit(lot.unit, approvedUnit))
     throw new AppError(409, 'PHYSICAL_STOCK_AUTHORITY', 'Declared compatible normal stock required');
   const q = atoms(quantity, lot.unit.precision),
     on = BigInt(row.on_hand_atoms) - (kind === 'stock_release' ? q : 0n),
@@ -223,7 +219,8 @@ export async function write(req: FastifyRequest, tx: RepositoryFactory, id: stri
         choice.lot_version === body.expected_lot_version &&
         choice.warehouse.id === body.warehouse_id &&
         choice.warehouse.version === body.expected_warehouse_version &&
-        a.item.version === body.expected_item_version,
+        // The page sends the item as approved. An edit since it was read is caught by expected_binding, which has the whole item.
+        [a.item.version, a.context.approved.unit.item_version].includes(body.expected_item_version),
     );
     if (
       bodyHash(body.unit) !== bodyHash(a.context.approved.unit) ||
@@ -246,7 +243,7 @@ export async function write(req: FastifyRequest, tx: RepositoryFactory, id: stri
     data.reservation = {
       ...makeRef(),
       claim_id: a.claim.id,
-      lot: await lotView(req, tx, body.lot_id, a.officeId),
+      lot: await lotView(req, tx, body.lot_id, a.officeId, a.context.approved.unit),
       quantity: body.quantity,
       state: 'active',
       created_at: a.at,
@@ -439,7 +436,7 @@ export async function write(req: FastifyRequest, tx: RepositoryFactory, id: stri
     };
     citizenReason = body.resolution.citizen_reason;
   }
-  if (data.reservation) data.reservation.lot = await lotView(req, tx, data.reservation.lot.lot_id, a.officeId);
+  if (data.reservation) data.reservation.lot = await lotView(req, tx, data.reservation.lot.lot_id, a.officeId, a.context.approved.unit);
   const physical = a.stored
     ? await tx.repo(C.reliefPhysicalStates).update(a.stored.id, { data }, a.stored.version)
     : await tx.repo(C.reliefPhysicalStates).insert({ intake_id: id, data });

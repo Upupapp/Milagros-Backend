@@ -215,7 +215,10 @@ it('mapping rejects stale identity/unit/quantity and source changes without muta
     }
     const mapped = await f.okay('POST', path, f.reviewer, b);
     assert.equal(mapped.current.mapping.version, 1);
-    await f.app.deps.store.repo(C.reliefItems).update(f.item.id, { name: 'Generated revised item' }, f.item.version);
+    // R2 (25 Dec 2026): an edit of the item keeps the choice; a closed item needs another one.
+    await f.editItem({ name: 'Generated revised item' });
+    assert.equal((await f.operation(id)).evaluation.status, 'needs_verification');
+    await f.editItem({ active: false });
     assert.equal((await f.operation(id)).evaluation.status, 'needs_configuration');
     assert.equal((await f.app.deps.store.repo(C.reliefIntakes).require(id)).version, 3);
     assert.equal(await f.app.deps.store.repo(C.reliefOperations).count(), 1);

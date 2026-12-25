@@ -13,7 +13,7 @@ import { approvalsByState, termsVersion } from '../tulong/windows.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
-import { atoms, positive } from '../relief/quantity.ts';
+import { atoms, positive, sameUnit } from '../relief/quantity.ts';
 import { requestsIn } from '../relief/open-requests.ts';
 import { provenance } from '../relief/service.ts';
 import { preview } from './preview.ts';
@@ -680,7 +680,8 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
                 x.publication.material_hash === m.publication.material_hash &&
                 x.cycle.id === m.cycle.id &&
                 x.cycle.version === m.cycle.version &&
-                x.items[0]!.version === m.line.item.version,
+                x.items[0]!.id === m.line.item.id &&
+                sameUnit(x.items[0]!.unit, m.line.item.unit),
             ) &&
             p.eligibility.service_version === m.eligibility.service_version &&
             p.eligibility.window_version === m.eligibility.window_version &&
@@ -774,7 +775,7 @@ export async function map(req: FastifyRequest, tx: RepositoryFactory, id: string
   conflict(
     cycle.version === b.expected_cycle_version &&
       bodyHash(item.unit) === bodyHash(b.line.unit) &&
-      bodyHash(line.unit) === bodyHash(item.unit) &&
+      sameUnit(line.unit, item.unit) &&
       programHolds(material, p.svc, p.window),
   );
   const quantity = positive(atoms(b.line.quantity, item.unit.precision)),

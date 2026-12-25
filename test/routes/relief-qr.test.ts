@@ -243,6 +243,27 @@ describe('normal opaque relief request reference', () => {
     assert.equal((await call('POST', '/staff/relief-operations/' + id + '/releases', f.reviewer, b)).json().error.code, 'RELIEF_QR_STALE');
     assert.deepEqual(await domains(), before);
   });
+  it('an edit of the item (R2, 25 Dec 2026) keeps the code working; a closed item stops it until the item is open again', async () => {
+    const { code } = (await mint()).current.reference;
+    await f.reserve(id);
+    await f.editItem({ low_buffer: '2.000' });
+    const x = await own();
+    assert.equal(x.state, 'available');
+    assert.equal(x.reference.code, code);
+    assert.equal((await resolve(code)).capabilities.release, true);
+    await f.editItem({ active: false });
+    assert.equal((await own()).state, 'stale');
+    const closed = await call('POST', '/staff/relief-distribution-references/resolve', f.reviewer, {
+      contract: CONTRACT,
+      reference: code,
+      expected_program_key: f.svc.key,
+    });
+    assert.equal(closed.statusCode, 409, closed.body);
+    assert.equal(closed.json().error.code, 'RELIEF_QR_STALE');
+    await f.editItem({ active: true });
+    assert.equal((await own()).state, 'available');
+    assert.equal((await resolve(code)).capabilities.release, true);
+  });
   it('generation refuses stale version, unapproved intake and foreign original recovery without mutation', async () => {
     const b = await genBody();
     assert.equal(

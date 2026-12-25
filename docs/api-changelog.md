@@ -9,6 +9,15 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 cashier's work queue, and is recorded with `mark-paid`. No field changes. A closed request, a partial refund and an online
 payment (which the resident starts again in the app) open nothing.
 
+## Unreleased: relief, the second round of fixes (25 Dec 2026)
+
+- **An edit of a relief item no longer stops approved packs (R2).** Published rules, step 2, counted records, approvals,
+  holds, releases and QR codes were bound to the item's `version`, so even a new low-stock level stopped every pack already
+  approved (`APPROVED_SOURCE_CHANGED`). They now compare the item, its unit and its decimal places. Approvals and codes made
+  before this server hold again by themselves. A closed item (`active: false`) still stops them. A stock batch and a
+  reservation show `unit` exactly as approved while it is the same unit, and `POST …/reservations` takes the approved unit's
+  `item_version` as `expected_item_version`, as the portal sends it, besides the item's own `version`.
+
 ## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
 
 Additive only: no field is required, so older portals and apps carry on unchanged.
