@@ -39,7 +39,7 @@ folders and one new listener service:
 | Settings | the container's environment (`ENV_FILE=/nonexistent`, so no `.env` file is read) |
 | Networks | default `bridge`, and `milagros-support-staging` (gateway `172.20.0.1`) with the alias `milagros-food-20261102-r1` |
 | Port | `127.0.0.1:3401` |
-| Caddy | `ebpco-caddy-1`, config `/opt/ebpco/Caddyfile` (mounted read-only at `/etc/caddy/Caddyfile`); the Milagros block is `reverse_proxy milagros-food-20261102-r1:3401` |
+| Caddy | `ebpco-caddy-1`, config `/opt/ebpco/Caddyfile` (built from `sites/*.caddy` by their `caddy-assemble.sh`, see 4; mounted read-only at `/etc/caddy/Caddyfile`); the Milagros block is `reverse_proxy milagros-food-20261102-r1:3401` |
 
 `deploy.sh` reproduces the live container from what it reads with `docker inspect` (image, command, environment,
 mounts): only `/app` changes, to the new release folder, plus `BUILD_COMMIT` and `BUILT_AT`. The network alias must
@@ -114,15 +114,18 @@ If `sudo ufw status` says `active`, let the Caddy container reach it (and nothin
 
 ## 4. The Caddy route (eBPCO's Caddy: agree it with the eBPCO owner first)
 
-`/opt/ebpco/Caddyfile` is mounted into the container as a single file. Edit it **in place** (`nano` does; `sed -i`
-and some editors write a new file, and the container would keep seeing the old one). Keep a copy first:
+eBPCO's deploys build the live `/opt/ebpco/Caddyfile` again from `Caddyfile.ebpco` and every `/opt/ebpco/sites/*.caddy`
+(their `deploy/README.md`). **Never edit the live file by hand: the change is lost at their next deploy.** Milagros has
+its own site file there. See what is in it, keep a copy, and change only that file:
 
 ```sh
-sudo cp -p /opt/ebpco/Caddyfile /opt/ebpco/Caddyfile.bak-$(date +%Y%m%d)
-sudo nano /opt/ebpco/Caddyfile
+ls -l /opt/ebpco/sites/ && cat /opt/ebpco/sites/milagros.caddy
+sudo cp -p /opt/ebpco/sites/milagros.caddy /root/milagros.caddy.bak-$(date +%Y%m%d)   # outside sites/, or it is loaded too
+sudo nano /opt/ebpco/sites/milagros.caddy
 ```
 
-Change only the Milagros block, from
+If that file does not exist, stop and ask the eBPCO owner: the Milagros block is then still in another file, and a second
+one with the same address would be refused. Change only the Milagros block, from
 
 ```
 milagros-api.staging.lguids.com.ph {
@@ -143,15 +146,17 @@ milagros-api.staging.lguids.com.ph {
 }
 ```
 
-Then check the container sees the change, validate, and reload (a reload keeps every site up; never restart it):
+(keep the name in the second `reverse_proxy` as you found it). Then build the live file with their script, which checks it
+with the running Caddy and installs it only when it is valid, and reload (a reload keeps every site up; never restart it):
 
 ```sh
+cd /opt/ebpco && sudo ./caddy-assemble.sh
+sudo docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile
 sudo docker exec ebpco-caddy-1 grep -n -A8 milagros-api.staging /etc/caddy/Caddyfile
-sudo docker exec ebpco-caddy-1 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-sudo docker exec ebpco-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile
 ```
 
-If validate fails, put the copy back (`sudo cp -p /opt/ebpco/Caddyfile.bak-<date> /opt/ebpco/Caddyfile`) and stop.
+Right after, check that eBPCO's own site and `https://milagros-api.staging.lguids.com.ph/api/v1/health/live` still
+answer. If the script refuses the file or a site does not answer, put the copy back, run the two commands again and stop.
 
 ## 5. The token
 
@@ -206,7 +211,14 @@ docker ps -a --filter name=milagros-staging- --format '{{.Names}}\t{{.Status}}'
 sudo docker stop milagros-staging-<new> && sudo docker start milagros-staging-<previous>
 ```
 
-Its release folder is still in `/srv/milagros-support-staging`, so it starts exactly as before. To restore data, stop
+Its release folder is still in `/srv/milagros-support-staging`, so it starts with its own code and settings. **The data
+stays as the newer version left it.** Right after a failed start that makes no difference (this is what the script does by
+itself). After people have worked on the newer version it can: records it saved in a new form may not be accepted by the
+older one (going back past 25 Dec 2026 to `409c87c` or earlier: relief requests matched to a program since then can no
+longer be handed out). So after a day of use, fix forward. If going back can't be avoided, restore the backup made before
+that deploy too, and tell people that what they entered since is gone.
+
+To restore data, stop
 the Milagros container, extract a backup over the data folders (`sudo tar -xzf <backup>.tgz -C /`), then start it.
 
 ## What it does not do
