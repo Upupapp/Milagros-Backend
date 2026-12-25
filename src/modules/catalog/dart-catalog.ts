@@ -3,6 +3,9 @@
  * named args, lists, maps and sets, adjacent string literals, static const references, enum values). Used by
  * scripts/import-mobile-catalog.ts to regenerate src/seed/mobile-catalog.json, and by the parity test.
  */
+/** Arguments that only say how the app draws a form; its JSON (the server's ServiceFormSpec) does not have them. */
+const APP_ONLY_ARGS: ReadonlySet<string> = new Set(['reviewOnlyWhenKnown']);
+
 type Tok = { t: 'str' | 'num' | 'id' | 'p'; v: string };
 
 function tokenize(src: string): Tok[] {
@@ -125,7 +128,8 @@ class Parser {
           if (this.peek()!.t === 'id' && this.peek(1)?.v === ':') {
             const k = this.next().v;
             this.next();
-            args[k] = this.value();
+            const v = this.value();
+            if (!APP_ONLY_ARGS.has(k)) args[k] = v;
           } else args[`$${pos++}`] = this.value();
           if (this.peek()!.v === ',') this.next();
         }

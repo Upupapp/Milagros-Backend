@@ -148,6 +148,40 @@ describe('payments (Sprint 17)', () => {
     assert.equal((await call('POST', `/staff/requests/${req.id}/transition`, sa, { to: 'Mark to Release' })).statusCode, 200);
   });
 
+  it('a counter payment refunded in full on an open request waits at the counter again, and is recorded once more', async () => {
+    const req = await file({ payment_method: 'Onsite' });
+    const all = () => app.deps.store.repo(C.payments).all({ request_id: req.id });
+    const [first] = await all();
+    await call('POST', `/staff/payments/${first!.id}/mark-paid`, sa, { or_number: 'OR 0001' });
+    await call('POST', `/staff/payments/${first!.id}/refund`, sa, { reason: 'Overcharged', amount_centavos: 1000 });
+    assert.equal((await all()).length, 1, 'a partial refund keeps the payment: nothing is owed');
+    await call('POST', `/staff/payments/${first!.id}/refund`, sa, { reason: 'Wrong resident' });
+    const again = (await all()).find((p) => p.status === 'pending');
+    assert.ok(again && (await all()).length === 2);
+    assert.deepEqual([again.provider, again.method, again.amount_centavos], ['counter', 'Onsite', first!.amount_centavos]);
+    assert.notEqual(again.ref, first!.ref);
+    const queue = (await call('GET', '/staff/work-queue?limit=100', sa)).json().items as { kind: string; ref: string; action: string }[];
+    assert.deepEqual(
+      queue.filter((i) => i.kind === 'payment' && [first!.ref, again.ref].includes(i.ref)).map((i) => [i.ref, i.action]),
+      [[again.ref, 'Mark paid']],
+    );
+    const paid = await call('POST', `/staff/payments/${again.id}/mark-paid`, sa, { or_number: 'OR 0002' });
+    assert.equal(paid.statusCode, 200, paid.body);
+    const mine = (await call('GET', `/citizen/requests/${req.id}`, perlita)).json();
+    assert.deepEqual([mine.receipt.referenceNumber, mine.receipt.officialReceiptNumber], [again.ref, 'OR 0002']);
+
+    // A request that closed takes no more money: its refund opens nothing.
+    const closed = await file({ payment_method: 'Onsite' });
+    const p = await app.deps.store.repo(C.payments).findOne({ request_id: closed.id });
+    await call('POST', `/staff/payments/${p!.id}/mark-paid`, sa);
+    assert.equal((await call('POST', `/citizen/requests/${closed.id}/cancel`, perlita, {})).statusCode, 200);
+    assert.equal((await call('POST', `/staff/payments/${p!.id}/refund`, sa, { reason: 'Request cancelled' })).statusCode, 200);
+    assert.deepEqual(
+      (await app.deps.store.repo(C.payments).all({ request_id: closed.id })).map((x) => x.status),
+      ['refunded'],
+    );
+  });
+
   it('refunds: Refund action needed; partial then full; a full refund before release takes the receipt back', async () => {
     const req = await file({ payment_method: 'Onsite' });
     const p = await app.deps.store.repo(C.payments).findOne({ request_id: req.id });

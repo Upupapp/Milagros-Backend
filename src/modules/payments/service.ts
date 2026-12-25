@@ -432,7 +432,8 @@ export async function markPaid(req: FastifyRequest, id: string, orNumber: string
 
 /**
  * Refunds all or part of a paid payment (Refund on payments, and v1.1.6: a cashier role, see cashier.ts). A full
- * refund before release takes the receipt back.
+ * refund before release takes the receipt back. When that money was taken at the counter and the request is still open,
+ * the fee waits at the counter again as a new pending payment, as at filing: without it no cashier could record it.
  */
 export async function refund(req: FastifyRequest, id: string, body: { reason: string; amount_centavos?: number | undefined }) {
   const ctx = await requireStaff(req);
@@ -484,6 +485,9 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
       },
       r.version,
     );
+    if (takeBack && p.provider === 'counter' && isOpenRequest(r)) {
+      await insertPayment(tx, r, { ref: await deps.refs.next('PAY'), method: p.method, provider: 'counter', status: 'pending' }, at);
+    }
     await appendAudit(tx, req, {
       action: 'payment.refund',
       entity: 'payment',
