@@ -55,7 +55,14 @@ it('normal Firebase-provider session envelope reaches assigned support reply and
     });
   try {
     const methods = (await call('GET', '/auth/methods')).json();
-    assert.deepEqual(methods, { provider: 'firebase', password: true, phone_otp: false, refresh: true, password_change: false });
+    assert.deepEqual(methods, {
+      provider: 'firebase',
+      password: true,
+      phone_otp: false,
+      refresh: true,
+      password_change: false,
+      staff_accounts: false,
+    });
     const login = async (email: string) => {
       const r = await call('POST', '/auth/sign-in', undefined, { method: 'password', identifier: email, password: 'synthetic-password' });
       assert.equal(r.statusCode, 200, r.body);
@@ -85,6 +92,25 @@ it('normal Firebase-provider session envelope reaches assigned support reply and
     assert.equal((await call('GET', '/dev/users')).statusCode, 404);
     const noPhone = await call('POST', '/auth/otp/start', undefined, { phone: '09170000000' });
     assert.equal(noPhone.statusCode, 501);
+    // An account that is turned off is told so (before: "wrong password"), but only its own person: after the right
+    // password, or in a session that was still open.
+    await store.repo(C.users).update(staff.id, { disabled_at: clock.now().toISOString() });
+    const again = (password: string) => call('POST', '/auth/sign-in', undefined, { method: 'password', identifier: staff.email, password });
+    const refused = [
+      await again('synthetic-password'),
+      await call('GET', '/auth/me', s.token),
+      await call('POST', '/auth/refresh', undefined, { refresh_token: s.refresh_token }),
+      await again('wrong-password'),
+    ];
+    assert.deepEqual(
+      refused.map((r) => [r.statusCode, r.json().error.code]),
+      [
+        [401, 'ACCOUNT_DISABLED'],
+        [401, 'ACCOUNT_DISABLED'],
+        [401, 'ACCOUNT_DISABLED'],
+        [401, 'INVALID_CREDENTIALS'],
+      ],
+    );
   } finally {
     await app.close();
     await store.close();

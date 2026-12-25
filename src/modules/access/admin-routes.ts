@@ -458,7 +458,9 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'createStaffUser',
         summary: 'Invite an admin user (needs Grant on Permissions)',
         description:
-          'Creates the user, a staff profile with no access yet, and a mock-auth identity (password `demo` unless given). Names must be unique so the audit log is clear.',
+          'Creates the user, a staff profile with no access yet, and a mock-auth identity (password `demo` unless given). Names must be unique so the audit log is clear (409 NAME_TAKEN; several spaces in a row count as one). ' +
+          'An email that already has an account is 409 DUPLICATE with `details: { field: "email", account }`: `account` is `staff` (also one that is turned off), `deleted` (a staff account that was deleted) or `resident`. ' +
+          'Where the server cannot make sign-ins (`staff_accounts` false in GET /auth/methods) it answers 501 NOT_SUPPORTED.',
         security: bearer,
         body: z.object({
           name: z.string().trim().min(1).max(120).meta({ example: 'New admin 1' }),

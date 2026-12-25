@@ -253,6 +253,42 @@ describe('access control API (Sprint 5)', () => {
     );
   });
 
+  it('an email that is already used says so at the email, and what kind of account has it; only somebody with Grant hears it', async () => {
+    const make = (headers: H, used: string, name = 'Generated email twin') => call('POST', '/staff/users', headers, { name, email: used });
+    const kept = async () => [await app.deps.store.repo(C.staffProfiles).count(), await app.deps.store.repo(C.auditLog).count()];
+    const twin = 'email.twin@milagros-admin.test';
+    const made = (await make(sa, twin, 'Generated first owner')).json();
+    const refused = async (used: string) => {
+      const before = await kept();
+      const r = await make(sa, used);
+      assert.deepEqual([r.statusCode, r.json().error.code, r.json().error.details.field], [409, 'DUPLICATE', 'email']);
+      assert.deepEqual(await kept(), before, 'nothing is made and nothing is written');
+      assert.doesNotMatch(r.body, /Perlita|Generated first owner/i);
+      return r.json().error.details.account;
+    };
+    assert.equal(await refused(twin.toUpperCase()), 'staff');
+    assert.equal((await call('PATCH', `/staff/users/${made.person_id}`, sa, { disabled: true })).statusCode, 200);
+    assert.equal(await refused(twin), 'staff', 'also when it is turned off');
+    assert.equal((await call('DELETE', `/staff/users/${made.person_id}`, sa)).statusCode, 204);
+    assert.equal(await refused(twin), 'deleted', 'a deleted staff account keeps its email');
+    assert.equal(await refused(PERLITA), 'resident');
+    const other = await make(await giveEditorAccess(['View']), PERLITA);
+    assert.deepEqual([other.statusCode, other.json().error.code, other.json().error.details?.account], [403, 'MISSING_ACTION', undefined]);
+  });
+
+  it('a second space makes no second name: names are kept and compared with one space between the words', async () => {
+    const first = await call('POST', '/staff/users', sa, { name: ' Generated   space  A ', email: 'space.a@milagros-admin.test' });
+    assert.equal(first.statusCode, 201, first.body);
+    assert.equal(first.json().name, 'Generated space A');
+    const twin = await call('POST', '/staff/users', sa, { name: 'Generated  SPACE A', email: 'space.b@milagros-admin.test' });
+    assert.deepEqual([twin.statusCode, twin.json().error.code], [409, 'NAME_TAKEN']);
+    const renamed = await call('PATCH', '/staff/users/mswdo2', sa, { name: 'generated space  a' });
+    assert.deepEqual([renamed.statusCode, renamed.json().error.code], [409, 'NAME_TAKEN']);
+    // Their own name with one space more is no change: nothing is saved.
+    const same = await call('PATCH', `/staff/users/${first.json().person_id}`, sa, { name: 'Generated  space A' });
+    assert.deepEqual([same.statusCode, same.json().name, same.json().version], [200, 'Generated space A', first.json().version]);
+  });
+
   it('creation rejects view-as even when the viewed person has Grant, without calling the identity provider', async () => {
     await giveEditorAccess(['View', 'Grant']);
     const auth = app.deps.auth,

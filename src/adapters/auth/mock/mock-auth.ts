@@ -43,7 +43,7 @@ interface MockAuthOptions {
  */
 export class MockAuthProvider implements AuthProvider {
   readonly kind = 'mock' as const;
-  readonly methods = { password: true, phoneOtp: true, passwordChange: true };
+  readonly methods = { password: true, phoneOtp: true, passwordChange: true, staffAccounts: true };
 
   constructor(
     private readonly store: DataStore,
@@ -308,7 +308,7 @@ export class MockAuthProvider implements AuthProvider {
 /** AUTH_PROVIDER=none: nobody can authenticate (and the dev routes are not registered). */
 export class NoAuthProvider implements AuthProvider {
   readonly kind = 'none' as const;
-  readonly methods = { password: false, phoneOtp: false, passwordChange: false };
+  readonly methods = { password: false, phoneOtp: false, passwordChange: false, staffAccounts: false };
   async startPhoneOtp(): Promise<OtpChallenge> {
     throw new AuthError('NOT_SUPPORTED', 'No auth provider configured');
   }

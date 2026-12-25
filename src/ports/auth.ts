@@ -61,6 +61,8 @@ export interface AuthMethods {
   phoneOtp: boolean;
   /** W11: a signed-in staff member can change their own password here (POST /staff/me/password). */
   passwordChange: boolean;
+  /** `createIdentity` works, so POST /staff/users can make a new staff sign-in. False: they are made outside the portal. */
+  staffAccounts: boolean;
 }
 
 export interface PasswordChanged {
@@ -90,7 +92,7 @@ export interface AuthProvider {
   startPhoneOtp(phone: string): Promise<OtpChallenge>;
   /** Mock only: check the code; creates the identity on first use of a number (as Firebase phone auth does). */
   verifyPhoneOtp(challengeId: string, code: string, tokenVersion?: TokenVersionLookup): Promise<IssuedToken & { created: boolean }>;
-  /** Bearer token → identity. Throws AuthError (INVALID_TOKEN / TOKEN_EXPIRED). */
+  /** Bearer token → identity. Throws AuthError (INVALID_TOKEN / TOKEN_EXPIRED / ACCOUNT_DISABLED). */
   verifyToken(token: string): Promise<VerifiedToken>;
   /** Mock only: create a sign-in identity (with Firebase the client SDK does this). Joins the caller's unit of work. */
   createIdentity(input: NewIdentity): Promise<Identity>;
@@ -143,6 +145,7 @@ type AuthErrorCode =
   | 'INVALID_TOKEN'
   | 'TOKEN_EXPIRED'
   | 'INVALID_CREDENTIALS'
+  | 'ACCOUNT_DISABLED'
   | 'IDENTITY_EXISTS'
   | 'WEAK_PASSWORD'
   | 'NOT_SUPPORTED'

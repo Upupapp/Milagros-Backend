@@ -4,9 +4,8 @@ import type { FastifyRequest } from 'fastify';
 import { C, type RoleContacts, type RoleOffices, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { foldText } from '../../lib/fold-text.ts';
-import { AuthError } from '../../ports/auth.ts';
+import { AuthError, DEMO_PASSWORD, normalizeEmail } from '../../ports/auth.ts';
 import { VersionConflictError, type DataStore, type RepositoryFactory } from '../../ports/repository.ts';
-import { DEMO_PASSWORD } from '../../ports/auth.ts';
 import { DEMO_STAFF } from '../../seed/demo-staff.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange, saveChange } from '../audit/no-change.ts';
@@ -344,15 +343,19 @@ export async function createStaffUser(
   needGrant(ctx);
   const { store, auth, ids } = req.server.deps;
   return store.run(async (tx) => {
-    const name = body.name.trim();
+    const name = tidyName(body.name);
     await assertNameFree(tx, name);
     const scope = await normaliseScope(tx, body.scope);
     let identity;
     try {
       identity = await auth.createIdentity({ email: body.email, phone: null, password: body.password ?? DEMO_PASSWORD, displayName: name });
     } catch (err) {
+      // Only somebody who may make accounts gets here (needGrant above), so they may hear whose email it is.
       if (err instanceof AuthError && err.code === 'IDENTITY_EXISTS')
-        throw new AppError(409, 'DUPLICATE', 'An account with this email already exists');
+        throw new AppError(409, 'DUPLICATE', 'An account with this email already exists', {
+          field: 'email',
+          account: await whoseEmail(tx, body.email),
+        });
       if (err instanceof AuthError && err.code === 'NOT_SUPPORTED')
         throw new AppError(501, 'NOT_SUPPORTED', 'This auth provider cannot create identities');
       throw err;
@@ -390,9 +393,20 @@ export async function createStaffUser(
   });
 }
 
+/** Whose a used email is (staff and residents share one list of emails): never a name, only what kind of account has it. */
+async function whoseEmail(tx: RepositoryFactory, email: string): Promise<'staff' | 'deleted' | 'resident'> {
+  const user = await tx.repo(C.users).findOne({ email: normalizeEmail(email) });
+  if (user?.kind !== 'staff') return 'resident';
+  // Deleting a staff account removes its profile and keeps the user (removeStaffUser).
+  return (await tx.repo(C.staffProfiles).findOne({ user_id: user.id })) ? 'staff' : 'deleted';
+}
+
+/** A person's name as it is kept: one space between the words, or "MSWDO  Staff 2" would look the same as "MSWDO Staff 2". */
+const tidyName = (name: string) => name.trim().replace(/\s+/g, ' ');
+
 async function assertNameFree(tx: RepositoryFactory, name: string, exceptId?: string) {
   const clash = (await tx.repo(C.staffProfiles).all()).find(
-    (p) => p.id !== exceptId && p.display_name.toLowerCase() === name.toLowerCase(),
+    (p) => p.id !== exceptId && tidyName(p.display_name).toLowerCase() === name.toLowerCase(),
   );
   // Names must differ so the audit log is clear (portal access-editor.ts).
   if (clash) throw new AppError(409, 'NAME_TAKEN', `Someone is already called ${name}`);
@@ -413,7 +427,7 @@ export async function patchStaffUser(
     if (body.disabled === false && t.user.disabled_at) needGrant(ctx);
     const before = { name: t.profile.display_name, role: t.profile.role_title, disabled_at: t.user.disabled_at };
     // v1.1.2: nothing differs from what is stored → no-op (no version bump, no audit row).
-    const renames = body.name !== undefined && body.name.trim() !== t.profile.display_name;
+    const renames = body.name !== undefined && tidyName(body.name) !== t.profile.display_name;
     const retitles = body.role_title !== undefined && (body.role_title.trim() || t.profile.role_title) !== t.profile.role_title;
     const toggles = body.disabled !== undefined && body.disabled !== !!t.user.disabled_at;
     if (!renames && !retitles && !toggles) {
@@ -424,7 +438,7 @@ export async function patchStaffUser(
     let profile = t.profile;
     let user = t.user;
     if (body.name !== undefined || body.role_title !== undefined) {
-      const name = body.name?.trim() ?? t.profile.display_name;
+      const name = body.name === undefined ? t.profile.display_name : tidyName(body.name);
       if (body.name !== undefined) await assertNameFree(tx, name, t.profile.id);
       const title = body.role_title?.trim() || t.profile.role_title;
       // Owner, 19 Dec 2026: a title that isn't the title of the role they hold means they no longer hold that role (Put

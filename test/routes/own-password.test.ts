@@ -101,7 +101,9 @@ describe('W11 POST /staff/me/password', () => {
   it('a server that cannot change passwords says so: 501 and password_change false', async () => {
     const none = await buildTestApp({ AUTH_PROVIDER: 'none' });
     try {
-      assert.equal((await caller(none)('GET', '/auth/methods')).json().password_change, false);
+      const methods = (await caller(none)('GET', '/auth/methods')).json();
+      // The same for the sign-ins of new staff (POST /staff/users).
+      assert.deepEqual([methods.password_change, methods.staff_accounts], [false, false]);
     } finally {
       await none.close();
     }
