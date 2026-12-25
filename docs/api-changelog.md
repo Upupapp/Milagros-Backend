@@ -43,6 +43,12 @@ Nothing is removed, renamed or newly required; today's portal and app read every
   center's saved count differ from a fresh one, so every check-out and move out of it was refused
   (`POPULATION_RECONCILIATION_REQUIRED`) until the next approval. On the way out the count now uses the rooms of the saved
   count. Check-ins still wait for the approval (`ARRIVAL_SOURCE_CHANGED`), which adds the room to the count.
+- **An approval can be finished while people keep leaving.** `POST /staff/centre-readiness/{id}/decisions` with `approved`
+  compares what was sent with the center's profile, setup and own facts; until now it also compared who was inside, their
+  needs and the count, so one check-out meant saving and sending everything again (409 `READINESS_BASIS_CHANGED`). Limits,
+  rooms, needs and the count are checked on whoever is inside at the approval, as before, and `expected_basis_hash` must
+  still be the one just read. New optional `submission_current` on the center's readiness: true or false while it waits for
+  approval (false: its profile or setup changed, send it again), null otherwise.
 - **Same person waits until the second account's family has left.** `POST /staff/duplicates/{id}/resolve` with `same`
   answers 409 `DUPLICATE_STILL_INSIDE` while anyone of that family is inside a center or on the way to one; nothing is
   changed. The resident's own answer in the app and `reopen` are not held back.

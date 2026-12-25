@@ -249,6 +249,29 @@ describe('normal checkout exact scoped exit', () => {
     const here = r.json().items.find((c: { centre_id: string }) => c.centre_id === f.id);
     assert.deepEqual([here.available, here.reasons], [false, ['ARRIVAL_SOURCE_CHANGED']]);
   });
+  it('an approval can be finished while people keep leaving; one whose setup changed has to be sent again', async () => {
+    // The approver reads who is inside, so they hold the office the families are registered with.
+    await app.deps.store.repo(C.evacuationAccess).insert({ person_id: 'mswdo2', office_ids: [f.office.id], receiving_centre_ids: [] });
+    const send = async () => {
+      await f.save({ ...f.material, opening: { ...f.material.opening, intent: 'preserve' } });
+      await f.submit();
+      assert.equal((await f.read()).submission_current, true);
+    };
+    await send();
+    await exit();
+    assert.equal((await f.read()).submission_current, true);
+    await f.decide();
+    const approved = await f.read();
+    assert.deepEqual(approved.applicability.reasons, []);
+    assert.equal(approved.counter!.counts.present, 2);
+    assert.equal(approved.submission_current, null);
+    await f.arrive([f.memberIds[0]!]);
+    await send();
+    await f.addRoom();
+    assert.equal((await f.read()).submission_current, false);
+    const refused = await f.call('POST', '/staff/centre-readiness/' + f.id + '/decisions', f.mdrrmo, await f.decideBody());
+    assert.deepEqual([refused.statusCode, refused.json().error?.code], [409, 'READINESS_BASIS_CHANGED'], refused.body);
+  });
   it('mixed room, missing population counter and corrupted index cannot invent a writable selection or zero count', async () => {
     const mixed = await select([f.memberIds[0]!, f.memberIds[2]!]);
     assert.equal(mixed.selection, null);
