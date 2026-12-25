@@ -25,6 +25,9 @@ payment (which the resident starts again in the app) open nothing.
   work during an appeal, with `intake.stage` `under_review` as the page of step 2 expects. The same two calls and the check of
   past relief work for a waiting request once its next pack date has come. A request declined by refusing its make-up pack can be
   approved on appeal (it answered 409 `DUPLICATE`): its claim is used again.
+- **The Super Admin reviews the relief of families in a center.** Reading or deciding such a request was 403
+  `COVERAGE_EVAC_OFFICE_SCOPE` for a Super Admin with no evacuation office of their own, though Evacuee monitoring shows them
+  every office's families. Other staff still need the office that registered the family.
 
 ## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
 

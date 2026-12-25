@@ -124,8 +124,10 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
       lineage = await tx.repo(C.evacuationCoverageHeads).findOne({ aggregate_id: id }),
       index = await tx.repo(C.evacuationStateIndex).findOne({ aggregate_id: id });
     assertInScope(req.staffCtx!.person, 'sakuna', (await tx.repo(C.barangays).require(row.barangay_id)).name);
+    // Who may see the family's stay, by the evacuation module's own rule (evacuees/service.ts `access`): people of the office
+    // that registered it, and the Super Admin, who sees every office's families there and was refused here (25 Dec 2026).
     const acl = await tx.repo(C.evacuationAccess).findOne({ person_id: req.staffCtx!.person.id });
-    if (!acl?.office_ids.includes(row.office_id))
+    if (!req.staffCtx!.person.superAdmin && !acl?.office_ids.includes(row.office_id))
       throw new AppError(403, 'COVERAGE_EVAC_OFFICE_SCOPE', 'Current explicit evacuation office scope required');
     const histories = await tx.repo(C.evacuationHistory).find({ where: { aggregate_id: id }, limit: 501 }),
       assistance = await tx.repo(C.evacuationAssistance).find({ where: { aggregate_id: id }, limit: 501 });

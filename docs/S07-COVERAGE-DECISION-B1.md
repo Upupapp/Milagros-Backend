@@ -32,7 +32,7 @@ Before a paired run, verify the exact compatible web/mobile source and build inv
 5. Read B coverage and every source/entry page. Record supported register facts/corrections, reconcile known operational records, then submit the complete source/version inventory with its hash, current generation, identity, versions and an explicit review reference/result.
 6. Read B `/decision` for the actual current eligibility evaluation. A's evaluation endpoint remains its accepted partial/unknown contract. Approve only with the returned eligible binding and exact mapped line, or explicitly decline with a safe reason. Re-read citizen V1/V2, then recover exact originals without replay.
 
-Relevant S06 source history additionally requires current explicit evacuation office scope and geographical access. Creating or changing normal centre/readiness/arrival/checkout/transfer data requires those services' existing separate actions/assignments. Coverage review supplies none of those permissions.
+Relevant S06 source history additionally requires current explicit evacuation office scope (every office for the Super Admin, as in Evacuee monitoring) and geographical access. Creating or changing normal centre/readiness/arrival/checkout/transfer data requires those services' existing separate actions/assignments. Coverage review supplies none of those permissions.
 
 ## Source authority and reconciliation
 
