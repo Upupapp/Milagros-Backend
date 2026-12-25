@@ -963,7 +963,7 @@ export async function assign(req: FastifyRequest, tx: RepositoryFactory, person:
   await noticeAccessChanged(tx, {
     user_id: d.target.user.id,
     by: { user_id: d.ctx.user.id, role: d.ctx.actor.role },
-    what: `Relief intake (${row.program_label ?? 'all programs'}): ${row.active ? 'assigned to you' : 'taken away'}.`,
+    what: `Relief reviews: ${row.program_label ?? 'all programs'} ${row.active ? 'added' : 'taken away'}.`,
     key: `relief-intake:${row.id}:${row.version}`,
   });
   return { original, current: await assignmentControl(req, tx, person) };

@@ -111,10 +111,10 @@ export async function noticeAccessChanged(
   });
 }
 
-/** "<Area> offices: A, B." (or "none") for an office-assignment notice: office names are the LGU's own directory. */
+/** "Offices for <area>: A, B." (or "none") for an office-assignment notice: office names are the LGU's own directory. */
 async function officesSentence(tx: RepositoryFactory, area: string, ids: readonly string[]): Promise<string> {
   const names = ids.length ? (await tx.repo(C.offices).find({ in: { id: [...ids] } })).map((o) => o.name).sort() : [];
-  return `${area} offices: ${names.length ? names.join(', ') : 'none'}.`;
+  return `Offices for ${area}: ${names.length ? names.join(', ') : 'none'}.`;
 }
 
 const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();

@@ -916,7 +916,12 @@ export async function managedAdvisoryStats(
 ) {
   req.staffCtx = undefined;
   const ctx = await alertAccess(req, tx);
-  if (ctx.offices && ctx.offices.length === 0) throw new AppError(403, 'ALERT_OFFICE_UNASSIGNED', 'No advisory office is assigned to you');
+  if (ctx.offices && ctx.offices.length === 0)
+    throw new AppError(
+      403,
+      'ALERT_OFFICE_UNASSIGNED',
+      'You have no office in Advisories & alerts yet. Ask the Super Admin to give you one.',
+    );
   req.staffCtx = undefined;
   const ids = await visibleIds(req, tx, { ...(q.office_id ? { office_id: q.office_id } : {}), ...(q.level ? { level: q.level } : {}) });
   const rows = ids.length ? await tx.repo(C.alertAdvisories).find({ in: { id: ids } }) : [];

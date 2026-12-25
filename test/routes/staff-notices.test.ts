@@ -291,7 +291,11 @@ describe('staff notices: what writes them', () => {
     let mine = await of('mswdo2', 'access');
     assert.equal(mine.length, 1);
     assert.deepEqual([mine[0]!.title, mine[0]!.level, mine[0]!.link], ['Your access changed', 'info', null]);
-    assert.match(mine[0]!.detail, /^Permissions: \d+ added, \d+ removed\. Changed by Super Admin\.$/);
+    // By the names in the menu and in its order; at most three, then how many more.
+    assert.equal(
+      mine[0]!.detail,
+      'You can no longer open Dashboard › My work queue, Residents › Households, Tulong › Applications and 1 more. Changed by Super Admin.',
+    );
     // The same grants again change nothing: no second notice.
     await call('PUT', '/staff/users/mswdo2/grants', sa, {
       tabs: { residents: { subs: ['resident-registry'], items: { 'Resident registry': ['View'] } } },
@@ -308,10 +312,10 @@ describe('staff notices: what writes them', () => {
     const role = await call('POST', '/staff/users/mswdo2/apply-role', sa, { role_key: 'auditor' });
     assert.equal(role.statusCode, 200, role.body);
     mine = await of('mswdo2', 'access');
-    assert.match(mine[2]!.detail, /^Role set to .+; its permissions replace the ones you had\. Changed by Super Admin\.$/);
+    assert.equal(mine[2]!.detail, 'Your role is now View-only auditor. It replaces what you could do before. Changed by Super Admin.');
     const title = await call('PATCH', '/staff/users/mswdo2', sa, { role_title: 'MSWDO staff' });
     assert.equal(title.statusCode, 200, title.body);
-    assert.equal((await of('mswdo2', 'access'))[3]!.detail, 'Role title set to MSWDO staff. Changed by Super Admin.');
+    assert.equal((await of('mswdo2', 'access'))[3]!.detail, 'Your role is now called MSWDO staff. Changed by Super Admin.');
     await call('PATCH', '/staff/users/mswdo2', sa, { name: 'MSWDO Staff 2' });
     assert.equal((await of('mswdo2', 'access')).length, 4, 'a name alone is not an access change');
 
@@ -332,8 +336,8 @@ describe('staff notices: what writes them', () => {
     await assign('report-office-access', C.reportAccess);
     assert.deepEqual(
       (await of('editor1', 'access')).map((n) => n.detail),
-      ['Damage & needs', 'Command & response', 'Advisories & alerts', 'Reports & executive'].map(
-        (area) => `${area} offices: ${office.name}. Changed by Super Admin.`,
+      ['Damage & needs', 'Incident reports', 'Advisories & alerts', 'Reports'].map(
+        (area) => `Offices for ${area}: ${office.name}. Changed by Super Admin.`,
       ),
     );
     // The same offices again: nothing changed, no second notice.
@@ -346,7 +350,7 @@ describe('staff notices: what writes them', () => {
       receiving_centre_ids: [],
     });
     assert.equal(evac.statusCode, 200, evac.body);
-    assert.equal((await of('editor1', 'access'))[4]!.detail, `Evacuee monitoring offices: ${office.name}. Changed by Super Admin.`);
+    assert.equal((await of('editor1', 'access'))[4]!.detail, `Offices for Evacuees: ${office.name}. Changed by Super Admin.`);
     // The Super Admin may hold an evacuation scope; giving it to oneself writes no notice.
     const own = (await k.store.repo(C.staffProfiles).findOne({ person_id: 'sa' }))!;
     const self = await call('PUT', `/staff/evacuation-office-access/${own.id}`, sa, {
@@ -400,11 +404,79 @@ describe('staff notices: what writes them', () => {
     assert.equal(intake.statusCode, 200, intake.body);
     const details = (await of('tawad1', 'access')).map((n) => n.detail);
     assert.equal(details.length, 4, details.join(' | '));
-    assert.equal(details[0], `Relief & logistics offices: ${office.name}. Changed by Super Admin.`);
-    assert.equal(details[1], 'Coordination directory scope: the whole LGU. Changed by Super Admin.');
-    assert.match(details[2]!, /^Permissions: \d+ added, \d+ removed\. Barangays: the whole LGU\. Changed by Super Admin\.$/);
-    assert.equal(details[3], 'Relief intake (all programs): assigned to you. Changed by Super Admin.');
+    assert.equal(details[0], `Offices for Relief & logistics: ${office.name}. Changed by Super Admin.`);
+    assert.equal(details[1], 'Emergency contacts: the whole LGU. Changed by Super Admin.');
+    assert.match(
+      details[2]!,
+      /^You can now open Sakuna › Relief & logistics\. You can no longer open Dashboard › My work queue, Residents › Resident registry, Residents › Verification queue and \d+ more\. Barangays: the whole LGU\. Changed by Super Admin\.$/,
+    );
+    assert.equal(details[3], 'Relief reviews: all programs added. Changed by Super Admin.');
     assert.equal((await of('sa', 'access')).length, 0);
+  });
+
+  it('access: the notice says what changed by the names of the pages (B13, P27); a first role takes nothing away (N29)', async () => {
+    const made = await call('POST', '/staff/users', sa, { name: 'Sample Clerk 1', email: 'clerk1@milagros-admin.test' });
+    assert.equal(made.statusCode, 201, made.body);
+    const id = made.json().person.id as string;
+    const last = async () => (await of(id, 'access')).at(-1)!.detail.replace(/ Changed by Super Admin\.$/, '');
+    const given = await call('POST', `/staff/users/${id}/apply-role`, sa, { role_key: 'mswdo-staff' });
+    assert.equal(given.statusCode, 200, given.body);
+    assert.equal(await last(), 'Your role is MSWDO staff.');
+
+    const tabs = given.json().person.tabs;
+    const save = async (change: object) => {
+      Object.assign(tabs, structuredClone(change));
+      const r = await call('PUT', `/staff/users/${id}/grants`, sa, { tabs });
+      assert.equal(r.statusCode, 200, r.body);
+      return last();
+    };
+    assert.equal(
+      await save({ payments: { subs: ['transactions'], items: { Transactions: ['View'] } } }),
+      'You can now open Payments › Transactions.',
+    );
+    assert.equal(
+      await save({ payments: { subs: ['transactions'], items: { Transactions: ['View', 'Refund'] } } }),
+      'What you can do changed on Transactions.',
+    );
+    assert.equal(
+      await save({
+        payments: { subs: ['reconciliation'], items: { Reconciliation: ['View'] } },
+        notifications: {
+          subs: ['broadcasts', 'templates', 'delivery-log'],
+          items: { Broadcasts: ['View'], Templates: ['View'], 'Delivery log': ['View'] },
+        },
+      }),
+      'You can now open Payments › Reconciliation, Notifications › Broadcasts, Notifications › Templates and 1 more. You can no longer open Payments › Transactions.',
+    );
+    assert.equal(
+      await save({ sakuna: { subs: ['centre-readiness'], items: { 'Centre readiness': ['View'] } } }),
+      'You can now open Sakuna › Center readiness.',
+    );
+    assert.equal(
+      await save({ sakuna: { subs: ['centre-readiness'], items: { 'Centre readiness': ['View', 'View readiness private'] } } }),
+      'What you can do changed on Center readiness.',
+    );
+
+    const offices = (await k.store.repo(C.offices).find({ limit: 2 })).map((o) => o.id);
+    const barangay = (await k.store.repo(C.barangays).findOne({ name: 'Tawad' }))!;
+    const contacts = async (body: object) => {
+      const r = await call('PUT', `/staff/coordination-access/${id}`, sa, {
+        expected_version: (await k.store.repo(C.directoryAccess).findOne({ person_id: id }))?.version ?? 0,
+        lgu: false,
+        office_ids: [],
+        barangay_ids: [],
+        event_ids: [],
+        centre_ids: [],
+        ...body,
+      });
+      assert.equal(r.statusCode, 200, r.body);
+      return last();
+    };
+    assert.equal(await contacts({ office_ids: offices, barangay_ids: [barangay.id] }), 'Emergency contacts: 2 offices, 1 barangay.');
+    // A look at what they see leaves no line in the audit log.
+    const lines = await k.store.repo(C.auditLog).count();
+    assert.equal((await call('GET', `/staff/coordination-access/${id}`, sa)).json().scope.office_ids.length, 2);
+    assert.equal(await k.store.repo(C.auditLog).count(), lines);
   });
 
   it('imports: finished and undone tell the person who ran it, with the counts and a link; once each', async () => {

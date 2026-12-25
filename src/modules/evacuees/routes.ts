@@ -351,7 +351,7 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
         await noticeOfficeAccess(tx, {
           user_id: target.user.id,
           by: { user_id: ctx.user.id, role: ctx.actor.role },
-          area: 'Evacuee monitoring',
+          area: 'Evacuees',
           before: existing?.office_ids ?? [],
           after: data.office_ids,
           ...(isDeepStrictEqual(existing?.receiving_centre_ids ?? [], data.receiving_centre_ids)
