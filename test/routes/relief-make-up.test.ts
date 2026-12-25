@@ -170,6 +170,102 @@ it('a make-up pack waits for a second person, then can be handed out; one per pe
   }
 });
 
+// 25 Dec 2026: a family can have two requests open, one for each program it named. The newer one hid that the pack of the
+// other still waits for its second approval, so the app said "Collect it first" about a pack that could still be refused.
+it('a newer request for another program does not turn a make-up pack still waiting for approval into one to collect', async () => {
+  const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { rule: ROLLING_1, stock: '20.000' });
+    await collect(f, (await f.approved()).id);
+    /** A request that names its program, sent as the app sends it. */
+    const ask = async (program_key: string) => {
+      const made = await f.okay('POST', '/citizen/relief-intakes', f.citizen, {
+          ...key(INTAKE),
+          need: 'SYNTHETIC family need',
+          program_key,
+          catalogue_choice: null,
+        }),
+        id = made.current.id as string;
+      await f.okay('POST', '/citizen/relief-intakes/' + id + '/submit', f.citizen, { ...key(INTAKE), expected_version: 1 });
+      return id;
+    };
+    const told = async () => {
+      const e = await f.okay('GET', '/citizen/relief-eligibility?contract=' + ELIGIBILITY, f.citizen);
+      return [e.open_request.id, e.programs.map((p: { program: { key: string }; reason_code: string }) => [p.program.key, p.reason_code])];
+    };
+    const id = await ask(f.svc.key),
+      root = '/staff/relief-operations/' + id;
+    await f.okay('POST', '/staff/relief-intakes/' + id + '/start-assessment', f.reviewer, {
+      ...key('S07-ASSESSMENT-1'),
+      expected_version: 2,
+    });
+    const d = await f.reviewed(id);
+    const sent = await f.okay('POST', root + '/decision', f.reviewer, {
+      ...f.decisionBody(d),
+      evaluation_binding: d.make_up_evaluation.binding,
+      make_up: { reason_code: 'missed_handout', note: null },
+    });
+    assert.equal(sent.current.intake.stage, 'make_up_pending');
+    assert.deepEqual(await told(), [id, [[f.svc.key, 'RELIEF_NOT_YET_ELIGIBLE']]]);
+
+    clock.advance(60_000);
+    const newer = await ask('tulong_food');
+    assert.deepEqual(await told(), [newer, [[f.svc.key, 'RELIEF_NOT_YET_ELIGIBLE']]]);
+
+    // Approved by the second person: now there is a pack to collect.
+    await secondPerson(f);
+    await f.okay('POST', root + '/make-up-approval', f.sa, approval(sent.current.intake.version, true));
+    assert.equal((await told())[1][0][1], 'RELIEF_PENDING_PACK');
+  } finally {
+    await app.close();
+  }
+});
+
+// 25 Dec 2026: a request opens again when its program was archived, but nothing may be promised from that program.
+it('a make-up pack of a program archived meanwhile can only be refused, and nobody waits for its next pack', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-12-10T02:00:00.000Z') });
+  try {
+    const f = await physicalFixture(app, { rule: ROLLING_1, stock: '20.000' }),
+      root = '/staff/relief-operations/';
+    await collect(f, (await f.approved()).id);
+    const id = await f.intake(),
+      d = await f.reviewed(id);
+    const sent = await f.okay('POST', root + id + '/decision', f.reviewer, {
+      ...f.decisionBody(d),
+      evaluation_binding: d.make_up_evaluation.binding,
+      make_up: { reason_code: 'missed_handout', note: null },
+    });
+    const other = await f.intake(),
+      before = await f.reviewed(other);
+    assert.ok(before.allowance);
+    await secondPerson(f);
+    await f.okay('POST', '/staff/services/' + f.svc.key + '/archive', f.sa);
+
+    const wait = await f.call('POST', root + other + '/waiting-list', f.reviewer, {
+      ...key(DECISION),
+      expected_intake_version: before.intake.version,
+      note: null,
+    });
+    assert.deepEqual([wait.statusCode, wait.json().error?.code], [404, 'RULE_PROGRAM_UNAVAILABLE'], wait.body);
+    const page = await f.okay('GET', root + other + '/decision?contract=' + DECISION, f.reviewer);
+    assert.deepEqual([page.allowance, page.capabilities.decline.allowed], [null, true], 'the page offers no waiting list');
+
+    const version = sent.current.intake.version,
+      approve = await f.call('POST', root + id + '/make-up-approval', f.sa, approval(version, true));
+    assert.deepEqual([approve.statusCode, approve.json().error?.code], [404, 'RULE_PROGRAM_UNAVAILABLE'], approve.body);
+    const refused = await f.okay(
+      'POST',
+      root + id + '/make-up-approval',
+      f.sa,
+      approval(version, false, 'SYNTHETIC: this relief has ended'),
+    );
+    assert.equal(refused.intake.stage, 'declined');
+  } finally {
+    await app.close();
+  }
+});
+
 it('a refused make-up pack declines the request with the reason', async () => {
   const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
     app = await buildDemoApp({}, { clock });

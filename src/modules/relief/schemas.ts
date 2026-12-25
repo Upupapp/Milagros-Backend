@@ -127,6 +127,10 @@ export const CyclePlan = z.object({
         description:
           "Requests in this operation from the site's barangay for the item, approved and not yet recorded as received: the approved group of GET /staff/relief-intakes, packs already released included (25 Dec 2026)",
       }),
+      held_quantity: z.string().optional().meta({
+        description:
+          'Of approved_waiting, the quantity on hold for families: it is already off giveable_now, so it needs no more free stock (25 Dec 2026)',
+      }),
       released_waiting: z.number().int().nonnegative().optional().meta({
         description:
           'Of approved_waiting, those whose pack already left the warehouse (released or delivery recorded) and is not recorded as received; they need no more stock (25 Dec 2026)',

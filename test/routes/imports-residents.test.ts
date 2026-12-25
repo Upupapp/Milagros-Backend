@@ -401,6 +401,70 @@ describe('historical imports: citizen registry', () => {
     ]);
   });
 
+  it('25 Dec 2026: an undo stopped by people inside a center names their rows, and goes through once they are out', async () => {
+    const line = (household: string, last: string, first: string, relation: string, born: string): Cell[] => [
+      household,
+      last,
+      first,
+      '',
+      relation,
+      'Female',
+      born,
+      'Tawad',
+      '',
+      '',
+      '',
+      '',
+      '',
+    ];
+    const file = xlsxFile([
+      line('IN-1', 'Insideson', 'Ramona', 'Head', '1965-01-01'),
+      line('IN-1', 'Insideson', 'Rosita', 'Daughter', '1994-01-01'),
+      line('IN-2', 'Homeson', 'Hilda', 'Head', '1975-01-01'),
+      line('IN-3', 'Wayson', 'Wilma', 'Head', '1978-01-01'),
+    ]);
+    parsed = (await call('POST', '/staff/imports/residents/parse', sa, { filename: 'inside.xlsx', content_base64: b64(file) })).json();
+    const imp = await start();
+    const sent = await send(imp.id, rowsOf());
+    assert.deepEqual(
+      sent.json().items.map((i: { outcome: string }) => i.outcome),
+      ['created', 'created', 'created', 'created'],
+      sent.body,
+    );
+    const { store } = app.deps,
+      rows = (await store.repo(C.importRows).find({ where: { import_id: imp.id } })).sort((a, b) => a.row_no - b.row_no),
+      made = (row: number, collection: string) => rows.find((r) => r.row_no === row)!.created.find((x) => x.collection === collection)!.id;
+    // As a center records them: the daughter of the first family is inside, the last family's head is on the way to one.
+    const stay = (member_id: string, identity_key: string, family_id: string, state: 'present' | 'in_transit') =>
+      store
+        .repo(C.evacuationMembers)
+        .insert({ member_id, identity_key, family_id, state, aggregate_id: randomUUID(), centre_id: randomUUID(), room_id: null });
+    const daughter = made(6, 'family_members'),
+      stays = [
+        await stay(daughter, `member:${daughter}`, made(5, 'families'), 'present'),
+        await stay(made(8, 'individuals'), `account:${made(8, 'resident_accounts')}`, made(8, 'families'), 'in_transit'),
+      ];
+
+    const undo = () => call('POST', `/staff/imports/${imp.id}/undo`, sa, { reason: 'Imported the wrong sheet' });
+    const refused = await undo();
+    assert.deepEqual([refused.statusCode, refused.json().error?.code], [409, 'IMPORT_UNDO_INSIDE'], refused.body);
+    assert.equal(
+      refused.json().error.message,
+      'People on this list are inside an evacuation center, or on the way to one: row 5 (family of Ramona Insideson), ' +
+        'row 8 (family of Wilma Wayson). Check them out there first, then undo the list. Nothing was changed.',
+    );
+    // Nothing was: the family that stayed at home is still there too.
+    assert.ok(await store.repo(C.familyMembers).get(daughter));
+    for (const row of [5, 7, 8]) assert.ok(await store.repo(C.residentAccounts).get(made(row, 'resident_accounts')), `row ${row}`);
+    assert.notEqual((await call('GET', `/staff/imports/${imp.id}`, sa)).json().status, 'undone');
+
+    for (const s of stays) await store.repo(C.evacuationMembers).update(s.id, { state: 'departed' });
+    const undone = await undo();
+    assert.equal(undone.statusCode, 200, undone.body);
+    assert.deepEqual([undone.json().status, undone.json().undo_kept], ['undone', []]);
+    for (const row of [5, 7, 8]) assert.equal(await store.repo(C.residentAccounts).get(made(row, 'resident_accounts')), null, `row ${row}`);
+  });
+
   it('25 Dec 2026: two barangays that number their households alike are not made one family', async () => {
     const line = (household: string, last: string, first: string, relation: string, born: string, barangay: string): Cell[] => [
       household,

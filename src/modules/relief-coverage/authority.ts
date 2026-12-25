@@ -33,7 +33,7 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
     op = await tx.repo(C.reliefOperations).findOne({ intake_id: intakeId });
   if (!op) throw new AppError(409, 'COVERAGE_MAPPING_REQUIRED', 'Map a current program item before coverage review');
   const m = op.mapping,
-    p = await program(req, tx, m.program.key, true),
+    p = await program(req, tx, m.program.key, true, true),
     publication = await tx.repo(C.reliefRulePublications).require(m.publication.id),
     policy = publication.material.material;
   const person = policy.coverage.unit === 'canonical_person',

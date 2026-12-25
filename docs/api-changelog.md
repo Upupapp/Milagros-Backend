@@ -40,6 +40,11 @@ payment (which the resident starts again in the app) open nothing.
   work during an appeal, with `intake.stage` `under_review` as the page of step 2 expects. The same two calls and the check of
   past relief work for a waiting request once its next pack date has come. A request declined by refusing its make-up pack can be
   approved on appeal (it answered 409 `DUPLICATE`): its claim is used again.
+- **The same when the program was archived meanwhile.** Every page of a request matched to an archived program was 404
+  `RULE_PROGRAM_UNAVAILABLE`, so an appeal stayed under review for good and the family could not send a new request. The reads
+  now open, the request or appeal can be declined (`capabilities.decline.allowed`), and step 2 lets staff match it to another
+  program. An archived program still gives nothing: an approval is 409 `DECISION_CONFIGURATION_CHANGED`, `allowance` is null,
+  and the waiting list and the second approval of a make-up pack stay 404 (refusing the make-up pack works).
 - **The Super Admin reviews the relief of families in a center.** Reading or deciding such a request was 403
   `COVERAGE_EVAC_OFFICE_SCOPE` for a Super Admin with no evacuation office of their own, though Evacuee monitoring shows them
   every office's families. Other staff still need the office that registered the family.
@@ -61,12 +66,14 @@ payment (which the resident starts again in the app) open nothing.
   their one date until they are taken off the list and put on it again.
 - **A make-up pack says nothing until it is approved (NS-2).** While it waits for the second person, the resident's reads
   (`S07-OWN-RELIEF-1` and `-2`) give no `decision`, `item`, `approved_quantity` or `assessment`, `relief-eligibility` no
-  longer says `RELIEF_PENDING_PACK` for it, and no hand-out code can be made (`RELIEF_QR_APPROVAL_REQUIRED`). Staff reads
-  are unchanged.
+  longer says `RELIEF_PENDING_PACK` for it, also when the family has a newer request open for another program, and no
+  hand-out code can be made (`RELIEF_QR_APPROVAL_REQUIRED`). Staff reads are unchanged.
 - **Changing the plan of a started operation.** The stock check of `PATCH /staff/relief-cycles/{id}` takes off, for each
-  site, what already left a warehouse for it (released and handed out, as in `GET …/plan`; never below 0). In 409
-  `RELIEF_SITE_SHORT`, `planned` is then what is still to be handed out. A new operation, a draft and a draft being started
-  are checked for the whole plan, as before.
+  site, what is on hold for its families and what already left a warehouse for it (released and handed out), as in `GET
+  …/plan`; never below 0. A pack on hold is already off `giveable`, so it was counted twice, and a plan could not be changed
+  while packs waited to be handed out. In 409 `RELIEF_SITE_SHORT`, `planned` is then what still needs free stock. A new
+  operation, a draft and a draft being started are checked for the whole plan, as before. `GET …/plan` adds
+  `held_quantity` to each site (optional: older servers don't send it): of `approved_waiting`, the quantity on hold.
 
 ## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
 
@@ -142,6 +149,10 @@ No contract change; only the words, in the notice and in the report's progress.
 No contract change; `POST /staff/imports/{kind}/check` and `/staff/imports/{id}/rows` answer other rows as errors or
 duplicates than before.
 
+- **An undo stopped by people inside a center names them.** `POST /staff/imports/{id}/undo` of a resident list answered 409
+  `EVAC_ACTIVE_IDENTITY` for the first person who is inside an evacuation center or on the way to one, and named nobody. It is
+  now 409 `IMPORT_UNDO_INSIDE`, and its message gives the row and the family of each (the first five, then how many more). As
+  before nothing is removed, and the undo goes through once they are checked out.
 - **Resident lists: two barangays that use the same household numbers are no longer mixed.** Rows were put together by
   household number alone, so when two barangays both started at 1, the second one's spouse and children were saved in the
   first one's family. A row whose barangay isn't the head's is now an error that says what to do: give each household its

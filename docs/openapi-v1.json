@@ -29860,7 +29860,7 @@
         "tags": [
           "imports"
         ],
-        "description": "Rows found to be duplicates created nothing and are left alone. A registry record is kept once someone changed it, added to its household, linked a record to it, or it is in a duplicate pair; a past Tulong record once it was changed or linked. 409 ALREADY_UNDONE. Audited (import.undo).",
+        "description": "Rows found to be duplicates created nothing and are left alone. A registry record is kept once someone changed it, added to its household, linked a record to it, or it is in a duplicate pair; a past Tulong record once it was changed or linked. 409 ALREADY_UNDONE. 409 IMPORT_UNDO_INSIDE while someone on a resident list is inside an evacuation center or on the way to one: the message names the row and the family, nothing is removed, and the list can be undone once they are checked out. Audited (import.undo).",
         "requestBody": {
           "required": true,
           "content": {
@@ -248661,6 +248661,10 @@
                             "minimum": 0,
                             "maximum": 9007199254740991,
                             "description": "Requests in this operation from the site's barangay for the item, approved and not yet recorded as received: the approved group of GET /staff/relief-intakes, packs already released included (25 Dec 2026)"
+                          },
+                          "held_quantity": {
+                            "description": "Of approved_waiting, the quantity on hold for families: it is already off giveable_now, so it needs no more free stock (25 Dec 2026)",
+                            "type": "string"
                           },
                           "released_waiting": {
                             "description": "Of approved_waiting, those whose pack already left the warehouse (released or delivery recorded) and is not recorded as received; they need no more stock (25 Dec 2026)",
