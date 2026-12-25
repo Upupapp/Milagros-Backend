@@ -4,12 +4,16 @@ import type { FastifyRequest } from 'fastify';
 import {
   C,
   type FaqRow,
+  type PostCommentReply,
   type PrivacyErasure,
   type PrivacyRequestRow,
   type PrivacyStatus,
   type PrivacyType,
+  type PrivacyVia,
   type ProblemReplyRow,
   type ProblemReportRow,
+  type ResidentAccountRow,
+  type UserRow,
 } from '../../data/collections.ts';
 import type { Deps } from '../../container.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -17,7 +21,7 @@ import { zip } from '../../lib/zip.ts';
 import { UniqueViolationError, type RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { inScope } from '../access/engine.ts';
-import { assertCan, assertInScope, assertSub, requireStaff, type StaffContext } from '../access/service.ts';
+import { assertCan, assertInScope, assertSub, requireStaff, scopeIn, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { discardUnrecorded, storeThenRecord } from '../files/service.ts';
 import { citizenDto as citizenCommandDto } from '../command/media.ts';
@@ -27,6 +31,9 @@ import { safeReliefExport } from '../relief/service.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../directory/service.ts';
 import { fullName } from '../../lib/format-name.ts';
+import { foldText } from '../../lib/fold-text.ts';
+import { maskMobile } from '../../lib/mask-mobile.ts';
+import { officerName } from './privacy-settings.ts';
 import { isOpen } from '../verification/service.ts';
 import { FAQ_CORRECTIONS, FAQ_SEED } from './faq-seed.ts';
 import { deleteRequestChat } from '../request-chat/service.ts';
@@ -433,6 +440,7 @@ const PRIVACY_TYPE_LABEL: Record<PrivacyType, string> = {
   correct: 'Correct my data',
   delete: 'Delete my account and data',
 };
+const VIA_WORDS = { email: 'by e-mail', counter: 'at the counter' } as const;
 /** The resident's words for each status: the status module's (standards batch 4). */
 const RESIDENT_PRIVACY_LABEL: Record<PrivacyStatus, string> = PRIVACY_STATUS_RESIDENT;
 const privacyDto = (r: PrivacyRequestRow) => ({
@@ -449,6 +457,7 @@ const privacyDto = (r: PrivacyRequestRow) => ({
   history: r.history,
   created_at: r.created_at,
   completed_at: r.completed_at,
+  received_via: r.received_via ?? ('app' as const),
 });
 /** desk-X03 (25 Dec 2026): how staff checked the identity is an internal remark; the resident never gets it. */
 const residentHistory = (r: PrivacyRequestRow) => r.history.map((h) => (h.status === 'Under Verification' ? { ...h, note: null } : h));
@@ -458,11 +467,24 @@ const staffPrivacyDto = (r: PrivacyRequestRow, now: Date) => ({
   name: r.name,
   barangay: r.barangay,
   handled_by: r.handled_by ?? 'Unassigned',
+  recorded_by: r.recorded_by ?? null,
   overdue: !r.completed_at && new Date(r.due_at).getTime() < now.getTime(),
 });
 
-export async function createPrivacyRequest(req: FastifyRequest, body: { type: PrivacyType; details?: string | null | undefined }) {
-  const { user, account } = await requireCitizen(req);
+interface NewPrivacyRequest {
+  type: PrivacyType;
+  details?: string | null | undefined;
+}
+/**
+ * Files a privacy request for a resident: the same reference, due date, first status and one-open-request rule whether
+ * they sent it in the app (`staff` null) or staff recorded it for them (S1), which is also audited.
+ */
+async function filePrivacyRequest(
+  req: FastifyRequest,
+  { user, account }: { user: UserRow; account: ResidentAccountRow },
+  body: NewPrivacyRequest,
+  staff: { ctx: StaffContext; via: Exclude<PrivacyVia, 'app'> } | null,
+): Promise<PrivacyRequestRow> {
   const { store, refs, clock, notifier } = req.server.deps;
   const details = body.details?.trim() || null;
   if (body.type === 'correct' && (!details || details.length < 10))
@@ -471,10 +493,14 @@ export async function createPrivacyRequest(req: FastifyRequest, body: { type: Pr
     (r) => r.status === 'Pending Review' || r.status === 'Under Verification',
   );
   if (open)
-    throw new AppError(409, 'PRIVACY_REQUEST_OPEN', `You already have an open request of this kind (${open.ref})`, {
-      ref: open.ref,
-      id: open.id,
-    });
+    throw new AppError(
+      409,
+      'PRIVACY_REQUEST_OPEN',
+      staff
+        ? `This resident already has an open request of this kind (${open.ref}).`
+        : `You already have an open request of this kind (${open.ref})`,
+      { ref: open.ref, id: open.id },
+    );
   const ref = await refs.next('DP');
   return store.run(async (tx) => {
     const now = clock.now();
@@ -490,10 +516,13 @@ export async function createPrivacyRequest(req: FastifyRequest, body: { type: Pr
       handled_by: null,
       handled_by_user_id: null,
       due_at: new Date(now.getTime() + PRIVACY_DUE_DAYS * DAY).toISOString(),
-      history: [{ status: 'Pending Review', by: fullName(account), at: now.toISOString(), note: null }],
+      history: [{ status: 'Pending Review', by: staff?.ctx.actor.name ?? fullName(account), at: now.toISOString(), note: null }],
       export_file_id: null,
       erasure: null,
       completed_at: null,
+      received_via: staff?.via ?? 'app',
+      recorded_by_user_id: staff?.ctx.user.id ?? null,
+      recorded_by: staff?.ctx.actor.name ?? null,
     });
     await notifier.notify(tx, {
       user_id: user.id,
@@ -501,13 +530,88 @@ export async function createPrivacyRequest(req: FastifyRequest, body: { type: Pr
       kind: 'privacy.received',
       level: 'info',
       title: 'Privacy request received',
-      body: `${ref}: ${PRIVACY_TYPE_LABEL[body.type]}. The municipality will confirm your identity first.`,
+      body: staff
+        ? `${ref}: ${PRIVACY_TYPE_LABEL[body.type]}. Staff recorded the request you made ${VIA_WORDS[staff.via]}. If you did not ask for this, tell the Municipality.`
+        : `${ref}: ${PRIVACY_TYPE_LABEL[body.type]}. The municipality will confirm your identity first.`,
       deep_link: `milagros://privacy/${row.id}`,
       data: { privacy_request_id: row.id, ref },
       dedupe_key: `privacy:${row.id}:received`,
     });
-    return residentPrivacyDto(row);
+    if (staff)
+      await appendAudit(tx, req, {
+        action: 'privacy_request.record',
+        entity: 'privacy_request',
+        entity_id: row.id,
+        after: { ref, type: body.type, received_via: staff.via },
+      });
+    return row;
   });
+}
+export async function createPrivacyRequest(req: FastifyRequest, body: NewPrivacyRequest) {
+  return residentPrivacyDto(await filePrivacyRequest(req, await requireCitizen(req), body, null));
+}
+
+/** At most this many residents come back from the search for whom a request can be recorded. */
+const RESIDENT_MATCHES = 10;
+/**
+ * S1: the residents staff can record a request for: an app account that is still open, in the person's barangays. Every
+ * word typed must be in the name; or the resident number, or at least 4 digits of the mobile number, match.
+ */
+export async function privacyResidents(req: FastifyRequest, q: string) {
+  const ctx = await staff(req, 'Privacy requests', 'Reply');
+  const { store } = req.server.deps;
+  const words = foldText(q).split(' ');
+  const digits = /^[\d\s+()-]+$/.test(q) ? q.replace(/\D/g, '').replace(/^63/, '') : '';
+  const scope = scopeIn<ResidentAccountRow>(ctx.person, TAB);
+  const found = (
+    await store
+      .repo(C.residentAccounts)
+      .project({ where: { blocked: false }, ...(scope ? { in: scope } : {}) }, [
+        'id',
+        'user_id',
+        'resident_no',
+        'first_name',
+        'middle_name',
+        'last_name',
+        'suffix',
+        'barangay',
+        'mobile',
+      ])
+  )
+    .map((a) => ({ ...a, name: fullName(a) }))
+    .filter((a) => {
+      if (!a.user_id) return false;
+      const name = foldText(a.name);
+      return (
+        words.every((w) => name.includes(w)) ||
+        a.resident_no.toLowerCase().includes(q.toLowerCase()) ||
+        (digits.length >= 4 && (a.mobile ?? '').includes(digits))
+      );
+    })
+    .sort((a, b) => a.name.localeCompare(b.name) || a.resident_no.localeCompare(b.resident_no));
+  const users = await store.repo(C.users).project({ in: { id: found.map((a) => a.user_id!) } }, ['id', 'disabled_at']);
+  const open = new Set(users.filter((u) => !u.disabled_at).map((u) => u.id));
+  return {
+    items: found
+      .filter((a) => open.has(a.user_id!))
+      .slice(0, RESIDENT_MATCHES)
+      .map((a) => ({ id: a.id, name: a.name, barangay: a.barangay, resident_no: a.resident_no, mobile_masked: maskMobile(a.mobile) })),
+  };
+}
+/** S1: staff record the request a resident made by e-mail or at the counter. Identity is still checked in the next step. */
+export async function recordPrivacyRequest(
+  req: FastifyRequest,
+  body: NewPrivacyRequest & { resident_id: string; received_via: Exclude<PrivacyVia, 'app'> },
+) {
+  const ctx = await staff(req, 'Privacy requests', 'Reply');
+  const { store, clock } = req.server.deps;
+  const account = await store.repo(C.residentAccounts).get(body.resident_id);
+  const user = account?.user_id ? await store.repo(C.users).get(account.user_id) : null;
+  // The same answer for a resident who is not there and one outside the person's barangays.
+  if (!account || !user || !inScope(ctx.person, TAB, account.barangay))
+    throw new AppError(404, 'NOT_FOUND', 'No resident with an app account matches');
+  if (account.blocked || user.disabled_at) throw new AppError(409, 'ACCOUNT_CLOSED', 'This account is already closed.');
+  return staffPrivacyDto(await filePrivacyRequest(req, { user, account }, body, { ctx, via: body.received_via }), clock.now());
 }
 export async function myPrivacyRequests(req: FastifyRequest) {
   const { user } = await requireCitizen(req);
@@ -520,8 +624,11 @@ export async function staffPrivacyRequests(req: FastifyRequest, q: { status?: Pr
   const { store, clock } = req.server.deps;
   const all = (await store.repo(C.privacyRequests).all()).filter((r) => inScope(ctx.person, TAB, r.barangay));
   const rows = (q.status ? all.filter((r) => r.status === q.status) : all).sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const officer = await officerName(store);
   return {
-    note: 'Requests under the Data Privacy Act of 2012 (RA 10173). The LGU needs a Data Protection Officer to own these; none is named yet.',
+    note: officer
+      ? `Requests under the Data Privacy Act of 2012 (RA 10173). Data Protection Officer: ${officer}.`
+      : 'Requests under the Data Privacy Act of 2012 (RA 10173). The LGU needs a Data Protection Officer to own these; none is named yet.',
     counts: {
       open: all.filter((r) => !r.completed_at).length,
       completed: all.filter((r) => r.status === 'Released').length,
@@ -623,7 +730,7 @@ function clean<T extends object>(row: T): Record<string, unknown> {
   );
 }
 /** Everything the system holds about the resident, as JSON files in a zip (secrets and encrypted values left out). */
-async function collectResidentData(tx: RepositoryFactory, userId: string, accountId: string, at: Date) {
+export async function collectResidentData(tx: RepositoryFactory, userId: string, accountId: string, at: Date) {
   const byUser = async <K extends keyof typeof C>(k: K, field = 'user_id') =>
     (await tx.repo(C[k] as never as typeof C.devices).all())
       .filter((r) => (r as unknown as Record<string, unknown>)[field] === userId)
@@ -684,7 +791,11 @@ async function collectResidentData(tx: RepositoryFactory, userId: string, accoun
       devices: await byUser('devices'),
     },
     'community.json': {
-      comments: await byUser('postComments'),
+      // B14: the LGU's reply is in the copy without the staff who wrote it.
+      comments: (await byUser('postComments')).map((c) => {
+        const reply = c['reply'] as PostCommentReply | null | undefined;
+        return reply ? { ...c, reply: { body: reply.body, at: reply.at } } : c;
+      }),
       likes: await byUser('postLikes'),
       saves: await byUser('postSaves'),
       event_interests: await byUser('eventInterests'),

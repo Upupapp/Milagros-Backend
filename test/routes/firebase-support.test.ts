@@ -55,7 +55,7 @@ it('normal Firebase-provider session envelope reaches assigned support reply and
     });
   try {
     const methods = (await call('GET', '/auth/methods')).json();
-    assert.deepEqual(methods, { provider: 'firebase', password: true, phone_otp: false, refresh: true });
+    assert.deepEqual(methods, { provider: 'firebase', password: true, phone_otp: false, refresh: true, password_change: false });
     const login = async (email: string) => {
       const r = await call('POST', '/auth/sign-in', undefined, { method: 'password', identifier: email, password: 'synthetic-password' });
       assert.equal(r.statusCode, 200, r.body);

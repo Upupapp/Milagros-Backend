@@ -59,6 +59,26 @@ export interface OtpChallenge {
 export interface AuthMethods {
   password: boolean;
   phoneOtp: boolean;
+  /** W11: a signed-in staff member can change their own password here (POST /staff/me/password). */
+  passwordChange: boolean;
+}
+
+export interface PasswordChanged {
+  /** This identity's other live sessions, for the caller to revoke. */
+  otherSessionIds: string[];
+  /** The calling session still works. */
+  sessionKept: boolean;
+  /** Why it does not, when the provider could not keep it (for the server log). */
+  sessionError?: unknown;
+}
+export interface PasswordChange {
+  uid: string;
+  /** The sign-in email the provider knows this identity by. */
+  email: string | null;
+  currentPassword: string;
+  newPassword: string;
+  /** The session making the change, which stays signed in. */
+  sessionId: string | null;
 }
 
 export type TokenVersionLookup = (identity: Identity) => Promise<number>;
@@ -104,6 +124,11 @@ export interface AuthProvider {
    * NOT_SUPPORTED).
    */
   verifyPhoneProof(token: string): Promise<PhoneProof>;
+  /**
+   * W11: checks the current password, then sets the new one. Throws AuthError: INVALID_CREDENTIALS (the current password
+   * is wrong; nothing changed), WEAK_PASSWORD (the provider refused the new one), NOT_SUPPORTED.
+   */
+  changePassword(input: PasswordChange): Promise<PasswordChanged>;
 }
 
 /** BE-23: what a phone proof says. `phone` is as the provider gives it (`+639…` from Firebase, `09…` from the mock). */
@@ -119,6 +144,7 @@ type AuthErrorCode =
   | 'TOKEN_EXPIRED'
   | 'INVALID_CREDENTIALS'
   | 'IDENTITY_EXISTS'
+  | 'WEAK_PASSWORD'
   | 'NOT_SUPPORTED'
   | 'INVALID_PHONE'
   | 'OTP_INVALID'

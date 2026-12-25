@@ -19,6 +19,8 @@ import {
   POST_KINDS,
   publicCategories,
   recordView,
+  removeCommentReply,
+  replyToComment,
   setEventStatus,
   setInterest,
   setLike,
@@ -54,6 +56,10 @@ const Comment = z.object({
   hidden: z
     .boolean()
     .meta({ description: 'Q-76 (BL-33): hidden by the LGU; author and body are empty and the app shows "Hidden by the LGU"' }),
+  reply: z
+    .object({ author: z.string(), body: z.string(), time: z.string() })
+    .nullable()
+    .meta({ description: "B14: the LGU's reply, from the post's source (no staff name); null without one and on a hidden comment" }),
 });
 const Post = z
   .object({
@@ -171,6 +177,11 @@ const Category = z
     sort: z.number(),
   })
   .meta({ id: 'PostCategory' });
+const ReplyVersion = z
+  .number()
+  .int()
+  .min(0)
+  .meta({ description: "The comment's `version` you last read; 409 VERSION_CONFLICT if the comment moved on" });
 const StaffComment = z
   .object({
     id: z.string(),
@@ -183,6 +194,17 @@ const StaffComment = z
     moderated_by: z.string().nullable(),
     moderated_at: z.string().nullable(),
     moderation_reason: z.string().nullable(),
+    version: z.number().int().meta({ description: 'B14: send it back as `expected_version` when replying; hiding moves it too' }),
+    reply: z
+      .object({
+        body: z.string(),
+        by: z.string(),
+        at: z.string(),
+        edited_by: z.string().nullable(),
+        edited_at: z.string().nullable(),
+      })
+      .nullable()
+      .meta({ description: "B14: the LGU's one reply. The names are for staff only; residents see the post's source" }),
   })
   .meta({ id: 'StaffComment' });
 const Filters = {
@@ -779,6 +801,39 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => moderateComment(req, req.params.id, req.body),
+  );
+  app.put(
+    '/staff/comments/:id/reply',
+    {
+      schema: {
+        tags,
+        operationId: 'replyToComment',
+        summary: 'Reply to a comment as the LGU, or edit the reply (Publish on Balita posts)',
+        description:
+          "B14: one reply per comment. The app shows it under the comment, from the post's source. The author of the comment is told of the first reply only. The same text again changes nothing. 409: VERSION_CONFLICT, COMMENT_HIDDEN, POST_NOT_PUBLISHED.",
+        security: bearer,
+        params: Params,
+        body: z.object({ body: z.string().trim().min(1, 'Write the reply').max(1000), expected_version: ReplyVersion }),
+        response: { 200: StaffComment, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req) => replyToComment(req, req.params.id, req.body),
+  );
+  app.delete(
+    '/staff/comments/:id/reply',
+    {
+      schema: {
+        tags,
+        operationId: 'removeCommentReply',
+        summary: "Remove the LGU's reply; the comment stays (Publish on Balita posts)",
+        description: 'B14: also on a hidden comment and on a post that is no longer in the app. 409 NO_REPLY when there is none.',
+        security: bearer,
+        params: Params,
+        querystring: z.object({ expected_version: z.coerce.number().pipe(ReplyVersion) }),
+        response: { 200: StaffComment, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req) => removeCommentReply(req, req.params.id, req.query.expected_version),
   );
 
   // ---- staff: events

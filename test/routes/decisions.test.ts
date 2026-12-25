@@ -70,7 +70,7 @@ describe('mock phone OTP (provider-neutral sign-in)', () => {
     app.inject({ method: 'POST', url: '/api/v1/dev/auth/otp/verify', payload: { challenge_id, code } });
 
   it('provider advertises both methods', () => {
-    assert.deepEqual(app.deps.auth.methods, { password: true, phoneOtp: true });
+    assert.deepEqual(app.deps.auth.methods, { password: true, passwordChange: true, phoneOtp: true });
   });
 
   it('an existing number signs in with the dev code', async () => {

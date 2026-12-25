@@ -168,9 +168,44 @@ const BACKEND_DOCUMENTS: MobileCatalogItem[] = [
     icon: 'file-text',
   },
 ];
-const BACKEND_DESCRIPTION: Record<string, string> = {
-  mcro_death_certificate:
-    "Sample service: the fee, processing time and requirements are samples until the Municipal Civil Registrar's Office confirms them.",
+
+/**
+ * What each service is, word for word from the app's own text (mobile service_catalog_mock.dart, `blurb`), by canonical
+ * service key: the description a new environment starts with, and the one fillAppDescriptions puts in where nobody ever
+ * wrote one. The app has none for tulong_food, so it stays empty.
+ */
+export const APP_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  dokyu_barangay_clearance: 'Certifies you are a resident of good standing in your barangay. Often asked for work, loans and permits.',
+  dokyu_residency: 'Proof that you live in the barangay.',
+  dokyu_indigency: 'Used when a program asks for proof of indigency.',
+  dokyu_barangay_business_clearance: 'Barangay clearance for a business.',
+  dokyu_barangay_certification: 'A general barangay certification.',
+  dokyu_first_time_jobseeker: 'Certification for a first-time job seeker.',
+  dokyu_mcro_live_birth: 'Certified copy of a live birth record.',
+  dokyu_mcro_death_certificate: 'Certified copy of a registered death record.',
+  dokyu_marriage_license: 'License to marry, issued by the civil registrar.',
+  dokyu_marriage_certificate_copy: 'Certified copy of a marriage certificate.',
+  dokyu_delayed_birth_registration: 'Register a birth more than 30 days after the child was born.',
+  dokyu_delayed_death_registration: 'Register a death after the usual filing window.',
+  dokyu_fetal_death: 'Registration of a fetal death.',
+  dokyu_barangay_cert_late_birth: 'Barangay certificate used before delayed birth registration.',
+  dokyu_barangay_cert_death: 'Barangay certificate used with a death registration.',
+  dokyu_cedula: 'Community tax certificate.',
+  dokyu_business_new: 'New business permit.',
+  dokyu_rpt: 'Real property tax clearance.',
+  dokyu_locational_clearance: 'Clearance for the location of a project.',
+  dokyu_senior_citizen_id: 'Identification card for a senior citizen.',
+  dokyu_pet_registration: 'Register a pet with the municipality.',
+  tulong_medical: 'Help with hospital bills, medicine or lab costs. Assessed and released through MSWDO.',
+  tulong_burial: 'Funeral costs for a family member who passed away.',
+  tulong_educational: "Enrolled students with school costs they can't cover.",
+  tulong_financial: 'One-time help after a crisis such as fire or job loss.',
+  tulong_pension: 'Indigent senior citizens 60+ with no regular pension.',
+  tulong_solo_parent: 'Solo parents raising a child on their own · Solo Parent ID.',
+  tulong_pwd_registration: 'Persons with disability · PWD ID and benefits.',
+  tulong_tupad: 'Short-term emergency work for displaced or underemployed workers.',
+  tulong_tesda_registration: 'Skills training and scholarships for youth and adults 18 and older.',
+  tulong_erpat_registration: 'Program registration for fathers.',
 };
 
 /**
@@ -193,7 +228,7 @@ function definitionFromMobile(
     name: m.name,
     group: mapped?.group ?? (kind === 'tulong' ? 'Social welfare' : 'Barangay'),
     office: m.office,
-    description: BACKEND_DESCRIPTION[m.key] ?? '',
+    description: APP_DESCRIPTIONS[canonicalServiceKey(m.key)] ?? '',
     fee: kind === 'tulong' ? 'Free' : SAMPLE_VALUES.has(m.key) ? `${m.fee}${SAMPLE_SUFFIX}` : m.fee,
     payment: { ...fee, methods: ['GCash', 'Maya', 'Onsite'] },
     days: SAMPLE_VALUES.has(m.key) ? `${m.days}${SAMPLE_SUFFIX}` : m.days,
@@ -215,7 +250,7 @@ function definitionFromMobile(
       {
         version: 1,
         by: 'Seed',
-        note: BACKEND_DESCRIPTION[m.key]
+        note: BACKEND_DOCUMENTS.some((b) => b.key === m.key)
           ? 'Added by the backend seed as a sample (DOKYU-TWO-SERVICES.md)'
           : 'Imported from the mobile app catalog',
       },

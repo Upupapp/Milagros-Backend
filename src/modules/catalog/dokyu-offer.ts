@@ -4,7 +4,7 @@ import type { Clock } from '../../ports/clock.ts';
 import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
 import type { Person } from '../access/engine.ts';
 import type { ServiceDefinition } from './portal/service-def.ts';
-import { DOKYU_INITIAL_OFFER, MOBILE_CATALOG, SAMPLE_SUFFIX, SAMPLE_VALUES } from './seed.ts';
+import { APP_DESCRIPTIONS, DOKYU_INITIAL_OFFER, MOBILE_CATALOG, SAMPLE_SUFFIX, SAMPLE_VALUES, hasSampleText } from './seed.ts';
 import { canonicalServiceKey } from './keys.ts';
 
 /**
@@ -97,6 +97,50 @@ export async function markTemplateSamples(store: DataStore, clock: Clock): Promi
     }
     await tx.repo(C.systemSettings).insert({ key: SAMPLE_MARKS_SETTING, value: { applied_at: clock.now().toISOString(), changed } });
     return changed;
+  });
+}
+
+export const APP_DESCRIPTIONS_SETTING = 'catalog_app_descriptions';
+/** The description the seed gave the death certificate before 26 Dec 2026. Staff never wrote it. */
+export const OLD_SEEDED_DESCRIPTION =
+  "Sample service: the fee, processing time and requirements are samples until the Municipal Civil Registrar's Office confirms them.";
+
+/**
+ * Once per environment (T30, 26 Dec 2026): a service in the catalogue (Archived ones too) that never had a description,
+ * in any version, gets the app's own text (APP_DESCRIPTIONS), in the live version and in an open draft. The draft is
+ * filled with it so a Dokyu manager, who may not publish a changed description, can still publish the rest. Staff text
+ * stays; a description staff emptied stays empty, because an older version still has it. The seed's own sentence on the
+ * death certificate counts as not written by staff, and is replaced as long as the service still reads as a sample
+ * without it. No new version, no publish event, no notice; one system audit row per service (service.fill_description).
+ */
+export async function fillAppDescriptions(store: DataStore, clock: Clock): Promise<string[] | null> {
+  return store.run(async (tx) => {
+    if (await tx.repo(C.systemSettings).findOne({ key: APP_DESCRIPTIONS_SETTING })) return null;
+    const filled: string[] = [];
+    for (const [key, description] of Object.entries(APP_DESCRIPTIONS)) {
+      const svc = await tx.repo(C.services).findOne({ key });
+      if (!svc || svc.published_version === null) continue;
+      const versions = await tx.repo(C.serviceVersions).all({ service_key: key });
+      const textOf = (v: (typeof versions)[number]) => ((v.definition as unknown as ServiceDefinition).description ?? '').trim();
+      const live = versions.find((v) => v.number === svc.published_version);
+      if (!live) continue;
+      const before = textOf(live);
+      if (before === OLD_SEEDED_DESCRIPTION) {
+        const def = live.definition as unknown as ServiceDefinition;
+        if (hasSampleText(def) && !hasSampleText({ ...def, description })) continue;
+      } else if (versions.some((v) => textOf(v) !== '')) continue;
+      // Only the live version and an open draft, and only where the text is still the one being replaced.
+      for (const v of versions) {
+        if ((v.number !== svc.published_version && v.number !== svc.draft_version) || textOf(v) !== before) continue;
+        await tx.repo(C.serviceVersions).update(v.id, { definition: { ...v.definition, description } });
+      }
+      const reason = 'app_description';
+      await systemAudit(tx, 'service.fill_description', 'service', key, { description: before }, { description, reason });
+      filled.push(key);
+    }
+    const value = { applied_at: clock.now().toISOString(), filled };
+    await tx.repo(C.systemSettings).insert({ key: APP_DESCRIPTIONS_SETTING, value });
+    return filled;
   });
 }
 

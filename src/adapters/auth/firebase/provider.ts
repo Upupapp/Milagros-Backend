@@ -7,6 +7,8 @@ import {
   type Identity,
   type IssuedToken,
   type OtpChallenge,
+  type PasswordChange,
+  type PasswordChanged,
   type PhoneProof,
   type TokenVersionLookup,
   type VerifiedToken,
@@ -30,12 +32,20 @@ export interface FirebaseGateway {
   ): Promise<{ uid: string; email: string | null; phone: string | null; authTime: number }>;
   /** BE-23: verify a Firebase ID token (Admin SDK, revocation checked) and give its `phone_number` and `auth_time` (seconds). */
   phoneToken?(idToken: string): Promise<{ phone: string | null; authTime: number }>;
+  /**
+   * W11: sets a new password as the person themselves (their own sign-in with the current one, no Admin rights). Throws
+   * AuthError INVALID_CREDENTIALS when the current password is wrong or belongs to another uid, WEAK_PASSWORD when
+   * Firebase refuses the new one. Firebase then ends every session that started before the change.
+   */
+  changePassword?(uid: string, email: string, currentPassword: string, newPassword: string): Promise<void>;
 }
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export class FirebaseAuthProvider implements AuthProvider {
   readonly kind = 'firebase' as const;
-  readonly methods = { password: true, phoneOtp: false };
+  get methods() {
+    return { password: true, phoneOtp: false, passwordChange: this.gateway.changePassword !== undefined };
+  }
   async enrollmentIdentity(email: string, password: string, create: boolean) {
     if (!this.gateway.enrollmentIdentity) throw new AuthError('NOT_SUPPORTED', 'Registration unavailable');
     return this.gateway.enrollmentIdentity(email, password, create);
@@ -127,6 +137,42 @@ export class FirebaseAuthProvider implements AuthProvider {
       const repo = tx.repo(C.firebaseSessions);
       for (const row of await repo.all({ session_id: id }))
         if (!row.revoked_at) await repo.update(row.id, { revoked_at: this.clock.now().toISOString() });
+    });
+  }
+  /**
+   * W11. The change makes Firebase refuse every sign-in time before it (`tokensValidAfterTime`, checked on each request),
+   * this session's included. So the person is signed in again with the new password and that sign-in time is written on
+   * this session's rows. When that last step fails the password is changed all the same, and only the session is lost.
+   */
+  async changePassword(input: PasswordChange): Promise<PasswordChanged> {
+    if (!this.gateway.changePassword || !input.email) throw new AuthError('NOT_SUPPORTED', 'Password change is unavailable');
+    await this.gateway.changePassword(input.uid, input.email, input.currentPassword, input.newPassword);
+    let authTime: number | null = null;
+    let sessionError: unknown;
+    try {
+      const again = await this.gateway.signIn(input.email, input.newPassword);
+      if (again.uid === input.uid) authTime = again.authTime;
+    } catch (err) {
+      sessionError = err;
+    }
+    return this.store.run(async (tx) => {
+      const repo = tx.repo(C.firebaseSessions);
+      const now = this.clock.now().toISOString();
+      const rows = (await repo.all({ auth_uid: input.uid })).filter((r) => !r.revoked_at);
+      const own = rows.filter((r) => r.session_id === input.sessionId);
+      if (authTime !== null) for (const r of own) await repo.update(r.id, { auth_time: authTime });
+      // Sessions that had already ended (expired, or signed out everywhere) are not counted again.
+      const version = own[0]?.token_version;
+      const live = rows.filter(
+        (r) =>
+          (r.access_expires_at > now || (!r.used_at && r.refresh_expires_at > now)) &&
+          (version === undefined || r.token_version === version),
+      );
+      return {
+        otherSessionIds: [...new Set(live.map((r) => r.session_id))].filter((id) => id !== input.sessionId),
+        sessionKept: authTime !== null && own.length > 0,
+        ...(sessionError ? { sessionError } : {}),
+      };
     });
   }
   async pruneRefreshTokens(now: Date, before: Date) {

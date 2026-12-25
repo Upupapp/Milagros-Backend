@@ -102,6 +102,7 @@ export const AUDITED_READS: Record<string, ReadRule> = {
   // Support: privacy requests (their data copies open only for the resident) and problem reports
   'GET /staff/privacy-requests': list('privacy_request'),
   'GET /staff/privacy-requests/:id': read('privacy_request'),
+  'GET /staff/privacy-requests/residents': list('resident', 'privacy_search'),
   'GET /staff/problem-reports': list('problem_report'),
   'GET /staff/problem-reports/:id': read('problem_report'),
 };

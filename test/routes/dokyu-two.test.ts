@@ -107,7 +107,9 @@ describe('Dokyu limited to two documents (DOKYU-TWO-SERVICES.md)', () => {
       item.requirements.every((r: string) => r.includes('sample: confirm with the office')),
       item.requirements.join(' | '),
     );
-    assert.match(item.description, /^Sample service/);
+    // T30: the app's own words; the fee, time and requirements are what keep it marked as a sample.
+    assert.equal(item.description, 'Certified copy of a registered death record.');
+    assert.equal(item.sample, true);
     assert.equal(item.handledBy, 'lgu');
     const target = (await call('GET', `/staff/services/${DEATH}/processing-days`, sa)).json();
     assert.equal(target.processing_days_max, null);

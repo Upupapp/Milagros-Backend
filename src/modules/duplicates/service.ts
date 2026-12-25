@@ -8,6 +8,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertCan, assertInScope, requireStaff, scopeList } from '../access/service.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../../lib/format-name.ts';
+import { maskMobile } from '../../lib/mask-mobile.ts';
 import { STATUS } from '../reference/data.ts';
 import { ensureIndividual } from '../residents/profile.ts';
 import { ensureHousehold } from '../residents/households.ts';
@@ -18,7 +19,6 @@ import { matchOf } from './matcher.ts';
 
 const SUB = 'Duplicate accounts';
 const DUPLICATE_REASON = VERIFY_REJECTIONS.find((r) => r.reason.startsWith('Duplicate'))!;
-const maskMobile = (m: string | null) => (m && m.length >= 4 ? `09XX XXX ${m.slice(-4)}` : '');
 
 /**
  * Same person (portal settleDuplicate): the second sign-up is kept but blocked, so it can never be verified; an open

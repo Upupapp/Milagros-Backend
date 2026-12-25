@@ -12,6 +12,8 @@ import {
   type IssuedToken,
   type NewIdentity,
   type OtpChallenge,
+  type PasswordChange,
+  type PasswordChanged,
   type PhoneProof,
   type TokenVersionLookup,
   type VerifiedToken,
@@ -41,7 +43,7 @@ interface MockAuthOptions {
  */
 export class MockAuthProvider implements AuthProvider {
   readonly kind = 'mock' as const;
-  readonly methods = { password: true, phoneOtp: true };
+  readonly methods = { password: true, phoneOtp: true, passwordChange: true };
 
   constructor(
     private readonly store: DataStore,
@@ -221,6 +223,28 @@ export class MockAuthProvider implements AuthProvider {
     });
   }
 
+  async changePassword(input: PasswordChange): Promise<PasswordChanged> {
+    const row = await this.identities.get(input.uid);
+    if (!row?.password_hash || !(await verifyPassword(input.currentPassword, row.password_hash)))
+      throw new AuthError('INVALID_CREDENTIALS', 'Wrong password');
+    const password_hash = await hashPassword(input.newPassword, this.options.passwordCost);
+    return this.store.run(async (tx) => {
+      // The version guard: two changes at once, both checked against the old password, cannot both win.
+      await tx.repo(C.mockIdentities).update(row.id, { password_hash }, row.version);
+      const now = this.clock.now().toISOString();
+      const tokens = await tx.repo(C.mockRefreshTokens).all({ identity_id: row.id });
+      // Sessions closed earlier (signed out, signed out everywhere, expired) are not counted again.
+      const version = tokens.find((t) => t.session_id === input.sessionId)?.token_version;
+      const live = tokens.filter(
+        (t) => !t.revoked_at && !t.used_at && t.expires_at > now && (version === undefined || t.token_version === version),
+      );
+      return {
+        otherSessionIds: [...new Set(live.map((t) => t.session_id))].filter((id) => id !== input.sessionId),
+        sessionKept: true,
+      };
+    });
+  }
+
   async pruneRefreshTokens(now: Date, spentBefore: Date): Promise<number> {
     const nowIso = now.toISOString();
     const cutoff = spentBefore.toISOString();
@@ -284,7 +308,7 @@ export class MockAuthProvider implements AuthProvider {
 /** AUTH_PROVIDER=none: nobody can authenticate (and the dev routes are not registered). */
 export class NoAuthProvider implements AuthProvider {
   readonly kind = 'none' as const;
-  readonly methods = { password: false, phoneOtp: false };
+  readonly methods = { password: false, phoneOtp: false, passwordChange: false };
   async startPhoneOtp(): Promise<OtpChallenge> {
     throw new AuthError('NOT_SUPPORTED', 'No auth provider configured');
   }
@@ -317,6 +341,9 @@ export class NoAuthProvider implements AuthProvider {
     return null;
   }
   async revokeSession(): Promise<void> {}
+  async changePassword(): Promise<PasswordChanged> {
+    throw new AuthError('NOT_SUPPORTED', 'No auth provider configured');
+  }
   async verifyPhoneProof(): Promise<PhoneProof> {
     throw new AuthError('NOT_SUPPORTED', 'No auth provider configured');
   }

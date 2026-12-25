@@ -28,7 +28,7 @@ export async function revokeSession(
   deps: { store: DataStore; auth: AuthProvider; clock: Clock },
   key: string,
   authUid: string | null,
-  reason: 'sign_out' | 'refresh_reuse',
+  reason: 'sign_out' | 'refresh_reuse' | 'password_change',
   keepUntil?: Date,
 ): Promise<{ devices_removed: number }> {
   const expires_at = (keepUntil ?? new Date(deps.clock.now().getTime() + FALLBACK_KEEP_MS)).toISOString();

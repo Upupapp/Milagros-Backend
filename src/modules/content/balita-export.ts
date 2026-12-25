@@ -66,8 +66,9 @@ export async function balitaExport(
   const posts = await store.repo(C.posts).all();
   const cats = new Map((await store.repo(C.postCategories).all()).map((c) => [c.key, c.name]));
   const audience = (p: PostRow) => p.barangay ?? 'Whole LGU';
-  /** `unit`: the word for one, printed beside the number in the PDF, whose rows have no column names. */
-  const sections: Array<{ name: string; columns: Array<{ header: string; width: number; unit?: string }>; rows: Cell[][] }> = [];
+  /** For the PDF, whose rows have no column names. `unit`: the word for one, beside the number; `named`: the header first. */
+  const sections: Array<{ name: string; columns: Array<{ header: string; width: number; unit?: string; named?: true }>; rows: Cell[][] }> =
+    [];
   const published = posts
     .filter((p) => p.status === 'Published' && inPeriod(p.published_at, from, to))
     .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''));
@@ -92,6 +93,7 @@ export async function balitaExport(
         ['Of them scheduled', scheduled],
         ['Comments in the period (visible)', visible],
         ['Comments hidden by the LGU (of those in the period)', comments.length - visible],
+        ['Comments answered', comments.filter((c) => c.reply).length],
       ],
     });
   }
@@ -138,6 +140,7 @@ export async function balitaExport(
         { header: 'Author', width: 12 },
         { header: 'Comment', width: 60 },
         { header: 'Status', width: 30 },
+        { header: 'LGU reply', width: 60, named: true },
       ],
       rows: comments.map((c) => [
         stamp(c.created_at),
@@ -147,6 +150,7 @@ export async function balitaExport(
         c.status === 'Visible'
           ? 'Visible'
           : `Hidden by ${c.moderated_by ?? 'staff'}${c.moderation_reason ? ` · ${c.moderation_reason}` : ''}`,
+        c.reply?.body ?? '',
       ]),
     });
   }
@@ -232,7 +236,8 @@ export async function balitaExport(
           rows: sections.flatMap((s) =>
             s.rows.map((r) => {
               const named = r.map((c, i) => {
-                const unit = s.columns[i]?.unit;
+                const { unit, named: withHeader } = s.columns[i] ?? {};
+                if (withHeader) return text(c) && `${s.columns[i]!.header}: ${text(c)}`;
                 return unit ? `${text(c)} ${unit}${c === 1 ? '' : 's'}` : text(c);
               });
               return [s.name, named[0] ?? '', named.slice(1).filter(Boolean).join(' · ')];

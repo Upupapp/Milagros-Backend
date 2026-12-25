@@ -1,6 +1,8 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
+import { NewPassword, PASSWORD_RULE } from '../../lib/password-policy.ts';
+import { changeOwnPassword } from './own-password.ts';
 import { sidebar, type Person } from './engine.ts';
 import { requireStaff } from './service.ts';
 
@@ -70,5 +72,32 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
         ctx.actor,
       );
     },
+  );
+  app.post(
+    '/staff/me/password',
+    {
+      schema: {
+        tags: ['access'],
+        operationId: 'changeMyStaffPassword',
+        summary: 'Change my own password (any signed-in staff member)',
+        description:
+          'W11. Your other sessions are signed out (`sessions_ended`) and this one stays; `session_kept` false means you have to sign in again. ' +
+          '400: CURRENT_PASSWORD_WRONG, PASSWORD_SAME, VALIDATION_FAILED. 403 VIEW_AS_FORBIDDEN while viewing as someone else. ' +
+          '501 when this server cannot change passwords (`password_change` of GET /auth/methods). Limited like sign-in.',
+        security: [{ bearerAuth: [] }],
+        body: z.object({
+          current_password: z.string().min(1).max(128).meta({ example: 'Sample-Pass1' }),
+          new_password: NewPassword.meta({
+            description: PASSWORD_RULE.replace('`/password`', '`/new_password`'),
+            example: 'Sample-Pass2',
+          }),
+        }),
+        response: {
+          200: z.object({ changed: z.literal(true), sessions_ended: z.number().int(), session_kept: z.boolean() }),
+          ...errorResponses(400, 401, 403, 429, 501),
+        },
+      },
+    },
+    async (req) => changeOwnPassword(req, req.body),
   );
 };

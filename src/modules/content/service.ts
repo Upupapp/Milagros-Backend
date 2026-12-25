@@ -2,7 +2,15 @@ import { isDeepStrictEqual } from 'node:util';
 import { definedOnly } from '../../lib/objects.ts';
 import { byKeyDesc, keysetPageDesc } from '../../lib/pagination.ts';
 import type { FastifyRequest } from 'fastify';
-import { C, type ContentStatus, type EventRow, type PostCategoryRow, type PostCommentRow, type PostRow } from '../../data/collections.ts';
+import {
+  C,
+  type ContentStatus,
+  type EventRow,
+  type PostCategoryRow,
+  type PostCommentReply,
+  type PostCommentRow,
+  type PostRow,
+} from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { DataStore, NewRow, RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
@@ -192,11 +200,22 @@ async function postStats(tx: RepositoryFactory, posts: PostRow[], userId: string
   }
   return m;
 }
-/** Q-76 (BL-33): a hidden comment keeps its place as `hidden: true` with no author and no text; its words never leave the server. */
-const commentDto = (c: PostCommentRow) =>
+/**
+ * Q-76 (BL-33): a hidden comment keeps its place as `hidden: true` with no author and no text; its words never leave the
+ * server. B14: the LGU's reply reads from the post's source, never from the staff member who wrote it, and is null
+ * while the comment is hidden.
+ */
+const commentDto = (c: PostCommentRow, p: PostRow) =>
   c.status === 'Visible'
-    ? { id: c.id, author: c.author_name, body: c.body, time: c.created_at, hidden: false }
-    : { id: c.id, author: '', body: '', time: c.created_at, hidden: true };
+    ? {
+        id: c.id,
+        author: c.author_name,
+        body: c.body,
+        time: c.created_at,
+        hidden: false,
+        reply: c.reply ? { author: publicSource(p).official || LGU, body: c.reply.body, time: c.reply.at } : null,
+      }
+    : { id: c.id, author: '', body: '', time: c.created_at, hidden: true, reply: null };
 
 /**
  * BE-13 (QA-03 M4): residents never see a staff member's own name as a post's source. A post saved before BE-13 may
@@ -232,7 +251,7 @@ function publicPostDto(req: FastifyRequest, p: PostRow, s: PostStats) {
     viewCount: s.views,
     sample: p.is_sample,
     commentTotal: s.comments.length,
-    comments: sorted.slice(0, 3).map(commentDto),
+    comments: sorted.slice(0, 3).map((c) => commentDto(c, p)),
     category: p.category_key,
     saved: s.saved,
     publishedAt: p.published_at,
@@ -300,14 +319,14 @@ export async function getPost(req: FastifyRequest, id: string) {
 
 export async function listComments(req: FastifyRequest, id: string, q: { cursor?: string | undefined; limit?: number | undefined }) {
   const { store } = req.server.deps;
-  await livePost(store, id, await readerOf(req, store));
+  const post = await livePost(store, id, await readerOf(req, store));
   // Q-76: hidden comments stay in the thread as placeholders ("Hidden by the LGU" in the app), without their text.
   const rows = await store.repo(C.postComments).all({ post_id: id });
   const pg = page(rows, (c) => c.created_at, q.cursor, q.limit ?? 20);
   const me = viewer(req);
   // BE-13 (QA-03 L10): the author's own hidden comment is `mine: true, hidden: true` (still no text), so the app can tell
   // them it was theirs; everyone else gets the same placeholder with `mine: false`.
-  return { items: pg.items.map((c) => ({ ...commentDto(c), mine: me !== null && c.user_id === me })), next_cursor: pg.next_cursor };
+  return { items: pg.items.map((c) => ({ ...commentDto(c, post), mine: me !== null && c.user_id === me })), next_cursor: pg.next_cursor };
 }
 
 // ---------------------------------------------------------------- engagement (signed-in residents; guests read only)
@@ -379,7 +398,7 @@ export async function addComment(req: FastifyRequest, id: string, body: string) 
       { type: 'post.commented', entity: 'post', entity_id: id, payload: { comment_id: c.id, user_id: user.id } },
       { actor_user_id: user.id, request_id: req.id },
     );
-    return { ...commentDto(c), mine: true };
+    return { ...commentDto(c, p), mine: true };
   });
 }
 /**
@@ -402,7 +421,7 @@ export async function noticeNewComment(store: DataStore, postId: string, comment
         category: 'system',
         level: 'info',
         title: `New comments on ${p.title}`,
-        detail: 'Open the post to read them. You can hide a comment there.',
+        detail: 'Open the post to read them. You can reply or hide a comment there.',
         link,
         link_label: 'Open the post',
         key: `comments:${p.id}:${commentId}`,
@@ -768,6 +787,10 @@ const staffCommentDto = (c: PostCommentRow, title: string) => ({
   moderated_by: c.moderated_by,
   moderated_at: c.moderated_at,
   moderation_reason: c.moderation_reason,
+  version: c.version,
+  reply: c.reply
+    ? { body: c.reply.body, by: c.reply.by_name, at: c.reply.at, edited_by: c.reply.edited_by, edited_at: c.reply.edited_at }
+    : null,
 });
 /**
  * BL-03: newest first by (created_at, id). With `limit` it pages with a keyset cursor, so comments arriving meanwhile
@@ -826,6 +849,99 @@ export async function moderateComment(req: FastifyRequest, id: string, body: { a
       entity_id: c.id,
       before: { post_title, status: c.status },
       after: { post_title, status: to, reason },
+    });
+    return staffCommentDto(saved, post_title);
+  });
+}
+
+/** Characters of the reply printed in the resident's notice. */
+const REPLY_NOTICE_CHARS = 120;
+const cut = (text: string, max: number) => {
+  const chars = [...text.replace(/\s+/g, ' ')];
+  return chars.length <= max
+    ? chars.join('')
+    : `${chars
+        .slice(0, max - 1)
+        .join('')
+        .trimEnd()}…`;
+};
+async function commentFor(tx: RepositoryFactory, id: string, expected: number) {
+  const c = await tx.repo(C.postComments).get(id);
+  if (!c) throw new AppError(404, 'NOT_FOUND', `No comment "${id}"`);
+  assertVersion('post_comment', c, expected);
+  return { c, post: await tx.repo(C.posts).get(c.post_id) };
+}
+/**
+ * B14: writes the LGU's one reply to a comment, or edits it. Residents see it under the comment, from the post's source.
+ * The author of the comment hears of the first reply only (the dedupe key also covers a reply written again after it was
+ * removed), whatever their Balita switch says: it answers them. Nobody is told when their account is closed.
+ */
+export async function replyToComment(req: FastifyRequest, id: string, input: { body: string; expected_version: number }) {
+  const ctx = await staffFor(req, SUB.posts, 'Publish');
+  const { store, clock, ids, notifier } = req.server.deps;
+  return store.run(async (tx) => {
+    const { c, post } = await commentFor(tx, id, input.expected_version);
+    const post_title = post?.title ?? '';
+    if (c.status === 'Hidden') throw new AppError(409, 'COMMENT_HIDDEN', 'Restore the comment before you reply.');
+    if (post?.status !== 'Published')
+      throw new AppError(409, 'POST_NOT_PUBLISHED', 'This post is not in the app, so its comments cannot be answered.');
+    const old = c.reply ?? null;
+    if (old?.body === input.body) {
+      markNoChange(req);
+      return staffCommentDto(c, post_title);
+    }
+    const at = clock.now().toISOString();
+    const reply: PostCommentReply = old
+      ? { ...old, body: input.body, edited_by_user_id: ctx.user.id, edited_by: ctx.actor.name, edited_at: at }
+      : {
+          id: ids.uuid(),
+          body: input.body,
+          by_user_id: ctx.user.id,
+          by_name: ctx.actor.name,
+          at,
+          edited_by_user_id: null,
+          edited_by: null,
+          edited_at: null,
+        };
+    const saved = await tx.repo(C.postComments).update(c.id, { reply }, c.version);
+    await appendAudit(tx, req, {
+      action: old ? 'comment.reply_update' : 'comment.reply',
+      entity: 'post_comment',
+      entity_id: c.id,
+      before: { post_title, reply: old?.body ?? null },
+      after: { post_title, reply: reply.body },
+    });
+    const author = old ? null : await tx.repo(C.users).get(c.user_id);
+    if (author && !author.disabled_at)
+      await notifier.notify(tx, {
+        user_id: c.user_id,
+        category: 'balita',
+        kind: 'post.comment_replied',
+        level: 'info',
+        title: 'The LGU replied to your comment',
+        body: `${post_title}: ${cut(reply.body, REPLY_NOTICE_CHARS)}`,
+        deep_link: `milagros://balita/${c.post_id}`,
+        data: { post_id: c.post_id, comment_id: c.id },
+        dedupe_key: `comment-reply:${c.id}`,
+        requested: true,
+      });
+    return staffCommentDto(saved, post_title);
+  });
+}
+/** B14: takes the reply out of the app; the comment stays. Also on a hidden comment, or when the post is no longer live. */
+export async function removeCommentReply(req: FastifyRequest, id: string, expectedVersion: number) {
+  await staffFor(req, SUB.posts, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const { c, post } = await commentFor(tx, id, expectedVersion);
+    if (!c.reply) throw new AppError(409, 'NO_REPLY', 'This comment has no reply');
+    const post_title = post?.title ?? '';
+    const saved = await tx.repo(C.postComments).update(c.id, { reply: null }, c.version);
+    await appendAudit(tx, req, {
+      action: 'comment.reply_remove',
+      entity: 'post_comment',
+      entity_id: c.id,
+      before: { post_title, reply: c.reply.body },
+      after: { post_title, reply: null },
     });
     return staffCommentDto(saved, post_title);
   });

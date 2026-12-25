@@ -19,7 +19,7 @@ import { applyRoleRulings } from '../modules/access/role-rulings.ts';
 import { normaliseRetiredSubs } from '../modules/access/retired-subs.ts';
 import { applyCaseNoticeRulings } from '../modules/notifications/case-notice-rulings.ts';
 import { seedCatalog } from '../modules/catalog/service.ts';
-import { applyDokyuTwoServices, markTemplateSamples } from '../modules/catalog/dokyu-offer.ts';
+import { applyDokyuTwoServices, fillAppDescriptions, markTemplateSamples } from '../modules/catalog/dokyu-offer.ts';
 
 /** Everything `npm run seed` loads. Synthetic data only. Later sprints add demo users, catalogue, content, … */
 export async function seedAll(store: DataStore, auth: AuthProvider) {
@@ -31,6 +31,7 @@ export async function seedAll(store: DataStore, auth: AuthProvider) {
     catalog: await seedCatalog(store),
     dokyu_switched_off: (await applyDokyuTwoServices(store, systemClock))?.length ?? 0,
     template_samples_marked: (await markTemplateSamples(store, systemClock))?.length ?? 0,
+    descriptions_filled: (await fillAppDescriptions(store, systemClock))?.length ?? 0,
     sakuna: await seedSakuna(store),
     lgu_hotlines: await seedLguHotlines(store),
     content: await seedContent(store, { samples: true, now: systemClock.now() }),
