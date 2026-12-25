@@ -19,10 +19,11 @@ import { OVERVIEW_HEADS, activeDokyuItems, canExportSakuna, exportAllowed, type 
 import { residentAnalytics } from './resident-analytics.ts';
 import { SECTOR_LABELS, type Sector } from '../registry/people.ts';
 import { serviceAnalytics } from './service-analytics.ts';
+import { isPesoFigure, paymentTables, plainData, serviceTables, type ReportTable } from './report-tables.ts';
 import type { SuppressedTable } from './suppress.ts';
 import { advisorySummary, centreSummary, incidentSummary, type Filters } from './summary.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
-import { formatCount } from '../../lib/format-money.ts';
+import { formatCount, formatPesoPlain } from '../../lib/format-money.ts';
 import { americanWords, optionLabel } from '../../lib/display-words.ts';
 import { COMMAND_PHASE_WORD, PAYMENT_STATUS_WORD, READY_FOR_PICKUP } from '../../lib/status-labels.ts';
 import { CLASS_LABELS } from '../residents/options.ts';
@@ -127,7 +128,7 @@ const WORDS: Record<string, string> = {
   test_payments: 'Test payments only',
   a_person_may_be_in_more_than_one: 'A person may be in more than one class',
   NO_BUDGET_ENTERED: 'No budget entered for this program',
-  APPROVED_AMOUNTS_NOT_STORED: 'Approvals store no amount',
+  APPROVED_AMOUNTS_NOT_STORED: 'Approved amounts are not taken off the budget',
   SCOPED_TO_BARANGAYS: 'Only for LGU-wide access',
   NO_ACCESS: 'Not in your access',
   NOT_RECORDED: 'Not recorded',
@@ -152,7 +153,9 @@ const text = (c: Cell): string =>
     : typeof c === 'object'
       ? 'datetime' in c
         ? manilaStamp(c.datetime)
-        : formatDate(c.date)
+        : 'peso' in c
+          ? formatPesoPlain(c.peso)
+          : formatDate(c.date)
       : typeof c === 'number'
         ? formatCount(c)
         : String(c);
@@ -200,6 +203,8 @@ interface Part {
 }
 interface Read {
   parts: Part[];
+  /** Dokyu, Tulong and Payments: the page's figures as tables (report-tables.ts). Empty for the other pages. */
+  tables: ReportTable[];
   summary: string[];
   reasons: string[];
   notStored: string[];
@@ -270,11 +275,15 @@ const labelFigure = (figure: string) =>
     .map((part) => part.split(': ').map(enumLabel).join(': '))
     .join(' · ');
 
+/** The overviews whose files are read as reports: pesos, Manila dates and names in every row (E2E 25 Dec 2026). */
+const PLAIN = new Set(['dokyu', 'tulong', 'payments']);
+
 /** One block's figure rows (Figure, Value), through the Sakuna v2 table builder. */
 export function blockRows(dataset: string, body: Body, key: string, label: string): Part {
   const b = body[key] as { status: string; reasons: string[] } | undefined;
   if (!b) return { name: label, status: 'denied', reasons: ['NO_ACCESS'], rows: [] };
-  const built = analyticsTable(dataset, '', body, [key], { [key]: label });
+  const plain = PLAIN.has(dataset) ? { ...body, [key]: { ...b, data: plainData((b as { data?: unknown }).data) } } : body;
+  const built = analyticsTable(dataset, '', plain, [key], { [key]: label });
   return {
     name: label,
     status: b.status,
@@ -283,6 +292,8 @@ export function blockRows(dataset: string, body: Body, key: string, label: strin
       .slice(1)
       .filter((r) => r[0] !== 'Not available' && !(/reason$/i.test(String(r[1] ?? '')) && (r[2] === null || r[2] === undefined)))
       .map((r) => {
+        if (PLAIN.has(dataset) && typeof r[2] === 'number' && isPesoFigure(String(r[1])))
+          return [labelFigure(String(r[1])), { peso: r[2] }];
         const v = word(String(r[1] ?? ''), r[2]);
         return [labelFigure(String(r[1] ?? '')), typeof v === 'string' ? enumLabel(v) : v] as [string, Cell];
       }),
@@ -394,6 +405,7 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
     req.staffCtx = undefined;
     return v;
   };
+  const tables: ReportTable[] = [];
   const parts: Part[] = [],
     summary: string[] = [],
     reasons = new Set<string>(),
@@ -523,7 +535,10 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
             ];
       const classes = body?.['classes'] as { data: AgeBands | null } | undefined;
       const flat = body && classes?.data ? { ...body, classes: { ...classes, data: flatAges(classes.data) } } : body;
-      if (flat) for (const [k, l] of blocks) parts.push(blockRows(page, flat, k, l));
+      if (flat) {
+        for (const [k, l] of blocks) parts.push(blockRows(page, flat, k, l));
+        tables.push(...serviceTables(page, flat));
+      }
       break;
     }
     case 'residents': {
@@ -549,8 +564,12 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
     }
     case 'payments': {
       Object.assign(filters, { method: q.method ?? null });
-      const body = await tryRead('Payments', async () => (await paymentAnalytics(req, { ...base, method: q.method })) as unknown as Body);
-      if (body)
+      const body = await tryRead(
+        'Payments',
+        async () => (await paymentAnalytics(req, { ...base, method: q.method }, { list: true })) as unknown as Body,
+      );
+      if (body) {
+        tables.push(...paymentTables(body));
         for (const [k, l] of [
           ['collections', 'Collected'],
           ['states', 'Payments by state'],
@@ -558,10 +577,11 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
           ['reconciliation', 'Reconciliation'],
         ] as const)
           parts.push(blockRows('payments', body, k, l));
+      }
       break;
     }
   }
-  return { parts, summary, reasons: [...reasons], notStored: [...notStored], filters, range };
+  return { parts, tables, summary, reasons: [...reasons], notStored: [...notStored], filters, range };
 }
 
 const REASON: Record<string, string> = {
@@ -619,8 +639,12 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
     );
   const { store, clock } = req.server.deps;
   const got = await exportParts(req, page, q);
-  const rowCount = got.parts.reduce((s, p) => s + p.rows.length, 0);
-  if (rowCount > EXPORT_MAX_ROWS)
+  // The spreadsheet has every figure row; where the page has report tables, the PDF and the Word file print those alone.
+  const report = got.tables.length > 0;
+  const rowsIn = (list: Array<{ rows: unknown[] }>) => list.reduce((s, p) => s + p.rows.length, 0);
+  const rowCount = rowsIn(got.tables) + (report && format !== 'xlsx' ? 0 : rowsIn(got.parts));
+  // The tables are short or stop at a limit of their own, so they never make a file too large that was not before.
+  if ((report ? rowsIn(format === 'xlsx' ? got.parts : got.tables) : rowCount) > EXPORT_MAX_ROWS)
     throw new AppError(409, 'EXPORT_TOO_LARGE', `More than ${EXPORT_MAX_ROWS} rows; narrow the range`, {
       rows: rowCount,
       max: EXPORT_MAX_ROWS,
@@ -689,9 +713,18 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
     bytes = xlsxBook(
       [
         about,
+        // A sheet name has 31 characters: "(first 50 of 82)" stays in the title.
+        ...got.tables.map((t) => ({
+          sheet: t.name.replace(/ \(first .*$/, ''),
+          title: t.name,
+          meta: [title],
+          columns: t.columns,
+          rows: t.rows,
+          footer,
+        })),
         ...shown.map((p) => ({
           sheet: p.name,
-          title: `${p.name}${p.status === 'partial' ? ` (partly shown: ${reasonWords(p.reasons)})` : ''}`,
+          title: `${p.name}${report ? ': every figure' : ''}${p.status === 'partial' ? ` (partly shown: ${reasonWords(p.reasons)})` : ''}`,
           meta: [title],
           columns,
           rows: p.rows.map(([f, v]) => [f, v] as Cell[]),
@@ -705,11 +738,13 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
       {
         title,
         meta,
-        sections: shown.map((p) => ({
-          heading: `${p.name}${p.status === 'partial' ? ` (partly shown: ${reasonWords(p.reasons)})` : ''}`,
-          columns,
-          rows: p.rows.map(([f, v]) => [f, text(v)]),
-        })),
+        sections: report
+          ? got.tables.map((t) => ({ heading: t.name, columns: t.columns, rows: t.rows.map((r) => r.map(text)) }))
+          : shown.map((p) => ({
+              heading: `${p.name}${p.status === 'partial' ? ` (partly shown: ${reasonWords(p.reasons)})` : ''}`,
+              columns,
+              rows: p.rows.map(([f, v]) => [f, text(v)]),
+            })),
         footer,
       },
       now,
@@ -721,8 +756,18 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
         {
           title,
           meta: meta.map(pdfText),
-          columns: [{ header: 'Block', width: 30 }, ...columns],
-          rows: shown.flatMap((p) => p.rows.map(([f, v]) => [p.name, f, pdfText(text(v))])),
+          ...(report
+            ? {
+                sections: got.tables.map((t) => ({
+                  heading: t.name,
+                  columns: t.columns,
+                  rows: t.rows.map((r) => r.map((c) => pdfText(text(c)))),
+                })),
+              }
+            : {
+                columns: [{ header: 'Block', width: 30 }, ...columns],
+                rows: shown.flatMap((p) => p.rows.map(([f, v]) => [p.name, f, pdfText(text(v))])),
+              }),
           footer,
         },
         now,

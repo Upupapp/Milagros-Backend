@@ -3,6 +3,7 @@ import type { FastifyRequest } from 'fastify';
 import {
   C,
   type RequestAttachment,
+  type RequestContact,
   type RequestReceipt,
   type RequestRow,
   type ResidentAccountRow,
@@ -20,11 +21,12 @@ import { fullName } from '../../lib/format-name.ts';
 import { STATUS_LABELS } from '../reference/data.ts';
 import { residentStatusLabel } from '../../lib/status-labels.ts';
 import { ageOn, ensureIndividual } from '../residents/profile.ts';
-import { attachmentFrom, toMobileRequest } from './dto.ts';
+import { answerOf, attachmentFrom, toMobileRequest, type ReleasedPayout } from './dto.ts';
 import type { ReferenceSequences } from '../reference/sequences.ts';
 import type { Deps } from '../../container.ts';
 import { formatPeso } from '../../lib/format-money.ts';
-import { validateAnswers } from './form.ts';
+import { splitContact, validateAnswers } from './form.ts';
+import { rememberRequestFiles } from '../masterfile/service.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { canonicalServiceKey } from '../catalog/keys.ts';
 import { assertDokyuOffered } from '../catalog/dokyu-offer.ts';
@@ -196,15 +198,16 @@ export function receiptFor(
   };
 }
 
-/** Checks shared by app submissions and walk-ins: window/slots, eligibility, answers. Returns the validated answers. */
+/** Checks shared by app submissions and walk-ins: window/slots, eligibility, answers. Returns the validated answers. `forResident` words a closed service for the resident. */
 export async function checkFiling(
   tx: RepositoryFactory,
   def: ServiceDefinition,
   account: ResidentAccountRow,
   formFields: Record<string, unknown>,
   now: Date,
+  forResident = false,
 ) {
-  const closed = windowReason(def, await windowRowFor(tx, def.key), manilaDate(now), await slotsTaken(tx, def.key));
+  const closed = windowReason(def, await windowRowFor(tx, def.key), manilaDate(now), await slotsTaken(tx, def.key), forResident);
   if (closed) throw new AppError(409, 'SERVICE_CLOSED', closed);
   const ind = await ensureIndividual(tx, account);
   await assertEligible(tx, def, account, ind.birthdate, now);
@@ -254,6 +257,7 @@ interface NewRequest {
   def: ServiceDefinition;
   account: ResidentAccountRow;
   answers: Record<string, unknown>;
+  contact: RequestContact | null;
   client_uuid: string | null;
   purpose: string;
   citizen_remarks: string | null;
@@ -300,6 +304,7 @@ export async function createRequest(tx: RepositoryFactory, refs: Pick<ReferenceS
     applicant_name: fullName(account),
     purpose: n.purpose,
     form_fields: n.answers,
+    contact: n.contact,
     status: 'Submitted',
     status_history: [
       { status: 'Submitted', at, remarks: n.history.remarks, actor: n.history.actor, by_user_id: n.history.by_user_id, kind: 'step' },
@@ -404,7 +409,8 @@ export async function submitRequest(
       });
     }
     const now = clock.now();
-    const answers = await checkFiling(tx, def, account, body.form_fields ?? {}, now);
+    const { contact, fields } = splitContact(def, body.form_fields ?? {});
+    const answers = await checkFiling(tx, def, account, fields, now, true);
     // BE-11: the app will not send a request without its mandatory files; neither does the API (walk-ins may: staff
     // see the papers at the counter and tick them as received).
     await assertRequiredUploads(tx, def, body.attachments ?? []);
@@ -425,6 +431,7 @@ export async function submitRequest(
       def,
       account,
       answers,
+      contact,
       client_uuid: body.client_uuid,
       purpose: (body.purpose ?? '').trim(),
       citizen_remarks: body.citizen_remarks?.trim() || null,
@@ -459,20 +466,31 @@ export async function myRequest(tx: RepositoryFactory, userId: string, id: strin
   return r;
 }
 
+/** What was handed over for each released application (Tulong), by request id. */
+export async function payoutsOf(tx: RepositoryFactory, rows: readonly RequestRow[]): Promise<Map<string, ReleasedPayout>> {
+  const ids = rows.filter((r) => r.kind === 'tulong' && RECEIVED.has(r.status)).map((r) => r.id);
+  if (!ids.length) return new Map();
+  return new Map((await tx.repo(C.tulongPayouts).find({ in: { request_id: ids } })).map((p) => [p.request_id, p]));
+}
+
 export async function listMyRequests(req: FastifyRequest, q: { kind?: 'dokyu' | 'tulong' | undefined; status?: string | undefined }) {
   const { user } = await requireCitizen(req);
   let rows = await req.server.deps.store.repo(C.requests).all({ applicant_user_id: user.id });
   if (q.kind) rows = rows.filter((r) => r.kind === q.kind);
   if (q.status) rows = rows.filter((r) => r.status === q.status);
   rows.sort((a, b) => b.submitted_at.localeCompare(a.submitted_at));
-  return { items: rows.map(toMobileRequest) };
+  const payouts = await payoutsOf(req.server.deps.store, rows);
+  return { items: rows.map((r) => toMobileRequest(r, payouts.get(r.id))) };
 }
 
 export async function getMyRequest(req: FastifyRequest, id: string) {
   const { user } = await requireCitizen(req);
   const store = req.server.deps.store;
   const r = await myRequest(store, user.id, id);
-  return { ...toMobileRequest(r), form: (await definitionAt(store, r.service_key, r.service_version)).formSpec };
+  return {
+    ...toMobileRequest(r, (await payoutsOf(store, [r])).get(r.id)),
+    form: (await definitionAt(store, r.service_key, r.service_version)).formSpec,
+  };
 }
 
 export async function cancelMyRequest(req: FastifyRequest, id: string, reason?: string) {
@@ -545,6 +563,36 @@ export async function replaceFlagged(req: FastifyRequest, id: string, flagId: st
       {
         attachments,
         flagged_requirements: r.flagged_requirements.map((f) => (f.id === flagId ? { ...f, resolved_at: at } : f)),
+      },
+      r.version,
+    );
+    // The new file is also the resident's current copy, so the refused one is not offered on the next form (T36, 25 Dec 2026).
+    await rememberRequestFiles(tx, { ...updated, attachments: [next] });
+    return toMobileRequest(updated);
+  });
+}
+
+/**
+ * Corrects the record details typed in Purpose while staff have them flagged (X05, 25 Dec 2026): the new text replaces the
+ * old one and the flag is resolved, as a replaced file does. The resident then resubmits.
+ */
+export async function correctMyDetails(req: FastifyRequest, id: string, body: { requirement: string; purpose: string }) {
+  const { user } = await requireCitizen(req);
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await myRequest(tx, user.id, id);
+    if (answerOf(body.requirement) !== 'text')
+      throw new AppError(400, 'NOT_TEXT', 'This requirement needs a file. Attach a new one instead.', { field: 'requirement' });
+    if (r.status !== 'Under Review')
+      throw new AppError(409, 'NOT_UNDER_REVIEW', `${aRecord(r.kind)} that is ${residentStatusLabel(r.status)} takes no corrections`);
+    const open = r.flagged_requirements.filter((f) => f.requirement_label === body.requirement && !f.resolved_at);
+    if (!open.length) throw new AppError(409, 'NOT_FLAGGED', 'The office did not ask for a change to these details');
+    const at = clock.now().toISOString();
+    const updated = await tx.repo(C.requests).update(
+      r.id,
+      {
+        purpose: body.purpose,
+        flagged_requirements: r.flagged_requirements.map((f) => (open.includes(f) ? { ...f, resolved_at: at } : f)),
       },
       r.version,
     );

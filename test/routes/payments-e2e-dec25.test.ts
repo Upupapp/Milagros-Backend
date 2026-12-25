@@ -242,6 +242,150 @@ describe('payments: full test of 25 Dec 2026', () => {
     assert.deepEqual([page.items.length, page.paid_centavos, page.total], [2, all.paid_centavos, all.total]);
   });
 
+  const gatewayPays = async (id: string) => {
+    const p = await app.deps.store.repo(C.payments).require(id);
+    const e = gateway.signedEvent(p.provider_ref!, 'paid', p.amount_centavos, clock.now());
+    const r = await app.inject({ method: 'POST', url: '/api/v1/webhooks/payments/mock', headers: e.headers, payload: e.body });
+    assert.deepEqual([r.statusCode, r.json().outcome], [200, 'paid'], r.body);
+  };
+
+  it('money for a fee that was corrected meanwhile does not pay the request: it is owed back and the new fee is still due', async () => {
+    const r = await file({ service_key: 'dokyu_cedula', form_fields: {}, payment_method: 'GCash' });
+    const fee = (amount: number) => call('POST', `/staff/requests/${r.id}/fee`, sa, { amount });
+    await fee(100);
+    const old = (await call('POST', `/citizen/payments/${r.id}/intent`, perlita, { method: 'GCash' })).json().payment;
+    await fee(150);
+    const now = (await call('POST', `/citizen/payments/${r.id}/intent`, perlita, { method: 'GCash' })).json().payment;
+    await gatewayPays(old.id);
+    const dto = await mine(r.id);
+    assert.deepEqual([dto.receipt, dto.amount_due, dto.refund.state, dto.refund.amount], [null, '₱150.00', 'due', '₱100.00']);
+    assert.deepEqual(
+      (await pendingOf(r.id)).map((p) => p.id),
+      [now.id],
+      'the page with the right amount stays open',
+    );
+    const due = async () =>
+      ((await call('GET', `/staff/payments?refund_due=true&request=${r.id}`, sa)).json().items as { ref: string }[]).map((x) => x.ref);
+    assert.deepEqual(await due(), [old.ref]);
+    await refund(old.id);
+    assert.equal((await mine(r.id)).refund.state, 'refunded');
+    await gatewayPays(now.id);
+    const paid = await mine(r.id);
+    assert.deepEqual([paid.receipt.referenceNumber, paid.receipt.amount, paid.refund], [now.ref, '₱150.00', null]);
+    assert.deepEqual(await due(), []);
+  });
+
+  it('money that arrives after a rejection is owed back, and pays the request when an appeal reopens it', async () => {
+    const late = async () => {
+      const r = await file({ payment_method: 'GCash' });
+      const p = (await call('POST', `/citizen/payments/${r.id}/intent`, perlita, { method: 'GCash' })).json().payment;
+      await move(r.id, { to: 'Rejected', reason: REASON });
+      await gatewayPays(p.id);
+      const dto = await mine(r.id);
+      assert.deepEqual([dto.receipt, dto.refund.state, dto.refund.amount, dto.refund.reference], [null, 'due', '₱50.00', p.ref]);
+      return { r, p: p as { id: string; ref: string } };
+    };
+    const appeal = async (id: string) => {
+      const a = await call('POST', `/citizen/requests/${id}/appeal`, perlita, { grounds: 'I live in this barangay; please check again.' });
+      assert.equal(a.statusCode, 200, a.body);
+      return a.json();
+    };
+    const kept = await late();
+    const open = await appeal(kept.r.id);
+    assert.deepEqual([open.receipt.referenceNumber, open.fee_status, open.refund], [kept.p.ref, 'paid', null]);
+    const again = await call('POST', `/citizen/payments/${kept.r.id}/intent`, perlita, { method: 'GCash' });
+    assert.equal(again.json().error.code, 'ALREADY_PAID');
+
+    const returned = await late();
+    await refund(returned.p.id);
+    assert.equal((await mine(returned.r.id)).refund.state, 'refunded');
+    // Staff record this one at the counter: the money was given back, so the fee is due again.
+    const recorded = await move(returned.r.id, { to: 'Under Review', grounds: 'Lives in this barangay; asks to check again.' });
+    assert.deepEqual([recorded.payment.paid, recorded.request.fee_status], [false, 'due']);
+  });
+
+  it('a closed request takes no new fee, and marking a payment paid does not call it owed back', async () => {
+    const r = await file({ service_key: 'dokyu_cedula', form_fields: {}, payment_method: 'Onsite' });
+    await call('POST', `/staff/requests/${r.id}/fee`, sa, { amount: 100 });
+    const [p] = await pendingOf(r.id);
+    const paid = await call('POST', `/staff/payments/${p!.id}/mark-paid`, sa, {});
+    assert.deepEqual([paid.statusCode, paid.json().refund_due], [200, false], paid.body);
+    const closed = await file({ service_key: 'dokyu_cedula', form_fields: {}, payment_method: 'Onsite' }, ben);
+    assert.equal((await call('POST', `/citizen/requests/${closed.id}/cancel`, ben, {})).statusCode, 200);
+    const fee = await call('POST', `/staff/requests/${closed.id}/fee`, sa, { amount: 100 });
+    assert.deepEqual([fee.statusCode, fee.json().error.code], [409, 'REQUEST_CLOSED']);
+  });
+
+  it('PAY-01: a GCash request with nothing started is found by the cashier and paid in cash, once', async () => {
+    const r = await file({ payment_method: 'GCash' });
+    const treasurer = bearer(await signIn(app, staff('treasurer1')));
+    const tawad = bearer(await signIn(app, staff('tawadtreas')));
+    const search = async (q: string, who = sa) => (await call('GET', `/staff/payments?${q}`, who)).json().unpaid_requests as unknown[];
+    const [found, ...more] = (await search(`q=${r.referenceNumber}`)) as { request_id: string; amount: string; method: string }[];
+    assert.deepEqual([found!.request_id, found!.amount, found!.method, more.length], [r.id, '₱50.00', 'GCash', 0]);
+    assert.equal((await search(`q=${r.referenceNumber}`, treasurer)).length, 1);
+    assert.deepEqual(await search(`q=${r.referenceNumber}`, tawad), [], 'another barangay');
+    for (const q of ['', `q=${r.referenceNumber}&status=paid`, `q=${r.referenceNumber}&method=Maya`, 'q=nobody-here'])
+      assert.deepEqual(await search(q), [], q);
+    // A started checkout is in the list itself, and is not listed twice.
+    const online = (await call('POST', `/citizen/payments/${r.id}/intent`, perlita, { method: 'GCash' })).json().payment;
+    assert.deepEqual(await search(`q=${r.referenceNumber}`), []);
+    await app.deps.store.repo(C.payments).update(online.id, { status: 'failed' });
+    assert.equal((await search(`q=${r.referenceNumber}`)).length, 1);
+    assert.equal((await call('POST', `/staff/requests/${r.id}/payment`, sa, { method: 'Onsite', or_number: 'OR 8101' })).statusCode, 200);
+    assert.deepEqual(await search(`q=${r.referenceNumber}`), []);
+    const again = await call('POST', `/citizen/payments/${r.id}/intent`, perlita, { method: 'GCash' });
+    assert.deepEqual([again.statusCode, again.json().error.code], [409, 'ALREADY_PAID']);
+    assert.equal((await paymentsOf(r.id)).filter((p) => p.status === 'paid').length, 1);
+  });
+
+  it('PAY-30: an unpaid walk-in tells the resident where to pay, also one filed before the counter payment was made', async () => {
+    const account = await app.deps.store.repo(C.residentAccounts).findOne({ email: PERLITA });
+    const walkIn = await call('POST', '/staff/requests/walk-in', sa, { resident_id: account!.id, ...CLEARANCE, received: [ID] });
+    assert.equal(walkIn.statusCode, 201, walkIn.body);
+    const id = walkIn.json().id as string;
+    const now = await mine(id);
+    assert.match(now.payment_instructions, /^Pay ₱50\.00 at the Barangay .+ Treasurer's Office and show reference/);
+    // As it was stored before 25 Dec 2026: no method, and no payment waiting.
+    await app.deps.store.repo(C.requests).update(id, { payment_method: null });
+    for (const p of await pendingOf(id)) await app.deps.store.repo(C.payments).delete(p.id);
+    const old = await mine(id);
+    assert.deepEqual([old.payment_instructions, old.paymentMethod], [now.payment_instructions, 'Onsite']);
+    const found = (await call('GET', `/staff/payments?q=${now.referenceNumber}`, sa)).json().unpaid_requests;
+    assert.deepEqual([found.length, found[0].method], [1, 'Onsite']);
+  });
+
+  it('PAY-21: the audit entry of a refund names the payment', async () => {
+    const r = await file({ payment_method: 'Onsite' });
+    const [p] = await pendingOf(r.id);
+    await markPaid(p!.id);
+    await refund(p!.id);
+    const [entry] = await app.deps.store.repo(C.auditLog).all({ action: 'payment.refund', entity_id: p!.id });
+    assert.equal((entry!.after as { ref: string }).ref, p!.ref);
+  });
+
+  it('the CSV export prints the staff status words, and the receipt number last', async () => {
+    const r = await file({ payment_method: 'Onsite' });
+    const [p] = await pendingOf(r.id);
+    await markPaid(p!.id, { or_number: 'OR 8102' });
+    await tickAll(app, sa, r.id);
+    for (const to of ['Under Verification', 'Approved', 'Mark to Release']) await move(r.id, { to });
+    const csv = async (dataset: string) => {
+      const e = await call('POST', '/staff/exports', sa, { dataset });
+      assert.equal(e.statusCode, 202, e.body);
+      await app.deps.background.drain();
+      const done = (await call('GET', `/staff/exports/${e.json().id}`, sa)).json();
+      const link = (await call('GET', `/files/${done.file_id}/url`, sa)).json().path as string;
+      return (await app.inject({ method: 'GET', url: link })).body.replace(/^\uFEFF/, '').split('\r\n');
+    };
+    const requests = await csv('requests');
+    assert.ok(requests.find((l) => l.startsWith(`${r.referenceNumber},`))!.includes(',Ready for pickup,'));
+    assert.ok(!requests.join().includes('Mark to Release'));
+    const payments = await csv('payments');
+    assert.equal(payments[0], 'ref,request_ref,barangay,method,amount_php,status,paid_at,or_number');
+    assert.ok(payments.find((l) => l.startsWith(`${p!.ref},`))!.endsWith(',OR 8102'));
+  });
+
   it('a fee paid while filing sends the payment received notice', async () => {
     const instant = await buildDemoApp({}, { clock });
     try {

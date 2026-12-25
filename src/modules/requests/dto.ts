@@ -1,4 +1,4 @@
-import type { FileRow, RequestAttachment, RequestHistoryEntry, RequestRow } from '../../data/collections.ts';
+import type { FileRow, RequestAttachment, RequestHistoryEntry, RequestRow, TulongPayoutRow } from '../../data/collections.ts';
 import { MIME } from '../files/purposes.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { STATUS_LABELS } from '../reference/data.ts';
@@ -64,15 +64,22 @@ export function attachmentFrom(
 export const cashierOffice = (r: Pick<RequestRow, 'handled_by' | 'barangay'>) =>
   r.handled_by === 'barangay' ? `Barangay ${r.barangay} Treasurer's Office` : "Municipal Treasurer's Office";
 
+/** How the fee is paid. A walk-in filed unpaid before 25 Dec 2026 has no method: it is paid at the counter, like one filed now. */
+export const payMethodOf = (r: Pick<RequestRow, 'requires_payment' | 'payment_method'>) =>
+  r.requires_payment ? (r.payment_method ?? 'Onsite') : r.payment_method;
+
 /**
- * E2E 25 Dec 2026: money going back to the resident. `due`: they paid and the request then closed undelivered;
+ * E2E 25 Dec 2026: money going back to the resident. `due`: they paid and the request then closed undelivered, or the
+ * payment arrived after it closed or for an amount that is no longer the fee (no receipt, nothing given back yet);
  * `partial` and `refunded`: what a cashier gave back. Null when there is nothing to say.
  */
 export function refundView(r: Pick<RequestRow, 'status' | 'receipt' | 'payment_refund' | 'handled_by' | 'barangay'>) {
   const done = r.payment_refund ?? null;
   const paid = r.receipt ? Math.round((parseFee(r.receipt.amount).amount ?? 0) * 100) : 0;
   const back = done && done.ref === r.receipt?.reference_number ? done.refunded_centavos : 0;
-  const owed = r.status === 'Rejected' || r.status === 'Cancelled' ? paid - back : 0;
+  const unused = done && !r.receipt ? done.amount_centavos - done.refunded_centavos : 0;
+  const owed =
+    r.status === 'Rejected' || r.status === 'Cancelled' ? (r.receipt ? paid - back : unused) : done?.refunded_centavos === 0 ? unused : 0;
   const state =
     owed > 0
       ? ('due' as const)
@@ -87,7 +94,7 @@ export function refundView(r: Pick<RequestRow, 'status' | 'receipt' | 'payment_r
     state,
     amount_centavos: centavos,
     amount: formatPeso(centavos),
-    reference: state === 'due' ? r.receipt!.reference_number : done!.ref,
+    reference: state === 'due' && r.receipt ? r.receipt.reference_number : done!.ref,
     office: cashierOffice(r),
     at: state === 'due' ? null : done!.at,
   };
@@ -110,7 +117,7 @@ function feeView(r: RequestRow) {
     amount_due_centavos: due,
     amount_due: due === null ? null : formatPeso(due),
     payment_instructions:
-      r.requires_payment && !r.receipt && !closed && r.payment_method === 'Onsite'
+      r.requires_payment && !r.receipt && !closed && payMethodOf(r) === 'Onsite'
         ? feeCentavos === null
           ? `The ${r.office} will set the fee. You will be notified; then pay it at the ${cashierOffice(r)} and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
           : `Pay ${formatPeso(feeCentavos)} at the ${cashierOffice(r)} and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
@@ -137,9 +144,18 @@ export function amountApproved(r: Pick<RequestRow, 'status' | 'amount_approved_c
   return ['Approved', 'Mark to Release', 'Released', 'Completed'].includes(r.status) ? (r.amount_approved_centavos ?? null) : null;
 }
 
+/** The record details the resident writes in Purpose instead of attaching a file ("Details of the record being requested"). */
+const TEXT_ANSWER = /details of the record being requested/i;
+/** How a requirement is met: by a file, or by what the resident typed in Purpose (X05, 25 Dec 2026). */
+export const answerOf = (requirement: string): 'file' | 'text' => (TEXT_ANSWER.test(requirement) ? 'text' : 'file');
+
+/** Tulong: what was handed over at release (the payout), as the request shows it. */
+export type ReleasedPayout = Pick<TulongPayoutRow, 'form' | 'amount_centavos'>;
+
 /** The mobile ServiceRequest JSON (ServiceRequest.fromJson keys), plus server fields (snake_case) the app may ignore. */
-export function toMobileRequest(r: RequestRow) {
+export function toMobileRequest(r: RequestRow, payout: ReleasedPayout | null = null) {
   const approved = amountApproved(r);
+  const released = payout?.amount_centavos ?? null;
   return {
     id: r.id,
     referenceNumber: r.reference_no,
@@ -175,6 +191,7 @@ export function toMobileRequest(r: RequestRow) {
     flaggedRequirements: r.flagged_requirements.map((f) => ({
       id: f.id,
       requirementLabel: f.requirement_label,
+      answer: answerOf(f.requirement_label),
       reason: f.reason,
       flaggedAt: f.flagged_at,
       resolvedAt: f.resolved_at,
@@ -183,7 +200,7 @@ export function toMobileRequest(r: RequestRow) {
     formFields: r.form_fields,
     requiresPayment: r.requires_payment,
     fee: r.fee,
-    paymentMethod: r.payment_method,
+    paymentMethod: payMethodOf(r),
     receipt: r.receipt
       ? {
           type: r.receipt.type,
@@ -222,6 +239,9 @@ export function toMobileRequest(r: RequestRow) {
     ...feeView(r),
     amount_approved_centavos: approved,
     amount_approved: approved === null ? null : formatPeso(approved),
+    amount_released_centavos: released,
+    amount_released: released === null ? null : formatPeso(released),
+    released_as: payout?.form ?? null,
     version: r.version,
   };
 }

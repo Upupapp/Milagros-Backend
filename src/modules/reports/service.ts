@@ -33,11 +33,12 @@ import { refundDue } from '../payments/rows.ts';
 import { nextSteps } from '../requests/portal/workflow.ts';
 import { wrongLevel } from '../requests/staff.ts';
 import { didYouMean, highlight, index, search, type Entry } from './search-text.ts';
+import { sinceOf } from '../overview/service-analytics.ts';
 import { dashboardExtras } from '../overview/dashboard.ts';
 import { testData } from '../overview/envelope.ts';
 import { cellDateTime } from '../../lib/format-date.ts';
 import { formatCount, formatPeso, pesoCell } from '../../lib/format-money.ts';
-import { READY_FOR_PICKUP } from '../../lib/status-labels.ts';
+import { READY_FOR_PICKUP, residentStatusLabel } from '../../lib/status-labels.ts';
 import { exportFileName } from '../../lib/file-names.ts';
 
 const TAB = 'dashboard';
@@ -60,8 +61,18 @@ const REQUEST_FIELDS = [
   'type_name',
   'applicant_name',
   'updated_at',
+  'submitted_at',
+  'status_history',
+  'appeal',
 ] as const;
 type RequestView = Pick<RequestRow, (typeof REQUEST_FIELDS)[number]>;
+/** The next step this person may take on a request. An open appeal waits for an approver other than whoever rejected it (requests/appeals.ts). */
+const myStep = (p: Person, userId: string, r: RequestView): { action: string } | undefined =>
+  r.appeal?.state === 'open'
+    ? can(p, r.kind, r.item, 'Approve') && r.appeal.rejected_by_user_id !== userId
+      ? { action: 'Approve' }
+      : undefined
+    : nextSteps(r.kind, r.status).find((s) => can(p, r.kind, r.item, s.action));
 
 /** Requests of one kind the person may open (scope and items pushed down to the repository, then the View check). */
 async function requestsFor(
@@ -88,7 +99,7 @@ const openRequests = (store: Deps['store'], p: Person, kind: 'dokyu' | 'tulong')
  * Every card is an indexed count or a read of a bounded set (open records, today, this month), never a full scan.
  */
 export async function dashboard(req: FastifyRequest) {
-  const { person } = await requireStaff(req);
+  const { person, user } = await requireStaff(req);
   assertSub(person, TAB, 'Overview');
   const { store, clock } = req.server.deps;
   const now = clock.now();
@@ -146,12 +157,7 @@ export async function dashboard(req: FastifyRequest) {
         marked,
         extra.requests[kind]?.oldest_mark_to_release?.days_waiting ?? null,
       );
-    card(
-      kind,
-      'needs_attention',
-      'Waiting on staff',
-      open.filter((r) => nextSteps(kind, r.status).some((s) => can(person, kind, r.item, s.action)) && !wrongLevel(person, r)).length,
-    );
+    card(kind, 'needs_attention', 'Waiting on staff', open.filter((r) => myStep(person, user.id, r) && !wrongLevel(person, r)).length);
     card(
       kind,
       'submitted_today',
@@ -289,7 +295,7 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
     if (!canQueue(person, kind)) continue;
     for (const r of await openRequests(store, person, kind)) {
       if (wrongLevel(person, r)) continue;
-      const step = nextSteps(kind, r.status).find((s) => can(person, kind, r.item, s.action));
+      const step = myStep(person, user.id, r);
       if (!step) continue;
       // Someone else's request stays theirs to work, except the decision: an approver sees it waiting to be approved even
       // when the staff member who verified it holds it (Start verification claims it, E2E 24 Dec 2026).
@@ -302,8 +308,9 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
         who: r.applicant_name,
         barangay: r.barangay,
         status: r.status,
-        since: r.updated_at,
-        action: step.action,
+        // When this step started: setting a fee or ticking a paper does not restart the wait (D16, 25 Dec 2026).
+        since: sinceOf(r),
+        action: r.appeal?.state === 'open' ? 'Decide the appeal' : step.action,
         link: `/${kind}/${subSlug(kind === 'dokyu' ? 'Request queue' : 'Applications')}?open=${r.reference_no}`,
       });
     }
@@ -685,7 +692,7 @@ async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: strin
           r.type_name,
           r.applicant_name,
           r.barangay,
-          r.status,
+          residentStatusLabel(r.status),
           r.source,
           at(r.submitted_at),
           at(r.updated_at),
@@ -695,8 +702,17 @@ async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: strin
     case 'payments': {
       const rows = (await store.repo(C.payments).find(scoped<PaymentRow>())).filter((p) => inDates(p.created_at));
       return {
-        head: ['ref', 'request_ref', 'barangay', 'method', 'amount_php', 'status', 'paid_at'],
-        rows: rows.map((p) => [p.ref, p.request_ref, p.barangay, p.method, pesoCell(p.amount_centavos), p.status, at(p.paid_at)]),
+        head: ['ref', 'request_ref', 'barangay', 'method', 'amount_php', 'status', 'paid_at', 'or_number'],
+        rows: rows.map((p) => [
+          p.ref,
+          p.request_ref,
+          p.barangay,
+          p.method,
+          pesoCell(p.amount_centavos),
+          p.status,
+          at(p.paid_at),
+          p.or_number ?? '',
+        ]),
       };
     }
     case 'incidents': {

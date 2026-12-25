@@ -16,6 +16,7 @@ import { inScope } from '../access/engine.ts';
 import { findWithin } from '../../lib/row-limits.ts';
 import { ANALYTICS_BOUND } from '../overview/envelope.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
+import { formatPesoPlain } from '../../lib/format-money.ts';
 import { americanWords } from '../../lib/display-words.ts';
 import { COMMAND_PHASE_WORD } from '../../lib/status-labels.ts';
 import {
@@ -72,7 +73,9 @@ const pdfCell = (c: Cell): string =>
     : typeof c === 'object'
       ? 'datetime' in c
         ? formatDateTime(c.datetime)
-        : formatDate(c.date)
+        : 'peso' in c
+          ? formatPesoPlain(c.peso)
+          : formatDate(c.date)
       : String(c);
 const exportable = (req: FastifyRequest, sub: string) => {
   const p = req.staffCtx!.person;

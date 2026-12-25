@@ -96,7 +96,18 @@ const Queue = z.object({
     description: 'Requests still being processed (not at Mark to Release) past their service target; null when no service has a target',
   }),
   awaiting_release: z
-    .object({ statuses: z.array(z.string()), total: n, items: z.array(Oldest.unwrap().extend({ status: z.string() })) })
+    .object({
+      statuses: z.array(z.string()),
+      total: n,
+      items: z.array(
+        Oldest.unwrap().extend({
+          status: z.string(),
+          amount_approved_centavos: nn.optional().meta({
+            description: 'Tulong only: the amount the office approved, in centavos; null when none was recorded',
+          }),
+        }),
+      ),
+    })
     .meta({ description: 'Approved or at Mark to Release, oldest approval first (at most 50; total is all)' }),
   stages: z.array(z.object({ status: z.string(), open: n, days_in_stage: Days, oldest: Oldest })),
   services: z.array(
@@ -566,6 +577,7 @@ const PayRow = z.object({
   status: z.string(),
   created_at: z.string(),
   paid_at: z.string().nullable(),
+  or_number: z.string().nullable().meta({ description: 'The paper Official Receipt number, when the cashier recorded one' }),
 });
 const Collections = z.object({
   basis: z.literal('paid_at'),

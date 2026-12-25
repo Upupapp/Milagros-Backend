@@ -2,6 +2,45 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Dokyu and Tulong fixes from the full test (25 Dec 2026)
+
+New fields and one new route; older portals and apps carry on, except for the refusals named here.
+
+- **Amount released (Tulong).** Requests return `amount_released_centavos`, `amount_released` ("₱4,500.00") and
+  `released_as` (Cash, Goods or Service), null until released.
+- **Contact details from the form.** `form_fields` may hold applicantFullName, applicantBarangay, applicantPurok,
+  applicantContact and applicantEmail (before: 400 FORM_INVALID). Staff read them as `contact` on the request, null when
+  none were sent. A mobile number that is not a PH mobile is 400 FORM_INVALID, naming the field.
+- **Typed requirements.** `requirements[]` (staff) and `flaggedRequirements[]` have `answer`: file or text. New
+  `PUT /citizen/requests/{id}/details` `{requirement, purpose}` corrects what the resident typed while it is flagged.
+- **Form answers.** A number below 0, and an average grade that is not 0 to 100, are 400 FORM_INVALID on that question.
+- **Work queue.** `since` of a request is when its current step started. A request with an open appeal has the action
+  "Decide the appeal", and is listed only for someone who may decide it. The dashboard card
+  "Waiting on staff" counts the same. In the overviews, a note (a fee being set) no longer ends a stay in `days_in_stage`.
+- **Services.** `closed_reason` in the catalog is worded for residents, with dates as "30 Dec 2026"; staff keep their
+  wording. The fee text and `payment.amount` always agree, and "155" is saved as "₱155.00"; a fee that is no amount,
+  Free or office-assessed is 400 `FEE_INVALID`. A window with 0 slots is 400 `WINDOW_INVALID`.
+- **Walk-ins.** 400 `RECORD_DETAILS_REQUIRED` without `purpose` for a birth or death certificate; 409 `FEE_NOT_SET` for
+  `pay_now` on a fee that is not set yet (before, the payment was dropped without a word).
+- **Overviews.** `awaiting_release.items[]` has `amount_approved_centavos` (Tulong) and the payment rows have
+  `or_number`. The Dokyu, Tulong and Payments files are in pesos and Manila time, with names and staff status words. Their
+  PDF and Word files print short tables, and the spreadsheet has those tables and every figure row. The Payments file has
+  one row per payment with its Official Receipt number (the newest 2,000).
+- **Phone numbers in forms.** A question that asks for a contact, mobile, phone or landline number takes a complete PH mobile
+  or landline; anything else is 400 FORM_INVALID on that question.
+- **A replaced file** (`POST /citizen/requests/{id}/requirements/{flagId}/replace`) is also the resident's copy in
+  `GET /citizen/master-file`, in place of the refused one.
+- **Unpaid requests found by the cashier.** `GET /staff/payments` with `q` returns `unpaid_requests`: open requests with a fee
+  to pay and no payment waiting (GCash or Maya chosen but never started). Record the cash with
+  `POST /staff/requests/{id}/payment`, which also ends any open checkout. Empty without `q`.
+- **Unpaid walk-ins** filed before the counter payment existed read as Onsite, with `payment_instructions`.
+- **Late online payments.** Money for a fee the office has since corrected does not pay the request: the payment reads
+  `refund_due`, the request's `refund` is `due`, and the current fee stays to be paid. Money that arrives after a request
+  closed also shows as `refund` `due`; if an appeal reopens the request first, that payment pays it and nothing is asked twice.
+  `POST /staff/requests/{id}/fee` on a closed request is 409 `REQUEST_CLOSED`.
+- **CSV exports.** Requests print "Ready for pickup"; payments have `or_number` as the last column. The audit entry of a
+  refund has the payment `ref`.
+
 ## Unreleased: refunds, counter payments and receipts (25 Dec 2026)
 
 Additive only.

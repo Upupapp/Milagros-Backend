@@ -12453,7 +12453,7 @@
           },
           "refund_due": {
             "type": "boolean",
-            "description": "BE-11: true while the payment is paid (not fully refunded) and its request closed undelivered (Cancelled or Rejected, final or not), or another payment already paid the request: a cashier refunds it with POST /staff/payments/{id}/refund. The request history carries a note saying so."
+            "description": "BE-11: true while the payment is paid (not fully refunded) and its request closed undelivered (Cancelled or Rejected, final or not), another payment already paid the request, or it was for a fee the office has since corrected: a cashier refunds it with POST /staff/payments/{id}/refund. The request history carries a note saying so."
           },
           "request_status": {
             "description": "BE-11: the paid request's current status (null only if the request no longer exists)",
@@ -12493,6 +12493,65 @@
           "request_status"
         ],
         "additionalProperties": false
+      },
+      "UnpaidRequest": {
+        "type": "object",
+        "properties": {
+          "request_id": {
+            "type": "string"
+          },
+          "request_reference": {
+            "type": "string"
+          },
+          "applicant_name": {
+            "type": "string"
+          },
+          "type_name": {
+            "type": "string"
+          },
+          "item": {
+            "type": "string"
+          },
+          "barangay": {
+            "type": "string"
+          },
+          "handled_by": {
+            "type": "string",
+            "enum": [
+              "barangay",
+              "lgu"
+            ]
+          },
+          "method": {
+            "description": "How the resident chose to pay",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount_centavos": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "amount": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "request_reference",
+          "applicant_name",
+          "type_name",
+          "item",
+          "barangay",
+          "handled_by",
+          "method",
+          "amount_centavos",
+          "amount"
+        ],
+        "additionalProperties": false,
+        "description": "An open request with a fee to pay and no payment waiting"
       },
       "PaymentReceipt": {
         "type": "object",
@@ -14056,6 +14115,14 @@
                 "requirementLabel": {
                   "type": "string"
                 },
+                "answer": {
+                  "type": "string",
+                  "enum": [
+                    "file",
+                    "text"
+                  ],
+                  "description": "file: send a new file (POST …/requirements/{flagId}/replace). text: the resident corrects what they typed in Purpose (PUT /citizen/requests/{id}/details)"
+                },
                 "reason": {
                   "type": "string"
                 },
@@ -14072,6 +14139,7 @@
               "required": [
                 "id",
                 "requirementLabel",
+                "answer",
                 "reason",
                 "flaggedAt",
                 "resolvedAt"
@@ -14382,6 +14450,42 @@
               "null"
             ]
           },
+          "amount_released_centavos": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tulong: the amount handed over at release, in centavos; null until released, or when none was recorded"
+          },
+          "amount_released": {
+            "description": "`amount_released_centavos` formatted (e.g. \"₱4,500.00\")",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "released_as": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Cash",
+                  "Goods",
+                  "Service"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tulong: how it was given; null until released"
+          },
           "version": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -14431,6 +14535,9 @@
           "fee_status",
           "amount_approved_centavos",
           "amount_approved",
+          "amount_released_centavos",
+          "amount_released",
+          "released_as",
           "version"
         ],
         "additionalProperties": false,
@@ -14835,6 +14942,57 @@
           "request": {
             "$ref": "#/components/schemas/ServiceRequest"
           },
+          "contact": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "barangay": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "purok": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "mobile": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "email": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "barangay",
+                  "purok",
+                  "mobile",
+                  "email"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The contact details the resident confirmed on the form; null when the app sent none (and for a walk-in)"
+          },
           "answers": {
             "type": "array",
             "items": {
@@ -14870,6 +15028,14 @@
                 },
                 "mandatory": {
                   "type": "boolean"
+                },
+                "answer": {
+                  "type": "string",
+                  "enum": [
+                    "file",
+                    "text"
+                  ],
+                  "description": "text: met by what the resident typed in Purpose, not by a file"
                 },
                 "received": {
                   "type": "boolean"
@@ -14911,6 +15077,7 @@
               "required": [
                 "label",
                 "mandatory",
+                "answer",
                 "received",
                 "flag",
                 "file_ids"
@@ -15266,6 +15433,7 @@
           "service_switched_off",
           "version",
           "request",
+          "contact",
           "answers",
           "requirements",
           "payment",
@@ -344154,7 +344322,7 @@
         "tags": [
           "requests"
         ],
-        "description": "Verified residents only (403 VERIFICATION_REQUIRED). Idempotent on `client_uuid`: a replay returns the same request with 200. Answers are validated against the pinned form spec (visibleWhen, required, types; derivedAge is computed). Attach uploads (purpose requirement) or reuse a file already submitted (`reuse: true`). BE-11: every mandatory requirement that is a document needs a file in `attachments` (as the app asks): not one the office marked optional, not optional by its wording (\"if applicable\", \"if available\", \"if any\"), and not a staff step or the record details written in Purpose (\"Brief interview…\", \"case study\", \"case assessment\", \"Details of the record being requested\"). Missing: 400 VALIDATION_FAILED, `details[]` one `{path: \"/attachments\", field: \"attachments\", requirement, message}` per missing requirement. A guest (no token) gets 401 before the body is checked. Errors: 400 FORM_INVALID / UNKNOWN_REQUIREMENT / PAYMENT_METHOD_REQUIRED / VALIDATION_FAILED, 409 SERVICE_CLOSED / NOT_ELIGIBLE / TULONG_ACTIVE / TULONG_ACTIVE_APPLICATION / TULONG_RECEIVED / FORM_OUTDATED. For Tulong, TULONG_ACTIVE_APPLICATION means the latest application is Approved or Mark to Release (not yet released); TULONG_RECEIVED means it is Released or Completed; TULONG_ACTIVE means it is still open before approval. All three refuse the new application and carry `details.request_id` and `details.reference`.",
+        "description": "Verified residents only (403 VERIFICATION_REQUIRED). Idempotent on `client_uuid`: a replay returns the same request with 200. Answers are validated against the pinned form spec (visibleWhen, required, types; derivedAge is computed). The applicant details on the first step (applicantFullName, applicantBarangay, applicantPurok, applicantContact, applicantEmail) may be sent in `form_fields`; staff see them as `contact`, and a mobile number that is not a PH mobile is 400 FORM_INVALID. Attach uploads (purpose requirement) or reuse a file already submitted (`reuse: true`). BE-11: every mandatory requirement that is a document needs a file in `attachments` (as the app asks): not one the office marked optional, not optional by its wording (\"if applicable\", \"if available\", \"if any\"), and not a staff step or the record details written in Purpose (\"Brief interview…\", \"case study\", \"case assessment\", \"Details of the record being requested\"). Missing: 400 VALIDATION_FAILED, `details[]` one `{path: \"/attachments\", field: \"attachments\", requirement, message}` per missing requirement. A guest (no token) gets 401 before the body is checked. Errors: 400 FORM_INVALID / UNKNOWN_REQUIREMENT / PAYMENT_METHOD_REQUIRED / VALIDATION_FAILED, 409 SERVICE_CLOSED / NOT_ELIGIBLE / TULONG_ACTIVE / TULONG_ACTIVE_APPLICATION / TULONG_RECEIVED / FORM_OUTDATED. For Tulong, TULONG_ACTIVE_APPLICATION means the latest application is Approved or Mark to Release (not yet released); TULONG_RECEIVED means it is Released or Completed; TULONG_ACTIVE means it is still open before approval. All three refuse the new application and carry `details.request_id` and `details.reference`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -344589,6 +344757,14 @@
                           "requirementLabel": {
                             "type": "string"
                           },
+                          "answer": {
+                            "type": "string",
+                            "enum": [
+                              "file",
+                              "text"
+                            ],
+                            "description": "file: send a new file (POST …/requirements/{flagId}/replace). text: the resident corrects what they typed in Purpose (PUT /citizen/requests/{id}/details)"
+                          },
                           "reason": {
                             "type": "string"
                           },
@@ -344605,6 +344781,7 @@
                         "required": [
                           "id",
                           "requirementLabel",
+                          "answer",
                           "reason",
                           "flaggedAt",
                           "resolvedAt"
@@ -344915,6 +345092,42 @@
                         "null"
                       ]
                     },
+                    "amount_released_centavos": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Tulong: the amount handed over at release, in centavos; null until released, or when none was recorded"
+                    },
+                    "amount_released": {
+                      "description": "`amount_released_centavos` formatted (e.g. \"₱4,500.00\")",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "released_as": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "Cash",
+                            "Goods",
+                            "Service"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Tulong: how it was given; null until released"
+                    },
                     "version": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -344977,6 +345190,9 @@
                     "fee_status",
                     "amount_approved_centavos",
                     "amount_approved",
+                    "amount_released_centavos",
+                    "amount_released",
+                    "released_as",
                     "version",
                     "form"
                   ],
@@ -345050,6 +345266,121 @@
               "application/json": {
                 "schema": {
                   "description": "application/pdf"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/citizen/requests/{id}/details": {
+      "put": {
+        "operationId": "correctMyRequestDetails",
+        "summary": "Correct the details I typed, when the office flagged them",
+        "tags": [
+          "requests"
+        ],
+        "description": "For a flagged requirement whose `answer` is `text` (the record details typed in Purpose). Saves the new purpose and resolves that flag; the status stays Under Review until you resubmit. 409 NOT_FLAGGED when it is not flagged now, 409 NOT_UNDER_REVIEW in any other status, 400 NOT_TEXT for a requirement met by a file.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "requirement": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "purpose": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "requirement",
+                  "purpose"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "description": "Request id or reference number"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }
@@ -346431,7 +346762,7 @@
         "tags": [
           "requests"
         ],
-        "description": "For a verified resident in your barangays (by account id or resident number, MM-RES-…); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `pay_now`: payment taken now (v1.1.6: cashier roles only, else 403 `CASHIER_ROLE_REQUIRED`; file without it and the Treasurer records the payment). Source \"Barangay Encoder\".",
+        "description": "For a verified resident in your barangays (by account id or resident number, MM-RES-…); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `purpose` is required (400 RECORD_DETAILS_REQUIRED) for a document that needs the details of the record (birth and death certificates); `pay_now` on a fee that is not set yet is 409 FEE_NOT_SET; `pay_now`: payment taken now (v1.1.6: cashier roles only, else 403 `CASHIER_ROLE_REQUIRED`; file without it and the Treasurer records the payment). Source \"Barangay Encoder\".",
         "requestBody": {
           "required": true,
           "content": {
@@ -349955,6 +350286,13 @@
                       "maximum": 9007199254740991,
                       "description": "Paid, less refunds, over the full filtered list (not only this page)"
                     },
+                    "unpaid_requests": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/UnpaidRequest"
+                      },
+                      "description": "With `q`, for a cashier: open requests found whose fee is set and unpaid with no payment waiting (GCash or Maya chosen, never started). Cash for one is recorded with POST /staff/requests/{id}/payment. At most 20."
+                    },
                     "next_cursor": {
                       "description": "v1.1.2: null on the last page (always null without paging)",
                       "type": [
@@ -349967,6 +350305,7 @@
                     "items",
                     "total",
                     "paid_centavos",
+                    "unpaid_requests",
                     "next_cursor"
                   ],
                   "additionalProperties": false
@@ -379568,6 +379907,13 @@
                                           "string",
                                           "null"
                                         ]
+                                      },
+                                      "or_number": {
+                                        "description": "The paper Official Receipt number, when the cashier recorded one",
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
                                       }
                                     },
                                     "required": [
@@ -379580,7 +379926,8 @@
                                       "refunded_centavos",
                                       "status",
                                       "created_at",
-                                      "paid_at"
+                                      "paid_at",
+                                      "or_number"
                                     ],
                                     "additionalProperties": false
                                   }
@@ -379895,6 +380242,13 @@
                                           "string",
                                           "null"
                                         ]
+                                      },
+                                      "or_number": {
+                                        "description": "The paper Official Receipt number, when the cashier recorded one",
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
                                       }
                                     },
                                     "required": [
@@ -379907,7 +380261,8 @@
                                       "refunded_centavos",
                                       "status",
                                       "created_at",
-                                      "paid_at"
+                                      "paid_at",
+                                      "or_number"
                                     ],
                                     "additionalProperties": false
                                   }
@@ -381278,6 +381633,13 @@
                                           },
                                           "status": {
                                             "type": "string"
+                                          },
+                                          "amount_approved_centavos": {
+                                            "description": "Tulong only: the amount the office approved, in centavos; null when none was recorded",
+                                            "type": [
+                                              "number",
+                                              "null"
+                                            ]
                                           }
                                         },
                                         "required": [

@@ -2191,6 +2191,13 @@ export interface RequestRelease {
   expires_at: string | null;
 }
 
+export interface RequestContact {
+  name: string | null;
+  barangay: string | null;
+  purok: string | null;
+  mobile: string | null;
+  email: string | null;
+}
 export interface RequestRow extends Row {
   /** Client idempotency key (unique per applicant): a replay returns the same request. */
   client_uuid: string | null;
@@ -2211,6 +2218,8 @@ export interface RequestRow extends Row {
   applicant_name: string;
   purpose: string;
   form_fields: Record<string, unknown>;
+  /** The contact details the resident confirmed on the form (E2E 25 Dec 2026); null when none were sent. */
+  contact?: RequestContact | null;
   status: string;
   status_history: RequestHistoryEntry[];
   attachments: RequestAttachment[];

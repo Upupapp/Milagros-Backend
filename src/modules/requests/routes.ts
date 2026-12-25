@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { errorResponses } from '../../lib/errors.ts';
 import { exportFileName } from '../../lib/file-names.ts';
 import type { RequestRow } from '../../data/collections.ts';
-import { cancelMyRequest, getMyRequest, listMyRequests, myRequest, submitRequest } from './service.ts';
+import { cancelMyRequest, correctMyDetails, getMyRequest, listMyRequests, myRequest, submitRequest } from './service.ts';
 import { assertOutput } from './output.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { definitionAt } from '../catalog/service.ts';
@@ -60,6 +60,10 @@ export const MobileServiceRequest = z
       z.object({
         id: z.string(),
         requirementLabel: z.string(),
+        answer: z.enum(['file', 'text']).meta({
+          description:
+            'file: send a new file (POST …/requirements/{flagId}/replace). text: the resident corrects what they typed in Purpose (PUT /citizen/requests/{id}/details)',
+        }),
         reason: z.string(),
         flaggedAt: z.string(),
         resolvedAt: z.string().nullable(),
@@ -152,6 +156,11 @@ export const MobileServiceRequest = z
       description: 'Tulong: the amount the office approved, in centavos; null when none was recorded or the approval no longer stands',
     }),
     amount_approved: z.string().nullable().meta({ description: '`amount_approved_centavos` formatted (e.g. "₱5,000.00")' }),
+    amount_released_centavos: z.number().int().nullable().meta({
+      description: 'Tulong: the amount handed over at release, in centavos; null until released, or when none was recorded',
+    }),
+    amount_released: z.string().nullable().meta({ description: '`amount_released_centavos` formatted (e.g. "₱4,500.00")' }),
+    released_as: z.enum(['Cash', 'Goods', 'Service']).nullable().meta({ description: 'Tulong: how it was given; null until released' }),
     version: z.number().int(),
   })
   .meta({
@@ -172,7 +181,7 @@ export const requestRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'File a Dokyu request or Tulong application',
         description: [
           'Verified residents only (403 VERIFICATION_REQUIRED). Idempotent on `client_uuid`: a replay returns the same request with 200.',
-          'Answers are validated against the pinned form spec (visibleWhen, required, types; derivedAge is computed). Attach uploads (purpose requirement) or reuse a file already submitted (`reuse: true`).',
+          'Answers are validated against the pinned form spec (visibleWhen, required, types; derivedAge is computed). The applicant details on the first step (applicantFullName, applicantBarangay, applicantPurok, applicantContact, applicantEmail) may be sent in `form_fields`; staff see them as `contact`, and a mobile number that is not a PH mobile is 400 FORM_INVALID. Attach uploads (purpose requirement) or reuse a file already submitted (`reuse: true`).',
           'BE-11: every mandatory requirement that is a document needs a file in `attachments` (as the app asks): not one the office marked optional, not optional by its wording ("if applicable", "if available", "if any"), and not a staff step or the record details written in Purpose ("Brief interview…", "case study", "case assessment", "Details of the record being requested"). Missing: 400 VALIDATION_FAILED, `details[]` one `{path: "/attachments", field: "attachments", requirement, message}` per missing requirement. A guest (no token) gets 401 before the body is checked.',
           'Errors: 400 FORM_INVALID / UNKNOWN_REQUIREMENT / PAYMENT_METHOD_REQUIRED / VALIDATION_FAILED, 409 SERVICE_CLOSED / NOT_ELIGIBLE / TULONG_ACTIVE / TULONG_ACTIVE_APPLICATION / TULONG_RECEIVED / FORM_OUTDATED. For Tulong, TULONG_ACTIVE_APPLICATION means the latest application is Approved or Mark to Release (not yet released); TULONG_RECEIVED means it is Released or Completed; TULONG_ACTIVE means it is still open before approval. All three refuse the new application and carry `details.request_id` and `details.reference`.',
         ].join(' '),
@@ -269,6 +278,24 @@ export const requestRoutes: FastifyPluginAsyncZod = async (app) => {
         .header('content-disposition', `inline; filename="${outputFileName(r, req.server.deps.clock.now())}"`)
         .send(pdf);
     },
+  );
+
+  app.put(
+    '/citizen/requests/:id/details',
+    {
+      schema: {
+        tags: ['requests'],
+        operationId: 'correctMyRequestDetails',
+        summary: 'Correct the details I typed, when the office flagged them',
+        description:
+          'For a flagged requirement whose `answer` is `text` (the record details typed in Purpose). Saves the new purpose and resolves that flag; the status stays Under Review until you resubmit. 409 NOT_FLAGGED when it is not flagged now, 409 NOT_UNDER_REVIEW in any other status, 400 NOT_TEXT for a requirement met by a file.',
+        security: bearer,
+        params: IdParams,
+        body: z.object({ requirement: z.string().min(1).max(500), purpose: z.string().trim().min(1).max(500) }),
+        response: { 200: MobileServiceRequest, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req) => correctMyDetails(req, req.params.id, req.body),
   );
 
   app.post(

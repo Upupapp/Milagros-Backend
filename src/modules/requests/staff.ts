@@ -18,10 +18,19 @@ import { findResident } from '../residents/service.ts';
 import { recordCounterPayment } from '../payments/service.ts';
 import { assertCashierFor } from '../payments/cashier.ts';
 import { closeRequestPayments, ensureCounterPayment, refundDue } from '../payments/rows.ts';
-import { historyWithKinds, isOpenRequest, liveClaimCode, toMobileRequest } from './dto.ts';
+import { answerOf, historyWithKinds, isOpenRequest, liveClaimCode, payMethodOf, toMobileRequest } from './dto.ts';
 import { CASE_EVENTS } from '../notifications/case-notices.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
-import { announcePaidAtFiling, checkFiling, createRequest, isAssessedFee, liveServiceFor, type AttachmentInput } from './service.ts';
+import {
+  announcePaidAtFiling,
+  checkFiling,
+  createRequest,
+  isAssessedFee,
+  liveServiceFor,
+  payoutsOf,
+  type AttachmentInput,
+} from './service.ts';
+import { splitContact } from './form.ts';
 import { formatPesoAmount } from '../../lib/format-money.ts';
 import { aRecord, recordNoun } from '../../lib/display-words.ts';
 
@@ -234,13 +243,15 @@ export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r
   return {
     ...queueRow(ctx.person, r, !!svc && switchedOff(svc)),
     // Staff never see the claim code: the resident shows it at pickup.
-    request: { ...toMobileRequest(r), claim_code: null },
+    request: { ...toMobileRequest(r, (await payoutsOf(tx, [r])).get(r.id)), claim_code: null },
+    contact: r.contact ?? null,
     answers: labelledAnswers(def, r.form_fields),
     requirements: def.requirements.map((label) => {
       const flag = openFlags(r).find((f) => f.requirement_label === label) ?? null;
       return {
         label,
         mandatory: !optional.includes(label),
+        answer: answerOf(label),
         received: r.received_requirements.includes(label),
         flag: flag ? { id: flag.id, reason: flag.reason, flagged_at: flag.flagged_at } : null,
         file_ids: r.attachments.filter((a) => a.requirement_label === label).map((a) => a.file_id),
@@ -251,7 +262,7 @@ export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r
       fee: r.fee,
       needs_fee: needsFee(r),
       paid: isPaid(r),
-      method: r.payment_method,
+      method: payMethodOf(r),
       reference: r.receipt?.reference_number ?? null,
       or_number: r.receipt?.official_receipt_number ?? null,
       refund_due: owed.length > 0,
@@ -437,7 +448,7 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
     }
     // BE-11: rejecting (final or not) voids pending payments; a payment already made is flagged to refund.
     const notes = body.to === 'Rejected' ? await closeRequestPayments(tx, r, body.to, at, { actor, user_id: ctx.user.id }) : [];
-    const updated = await tx.repo(C.requests).update(
+    let updated = await tx.repo(C.requests).update(
       r.id,
       {
         ...patch,
@@ -451,7 +462,7 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
       r.version,
     );
     // An appeal reopened it: the fee waits at the counter again.
-    if (!isOpenRequest(r) && isOpenRequest(updated)) await ensureCounterPayment(tx, req.server.deps.refs, updated, at);
+    if (!isOpenRequest(r) && isOpenRequest(updated)) updated = await ensureCounterPayment(tx, req.server.deps.refs, updated, at);
     // A release names who handed it over and how the claimant was checked (never the claim code itself).
     const release =
       updated.status === 'Released' && updated.release
@@ -551,9 +562,10 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
     if (!r.requires_payment || !(isAssessedFee(r.fee) || r.fee_assessed))
       throw new AppError(409, 'FEE_FIXED', `This ${recordNoun(r.kind)} has a fixed fee; only a fee the office assesses can be set`);
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'The fee cannot change once it is paid');
+    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The ${recordNoun(r.kind)} is ${r.status}`, { status: r.status });
     const fee = formatPesoAmount(amount);
     const at = clock.now().toISOString();
-    const updated = await tx.repo(C.requests).update(
+    const changed = await tx.repo(C.requests).update(
       r.id,
       {
         fee,
@@ -562,7 +574,7 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
       },
       r.version,
     );
-    await ensureCounterPayment(tx, req.server.deps.refs, updated, at);
+    const updated = await ensureCounterPayment(tx, req.server.deps.refs, changed, at);
     await appendAudit(tx, req, { action: 'request.fee', entity: 'request', entity_id: r.id, before: { fee: r.fee }, after: { fee } });
     // E2E2-07: tell the resident there is a fee to pay. The notice is a case notice, on by owner ruling of 18 Nov 2026
     // (case-notice-rulings.ts `fee_and_relief_notices`). Walk-in requests have no resident account to notify.
@@ -680,9 +692,24 @@ export async function fileWalkIn(req: FastifyRequest, body: WalkInInput) {
         status: account.status,
       });
     const now = clock.now();
-    const answers = await checkFiling(tx, def, account, body.form_fields ?? {}, now);
+    const { contact, fields } = splitContact(def, body.form_fields ?? {});
+    const answers = await checkFiling(tx, def, account, fields, now);
+    // The record details are typed, not brought: without them nobody can find the record (D06, 25 Dec 2026).
+    const typed = def.requirements.find((q) => answerOf(q) === 'text');
+    if (typed && !body.purpose?.trim())
+      throw new AppError(400, 'RECORD_DETAILS_REQUIRED', 'Write whose record it is, with the date and place.', {
+        field: 'purpose',
+        requirement: typed,
+      });
     const requiresPayment = def.kind === 'dokyu' && def.payment.required;
-    const pay = requiresPayment && body.pay_now && !isAssessedFee(def.fee) ? body.pay_now : null;
+    if (requiresPayment && body.pay_now && isAssessedFee(def.fee))
+      throw new AppError(
+        409,
+        'FEE_NOT_SET',
+        'The fee for this document is not set yet. File the request without the payment, then set the fee.',
+        { field: 'pay_now' },
+      );
+    const pay = requiresPayment && body.pay_now ? body.pay_now : null;
     if (pay && !def.payment.methods.includes(pay))
       throw new AppError(400, 'PAYMENT_METHOD_INVALID', `Choose one of: ${def.payment.methods.join(', ')}`, {
         methods: def.payment.methods,
@@ -696,6 +723,7 @@ export async function fileWalkIn(req: FastifyRequest, body: WalkInInput) {
       def,
       account,
       answers,
+      contact,
       client_uuid: null,
       purpose: (body.purpose ?? '').trim(),
       citizen_remarks: null,

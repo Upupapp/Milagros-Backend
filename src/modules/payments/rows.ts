@@ -4,7 +4,9 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { formatPeso } from '../../lib/format-money.ts';
 import type { ReferenceSequences } from '../reference/sequences.ts';
-import { cashierOffice, isOpenRequest } from '../requests/dto.ts';
+import { cashierOffice, isOpenRequest, payMethodOf } from '../requests/dto.ts';
+import { receiptFor } from '../requests/service.ts';
+import { recordNoun } from '../../lib/display-words.ts';
 
 /** Integer centavos for a fee label ("₱50.00" → 5000). Never floats past this point. */
 export function feeCentavos(fee: string): number {
@@ -12,6 +14,10 @@ export function feeCentavos(fee: string): number {
   if (amount === null) throw new AppError(409, 'FEE_NOT_SET', 'Set the fee first');
   return Math.round(amount * 100);
 }
+
+/** The payment is for the fee as it stands (the office can correct a fee while an old checkout page is still open). */
+export const paysFee = (p: Pick<PaymentRow, 'amount_centavos'>, r: Pick<RequestRow, 'fee'>) =>
+  parseFee(r.fee).amount !== null && p.amount_centavos === feeCentavos(r.fee);
 
 type NewPayment = Pick<PaymentRow, 'ref' | 'method' | 'provider' | 'status'> &
   Partial<Pick<PaymentRow, 'provider_ref' | 'checkout_url' | 'expires_at' | 'paid_at' | 'recorded_by_user_id' | 'or_number'>>;
@@ -49,7 +55,8 @@ type PayableRequest = Pick<RequestRow, 'status' | 'receipt'>;
 
 /**
  * BE-11: a paid payment, not fully refunded yet, that is owed back: its request closed undelivered (Cancelled or
- * Rejected), or (E2E 25 Dec 2026) the request was already paid by another payment, whose receipt it carries.
+ * Rejected), or (E2E 25 Dec 2026) the request does not carry its receipt: another payment already paid it, or this one
+ * was for an amount that is no longer the fee.
  */
 export const refundDue = (
   p: Pick<PaymentRow, 'ref' | 'status' | 'amount_centavos' | 'refunded_centavos'>,
@@ -58,7 +65,7 @@ export const refundDue = (
   p.status === 'paid' &&
   p.refunded_centavos < p.amount_centavos &&
   !!r &&
-  (r.status === 'Rejected' || r.status === 'Cancelled' || (r.receipt !== null && r.receipt.reference_number !== p.ref));
+  (r.status === 'Rejected' || r.status === 'Cancelled' || r.receipt?.reference_number !== p.ref);
 
 /** Ends a payment nobody can pay any more. A gateway that still takes the money is recorded all the same (settle). */
 export const expirePayment = (tx: RepositoryFactory, p: PaymentRow, type: 'superseded' | 'voided', at: string) =>
@@ -68,15 +75,47 @@ export const expirePayment = (tx: RepositoryFactory, p: PaymentRow, type: 'super
  * E2E 25 Dec 2026: an unpaid counter fee is always one pending payment with the fee as it stands, or no cashier can
  * record it: at filing, once the office sets or corrects the fee, after a refund, and when an appeal reopens the request.
  * Any other pending payment with an old amount ends. Does nothing while the fee is not set, and for a resident who
- * pays online (the app starts that payment).
+ * pays online (the app starts that payment). A payment of this fee that is already here and not given back (an online one
+ * that arrived after the request closed) pays it instead: the resident is never asked twice. Returns the request as it is now.
  */
-export async function ensureCounterPayment(tx: RepositoryFactory, refs: Pick<ReferenceSequences, 'next'>, r: RequestRow, at: string) {
-  if (!r.requires_payment || r.receipt || !isOpenRequest(r) || parseFee(r.fee).amount === null) return;
+export async function ensureCounterPayment(
+  tx: RepositoryFactory,
+  refs: Pick<ReferenceSequences, 'next'>,
+  r: RequestRow,
+  at: string,
+): Promise<RequestRow> {
+  if (!r.requires_payment || r.receipt || !isOpenRequest(r) || parseFee(r.fee).amount === null) return r;
   const amount = feeCentavos(r.fee);
-  const pending = (await tx.repo(C.payments).all({ request_id: r.id })).filter((p) => p.status === 'pending');
+  const payments = await tx.repo(C.payments).all({ request_id: r.id });
+  const pending = payments.filter((p) => p.status === 'pending');
+  const paid = payments.find((p) => p.status === 'paid' && p.refunded_centavos === 0 && paysFee(p, r));
+  if (paid) {
+    for (const p of pending) await expirePayment(tx, p, 'superseded', at);
+    return tx.repo(C.requests).update(
+      r.id,
+      {
+        payment_method: paid.method,
+        payment_refund: null,
+        receipt: { ...receiptFor(r, paid.method, paid.ref, paid.paid_at ?? at), official_receipt_number: paid.or_number ?? null },
+        status_history: [
+          ...r.status_history,
+          {
+            status: r.status,
+            at,
+            remarks: `Payment ${paid.ref} pays this ${recordNoun(r.kind)}. No refund is needed.`,
+            actor: 'System',
+            by_user_id: null,
+            kind: 'note',
+          },
+        ],
+      },
+      r.version,
+    );
+  }
   for (const p of pending.filter((x) => x.amount_centavos !== amount)) await expirePayment(tx, p, 'superseded', at);
-  if (r.payment_method !== 'Onsite' || pending.some((p) => p.provider === 'counter' && p.amount_centavos === amount)) return;
+  if (payMethodOf(r) !== 'Onsite' || pending.some((p) => p.provider === 'counter' && p.amount_centavos === amount)) return r;
   await insertPayment(tx, r, { ref: await refs.next('PAY'), method: 'Onsite', provider: 'counter', status: 'pending' }, at);
+  return r;
 }
 
 /**

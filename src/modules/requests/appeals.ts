@@ -253,7 +253,7 @@ export async function fileMyAppeal(req: FastifyRequest, id: string, grounds: str
     if (text.length < MIN_TEXT)
       throw new AppError(400, 'GROUNDS_REQUIRED', 'Please say why the decision should be looked at again.', { field: 'grounds' });
     const at = now.toISOString();
-    const updated = await tx.repo(C.requests).update(
+    const reopened = await tx.repo(C.requests).update(
       r.id,
       {
         ...openAppeal(r, text, 'Citizen', at),
@@ -272,7 +272,7 @@ export async function fileMyAppeal(req: FastifyRequest, id: string, grounds: str
       },
       r.version,
     );
-    await ensureCounterPayment(tx, req.server.deps.refs, updated, at);
+    const updated = await ensureCounterPayment(tx, req.server.deps.refs, reopened, at);
     await events.emit(
       tx,
       { type: 'request.status_changed', entity: 'request', entity_id: r.id, payload: statusPayload(updated, 'Appeal filed.') },

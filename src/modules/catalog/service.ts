@@ -14,7 +14,7 @@ import { assertSub, requireStaff, type StaffContext } from '../access/service.ts
 import { blankService, publishIssues, toKey, type ServiceDefinition } from './portal/service-def.ts';
 import { schemaIssues } from './schema.ts';
 import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from './keys.ts';
-import { SAMPLE_SUFFIX, hasSampleText, isOptionalRequirement, seedDefinitions } from './seed.ts';
+import { FEE_HELP, SAMPLE_SUFFIX, hasSampleText, isOptionalRequirement, seedDefinitions, settleFee } from './seed.ts';
 import { assertDokyuAdmin, mayDokyuAdmin, switchedOff } from './dokyu-offer.ts';
 import { applyOverride, slotsTaken, windowReason, windowRowFor } from '../tulong/windows.ts';
 import { manilaDate } from '../../lib/time.ts';
@@ -175,7 +175,9 @@ function assertTulongFree(def: ServiceDefinition) {
 /** The definition residents see, with the live status applied. Null when never published. */
 export async function liveDefinition(tx: RepositoryFactory, svc: ServiceRow): Promise<ServiceDefinition | null> {
   if (svc.published_version === null) return null;
-  const def = { ...(await definitionAt(tx, svc.key, svc.published_version)), status: svc.status, version: svc.published_version };
+  const saved = { ...(await definitionAt(tx, svc.key, svc.published_version)), status: svc.status, version: svc.published_version };
+  // A version published before 25 Dec 2026 can hold a fee text and a payment that disagree (D01): the text decides.
+  const def = saved.kind === 'dokyu' ? (settleFee(saved, saved.fee) ?? saved) : saved;
   // Sprint 18: staff edit a program's window and eligibility without a new version.
   return applyOverride(def, await windowRowFor(tx, svc.key));
 }
@@ -192,7 +194,7 @@ function catalogItemDto(
   win: ProgramWindowRow | null = null,
 ) {
   const def = svc.sample_values && raw.kind === 'dokyu' ? { ...raw, fee: marked(raw.fee), days: marked(raw.days) } : raw;
-  const reason = windowReason(def, win, manilaDate(now), taken);
+  const reason = windowReason(def, win, manilaDate(now), taken, true);
   return {
     key: def.key,
     mobile_key: mobileServiceKey(def.key),
@@ -437,6 +439,16 @@ function assertSchema(def: ServiceDefinition) {
     );
 }
 
+/** A Dokyu fee people can be charged from, with `payment` agreeing with it (settleFee); at least 1 slot when there is a limit. */
+function settled(def: ServiceDefinition, keptFee?: string): ServiceDefinition {
+  if (def.window.slots !== null && def.window.slots < 1)
+    throw new AppError(400, 'WINDOW_INVALID', 'Set at least 1 slot, or leave the slots empty for no limit.', { field: 'window.slots' });
+  if (def.kind !== 'dokyu') return def;
+  const out = settleFee(def, keptFee);
+  if (!out) throw new AppError(400, 'FEE_INVALID', FEE_HELP, { field: 'fee', fee: def.fee });
+  return out;
+}
+
 /** Optional requirements must be requirements of the definition. */
 function optionalFor(def: ServiceDefinition, list: string[] | undefined, fallback: string[]): string[] {
   const out = (list ?? fallback).filter((r) => def.requirements.includes(r));
@@ -459,7 +471,7 @@ export async function createService(req: FastifyRequest, kind: Kind, input: Reco
   const { store } = req.server.deps;
   return store.run(async (tx) => {
     const blank = blankService(kind, ctx.actor.name, String(input['group'] ?? ''));
-    const def = normalizeDefinitionKeys(
+    let def = normalizeDefinitionKeys(
       clean({ ...blank, ...input, kind, status: 'Draft', version: 1, createdBy: ctx.actor.name, history: [], key: '' }),
     );
     if (def.name.trim().length < 3 || !def.group.trim())
@@ -470,6 +482,7 @@ export async function createService(req: FastifyRequest, kind: Kind, input: Reco
       throw new AppError(409, 'KEY_TAKEN', `Service key "${requested}" is already in use`);
     def.key = requested ?? (await uniqueKey(tx, kind, def.name));
     assertSchema(def);
+    def = settled(def);
     const svc = await tx.repo(C.services).insert({
       key: def.key,
       kind,
@@ -511,7 +524,7 @@ export async function saveDraft(
     if (svc.status === 'Archived') throw new AppError(409, 'INVALID_SERVICE_STATUS', 'Restore the service before changing it');
     const base = svc.draft_version !== null ? await definitionAt(tx, key, svc.draft_version) : (await liveDefinition(tx, svc))!;
     const version = svc.published_version === null ? 1 : svc.published_version + 1;
-    const def = normalizeDefinitionKeys(
+    let def = normalizeDefinitionKeys(
       clean({
         ...base,
         ...input,
@@ -528,6 +541,7 @@ export async function saveDraft(
     if (def.name !== base.name && (await nameTaken(tx, svc.kind, def.name, key)))
       throw new AppError(409, 'NAME_TAKEN', `"${def.name}" is already in use in ${svc.kind}`);
     assertSchema(def);
+    def = settled(def, base.fee);
     // v1.1.2: the same definition and optional requirements again → no-op (no new draft, no version bump, no audit row).
     const comparable = (d: ServiceDefinition) => ({ ...d, version: 0, status: '', history: [] });
     if (
@@ -598,7 +612,10 @@ export async function publishService(req: FastifyRequest, key: string, expectedV
         );
     }
     if (svc.draft_version === null) throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There is no saved draft to publish');
-    const draft = await definitionAt(tx, key, svc.draft_version);
+    const saved = await definitionAt(tx, key, svc.draft_version);
+    // A draft saved before 25 Dec 2026 can hold a fee nobody could be charged from.
+    const fee = saved.kind === 'dokyu' ? settleFee(saved, (await liveDefinition(tx, svc))?.fee) : saved;
+    const draft = fee ?? saved;
     if (!mayDokyuAdmin(ctx.person, svc.kind)) {
       const fields = superAdminFields(draft, await liveDefinition(tx, svc));
       if (fields.length)
@@ -609,7 +626,7 @@ export async function publishService(req: FastifyRequest, key: string, expectedV
           { tab: 'dokyu', action: 'publish', fields, allowed: ['fee', 'days', 'requirements'] },
         );
     }
-    const issues = publishIssues(draft, await nameTaken(tx, svc.kind, draft.name, key));
+    const issues = [...publishIssues(draft, await nameTaken(tx, svc.kind, draft.name, key)), ...(fee ? [] : [FEE_HELP])];
     if (issues.length) throw new AppError(422, 'PUBLISH_ISSUES', 'Fix these before publishing', { issues });
     const version = svc.draft_version;
     const live = await liveDefinition(tx, svc);

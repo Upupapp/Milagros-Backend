@@ -14,7 +14,7 @@ import { preparedFor } from '../overview/exports.ts';
 import { testDataReasons } from '../overview/envelope.ts';
 import { postCounts, SUB } from './balita-overview.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
-import { formatCount } from '../../lib/format-money.ts';
+import { formatCount, formatPesoPlain } from '../../lib/format-money.ts';
 
 /**
  * BL-30 (Q-73): the Balita summary report as PDF, Excel or Word, for Balita posts Publish holders, with an optional
@@ -187,7 +187,9 @@ export async function balitaExport(
       : typeof c === 'object'
         ? 'datetime' in c
           ? formatDateTime(c.datetime)
-          : formatDate(c.date)
+          : 'peso' in c
+            ? formatPesoPlain(c.peso)
+            : formatDate(c.date)
         : typeof c === 'number'
           ? formatCount(c)
           : String(c);

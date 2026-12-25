@@ -84,11 +84,22 @@ const Step = z
 
 const StaffRequestDetail = StaffQueueRow.extend({
   request: MobileServiceRequest,
+  contact: z
+    .object({
+      name: z.string().nullable(),
+      barangay: z.string().nullable(),
+      purok: z.string().nullable(),
+      mobile: z.string().nullable(),
+      email: z.string().nullable(),
+    })
+    .nullable()
+    .meta({ description: 'The contact details the resident confirmed on the form; null when the app sent none (and for a walk-in)' }),
   answers: z.array(z.object({ step: z.string(), key: z.string(), label: z.string(), value: z.unknown() })),
   requirements: z.array(
     z.object({
       label: z.string(),
       mandatory: z.boolean(),
+      answer: z.enum(['file', 'text']).meta({ description: 'text: met by what the resident typed in Purpose, not by a file' }),
       received: z.boolean(),
       flag: z.object({ id: z.string(), reason: z.string(), flagged_at: z.string() }).nullable(),
       file_ids: z.array(z.string()),
@@ -424,7 +435,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'fileWalkIn',
         summary: 'File a walk-in request at the counter',
         description:
-          'For a verified resident in your barangays (by account id or resident number, MM-RES-…); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `pay_now`: payment taken now (v1.1.6: cashier roles only, else 403 `CASHIER_ROLE_REQUIRED`; file without it and the Treasurer records the payment). Source "Barangay Encoder".',
+          'For a verified resident in your barangays (by account id or resident number, MM-RES-…); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `purpose` is required (400 RECORD_DETAILS_REQUIRED) for a document that needs the details of the record (birth and death certificates); `pay_now` on a fee that is not set yet is 409 FEE_NOT_SET; `pay_now`: payment taken now (v1.1.6: cashier roles only, else 403 `CASHIER_ROLE_REQUIRED`; file without it and the Treasurer records the payment). Source "Barangay Encoder".',
         security: bearer,
         body: z.object({
           resident_id: z.string().min(1),

@@ -42,3 +42,13 @@ export function assertCashierFor(p: Person, r: Pick<RequestRow, 'handled_by' | '
   }
   assertInScope(p, 'payments', r.barangay);
 }
+
+/** The same rule as a yes or no, for lists. */
+export function isCashierFor(p: Person, r: Pick<RequestRow, 'handled_by' | 'barangay'>): boolean {
+  try {
+    assertCashierFor(p, r);
+    return true;
+  } catch {
+    return false;
+  }
+}

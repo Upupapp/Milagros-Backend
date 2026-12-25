@@ -95,7 +95,7 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
     assert.equal(soon.json().window_status, 'Opening soon');
     const r = await apply(people[5]!.h, 'tulong_burial');
     assert.deepEqual([r.statusCode, r.json().error.code], [409, 'SERVICE_CLOSED']);
-    assert.match(r.json().error.message, /opens on 2026-11-01/);
+    assert.match(r.json().error.message, /Applications open on 1 Nov 2026/);
     assert.equal(
       (await win(sa, { window: { mode: 'dates', from: '2026-12-01', to: '2026-11-30', slots: null } }, 'tulong_burial')).json().error.code,
       'WINDOW_INVALID',
@@ -104,7 +104,7 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
     assert.deepEqual(await autoCloseWindows(app.deps), ['tulong_burial']);
     assert.deepEqual(await autoCloseWindows(app.deps), []);
     const closed = (await call('GET', '/staff/programs/tulong_burial/window', sa)).json();
-    assert.deepEqual([closed.window_status, closed.closed_reason], ['Closed', 'The window closed on 2026-10-03.']);
+    assert.deepEqual([closed.window_status, closed.closed_reason], ['Closed', 'The window closed on 3 Oct 2026.']);
     assert.equal((await win(sa, { reset: true }, 'tulong_burial')).json().window.mode, 'always');
   });
 
