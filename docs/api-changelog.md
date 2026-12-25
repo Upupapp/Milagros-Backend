@@ -50,7 +50,8 @@ it, so a computer whose clock runs fast no longer has its new damage reports and
   `RULE_PROGRAM_UNAVAILABLE`, so an appeal stayed under review for good and the family could not send a new request. The reads
   now open, the request or appeal can be declined (`capabilities.decline.allowed`), and step 2 lets staff match it to another
   program. An archived program still gives nothing: an approval is 409 `DECISION_CONFIGURATION_CHANGED`, `allowance` is null,
-  and the waiting list and the second approval of a make-up pack stay 404 (refusing the make-up pack works).
+  and the waiting list stays 404. The second approval of a make-up pack is the new 409 `RELIEF_PROGRAM_ARCHIVED`; its message
+  says to refuse the pack with a reason, which works, or to restore the program first.
 - **The Super Admin reviews the relief of families in a center.** Reading or deciding such a request was 403
   `COVERAGE_EVAC_OFFICE_SCOPE` for a Super Admin with no evacuation office of their own, though Evacuee monitoring shows them
   every office's families. Other staff still need the office that registered the family.

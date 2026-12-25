@@ -574,7 +574,12 @@ export async function makeUpApproval(req: FastifyRequest, tx: RepositoryFactory,
     throw new AppError(403, 'RELIEF_MAKEUP_SELF_APPROVAL', 'A second person must approve the make-up pack');
   if (!b.approve && !b.reason) throw new AppError(400, 'VALIDATION_FAILED', 'Say why the make-up pack is refused', { field: 'reason' });
   // A pack of an archived program could never be handed out: it can only be refused.
-  if (b.approve) await program(req, tx, a.op.mapping.program.key, true);
+  if (b.approve && archived(a))
+    throw new AppError(
+      409,
+      'RELIEF_PROGRAM_ARCHIVED',
+      "This program was archived, so the pack can't be handed out. Refuse it with a reason, or restore the program first.",
+    );
   const at = a.server_time,
     claim = saved.decision.claim ? await tx.repo(C.reliefCoverageClaims).findOne({ intake_id: id }) : null;
   const approval = { actor: a.p.actor, recorded_at: at };
