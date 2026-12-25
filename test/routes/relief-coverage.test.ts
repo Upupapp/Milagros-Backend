@@ -272,7 +272,7 @@ async function fixture(store?: MemoryEngine, window?: Record<string, unknown>) {
     expected_identity_fingerprint: c.scope.target.identity_fingerprint,
     expected_generation: c.generation,
   });
-  const review = async (root: string) => {
+  const review = async (root: string, result: 'confirmed_no_records' | 'reconciled_records' = 'confirmed_no_records') => {
     const c = await coverage(root);
     return f.okay('POST', root + '/coverage-reviews', f.reviewer, {
       ...key(COVERAGE),
@@ -282,7 +282,7 @@ async function fixture(store?: MemoryEngine, window?: Record<string, unknown>) {
         source_id: s.source_id,
         source_version: s.source_version,
       })),
-      result: 'confirmed_no_records',
+      result,
       reference: 'Generated complete source review',
     });
   };
@@ -862,7 +862,8 @@ it('a program goes on past 500 approvals: approving, its slots, one help per fam
       (await f.okay('GET', root + '/decision?contract=' + DECISION, f.reviewer)).evaluation.reasons.map((r: { code: string }) => r.code);
     // The family helped first can not be helped again; two others ask for the one slot left at the same moment.
     const again = await f.mapped();
-    await f.review(again.root);
+    // Its first approval is on record, so the review can't say there are none.
+    await f.review(again.root, 'reconciled_records');
     assert((await reasons(again.root)).includes('PROGRAMME_RECIPIENT_LIMIT'));
     const two = [await f.family('SlotOne', '09999998861'), await f.family('SlotTwo', '09999998862')];
     const bodies = await Promise.all(two.map((x) => f.approveBody(x.root)));
