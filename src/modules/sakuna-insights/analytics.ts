@@ -699,7 +699,14 @@ export async function managedCentres(req: FastifyRequest, tx: RepositoryFactory,
       residual: number;
       rooms: Array<{ room_id: string; label: string | null; present: number; reserved: number; limit: number | null }>;
     }>,
-    excluded: [] as Array<{ centre_id: string; label: string; reasons: string[] }>,
+    /** Left out of the totals: nothing there is an approved place. People may well be inside, so their number is said. */
+    excluded: [] as Array<{
+      centre_id: string;
+      label: string;
+      reasons: string[];
+      present: number | null;
+      present_families: number | null;
+    }>,
   };
   const add = (
     k: 'present_people' | 'present_families' | 'reserved_people' | 'approved_capacity_people' | 'capacity_residual_people',
@@ -713,7 +720,7 @@ export async function managedCentres(req: FastifyRequest, tx: RepositoryFactory,
     out.assigned_centres++;
     if (synthetic.has(c.id)) {
       out.unknown_centres++;
-      out.excluded.push({ centre_id: c.id, label: c.name, reasons: ['SYNTHETIC_SOURCE'] });
+      out.excluded.push({ centre_id: c.id, label: c.name, reasons: ['SYNTHETIC_SOURCE'], present: null, present_families: null });
       continue;
     }
     try {
@@ -723,19 +730,23 @@ export async function managedCentres(req: FastifyRequest, tx: RepositoryFactory,
       if (reported === 'Open') out.reported_open_centres++;
       const limit = v.declaration?.material?.centre_limit,
         counts = v.counter?.counts;
+      // Who is recorded there now, or the last saved count when the records can't be read as they stand.
+      const recorded = v.basis?.counts ?? counts;
+      const inside = { present: recorded?.present ?? null, present_families: recorded?.present_families ?? null };
       if (!v.applicability.available || limit === null || limit === undefined || !counts) {
         out.unknown_centres++;
         out.excluded.push({
           centre_id: c.id,
           label: c.name,
           reasons: v.applicability.reasons.length ? v.applicability.reasons : ['READINESS_SOURCE_UNAVAILABLE'],
+          ...inside,
         });
         continue;
       }
       const residual = limit - counts.present - counts.reserved;
       if (residual < 0) {
         out.unknown_centres++;
-        out.excluded.push({ centre_id: c.id, label: c.name, reasons: ['CAPACITY_COUNTER_INCONSISTENT'] });
+        out.excluded.push({ centre_id: c.id, label: c.name, reasons: ['CAPACITY_COUNTER_INCONSISTENT'], ...inside });
         continue;
       }
       out.current_approved_centres++;
@@ -767,7 +778,7 @@ export async function managedCentres(req: FastifyRequest, tx: RepositoryFactory,
     } catch (e) {
       if (e instanceof AppError && [403, 409, 503].includes(e.statusCode)) {
         out.unknown_centres++;
-        out.excluded.push({ centre_id: c.id, label: c.name, reasons: [e.code] });
+        out.excluded.push({ centre_id: c.id, label: c.name, reasons: [e.code], present: null, present_families: null });
         continue;
       }
       throw e;

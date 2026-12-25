@@ -273,6 +273,24 @@ describe('Sakuna analytics (Sakuna v2 §3)', () => {
     assert.equal(narrow.managed.data, null);
   });
 
+  it('a center whose approval ended is left out of the totals, but not the people inside it', async () => {
+    const f = await normalArrivalFixture(app);
+    await f.arrive(f.memberIds);
+    const centres = async () => (await get('/staff/sakuna-analytics/evacuation-centres', sa)).managed.data;
+    const before = await centres();
+    const here = (c: { centre_id: string }) => c.centre_id === f.id;
+    assert.equal(before.by_centre.find(here).present, f.memberIds.length);
+    const repo = app.deps.store.repo(C.readinessDeclarations),
+      approval = (await repo.findOne({ centre_id: f.id }))!;
+    await repo.update(approval.id, { material: { ...approval.material, expires: '2026-01-01T00:00:00Z' } }, approval.version);
+    const after = await centres();
+    const left = after.excluded.find(here);
+    assert.ok(left.reasons.includes('SOURCE_ENDED'), JSON.stringify(left));
+    assert.deepEqual([left.present, left.present_families], [f.memberIds.length, 1]);
+    assert.equal(after.by_centre.some(here), false);
+    assert.equal(after.present_people ?? 0, before.present_people - f.memberIds.length, 'the totals stay as they were made');
+  });
+
   it('advisories: S04 and legacy blocks, no scheduled or category figures', async () => {
     const draft = await call('POST', '/staff/advisories', sa, {
       title: 'Synthetic test advisory',

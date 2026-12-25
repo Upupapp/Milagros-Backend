@@ -49,6 +49,10 @@ Nothing is removed, renamed or newly required; today's portal and app read every
   rooms, needs and the count are checked on whoever is inside at the approval, as before, and `expected_basis_hash` must
   still be the one just read. New optional `submission_current` on the center's readiness: true or false while it waits for
   approval (false: its profile or setup changed, send it again), null otherwise.
+- **The people in a center that is left out of the town's count are said.** Each entry of `managed.excluded` in
+  `GET /staff/sakuna-analytics/evacuation-centres` has optional `present` and `present_families` (null when they can't be
+  read): a center whose approval ended or whose setup changed can still have people inside. The totals and `by_centre` stay
+  as they are.
 - **Same person waits until the second account's family has left.** `POST /staff/duplicates/{id}/resolve` with `same`
   answers 409 `DUPLICATE_STILL_INSIDE` while anyone of that family is inside a center or on the way to one; nothing is
   changed. The resident's own answer in the app and `reopen` are not held back.
