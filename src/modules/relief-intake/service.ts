@@ -219,10 +219,13 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, saved: Intake, o
       'INTAKE_DECISION_LINEAGE_UNAVAILABLE',
       'The decision and its mapped items cannot be confirmed right now. Try again shortly.',
     );
-  const item =
-    manual?.line && op
-      ? { label: op.mapping.line.item.label, unit_code: manual.line.unit.unit_code, precision: manual.line.unit.precision }
-      : null;
+  // NS-2 (25 Dec 2026): a make-up pack is not given until the second person approves it, so the resident sees no decision, item
+  // or amount before that. The app said "approve" and how much, and the pack could still be refused.
+  const told = own && row.stage === 'make_up_pending' ? null : manual,
+    item =
+      told?.line && op
+        ? { label: op.mapping.line.item.label, unit_code: told.line.unit.unit_code, precision: told.line.unit.precision }
+        : null;
   const program = p ? { key: p.key, label: p.label } : null;
   const physical = ['reserved', 'released', 'delivery_recorded', 'received'].includes(row.stage);
   const safePhysical = await ownPhysical(tx, { id: row.id, item });
@@ -237,11 +240,11 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, saved: Intake, o
     capabilities: { edit: own && row.stage === 'draft', submit: own && row.stage === 'draft' },
     item,
     requested_quantity: null,
-    approved_quantity: manual?.line?.quantity ?? null,
+    approved_quantity: told?.line?.quantity ?? null,
     released_quantity: null,
     received_quantity: null,
     variance: null,
-    decision: manual ? { kind: manual.kind, recorded_at: manual.recorded_at, citizen_reason: manual.citizen_reason } : null,
+    decision: told ? { kind: told.kind, recorded_at: told.recorded_at, citizen_reason: told.citizen_reason } : null,
     eligible_from: effectiveStage(row, req.server.deps.clock.now()) === 'waiting' ? (row.eligible_from ?? null) : null,
     appeal: appealView(req, row, manual, manual?.kind === 'decline' && !!(await endedOperation(req, tx, row.id))),
     dependency: {
@@ -1016,6 +1019,8 @@ export async function ownEligibility(req: FastifyRequest, tx: RepositoryFactory,
       familyId: family.family_id,
       memberCount: family.member_ids.length,
       itemLabel: item.name,
+      // A make-up pack still waiting for its second approval is no pack to collect yet (NS-2).
+      excludeIntakeId: open?.stage === 'make_up_pending' ? open.id : null,
       at,
     });
     out.push({

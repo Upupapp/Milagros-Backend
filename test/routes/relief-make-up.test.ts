@@ -8,7 +8,8 @@ import { key } from '../relief-rules-fixtures.ts';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { DECISION } from '../../src/modules/relief-coverage/schemas.ts';
-import { INTAKE } from '../../src/modules/relief-intake/schemas.ts';
+import { ELIGIBILITY, INTAKE } from '../../src/modules/relief-intake/schemas.ts';
+import { CONTRACT as QR } from '../../src/modules/relief-qr/schemas.ts';
 
 const ROLLING_1 = { allowance_period: 'rolling_days', allowance_days_raw: '1', allowance_count_from: 'received', repeat_rule: '' };
 type Fixture = Awaited<ReturnType<typeof physicalFixture>>;
@@ -98,6 +99,29 @@ it('a make-up pack waits for a second person, then can be handed out; one per pe
     assert.equal(own.stage, 'under_review');
     // The app knows no make-up stage, so its history never carries one (24 Dec 2026).
     assert.ok(!own.history.some((h: { kind: string }) => h.kind === 'make_up_pending'));
+    // Nor what the first person asked for: it can still be refused (NS-2, 25 Dec 2026).
+    const told = async () => {
+      const track = await f.okay('GET', '/citizen/relief-tracking/' + second + '?contract=S07-OWN-RELIEF-2', f.citizen),
+        code = await f.okay('GET', '/citizen/own-relief-intakes/' + second + '/distribution-reference?contract=' + QR, f.citizen),
+        e = await f.okay('GET', '/citizen/relief-eligibility?contract=' + ELIGIBILITY, f.citizen);
+      return {
+        decision: track.decision?.kind ?? null,
+        amount: track.approved_quantity,
+        item: track.item?.label ?? null,
+        assessment: track.assessment?.status ?? null,
+        code: code.capabilities.generate,
+        why: e.programs[0].reason_code,
+      };
+    };
+    assert.deepEqual([own.decision, own.approved_quantity, own.item], [null, null, null]);
+    assert.deepEqual(await told(), {
+      decision: null,
+      amount: null,
+      item: null,
+      assessment: null,
+      code: false,
+      why: 'RELIEF_NOT_YET_ELIGIBLE',
+    });
 
     // Not handed out before the second approval.
     const early = await f.call('POST', root + '/reservations', f.reviewer, await f.reserveBody(second).catch(() => ({})));
@@ -124,6 +148,14 @@ it('a make-up pack waits for a second person, then can be handed out; one per pe
     assert.equal(ok.intake.stage, 'approved');
     assert.ok(ok.manual_decision.make_up.approval);
     assert.deepEqual(await affected(), [1, 0, 1, 0]);
+    assert.deepEqual(await told(), {
+      decision: 'approve',
+      amount: d.mapping.line.quantity,
+      item: d.mapping.line.item.label,
+      assessment: 'eligible',
+      code: true,
+      why: 'RELIEF_PENDING_PACK',
+    });
     await collect(f, second);
 
     // A make-up pack never moves the family's clock, and a second one in the period is refused.

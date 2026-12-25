@@ -27,7 +27,9 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
     decision = saved ? ManualDecision.parse(saved.decision) : null;
   const reasons: string[] = [];
   if (!op) reasons.push('RELIEF_QR_MAPPING_REQUIRED');
-  if (!decision || decision.kind !== 'approve' || !decision.line || !decision.claim) reasons.push('RELIEF_QR_APPROVAL_REQUIRED');
+  // A make-up pack is approved once the second person says so (NS-2, 25 Dec 2026): no code before that.
+  if (!decision || decision.kind !== 'approve' || !decision.line || !decision.claim || (decision.make_up && !decision.make_up.approval))
+    reasons.push('RELIEF_QR_APPROVAL_REQUIRED');
   if (identity.identity !== 'verified_account') reasons.push('RELIEF_QR_ACCOUNT_VERIFICATION_REQUIRED');
   const aliases = await recipientAliases(tx, Object.values(identity.member_keys)),
     headAliases = await recipientAliases(tx, [identity.member_keys[family.head_individual_id]!]);

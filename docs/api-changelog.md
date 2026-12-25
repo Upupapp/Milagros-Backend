@@ -44,6 +44,10 @@ payment (which the resident starts again in the app) open nothing.
   holds now: the earlier one while a member stays in a center, the later one once the family has left. The request comes
   back to review on that day; approving still checks the allowance. Requests put on the list by an older server keep
   their one date until they are taken off the list and put on it again.
+- **A make-up pack says nothing until it is approved (NS-2).** While it waits for the second person, the resident's reads
+  (`S07-OWN-RELIEF-1` and `-2`) give no `decision`, `item`, `approved_quantity` or `assessment`, `relief-eligibility` no
+  longer says `RELIEF_PENDING_PACK` for it, and no hand-out code can be made (`RELIEF_QR_APPROVAL_REQUIRED`). Staff reads
+  are unchanged.
 
 ## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
 
