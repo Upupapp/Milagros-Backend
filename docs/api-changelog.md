@@ -78,6 +78,17 @@ No contract change; only the words, in the notice and in the report's progress.
   per check; the same answer saved again sends nothing. A validated report put back for this carries the same line under
   its Submitted notice.
 
+## Unreleased: lists of people from a file (25 Dec 2026)
+
+No contract change; `POST /staff/imports/{kind}/check` and `/staff/imports/{id}/rows` answer other rows as errors or
+duplicates than before.
+
+- **Resident lists: two barangays that use the same household numbers are no longer mixed.** Rows were put together by
+  household number alone, so when two barangays both started at 1, the second one's spouse and children were saved in the
+  first one's family. A row whose barangay isn't the head's is now an error that says what to do: give each household its
+  own number, or import one barangay at a time. People who were already saved this way stay as they are; undo that import,
+  or correct the families by hand.
+
 ## Unreleased: server items from the live tests (25 Dec 2026)
 
 **Deploy order: this server goes live only after the new portal.** `GET /staff/relief-intakes?stage=approved` now also
