@@ -246,7 +246,11 @@ describe('S06 versioned normal arrival-only commands and own-family compatibilit
     });
     assert.equal(put.statusCode, 422, put.body);
     assert.equal(put.json().error.code, 'READINESS_PERSON_ACCESS');
-    assert.match(put.json().error.message, /Office assignments/);
+    // B17, 26 Dec 2026: it leads to the page that gives the office, by the names in the menu.
+    assert.match(
+      put.json().error.message,
+      /can’t see every family recorded at this center.+ Give them that office first: Access control › Admin users › .+ › Offices › Evacuees\.$/,
+    );
   });
   it('a count that does not describe the people placed there still stops arrivals; an older count is matched as before', async () => {
     await f.arrive([f.memberIds[0]!]);

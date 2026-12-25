@@ -35,7 +35,8 @@ export async function madeServices(tx: RepositoryFactory): Promise<MadeService[]
   const rows = (await tx.repo(C.services).all()).filter(made);
   if (!rows.length) return [];
   const versions = await tx.repo(C.serviceVersions).find({ in: { service_key: rows.map((s) => s.key) } });
-  const live = (s: ServiceRow) => versions.find((v) => v.service_key === s.key && v.number === s.published_version)?.definition ?? {};
+  const live = (s: ServiceRow): Record<string, unknown> =>
+    versions.find((v) => v.service_key === s.key && v.number === s.published_version)?.definition ?? {};
   const text = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
   return rows
     .map((s) => ({

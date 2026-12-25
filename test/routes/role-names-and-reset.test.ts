@@ -54,15 +54,14 @@ describe('roles: one name each, and back to how a built-in role came', () => {
   after(() => app.close());
 
   it('a title is used once, whatever its capitals, accents and spaces; two long ones that start the same are two roles', async () => {
-    assert.equal((await create('Sample Peña Desk')).statusCode, 201);
+    const first = await create('Sample Peña Desk');
+    assert.equal(first.statusCode, 201, first.body);
+    const taken = { key: first.json().key as string, title: 'Sample Peña Desk', deleted: false };
     for (const title of ['sample pena  desk', 'SAMPLE PEÑA DESK', ' Sample Peña Desk ']) {
       const r = await create(title);
       assert.equal(r.statusCode, 409, title);
       assert.equal(r.json().error.code, 'DUPLICATE');
-      assert.deepEqual(r.json().error.details, {
-        field: 'title',
-        role: { key: 'sample-pena-desk', title: 'Sample Peña Desk', deleted: false },
-      });
+      assert.deepEqual(r.json().error.details, { field: 'title', role: taken });
     }
     // The same first 60 letters.
     const long = 'Municipal Social Welfare and Development Office staff for evacuation centers, ';
@@ -73,19 +72,16 @@ describe('roles: one name each, and back to how a built-in role came', () => {
     assert.match(tawad.json().key, /-2$/);
     assert.ok(tawad.json().key.length <= 60);
     // A key somebody sends is theirs to choose: a taken one is refused, and says who has it.
-    const key = await create('Another desk', { key: 'sample-pena-desk' });
-    assert.equal(key.statusCode, 409);
-    assert.deepEqual(key.json().error.details, {
-      field: 'key',
-      role: { key: 'sample-pena-desk', title: 'Sample Peña Desk', deleted: false },
-    });
+    const sent = await create('Another desk', { key: taken.key });
+    assert.equal(sent.statusCode, 409);
+    assert.deepEqual(sent.json().error.details, { field: 'key', role: taken });
   });
 
   it('renaming to a used title is refused; a double from before can still be changed; so can capitals of its own title', async () => {
     assert.equal((await create('Records desk')).statusCode, 201);
     const clash = await call('PATCH', '/staff/roles/records-desk', sa, { title: 'sample peña  DESK' });
     assert.equal(clash.statusCode, 409, clash.body);
-    assert.equal(clash.json().error.details.role.key, 'sample-pena-desk');
+    assert.equal(clash.json().error.details.role.title, 'Sample Peña Desk');
     assert.equal((await role('records-desk')).title, 'Records desk');
     assert.equal((await call('PATCH', '/staff/roles/records-desk', sa, { title: 'Records Desk' })).json().title, 'Records Desk');
     await app.deps.store.repo(C.roles).update((await row('records-desk')).id, { title: 'Sample Peña Desk' });
@@ -131,12 +127,12 @@ describe('roles: one name each, and back to how a built-in role came', () => {
     await app.deps.store.repo(C.roles).update((await row('relief-encoder')).id, { title: 'Relief Desk Encoder' });
     assert.deepEqual(await followRoleTitles(app.deps.store), [id]);
     assert.equal((await person(id)).role, 'Relief Desk Encoder');
-    const line = (await app.deps.store.repo(C.auditLog).all({ entity_id: id })).at(-1)!;
-    assert.deepEqual(
-      [line.action, line.actor_name, line.before, line.after],
-      ['staff_user.update', 'system', { role: 'Social Welfare Assistant' }, { role: 'Relief Desk Encoder' }],
-    );
     assert.deepEqual(await followRoleTitles(app.deps.store), []);
+    const written = await app.deps.store.repo(C.auditLog).all({ entity_id: id, action: 'staff_user.update' });
+    assert.deepEqual(
+      written.map((l) => [l.actor_name, l.before, l.after]),
+      [['system', { role: 'Social Welfare Assistant' }, { role: 'Relief Desk Encoder' }]],
+    );
     assert.deepEqual(
       (await app.deps.store.repo(C.staffProfiles).all()).filter((p) => p.person_id !== id).map((p) => p.role_title),
       samples,

@@ -289,6 +289,10 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
     assert.equal(access.statusCode, 200, access.body);
     const swapped = await put({ expected_revision: access.json().revision, manager_person_id: 'editor1', approver_person_id: 'mswdo2' });
     assert.equal(swapped.json().error.code, 'READINESS_PERSON_ACCESS');
+    assert.match(
+      swapped.json().error.message,
+      /First give them .+ on Center readiness: Access control › Admin users › .+ › What they can do\.$/,
+    );
     const stale = await put({ expected_revision: first.revision, manager_person_id: 'viewer', approver_person_id: 'mswdo2' });
     assert.equal(stale.statusCode, 409, stale.body);
     const body = {
