@@ -383,5 +383,151 @@ describe('personal-data audit (item 16)', () => {
         { name: WITHHELD, mobile: null, members: [{ id: 'm1', full_name: WITHHELD, sex: WITHHELD }], changed: ['sex'] },
       );
     });
+
+    it('on a record about a resident a field nobody has named yet is withheld; on LGU records it is kept', () => {
+      const saved = { id: 'h1', status: 'Active', favourite_colour: 'Blue', members: [{ id: 'm1', nickname: 'Totoy' }], version: 2 };
+      assert.deepEqual(minimise('household', saved), {
+        id: 'h1',
+        status: 'Active',
+        favourite_colour: WITHHELD,
+        members: [{ id: 'm1', nickname: WITHHELD }],
+        version: 2,
+      });
+      assert.deepEqual(minimise('relief_lot', saved), saved);
+    });
+  });
+
+  describe('rows sent to staff who only have the Audit log (26 Dec 2026)', () => {
+    let auditor: H;
+    /** Everything the audit log sends this person about one record. */
+    const sent = async (h: H, entity_id: string) => {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/staff/audit-log?limit=500&entity_id=${entity_id}`, headers: h });
+      assert.equal(res.statusCode, 200, res.body);
+      return res.json().items as { action: string; after: unknown }[];
+    };
+    const editorMay = async (tabs: Record<string, unknown>) => {
+      const res = await app.inject({ method: 'PUT', url: '/api/v1/staff/users/editor1/grants', headers: sa, payload: { tabs } });
+      assert.equal(res.statusCode, 200, res.body);
+      return bearer(await signIn(app, 'editor1@milagros-admin.test'));
+    };
+    const LOG = { access: { subs: ['audit-log'], items: { 'Audit log': ['View'] } } };
+
+    before(async () => {
+      auditor = await editorMay(LOG);
+    });
+
+    it('a row saved before a private field was named comes without its value; ids, statuses, amounts and versions stay', async () => {
+      const id = randomUUID();
+      const old = (action: string, entity: string, before: unknown, after: unknown) =>
+        app.deps.store.repo(C.auditLog).insert({
+          actor_user_id: null,
+          actor_person_id: 'sa',
+          actor_name: 'Super Admin',
+          viewing_as_person_id: null,
+          viewing_as_name: null,
+          action,
+          entity,
+          entity_id: id,
+          before,
+          after,
+          request_id: null,
+          ip: null,
+        });
+      await old('household.create', 'household', null, {
+        head: ana.accountId,
+        family_name: 'Halimbawang',
+        household: { housing_type: 'Kubo' },
+      });
+      await old(
+        'household.update',
+        'household',
+        { info: { monthly_income: 'Below 5,000' } },
+        {
+          info: { monthly_income: '5,000 to 9,999' },
+          other_families: [{ family_id: id, family_name: 'Kathang', members: [{ name: 'Luzviminda Kathang', relationship: 'Asawa' }] }],
+        },
+      );
+      await old('vulnerability.update', 'family_vulnerability', null, {
+        family_id: id,
+        members: [{ individual_id: ana.accountId, medical: { status: 'required', help: 'Insulin twice a day' }, senior: 'yes' }],
+        preferences: { pickup: 'Behind the chapel' },
+        validation: { state: 'confirmed', source: 'House visit' },
+        version: 4,
+      });
+      await old('relief_physical.receive', 'relief_operation', null, {
+        receipt: { recipient: { kind: 'member', label: 'Zosimo Kathang' }, quantity: '2' },
+        state: 'received',
+      });
+      await old(
+        'request.transition',
+        'request',
+        { status: 'Mark to Release' },
+        { status: 'Released', release: { released_to: 'Zosimo Kathang' } },
+      );
+      await old('command.assess', 'command_incident', null, { phase: 'triage', assessment: { landmark: 'Beside the mill' } });
+      await old('barangay_update.submit', 'barangay_update', null, {
+        kind: 'death',
+        person: { label: 'Zosimo Kathang' },
+        status: 'Submitted',
+      });
+      await old('duplicate.settle', 'duplicate_candidate', null, {
+        resolution: 'same',
+        sides: [{ account_id: id, fields: [['Date of birth', '1961-07-04']] }],
+      });
+      await old('import.start', 'import', null, { ref: 'IMP-2026-0001', filename: 'Kathang family.xlsx', rows: 3 });
+      await old('registry.export', 'registry_export', null, { filters: ['Brgy. Tawad', 'Search "Zosimo Kathang"'], rows: 1 });
+
+      const rows = await sent(auditor, id);
+      assert.equal(rows.length, 10);
+      const text = JSON.stringify(rows);
+      for (const s of [
+        'Halimbawang',
+        'Kathang',
+        'Luzviminda',
+        'Zosimo',
+        'Asawa',
+        'Kubo',
+        '5,000',
+        'required',
+        'Insulin',
+        'chapel',
+        'House visit',
+        'the mill',
+        'death',
+        '1961-07-04',
+      ])
+        assert.ok(!text.includes(s), `the audit log sends "${s}": ${text}`);
+      const after = (action: string) => rows.find((r) => r.action === action)!.after;
+      assert.deepEqual(after('household.create'), { head: ana.accountId, family_name: WITHHELD, household: { housing_type: WITHHELD } });
+      assert.deepEqual(after('relief_physical.receive'), {
+        receipt: { recipient: { kind: 'member', label: WITHHELD }, quantity: '2' },
+        state: 'received',
+      });
+      assert.deepEqual(after('request.transition'), { status: 'Released', release: { released_to: WITHHELD } });
+      assert.deepEqual(after('import.start'), { ref: 'IMP-2026-0001', filename: WITHHELD, rows: 3 });
+      assert.deepEqual(after('registry.export'), { filters: ['Brgy. Tawad', 'Search used'], rows: 1 });
+      // What is stored stays as it was: an audit row is never changed.
+      assert.ok(JSON.stringify(await app.deps.store.repo(C.auditLog).all({ entity_id: id })).includes('Zosimo'));
+    });
+
+    it('a registry download with a search is saved as "Search used", without the words', async () => {
+      const { res, rows } = await call('GET', '/staff/registry/exports/people?format=csv&q=Privado', sa);
+      assert.equal(res.statusCode, 200, res.body);
+      const row = one(rows, 'registry.export', ['Privado']);
+      assert.deepEqual((row.after as { filters: string[] }).filters, ['All barangays', 'Search used']);
+    });
+
+    it("why staff did something to a resident's record is sent only to people who may read every resident's record", async () => {
+      const reason = 'Her sister Corazon has this SIM now';
+      const done = await call('POST', `/staff/residents/${ana.accountId}/mobile/remove`, sa, { reason });
+      assert.equal(done.res.statusCode, 200, done.res.body);
+      one(done.rows, 'resident.mobile_remove');
+      const seen = async (h: H) =>
+        (await sent(h, ana.accountId)).find((r) => r.action === 'resident.mobile_remove')!.after as { reason: string };
+      assert.equal((await seen(sa)).reason, reason);
+      assert.equal((await seen(auditor)).reason, WITHHELD);
+      const registry = await editorMay({ ...LOG, residents: { subs: ['resident-registry'], items: { 'Resident registry': ['View'] } } });
+      assert.equal((await seen(registry)).reason, reason);
+    });
   });
 });

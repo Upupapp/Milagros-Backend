@@ -301,7 +301,130 @@ const RESIDENT_RECORD_FIELDS = [
   'lng',
   'landmark',
   'sitio',
+  // What a resident reported, as sent and as staff corrected it (Command & response).
+  'intake',
+  'assessment',
+  // Whether a family member needs this help (its `status` says so).
+  'medical',
+  'mobility',
+  'assisted',
 ];
+
+/**
+ * What keeps its value on a record about a resident (26 Dec 2026): which record it is, how far it is, LGU names, and the
+ * record's own numbers, days and amounts. Every other value is withheld, so a new field is private until it is named
+ * here. Until then each private field had to be named, and the ones nobody had thought of went to everybody with the
+ * Audit log: a family's health needs and income, who collected a document, who received relief.
+ */
+const KEPT_ON_RESIDENT_RECORDS: ReadonlySet<string> = new Set([
+  // Which record, and which of its fields
+  'route',
+  'entity',
+  'fields',
+  'changed',
+  'ref',
+  'reference',
+  'reference_no',
+  'record_ref',
+  'refund_ref',
+  'or_number',
+  'number',
+  'request',
+  'resident',
+  'resident_no',
+  'residentNo',
+  'key',
+  'namespace',
+  // How far it is, and what was decided
+  'status',
+  'account_status',
+  'legacy_status',
+  'receiving_status',
+  'queue',
+  'stage',
+  'state',
+  'phase',
+  'kind',
+  'type',
+  'purpose',
+  'form',
+  'method',
+  'id_checked',
+  'decision',
+  'disposition',
+  'resolution',
+  'outcome',
+  'result',
+  'reason_code',
+  'code',
+  'blocked',
+  'active',
+  'from',
+  'has_photo',
+  'mobileSource',
+  'removed_source',
+  'received_via',
+  // LGU names: places, programs, stock, requirements, and the staff member who has it or did it
+  'barangay',
+  'service_key',
+  'program_key',
+  'program_label',
+  'item_label',
+  'lot_label',
+  'unit_code',
+  'received',
+  'claimed_by',
+  'released_by',
+  'decided_by',
+  'by',
+  // Numbers, amounts and days of the record itself
+  'attempt',
+  'generation',
+  'fee',
+  'on_hand',
+  'reserved',
+  'quarantined',
+  'available',
+  'stock_effect',
+  'date',
+  'valid_until',
+  'eligible_from',
+  'expires_on',
+  'matched',
+  'discrepancies',
+  'selected_count',
+  'rows',
+  'row_no',
+  'created',
+  'linked',
+  'duplicate',
+  'failed',
+  'skipped',
+  'removed',
+  'merged',
+]);
+/** Record ids, versions, amounts and quantities go by the end of their name. */
+const KEPT_ENDING = /(?:^|_)(?:id|ids|version|revision|centavos|quantity)$|[a-z]Id$/;
+const INSTANT = /^\d{4}-\d\d-\d\dT/;
+const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+/** Whether somebody was born, died or moved is private as well. */
+const HIDDEN_KIND = 'barangay_update';
+
+/**
+ * What staff wrote in their own words when they decided about a resident. The row keeps it (owner, 19 Nov 2026: the audit
+ * row says why a mobile number was removed), and only people who may read residents' records are sent it.
+ */
+const STAFF_WORDS: ReadonlySet<string> = new Set([
+  'reason',
+  'remarks',
+  'note',
+  'reply',
+  'decision_reason',
+  'correction_reason',
+  'citizen_reason',
+  'close_reason',
+  'finish_note',
+]);
 
 /** Audit entities that are records about a resident (their household, requests, reports, IDs, evacuation, relief). */
 const RESIDENT_ENTITIES: ReadonlySet<string> = new Set([
@@ -333,30 +456,54 @@ const RESIDENT_ENTITIES: ReadonlySet<string> = new Set([
   'evacuation_planning_source',
   'relief_intake',
   'relief_request',
+  'relief_operation',
   'relief_distribution_reference',
   'barangay_update',
   'alert_membership',
   'file',
+  // Not about one resident, but their rows can name one: an imported file, a note on a payment that doesn't match.
+  'import',
+  'reconciliation',
 ]);
 
 const ANY_RECORD = new Set(PERSONAL_FIELDS);
 const RESIDENT_RECORD = new Set([...PERSONAL_FIELDS, ...RESIDENT_RECORD_FIELDS]);
 
+/** Whether `v` keeps its value under this name on a record about a resident (see KEPT_ON_RESIDENT_RECORDS). */
+const kept = (entity: string, key: string, v: unknown): boolean =>
+  (KEPT_ON_RESIDENT_RECORDS.has(key) && !(key === 'kind' && entity === HIDDEN_KIND)) ||
+  KEPT_ENDING.test(key) ||
+  (typeof v === 'string' && ((key.endsWith('_at') && INSTANT.test(v)) || (key === 'head' && UUID.test(v))));
+
 /**
  * Item 16 (3): a copy of an audit before/after with personal values withheld. Keys, record ids, statuses, versions and
  * other non-personal values are kept, so the row still says which fields changed on which record. Null and empty
- * values are kept (they reveal no data). Rows written before this change are left as they are.
+ * values are kept (they reveal no data).
+ *
+ * Applied twice: when a row is written, and again when it is sent (26 Dec 2026), so that rows written under an older,
+ * shorter list come out clean too; the stored row stays as it is. `words: false` leaves out what staff wrote in their own
+ * words about a resident.
  */
-export function minimise(entity: string, value: unknown): unknown {
-  const personal = RESIDENT_ENTITIES.has(entity) ? RESIDENT_RECORD : ANY_RECORD;
-  const walk = (v: unknown, depth: number): unknown => {
-    if (v === null || typeof v !== 'object' || depth > 8) return v;
-    if (Array.isArray(v)) return v.map((x) => walk(x, depth + 1));
+export function minimise(entity: string, value: unknown, words = true): unknown {
+  const about = RESIDENT_ENTITIES.has(entity);
+  const personal = about ? RESIDENT_RECORD : ANY_RECORD;
+  /** `strict`: a record about a resident, where only what is named keeps its value. A list's filter is about nobody. */
+  const walk = (v: unknown, key: string, strict: boolean, depth: number): unknown => {
+    if (v === null || v === undefined || v === '') return v;
+    if (typeof v !== 'object') {
+      if (strict && !kept(entity, key, v) && !(words && STAFF_WORDS.has(key))) return WITHHELD;
+      // The words somebody searched for before a download of the registry (a resident's name, a number).
+      return entity === 'registry_export' && typeof v === 'string' && v.startsWith('Search "') ? 'Search used' : v;
+    }
+    if (depth > 8) return strict ? WITHHELD : v;
+    // A list inside a list has no names to go by: [["Date of birth", "1990-01-02"], …] on a double account.
+    if (Array.isArray(v)) return v.map((x) => (strict && Array.isArray(x) ? WITHHELD : walk(x, key, strict, depth + 1)));
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
-      out[k] = personal.has(k) && x !== null && x !== undefined && x !== '' ? WITHHELD : walk(x, depth + 1);
+      const hide = personal.has(k) || (key === 'filter' && FREE_TEXT_FILTERS.has(k));
+      out[k] = hide && x !== null && x !== undefined && x !== '' ? WITHHELD : walk(x, k, strict && k !== 'filter', depth + 1);
     }
     return out;
   };
-  return walk(value, 0);
+  return walk(value, '', about, 0);
 }

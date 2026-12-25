@@ -5,7 +5,8 @@ import { C, type AuditLogRow, type RoleRow, type StaffProfileRow, type UserRow }
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { TABS, TAB_ITEMS, can, type Person } from './engine.ts';
+import { minimise } from '../audit/policy.ts';
+import { TABS, TAB_ITEMS, can, canOpenSub, type Person } from './engine.ts';
 import {
   applyRole,
   createRole,
@@ -22,6 +23,7 @@ import {
 import { PersonSchema, ScopeSchema, StaffMe, TabGrantSchema, staffMeDto } from './routes.ts';
 import { loadPeople, requireStaff, staffGuard } from './service.ts';
 import { ACTION_LABELS, SUB_DISPLAY, itemLabel, tabLabel } from './section-permissions.ts';
+import { subSlug } from './portal/nav.ts';
 import { withCurrentSubs } from './retired-subs.ts';
 import { rulingOffices } from './role-rulings.ts';
 
@@ -230,7 +232,15 @@ async function deletedEntities(store: RepositoryFactory, rows: readonly AuditLog
   };
 }
 
-function auditDto(r: AuditLogRow) {
+/**
+ * Who is sent what staff wrote in their own words about a resident (the reason a mobile number was removed): people who
+ * may read every resident's record. The Audit log alone doesn't open those (26 Dec 2026).
+ */
+const readsResidents = (p: Person): boolean =>
+  p.superAdmin || (p.scope === 'lgu' && canOpenSub(p, 'residents', subSlug('Resident registry')));
+
+/** Private values are withheld again when a row is sent: rows from before a field was named in policy.ts still hold them. */
+function auditDto(r: AuditLogRow, words: boolean) {
   return {
     id: r.id,
     at: r.created_at,
@@ -243,8 +253,8 @@ function auditDto(r: AuditLogRow) {
     action: r.action,
     entity: r.entity,
     entity_id: r.entity_id,
-    before: r.before,
-    after: r.after,
+    before: minimise(r.entity, r.before, words),
+    after: minimise(r.entity, r.after, words),
     request_id: r.request_id,
     ip: r.ip,
   };
@@ -743,7 +753,8 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
       );
       const page = pageAfterId(rows, q.cursor, q.limit ?? 50, 'a:');
       const deleted = await deletedEntities(store, page.items);
-      return { items: page.items.map((r) => ({ ...auditDto(r), ...deleted(r) })), next_cursor: page.next_cursor };
+      const words = readsResidents((await requireStaff(req)).person);
+      return { items: page.items.map((r) => ({ ...auditDto(r, words), ...deleted(r) })), next_cursor: page.next_cursor };
     },
   );
 };

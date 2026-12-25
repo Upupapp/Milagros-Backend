@@ -101,7 +101,7 @@ const peopleFilter = (q: FilterQuery): PeopleFilter => ({
   life: q.life,
   imported: q.imported,
 });
-/** The filters in words, for a file's subtitle and the audit row. */
+/** The filters in words, for a file's subtitle and the audit row (which says only "Search used": audit/policy.ts `minimise`). */
 function filterWords(q: FilterQuery, brgy: string | null): string[] {
   const out = [brgy ? `Brgy. ${brgy}` : 'All barangays'];
   if (q.kind) out.push(q.kind === 'resident' ? 'Registered residents' : 'Household members');

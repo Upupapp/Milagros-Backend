@@ -360,5 +360,6 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     assert.equal(rel.json().release.method, 'id_checked');
     const audit = await app.deps.store.repo(C.auditLog).all({ entity_id: id });
     assert.ok(audit.some((a) => a.action === 'request.transition' && JSON.stringify(a.after).includes('no claim code')));
+    assert.ok(!JSON.stringify(audit).includes('Carmela'), 'the audit rows do not name who collected it');
   });
 });
