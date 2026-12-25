@@ -641,6 +641,26 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     assert.notEqual(familyOf('Tala'), familyOf('Jose', 'Sr.'));
   });
 
+  it('26 Dec 2026: a mobile number that lost its first 0 in Excel gets it back; any other contact stays as typed', async () => {
+    const LIST = [
+      'Evacuation center,Surname,First name,Relationship,Date of birth,Contact number',
+      'Sample Hall Z,Samplephone,Lost,Head,1970-01-02,9170000143',
+      'Sample Hall Z,Samplephone,Whole,Son,1999-01-02,0917-000-0144',
+      'Sample Hall Z,Samplephone,Land,Daughter,2001-01-02,Neighbor 056-000-0000',
+      'Sample Hall Z,Samplephone,None,Daughter,2003-01-02,',
+    ].join('\r\n');
+    const done = await run('evacuees', await parse('evacuees', 'evacuees-phones.csv', LIST), { event_id: uno.id });
+    const saved = await app.deps.store.repo(C.evacueeRecords).find({ where: { import_id: done.id } });
+    assert.deepEqual(Object.fromEntries(saved.map((x) => [x.first_name, x.contact])), {
+      Lost: '09170000143',
+      Whole: '09170000144',
+      Land: 'Neighbor 056-000-0000',
+      None: null,
+    });
+    const undone = await call('POST', `/staff/imports/${done.id}/undo`, sa, { reason: 'Synthetic test undo' });
+    assert.equal(undone.statusCode, 200, undone.body);
+  });
+
   it('an import keeps the file’s row count, so a summary can say how many rows were never sent', async () => {
     const p = await parse('disasters', 'past-disasters-sample.csv', DISASTERS);
     const s = await call('POST', '/staff/imports', sa, {

@@ -17,6 +17,7 @@
  */
 import { C, type EvacueeRecordRow, type ImportJobContext, type ImportJobRow, type ImportRowRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { normalizeMobile } from '../../ports/auth.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { personNameKey } from '../duplicates/matcher.ts';
 import { templateBytes } from '../evacuee-profiling/service.ts';
@@ -421,7 +422,8 @@ async function write(c: ImportContext, imp: ImportJobRow, r: PreparedRow): Promi
     civil_status: str(v, 'civil_status'),
     education: str(v, 'education'),
     occupation: str(v, 'occupation'),
-    contact: str(v, 'contact'),
+    // A mobile number typed in a plain Excel cell loses its first 0 (26 Dec 2026): it is put back; anything else stays as typed.
+    contact: normalizeMobile(str(v, 'contact') ?? '') ?? str(v, 'contact'),
     address: str(v, 'address'),
     pregnant: flag(v, 'pregnant'),
     lactating: flag(v, 'lactating'),
