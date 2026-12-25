@@ -56,7 +56,7 @@ DOCKER="${DOCKER:-docker}"                                  # overridable for th
 # A log line that cannot be written (the caller hung up, the disk is full) must never stop the script: it could be mid-swap.
 log() { printf '%s [deploy] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" | tee -p -a "$LOG" || true; }
 fail() { log "FAILED: $*"; exit 1; }
-DETACH=() # set to (setsid -w) during the swap, so a Ctrl-C or a dropped terminal does not reach the docker command
+DETACH=() # set during the swap (setsid, timeout), so a Ctrl-C or a dropped terminal does not reach the docker command
 d() { "${DETACH[@]}" "$DOCKER" "$@"; }
 
 exec 9>"$LOCK"
@@ -184,9 +184,9 @@ restore_old() { # 0 = the old container runs and answers again; SWAPPING stays 1
 }
 
 # From here to the verdict the script finishes what it started: a hang-up, Ctrl-C or a polite kill in mid-swap would
-# leave no container running. The wait is bounded by HEALTH_TRIES.
+# leave no container running. No wait is endless: a docker command gets 2 minutes, the health check HEALTH_TRIES.
 trap '' HUP INT TERM
-DETACH=(setsid -w)
+DETACH=(setsid -w timeout -k 10 120)
 SWAPPING=1
 d stop "$OLD" >/dev/null
 log "stopped $OLD (kept for rollback)"
