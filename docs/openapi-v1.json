@@ -29860,7 +29860,7 @@
         "tags": [
           "imports"
         ],
-        "description": "Rows found to be duplicates created nothing and are left alone. A registry record is kept once someone changed it, added to its household, linked a record to it, or it is in a duplicate pair; a past Tulong record once it was changed or linked. 409 ALREADY_UNDONE. Audited (import.undo).",
+        "description": "Rows found to be duplicates created nothing and are left alone. A registry record is kept once someone changed it, added to its household, linked a record to it, or it is in a duplicate pair; a past Tulong record once it was changed or linked. 409 ALREADY_UNDONE. 409 IMPORT_UNDO_INSIDE while someone on a resident list is inside an evacuation center or on the way to one: the message names the row and the family, nothing is removed, and the list can be undone once they are checked out. Audited (import.undo).",
         "requestBody": {
           "required": true,
           "content": {

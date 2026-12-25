@@ -699,6 +699,17 @@ async function undo(c: ImportContext, _imp: ImportJobRow, rows: ImportRowRow[]):
   const kept: Array<{ row_no: number; reason: string }> = [];
   const tx = c.tx;
   const version = (rec: { version: number } | null, ref: { version: number }) => !!rec && rec.version === ref.version;
+  // The store never lets go of someone inside an evacuation center or on the way to one, and its answer names nobody. So
+  // every such family is found first, by its row, and the encoder is told whom to check out (25 Dec 2026).
+  const inside = new Map<string, string>();
+  const remove = async (r: ImportRowRow, familyId: string, name: string, deletes: () => Promise<unknown>) => {
+    try {
+      await deletes();
+    } catch (e) {
+      if (!(e instanceof AppError) || e.code !== 'EVAC_ACTIVE_IDENTITY') throw e;
+      inside.set(familyId, `row ${r.row_no} (family of ${name})`);
+    }
+  };
   // Details filled in on existing records: emptied again while the record is unchanged since.
   for (const r of rows.filter((x) => x.filled?.length)) {
     for (const f of r.filled!) {
@@ -720,7 +731,7 @@ async function undo(c: ImportContext, _imp: ImportJobRow, rows: ImportRowRow[]):
       kept.push({ row_no: r.row_no, reason: 'The household member was changed after the import.' });
       continue;
     }
-    await tx.repo(C.familyMembers).delete(m.id);
+    await remove(r, m.family_id, m.full_name, () => tx.repo(C.familyMembers).delete(m.id));
   }
   for (const r of rows.filter((x) => x.role === 'holder' && x.outcome !== 'duplicate')) {
     const ref = (name: string) => r.created.find((x) => x.collection === name)!;
@@ -752,10 +763,23 @@ async function undo(c: ImportContext, _imp: ImportJobRow, rows: ImportRowRow[]):
       kept.push({ row_no: r.row_no, reason });
       continue;
     }
-    await tx.repo(C.families).delete(family!.id);
-    await tx.repo(C.households).delete(household!.id);
-    await tx.repo(C.individuals).delete(ind!.id);
-    await tx.repo(C.residentAccounts).delete(account.id);
+    await remove(r, family!.id, fullName(account), async () => {
+      await tx.repo(C.families).delete(family!.id);
+      await tx.repo(C.households).delete(household!.id);
+      await tx.repo(C.individuals).delete(ind!.id);
+      await tx.repo(C.residentAccounts).delete(account.id);
+    });
+  }
+  if (inside.size) {
+    const named = [...inside.values()].slice(0, 5),
+      more = inside.size - named.length;
+    // Refused as a whole: whatever was taken away above is put back.
+    throw new AppError(
+      409,
+      'IMPORT_UNDO_INSIDE',
+      `People on this list are inside an evacuation center, or on the way to one: ${named.join(', ')}${more ? ` and ${more} more` : ''}. ` +
+        'Check them out there first, then undo the list. Nothing was changed.',
+    );
   }
   return kept;
 }
