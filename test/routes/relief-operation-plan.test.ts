@@ -218,6 +218,7 @@ describe('relief operations: drafts and the distribution plan', () => {
         planned_quantity: '4.000',
         giveable_now: '4.000',
         approved_waiting: 0,
+        held_quantity: '0.000',
         released_waiting: 0,
         released_waiting_quantity: '0.000',
         handed_out: 0,
@@ -375,13 +376,28 @@ it('a started operation is checked only for what is still to be handed out; a dr
     const saved = await patch(f.cycle.id, { sites: [mine, next] });
     assert.equal(saved.statusCode, 200, saved.body);
 
-    // The first barangay is served: 3.750 is left. Only the other one's day changes, before and after the receipt.
+    // The first barangay is served: 3.750 is left. Only the other one's day changes, while the pack is on hold for the
+    // family, once it left, and after the receipt.
+    const day = (hours: number) => new Date(clock.now().getTime() + hours * 3600000).toISOString(),
+      stock = async () => {
+        const { sites } = await f.okay('GET', `/staff/relief-cycles/${f.cycle.id}/plan`, f.sa),
+          s = sites.find((v: { id: string }) => v.id === mine.id);
+        return [s.approved_waiting, s.held_quantity, s.released_waiting_quantity, s.handed_out_quantity, s.giveable_now];
+      };
+    assert.deepEqual(await stock(), [1, '0.000', '0.000', '0.000', '5.000']);
     await f.reserve(given.id);
+    assert.deepEqual(await stock(), [1, '1.250', '0.000', '0.000', '3.750'], 'a held pack is off the free stock already');
+    const held = await patch(f.cycle.id, { sites: [mine, { ...next, starts_at: day(1) }] });
+    assert.equal(held.statusCode, 200, held.body);
+    const tooMuch = await patch(f.cycle.id, { sites: [mine, { ...next, planned_quantity: '3.751' }] });
+    assert.deepEqual([tooMuch.statusCode, tooMuch.json().error.code], [409, 'RELIEF_SITE_SHORT'], tooMuch.body);
+    assert.deepEqual([tooMuch.json().error.details.planned, tooMuch.json().error.details.giveable], ['3.751', '3.750']);
     await f.release(given.id);
-    const day = (hours: number) => new Date(clock.now().getTime() + hours * 3600000).toISOString();
+    assert.deepEqual(await stock(), [1, '0.000', '1.250', '0.000', '3.750']);
     const released = await patch(f.cycle.id, { sites: [mine, { ...next, starts_at: day(2) }] });
     assert.equal(released.statusCode, 200, released.body);
     await f.okay('POST', `/staff/relief-operations/${given.id}/receipts`, f.reviewer, await f.receiveBody(given.id));
+    assert.deepEqual(await stock(), [0, '0.000', '0.000', '1.250', '3.750']);
     const received = await patch(f.cycle.id, { sites: [mine, { ...next, starts_at: day(3) }] });
     assert.equal(received.statusCode, 200, received.body);
 

@@ -5,7 +5,7 @@ import { C } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { atoms, decimal, positive } from './quantity.ts';
+import { atoms, decimal, positive, sameUnit } from './quantity.ts';
 import { access, office } from './service.ts';
 import { giveableAtoms } from './stock.ts';
 import { APPROVED_STAGES, GIVEN_OUT_STAGES, inStages, RELEASED_STAGES } from '../relief-intake/stages.ts';
@@ -62,8 +62,8 @@ async function storedSites(tx: RepositoryFactory, sites: readonly SiteInput[]) {
 /** Requests whose operation and release are looked up at once. */
 const REQUESTS_AT_ONCE = 2000;
 /**
- * What an operation has approved, released and handed out so far, by `barangay:item` of these sites. A request is the
- * operation's when step 2 mapped it to it, and its barangay is the request's own.
+ * What an operation has approved, put on hold, released and handed out so far, by `barangay:item` of these sites. A request
+ * is the operation's when step 2 mapped it to it, and its barangay is the request's own.
  */
 async function siteTally(
   tx: RepositoryFactory,
@@ -71,7 +71,10 @@ async function siteTally(
   sites: readonly StoredSite[],
   items: ReadonlyMap<string, ItemRow>,
 ) {
-  const tally = new Map<string, { approved: number; released: number; releasedAtoms: bigint; out: number; outAtoms: bigint }>();
+  const tally = new Map<
+    string,
+    { approved: number; heldAtoms: bigint; released: number; releasedAtoms: bigint; out: number; outAtoms: bigint }
+  >();
   if (!sites.length) return tally;
   // Only requests touched since the operation was made can have been mapped to it (and moved on since).
   const rows = await tx.repo(C.reliefIntakes).project(
@@ -92,12 +95,13 @@ async function siteTally(
       })),
   );
   const mapped = new Map(ops.filter((o) => o.mapping?.cycle.id === cycle.id).map((o) => [o.intake_id, o.mapping]));
-  const left = [...RELEASED_STAGES, ...GIVEN_OUT_STAGES];
-  const out = rows.filter((r) => mapped.has(r.id) && inStages(left, r.stage)).map((r) => r.id);
+  // Packs that took stock: on hold for a family, or already out of the warehouse.
+  const stocked = ['reserved', ...RELEASED_STAGES, ...GIVEN_OUT_STAGES] as const;
+  const took = rows.filter((r) => mapped.has(r.id) && inStages(stocked, r.stage)).map((r) => r.id);
   const states = new Map(
-    await inBatches(out, REQUESTS_AT_ONCE, async (some) =>
+    await inBatches(took, REQUESTS_AT_ONCE, async (some) =>
       (await tx.repo(C.reliefPhysicalStates).project({ in: { intake_id: some } }, ['intake_id', 'data'])).map(
-        (s) => [s.intake_id, { release: s.data.release }] as const,
+        (s) => [s.intake_id, { hold: s.data.reservation, release: s.data.release }] as const,
       ),
     ),
   );
@@ -105,14 +109,17 @@ async function siteTally(
     const m = mapped.get(r.id);
     if (!m) continue;
     const key = `${r.barangay_id}:${m.line.item.id}`,
-      t = tally.get(key) ?? { approved: 0, released: 0, releasedAtoms: 0n, out: 0, outAtoms: 0n },
+      t = tally.get(key) ?? { approved: 0, heldAtoms: 0n, released: 0, releasedAtoms: 0n, out: 0, outAtoms: 0n },
+      item = items.get(m.line.item.id),
       given = inStages(GIVEN_OUT_STAGES, r.stage);
     if (given) t.out++;
     else t.approved++;
-    if (given || inStages(RELEASED_STAGES, r.stage)) {
+    if (r.stage === 'reserved') {
+      const hold = states.get(r.id)?.hold;
+      if (hold?.state === 'active' && item && sameUnit(hold.lot.unit, item)) t.heldAtoms += atoms(hold.quantity, item.precision);
+    } else if (given || inStages(RELEASED_STAGES, r.stage)) {
       if (!given) t.released++;
-      const release = states.get(r.id)?.release,
-        item = items.get(m.line.item.id);
+      const release = states.get(r.id)?.release;
       if (release && item && release.unit.unit_code === item.unit_code && release.unit.precision === item.precision)
         t[given ? 'outAtoms' : 'releasedAtoms'] += atoms(release.quantity, item.precision);
     }
@@ -126,8 +133,8 @@ async function siteTally(
  * (and one the operation serves when it names its barangays), an active warehouse and item of the operation's office,
  * and a positive quantity exact for the item. With `stock`, for each warehouse and item the planned total must not be
  * more than the warehouse can give now (giveableAtoms): else 409 RELIEF_SITE_SHORT. For an operation that has `started`,
- * what already left a warehouse for a site is taken off first (25 Dec 2026): it is no longer there to give, and any change
- * of a half-done plan was refused.
+ * what already left a warehouse for a site, or is on hold there for a family, is taken off first (25 Dec 2026): neither is
+ * in the stock free to give any more, and any change of a half-done plan was refused.
  */
 async function checkSites(
   req: FastifyRequest,
@@ -188,7 +195,7 @@ async function checkSites(
       item = items.get(s.item_id)!,
       p = planned.get(key) ?? { warehouse_id: s.warehouse_id, item, atoms: 0n, site_ids: [] },
       gone = tally?.get(`${s.barangay_id}:${s.item_id}`),
-      left = atoms(s.planned_quantity, item.precision) - (gone ? gone.releasedAtoms + gone.outAtoms : 0n);
+      left = atoms(s.planned_quantity, item.precision) - (gone ? gone.heldAtoms + gone.releasedAtoms + gone.outAtoms : 0n);
     if (left > 0n) p.atoms += left;
     p.site_ids.push(s.id);
     planned.set(key, p);
@@ -254,10 +261,11 @@ export async function planOnEdit(req: FastifyRequest, tx: RepositoryFactory, row
 
 /**
  * GET /staff/relief-cycles/{id}/plan: each site against stock now, with this operation's requests from its barangay for
- * its item: approved (until the pack is received; those whose pack already left the warehouse are also counted apart,
- * with the quantity) and handed out (received, with the quantity released). They are the same groups as the request
- * list. A request is the operation's when step 2 mapped it to it, and its barangay is the request's own. Every such
- * request is counted, however many there are (edge check, 25 Dec 2026), REQUESTS_AT_ONCE looked up at a time.
+ * its item: approved (until the pack is received) and handed out (received, with the quantity released). Of the approved
+ * ones, what needs no more free stock is given apart: the quantity on hold for families, and the packs that already left
+ * the warehouse, with their quantity. They are the same groups as the request list. A request is the operation's when
+ * step 2 mapped it to it, and its barangay is the request's own. Every such request is counted, however many there are
+ * (edge check, 25 Dec 2026), REQUESTS_AT_ONCE looked up at a time.
  */
 export async function cyclePlan(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   const ctx = await access(req, tx);
@@ -284,6 +292,7 @@ export async function cyclePlan(req: FastifyRequest, tx: RepositoryFactory, id: 
       planned_quantity: s.planned_quantity,
       giveable_now: decimal(giveable.get(stockKey)!, item.precision),
       approved_waiting: t?.approved ?? 0,
+      held_quantity: decimal(t?.heldAtoms ?? 0n, item.precision),
       released_waiting: t?.released ?? 0,
       released_waiting_quantity: decimal(t?.releasedAtoms ?? 0n, item.precision),
       handed_out: t?.out ?? 0,

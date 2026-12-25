@@ -49,9 +49,11 @@ payment (which the resident starts again in the app) open nothing.
   longer says `RELIEF_PENDING_PACK` for it, and no hand-out code can be made (`RELIEF_QR_APPROVAL_REQUIRED`). Staff reads
   are unchanged.
 - **Changing the plan of a started operation.** The stock check of `PATCH /staff/relief-cycles/{id}` takes off, for each
-  site, what already left a warehouse for it (released and handed out, as in `GET …/plan`; never below 0). In 409
-  `RELIEF_SITE_SHORT`, `planned` is then what is still to be handed out. A new operation, a draft and a draft being started
-  are checked for the whole plan, as before.
+  site, what is on hold for its families and what already left a warehouse for it (released and handed out), as in `GET
+  …/plan`; never below 0. A pack on hold is already off `giveable`, so it was counted twice, and a plan could not be changed
+  while packs waited to be handed out. In 409 `RELIEF_SITE_SHORT`, `planned` is then what still needs free stock. A new
+  operation, a draft and a draft being started are checked for the whole plan, as before. `GET …/plan` adds
+  `held_quantity` to each site (optional: older servers don't send it): of `approved_waiting`, the quantity on hold.
 
 ## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
 
