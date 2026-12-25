@@ -12,6 +12,7 @@ import { hash } from '../damage/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { canonicalFamily, evacuationFamily, familyIdsNamed, familyRecordFault, qrFamily, recordBarangays } from './identity.ts';
 import {
+  activeOutsideFamily,
   arrive,
   assertPhysicalConfirmation,
   checkout,
@@ -131,7 +132,7 @@ async function describe(
     identity_current:
       current.owner_account_id === row.owner_account_id &&
       current.household_id === row.household_id &&
-      row.state.stays.every((s) => current.member_ids.includes(s.member_id)),
+      !activeOutsideFamily(row.state, row.family_id, current.member_ids),
   };
 }
 

@@ -3,11 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { beforeEach, afterEach, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { buildDemoApp } from '../helpers.ts';
+import { copyRegisteredFamilies } from '../evacuation-fixtures.ts';
 import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
 import { readinessFixture } from '../readiness-fixtures.ts';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { Outcome, Options, OwnStay3, Context, Inbox } from '../../src/modules/normal-transfer/schemas.ts';
+import { indexEvacuationCentres } from '../../src/modules/evacuees/centre-index.ts';
 import { selectionHash } from '../../src/modules/normal-transfer/authority.ts';
 import { AppError } from '../../src/lib/errors.ts';
 describe('normal transfer bounded usable workflow', () => {
@@ -221,6 +223,47 @@ describe('normal transfer bounded usable workflow', () => {
     assert.equal(r.statusCode, 200, r.body);
     assert.equal(Inbox.parse(r.json()).items[0]!.display.family_name, (await current()).display.family_name);
     assert(!r.body.includes('private_needs'));
+  });
+  /** The receiving list of the target center: the moves it names, and the ones it only counts. */
+  async function inbox() {
+    const r = await f.call('GET', root + '/receiving-inbox?contract=S06-TRANSFER-1&centre_id=' + target.id, f.operator);
+    assert.equal(r.statusCode, 200, r.body);
+    const page = Inbox.parse(r.json());
+    return { listed: page.items.map((i) => i.transfer.id), counted: page.restricted_incoming };
+  }
+  it('a finished move of someone since taken off the household names only who is left, and the receiving list opens', async () => {
+    const [head, gone, other] = f.memberIds as [string, string, string],
+      moved = (await reserve([gone, other])).body.transfer_id;
+    await physical('depart', moved);
+    await physical('receive', moved);
+    await f.checkOut([gone]);
+    await f.removeMember(gone);
+    const c = await current();
+    assert.deepEqual(
+      c.transfers.map((t) => t.member_ids),
+      [[other]],
+    );
+    assert.deepEqual(
+      c.aggregate.state.transfers.map((t) => t.member_ids),
+      [[other]],
+    );
+    assert.equal(JSON.stringify(c).includes(gone), false);
+    const coming = (await reserve([head])).body.transfer_id;
+    assert.deepEqual(await inbox(), { listed: [coming], counted: { families: 0, transfers: 0 } });
+  });
+  it('one household record that can not be read does not close the receiving list: a family staying there is passed over, one on its way is counted', async () => {
+    const coming = (await reserve()).body.transfer_id,
+      elsewhere = (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!,
+      breakRecord = (household: string) =>
+        app.deps.store.repo(C.households).update(household, { barangay: elsewhere.name, barangay_id: elsewhere.id }),
+      [staying] = await copyRegisteredFamilies(app, f.aggregateId, 1, {
+        centre: { centre_id: target.id, room_id: target.inventory.rooms[0]!.id },
+      });
+    await app.deps.store.run((tx) => indexEvacuationCentres(tx, staying!));
+    await breakRecord(staying!.household_id);
+    assert.deepEqual(await inbox(), { listed: [coming], counted: { families: 0, transfers: 0 } });
+    await breakRecord(f.registered.current.aggregate.household_id);
+    assert.deepEqual(await inbox(), { listed: [], counted: { families: 1, transfers: 1 } });
   });
   it('stale version rejection has exact first-dispatch proof; ambiguous unknown GET and reused UUID never assert absence', async () => {
     const r = await reserve(),

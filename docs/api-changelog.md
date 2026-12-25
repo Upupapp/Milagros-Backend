@@ -21,6 +21,21 @@ Additive only: no field is required, so older portals and apps carry on unchange
   to Approved; 400 `AMOUNT_NOT_ALLOWED` on any other move and for Dokyu. Requests return `amount_approved_centavos` and
   `amount_approved` ("₱5,000.00") while the approval stands. What was actually given is still the payout, on the release.
 
+## Unreleased: families in centers after a change in the household or the account (25 Dec 2026)
+
+Nothing is removed, renamed or newly required; today's portal and app read every answer as before.
+
+- **Someone who left a center and was then removed from the household no longer stops the others.** Until now the family
+  could never be opened again for a check-in, a check-out or a move (409 `ARRIVAL_IDENTITY_CHANGED` or
+  `CHECKOUT_RECONCILIATION_REQUIRED`, or 403 for whoever had saved a step naming that person). `GET
+  /staff/normal-arrival/aggregates/{id}`, `/staff/normal-checkout/families/{id}` and `/staff/normal-transfer/families/{id}`
+  now open it, and `aggregate.state` (and `transfers`) leaves out that person's ended stays and finished moves, which the
+  record keeps. An unused draft of the reader's that names them is in `draft_conflicts`; a used one is left out.
+  `identity_current` of `/staff/evacuation-families` stays true, and a report's `admission` keeps its movement. Someone
+  still inside or on the way who isn't in the family is refused as before.
+- **One family no longer closes a center's receiving list.** `GET /staff/normal-transfer/receiving-inbox` reads only the
+  families on their way there. One whose household record can't be read is counted in `restricted_incoming`.
+
 ## Unreleased: server items from the live tests (25 Dec 2026)
 
 **Deploy order: this server goes live only after the new portal.** `GET /staff/relief-intakes?stage=approved` now also

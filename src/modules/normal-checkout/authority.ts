@@ -5,7 +5,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
 import { openingCounts, counterData, counterMatches, centreScope, bounded } from '../centre-readiness/basis.ts';
 import { evacuationFamily } from '../evacuees/identity.ts';
-import { checkout, validateState } from '../evacuees/transitions.ts';
+import { activeOutsideFamily, checkout, validateState } from '../evacuees/transitions.ts';
 import { hash } from '../damage/service.ts';
 import type { access } from '../evacuees/service.ts';
 import { Binding, Selection, Source, type ReasonType, type SelectionType, type DepartureType } from './schemas.ts';
@@ -37,7 +37,7 @@ export async function identity(tx: RepositoryFactory, row: EvacuationRow) {
     i.owner_user_id !== row.owner_user_id ||
     i.owner_account_id !== row.owner_account_id ||
     i.household_id !== row.household_id ||
-    row.state.stays.some((s) => s.family_id !== row.family_id || !i.member_ids.includes(s.member_id))
+    activeOutsideFamily(row.state, row.family_id, i.member_ids)
   )
     throw reconciliation('Canonical family identity needs reconciliation.');
   return i;

@@ -8,7 +8,8 @@ import { actual } from '../normal-arrival/service.ts';
 import { can } from '../access/engine.ts';
 import { requireStaff } from '../access/service.ts';
 import { scoped, createDraft, editDraft, confirmDraft, commitVerifiedTransfer } from '../evacuees/service.ts';
-import { reserveTransfer, moveTransfer, assertPhysicalConfirmation } from '../evacuees/transitions.ts';
+import { familyRecordFault } from '../evacuees/identity.ts';
+import { reserveTransfer, moveTransfer, assertPhysicalConfirmation, familyView } from '../evacuees/transitions.ts';
 import { centreScope, bounded } from '../centre-readiness/basis.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import {
@@ -164,7 +165,10 @@ export async function current(req: FastifyRequest, tx: RepositoryFactory, id: st
   for (const m of metas) {
     if (m.acting_person_id !== c.person.id) continue;
     const d = await tx.repo(C.evacuationDrafts).require(m.draft_id);
-    if (d.version !== m.draft_version || !['departure', 'receipt'].includes(d.purpose)) {
+    // As on the check-in page: an earlier save that names someone removed from the household since.
+    const former = m.selection.member_ids.some((id) => !i.member_ids.includes(id));
+    if (former && d.consumed_at) continue;
+    if (former || d.version !== m.draft_version || !['departure', 'receipt'].includes(d.purpose)) {
       draft_conflicts.push({ draft_id: d.id, draft_version: d.version, reason: 'EXTERNAL_CHANGE' as const });
       continue;
     }
@@ -182,8 +186,9 @@ export async function current(req: FastifyRequest, tx: RepositoryFactory, id: st
       consumed_at: d.consumed_at,
     });
   }
-  const transfers = [];
-  for (const t of row.state.transfers) transfers.push(await viewTransfer(req, tx, c, row, t));
+  const transfers = [],
+    state = familyView(row.state, i.member_ids);
+  for (const t of state.transfers) transfers.push(await viewTransfer(req, tx, c, row, t));
   const manage = can(c.person, 'sakuna', 'Evacuee monitoring', 'Manage evacuation'),
     present = row.state.stays.some(
       (s) =>
@@ -195,7 +200,7 @@ export async function current(req: FastifyRequest, tx: RepositoryFactory, id: st
   return {
     contract: CONTRACT,
     actor: actor(c),
-    aggregate: row,
+    aggregate: { ...row, state },
     display: i.display,
     transfers,
     drafts,
@@ -611,6 +616,8 @@ export async function recover(req: FastifyRequest, tx: RepositoryFactory, uuid: 
     );
   return replay(req, tx, c, cmd);
 }
+/** Why one family's household record can't be read: it is then counted in the receiving inbox, not listed. */
+const UNREADABLE = ['EVAC_IDENTITY_INCONSISTENT', 'EVAC_ACCOUNT_BLOCKED', 'CHECKOUT_RECONCILIATION_REQUIRED'];
 export async function inbox(req: FastifyRequest, tx: RepositoryFactory, q: z.infer<typeof InboxQuery>) {
   const c = await actual(req, tx, 'Receive evacuation');
   await receiving(tx, c, q.centre_id);
@@ -631,17 +638,29 @@ export async function inbox(req: FastifyRequest, tx: RepositoryFactory, q: z.inf
       }
       continue;
     }
-    await reads(req, tx, c, row);
-    const i = await identity(tx, row);
-    for (const t of row.state.transfers.filter(
+    const incoming = row.state.transfers.filter(
       (t) => t.destination.centre_id === q.centre_id && ['reserved', 'in_transit'].includes(t.state) && (!q.state || q.state === t.state),
-    ))
+    );
+    // A family that only stays here has nothing to receive: its record must not stop the list of the ones on their way.
+    if (!incoming.length) continue;
+    await reads(req, tx, c, row);
+    let family: Awaited<ReturnType<typeof identity>>;
+    try {
+      family = await identity(tx, row);
+    } catch (e) {
+      // Nor may one family on its way: it is counted, never left out in silence, and the others are listed.
+      if (!familyRecordFault(e, UNREADABLE)) throw e;
+      restricted.families++;
+      restricted.transfers += incoming.length;
+      continue;
+    }
+    for (const t of incoming)
       rows.push({
         id: t.id,
         aggregate_id: row.id,
         aggregate_version: row.version,
         family_id: row.family_id,
-        display: i.display,
+        display: family.display,
         transfer: await viewTransfer(req, tx, c, row, t),
       });
   }

@@ -7,7 +7,7 @@ import { AppError } from '../../lib/errors.ts';
 import { assertCan, assertInScope, requireStaff } from '../access/service.ts';
 import { access, scoped, register, createDraft, editDraft, confirmDraft, commitVerifiedArrival } from '../evacuees/service.ts';
 import { evacuationFamily } from '../evacuees/identity.ts';
-import { assertPhysicalConfirmation } from '../evacuees/transitions.ts';
+import { activeOutsideFamily, assertPhysicalConfirmation, familyView } from '../evacuees/transitions.ts';
 import { centreScope, bounded } from '../centre-readiness/basis.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
@@ -130,13 +130,17 @@ export async function current(req: FastifyRequest, tx: RepositoryFactory, id: st
     identity.owner_user_id !== row.owner_user_id ||
     identity.owner_account_id !== row.owner_account_id ||
     identity.household_id !== row.household_id ||
-    row.state.stays.some((s) => s.family_id !== row.family_id || !identity.member_ids.includes(s.member_id))
+    activeOutsideFamily(row.state, row.family_id, identity.member_ids)
   )
     throw new AppError(409, 'ARRIVAL_IDENTITY_CHANGED', "The family's members changed. Reload the family and check the members again.");
   for (const meta of metas) {
-    await originalScope(tx, ctx, meta.selection);
     const d = await tx.repo(C.evacuationDrafts).require(meta.draft_id);
-    if (d.version !== meta.draft_version) {
+    // This person's own earlier save may name someone removed from the household since. A finished one is history and is
+    // left out; an unused one can't be used any more. Neither stops the rest of the family from being checked in.
+    const former = meta.selection.member_ids.some((m) => !identity.member_ids.includes(m));
+    if (former && d.consumed_at) continue;
+    if (!former) await originalScope(tx, ctx, meta.selection);
+    if (former || d.version !== meta.draft_version) {
       draft_conflicts.push({ draft_id: d.id, draft_version: d.version, reason: 'EXTERNAL_CHANGE' as const });
       continue;
     }
@@ -162,7 +166,7 @@ export async function current(req: FastifyRequest, tx: RepositoryFactory, id: st
   return {
     contract: CONTRACT,
     actor: { user_id: ctx.user.id, person_id: ctx.person.id },
-    aggregate: row,
+    aggregate: { ...row, state: familyView(row.state, identity.member_ids) },
     display: identity.display,
     drafts,
     draft_conflicts,

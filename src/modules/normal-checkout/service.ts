@@ -6,7 +6,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
 import { actual } from '../normal-arrival/service.ts';
 import { scoped, createDraft, editDraft, confirmDraft, commitVerifiedCheckout } from '../evacuees/service.ts';
-import { assertPhysicalConfirmation } from '../evacuees/transitions.ts';
+import { assertPhysicalConfirmation, familyView } from '../evacuees/transitions.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { requireStaff } from '../access/service.ts';
 import { can } from '../access/engine.ts';
@@ -78,9 +78,13 @@ export async function current(req: FastifyRequest, tx: RepositoryFactory, id: st
     draft_conflicts = [];
   for (const meta of metas) {
     if (meta.acting_person_id !== ctx.person.id) continue;
-    await originalScope(tx, ctx, meta.selection);
     const d = await tx.repo(C.evacuationDrafts).require(meta.draft_id);
-    if (d.version !== meta.draft_version || d.purpose !== 'checkout') {
+    // As on the check-in page: an earlier save that names someone removed from the household since is history once it was
+    // used, and can't be used any more if it wasn't. It never stops the others from being checked out.
+    const former = meta.selection.member_ids.some((m) => !i.member_ids.includes(m));
+    if (former && d.consumed_at) continue;
+    if (!former) await originalScope(tx, ctx, meta.selection);
+    if (former || d.version !== meta.draft_version || d.purpose !== 'checkout') {
       draft_conflicts.push({ draft_id: d.id, draft_version: d.version, reason: 'EXTERNAL_CHANGE' as const });
       continue;
     }
@@ -108,7 +112,7 @@ export async function current(req: FastifyRequest, tx: RepositoryFactory, id: st
   return {
     contract: CONTRACT,
     actor: { user_id: ctx.user.id, person_id: ctx.person.id },
-    aggregate: row,
+    aggregate: { ...row, state: familyView(row.state, i.member_ids) },
     display: i.display,
     drafts,
     draft_conflicts,

@@ -382,6 +382,15 @@ describe('normal transported incident admission evidence', () => {
     assert.equal(own.admission.historical.selected_count, 1);
     assert.equal(own.admission.movement.counts.departed, 1);
   });
+  it('someone else of the family who left and was taken off the household withholds neither the link nor the movement', async () => {
+    await f.arrive([f.memberIds[1]!]);
+    await f.checkOut([f.memberIds[1]!]);
+    await f.removeMember(f.memberIds[1]!);
+    await confirm();
+    const own = await okay('GET', '/citizen/command-reports/' + c.own.id, c.citizen);
+    assert.equal(own.admission.state, 'confirmed');
+    assert.deepEqual(own.admission.movement.counts, { present: 1, in_transit: 0, departed: 0, unrecorded: 0 });
+  });
   it('does not grant linked-family movement to a report owner from another family', async () => {
     await confirm();
     const other = await verifiedCitizen(app, {

@@ -240,6 +240,31 @@ export function checkout(input: State, family: string, body: z.infer<typeof Chec
   );
 }
 
+/**
+ * Whether someone still inside or on the way is not in the family (any more): the record and the household disagree, so
+ * nothing more may be recorded. A stay that ended is history: whoever left and was then removed from the household must not
+ * stop the rest of the family (25 Dec 2026).
+ */
+export function activeOutsideFamily(state: State, familyId: string, memberIds: readonly string[]) {
+  return state.stays.some((s) => s.family_id !== familyId || (s.state !== 'departed' && !memberIds.includes(s.member_id)));
+}
+
+/**
+ * The record as the check-in, check-out and move pages read it: ended stays and finished moves of people who are no longer
+ * in the family are left out, so everyone it names is in the family shown beside it. Whoever is still inside or on the way
+ * stays in it. Only for an answer: counts, the placement index and the history use the whole record.
+ */
+export function familyView(state: State, memberIds: readonly string[]): State {
+  return {
+    stays: state.stays.filter((s) => s.state !== 'departed' || memberIds.includes(s.member_id)),
+    transfers: state.transfers.flatMap((t): Transfer[] => {
+      if (t.state === 'reserved' || t.state === 'in_transit') return [t];
+      const member_ids = t.member_ids.filter((id) => memberIds.includes(id));
+      return member_ids.length ? [{ ...t, member_ids }] : [];
+    }),
+  };
+}
+
 /** Family counts derive from present members per centre; reservation/transit is not occupancy. */
 export function counts(input: State, centreId: string) {
   const state = validateState(input);

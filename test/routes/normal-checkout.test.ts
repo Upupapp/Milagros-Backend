@@ -127,6 +127,51 @@ describe('normal checkout exact scoped exit', () => {
     assert.deepEqual(replay.json().original, a.result.original);
     assert.equal(await app.deps.store.repo(C.normalCheckoutCommands).count({ kind: 'checkout' }), 3);
   });
+  it('someone who left and was taken off the household stops nobody: the same staff member, with others inside and after everyone left', async () => {
+    const [head, gone, other] = f.memberIds as [string, string, string],
+      opens = async () => {
+        for (const path of [
+          f.root + '/aggregates/' + f.aggregateId,
+          root + '/families/' + f.aggregateId + '?contract=S06-CHECKOUT-1',
+          '/staff/normal-transfer/families/' + f.aggregateId + '?contract=S06-TRANSFER-1',
+        ]) {
+          const r = await f.call('GET', path, f.operator);
+          assert.equal(r.statusCode, 200, path + ' ' + r.body);
+          assert.deepEqual(
+            r.json().display.members.map((m: { member_id: string }) => m.member_id),
+            [head, other],
+          );
+          // The portal refuses an answer that names anyone who is not in the family beside it.
+          assert.equal(r.body.includes(gone), false, path);
+        }
+      };
+    // Their own saves name her too: the used ones that checked her in and out, and one for her check-out never used.
+    const unused = (await draft([gone])).out.original.draft_id;
+    await exit([gone]);
+    await f.removeMember(gone);
+    await opens();
+    assert.deepEqual(
+      (await current()).draft_conflicts.map((d: { draft_id: string }) => d.draft_id),
+      [unused],
+    );
+    const page = await f.call('GET', '/staff/evacuation-families/' + f.aggregateId, f.operator);
+    assert.equal(page.json().identity_current, true, page.body);
+    await exit([head]);
+    await exit([other]);
+    await opens();
+    const back = await f.arrive([head]);
+    assert.equal(back.outcome.current.aggregate.state.stays.find((s) => s.member_id === head)?.state, 'present');
+    const record = await app.deps.store.repo(C.evacuationFamilies).require(f.aggregateId),
+      { placement } = record.state.stays.find((s) => s.member_id === head)!;
+    assert.equal(record.state.stays.find((s) => s.member_id === gone)?.state, 'departed', 'her own stay is kept');
+    // Someone still inside who isn't in the family is a mismatch: nothing more may be recorded, as before.
+    const stays = record.state.stays.map((s) => (s.member_id === gone ? { ...s, state: 'present' as const, placement } : s));
+    await app.deps.store.repo(C.evacuationFamilies).update(record.id, { state: { ...record.state, stays } }, record.version);
+    let refused = await f.call('GET', f.root + '/aggregates/' + f.aggregateId, f.operator);
+    assert.deepEqual([refused.statusCode, refused.json().error.code], [409, 'ARRIVAL_IDENTITY_CHANGED']);
+    refused = await f.call('GET', root + '/families/' + f.aggregateId + '?contract=S06-CHECKOUT-1', f.operator);
+    assert.deepEqual([refused.statusCode, refused.json().error.code], [409, 'CHECKOUT_RECONCILIATION_REQUIRED']);
+  });
   it('live test D6.8 (25 Dec 2026): the counts name every room, not only the ones this family is in', async () => {
     const cfg = (await app.deps.store.repo(C.centreConfigurations).findOne({ centre_id: f.id }))!;
     const path = root + '/families/' + f.aggregateId + '?contract=S06-CHECKOUT-1';
