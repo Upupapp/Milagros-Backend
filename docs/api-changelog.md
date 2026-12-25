@@ -2,6 +2,49 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: staff accounts, roles and access (26 Dec 2026)
+
+One new route (`POST /staff/roles/{key}/reset`) and a few new fields. No migration, no new setting, nothing removed.
+
+- **Programs the LGU made can be given to staff.** `GET /staff/access/catalog`: `item_groups` also list the programs and
+  documents that were published here, each in its group, and `item_labels` has the name one has now (an archived one ends in
+  "(archived)"). `PUT /staff/users/{id}/grants` and the role routes take them. Whoever publishes a new one gets View and
+  Approve on it with the same save (audit `service.publish`, `after.access_given`), so read `GET /staff/me` again after
+  publishing; anybody else has it only when somebody gives it. Deleting it takes it off the people and roles that had it (audit
+  `before.access`).
+- **Access to something that no longer exists** (a deleted program, a page that went) can't stop a change any more: it comes
+  off with the next save of that person or role, without Revoke and without a notice.
+- **Requests go back to the list** when whoever started them is turned off or deleted, or can't work on them any more (their
+  access, role or barangays changed, or the staff step of the service): `claimed_by_user_id` and `claimed_by_name` are null
+  again, and each request has a `request.unclaim` in the audit log with `after.because`: `account_off` or `access_changed`. What
+  was left over from before goes back once, at the start of the server.
+- **Somebody who left no longer blocks a colleague.** `POST /staff/centre-readiness/{id}/submit` tells the approvers who are
+  still here (before: 404 when one was deleted). Who follows up a need is checked when a damage report is written or sent, not
+  when it is approved; 400 `INVALID_DAMAGE_CONTENT` then has `details: { field: "needs", need }`, its place in the list from 0.
+- **One title for one role,** whatever its capitals, accents and spaces. Creating, renaming and putting back answer 409
+  `DUPLICATE` with `details: { field: "title" | "key", role: { key, title, deleted } }`; `POST /staff/roles/{key}/restore` can
+  answer 409 now. Two long titles with the same first 60 letters get two keys.
+- **A new title reaches the people who hold the role** (`role` of a staff account), at once, and at the start of the server for
+  roles renamed earlier. What they can do stays.
+- **Back to the built-in role.** New `POST /staff/roles/{key}/reset` `{expected_version?}`: a built-in role that was changed here
+  goes back to how it came, which `shipped` on a role shows (null: not changed, or made here). Needs Grant, and Revoke when
+  something comes off. The people who hold it keep what they can do. Deleting a built-in role and putting it back no longer
+  marks it as changed (`customized_at`).
+- **The same role once more** (`POST /staff/users/{id}/apply-role`) saves nothing and sends no notice.
+- **Improvement plans.** `GET /staff/disaster-report-context` no longer offers deleted roles. A plan whose role was deleted or
+  moved to another office since can still be saved and closed. Choosing a role that isn't in the list any more is 400
+  `INVALID_ACCOUNTABLE_ROLE` (before: 404, or accepted).
+- **Create staff account.** `GET /auth/methods` has `staff_accounts`: whether `POST /staff/users` can make a sign-in on this
+  server (false with Firebase: 501 `NOT_SUPPORTED`). For a used email the 409 `DUPLICATE` has `details: { field: "email",
+  account }`: `staff` (also one that is turned off), `deleted` (a staff account that was deleted) or `resident`. Names are kept
+  and compared with one space between the words.
+- **An account that is turned off** hears so on a server with Firebase too: 401 `ACCOUNT_DISABLED` instead of
+  `INVALID_CREDENTIALS`, after the right password and in a session that was still open. A wrong password stays
+  `INVALID_CREDENTIALS`.
+- **Notices about access** name the pages and what changed ("You can now open Payments › Transactions. …"). Wording only.
+- **Audit log.** A look at a person's emergency contacts (`GET /staff/coordination-access/{id}`) leaves no line any more; a
+  change does.
+
 ## Unreleased: the server's day on the portal (26 Dec 2026)
 
 - **`Access-Control-Expose-Headers`** also names `Date`, on every answer. The portal goes by it for the day a disaster starts
