@@ -2,6 +2,21 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: help asked in the app by a family in a center (25 Dec 2026)
+
+One new route; nothing else changes, and nothing in the app.
+
+- **New `GET /staff/evacuation-assistance-requests`.** What a family asks for on the app's evacuation screen
+  (`POST /citizen/own-evacuation/assistance-requests`) showed only on that one family's page, so no one was told. This
+  lists the requests that are still open, oldest first: `id`, `aggregate_id` (the family's evacuation record),
+  `family_name`, `centre_names` (where its members are checked in now; empty when nobody is), `request` and `created_at`.
+- **Open** means that no assistance was recorded for the family since it asked. No field is stored for it: recording
+  assistance (`POST /staff/evacuation-families/{id}/assistance`) answers every request the family sent before it.
+- **Who sees what:** whoever can open the family's page (View on Evacuee monitoring, its barangays, office and centers).
+  A family whose page is refused, also because its household record has to be corrected first, is not listed.
+- **Paging** as in the family list: `limit` 1 to 50 (default 25) and `cursor`. One call reads at most 2,000 requests, the
+  answered ones too, so a page can be short or empty with `next_cursor` set: follow it until it is null.
+
 ## Unreleased: a refunded counter payment can be taken again (25 Dec 2026)
 
 `POST /staff/payments/{id}/refund` in full, for money taken at the counter on a request that is still open, now opens a new

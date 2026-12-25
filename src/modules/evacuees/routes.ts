@@ -31,6 +31,7 @@ import {
   FAMILY_LIST_READS,
   item,
   listFamilies,
+  listOpenRequests,
   office,
   operate,
   ownBundle,
@@ -46,6 +47,7 @@ import {
   AssistanceInput,
   AssistanceRequest,
   CommandReceipt,
+  OpenAssistanceRequest,
   OwnRequest,
   FamilyDisplay,
   FamilyListQuery,
@@ -648,6 +650,23 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
         await scoped(req, tx, req.params.id);
         return tx.repo(C.evacuationRequests).list({ ...req.query, where: { aggregate_id: req.params.id } });
       }),
+  );
+  app.get(
+    '/staff/evacuation-assistance-requests',
+    {
+      schema: {
+        ...base,
+        operationId: 'listOpenEvacuationAssistanceRequests',
+        summary: 'Help asked in the app and not answered yet, oldest first, of the families this person can open',
+        description:
+          'A request leaves this list once assistance was recorded for its family after it was sent ' +
+          '(`POST /staff/evacuation-families/{id}/assistance`). A page holds `limit` requests unless the list ends. One call reads at most ' +
+          `${FAMILY_LIST_READS} requests, the answered ones too, so a page can hold fewer, or none, with \`next_cursor\` set: follow it to go on.`,
+        querystring: paging,
+        response: { 200: z.object({ items: z.array(OpenAssistanceRequest), next_cursor: z.string().nullable() }), ...errors },
+      },
+    },
+    (req) => store.read((tx) => listOpenRequests(req, tx, req.query)),
   );
   app.get(
     '/staff/evacuation-assistance/:id/history',
