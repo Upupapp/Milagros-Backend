@@ -161,6 +161,13 @@ const AssistanceRequestData = z.object({
   state: z.literal('requested'),
 });
 export const AssistanceRequest = AssistanceRequestData.extend(Row);
+/** Help a family asked for in the app and nobody answered yet, as the staff list shows it (C10, 25 Dec 2026). */
+export const OpenAssistanceRequest = AssistanceRequest.pick({ id: true, aggregate_id: true, request: true, created_at: true }).extend({
+  family_name: z.string(),
+  centre_names: z.array(z.string()).meta({
+    description: 'The center where members of the family are checked in now; more than one when they are apart, empty when nobody is.',
+  }),
+});
 export const RequestInput = z.object({ client_uuid: z.uuid(), request: Text }).strict();
 export const CompleteInput = Key.extend({ source: Text }).strict();
 export const HistoryDetail = z.object({

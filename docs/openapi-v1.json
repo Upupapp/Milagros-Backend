@@ -116073,6 +116073,202 @@
         }
       }
     },
+    "/api/v1/staff/evacuation-assistance-requests": {
+      "get": {
+        "operationId": "listOpenEvacuationAssistanceRequests",
+        "summary": "Help asked in the app and not answered yet, oldest first, of the families this person can open",
+        "tags": [
+          "sakuna"
+        ],
+        "description": "A request leaves this list once assistance was recorded for its family after it was sent (`POST /staff/evacuation-families/{id}/assistance`). A page holds `limit` requests unless the list ends. One call reads at most 2000 requests, the answered ones too, so a page can hold fewer, or none, with `next_cursor` set: follow it to go on.",
+        "parameters": [
+          {
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            },
+            "in": "query",
+            "name": "limit",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
+            "name": "cursor",
+            "required": false
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "aggregate_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "request": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 2000
+                          },
+                          "created_at": {
+                            "type": "string"
+                          },
+                          "family_name": {
+                            "type": "string"
+                          },
+                          "centre_names": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            },
+                            "description": "The center where members of the family are checked in now; more than one when they are apart, empty when nobody is."
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "aggregate_id",
+                          "request",
+                          "created_at",
+                          "family_name",
+                          "centre_names"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "426": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/evacuation-assistance/{id}/history": {
       "get": {
         "operationId": "getEvacuationAssistanceHistory",
@@ -156967,6 +157163,13 @@
                         }
                       ]
                     },
+                    "submission_current": {
+                      "description": "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
                     "counter": {
                       "anyOf": [
                         {
@@ -159338,6 +159541,13 @@
                             }
                           ]
                         },
+                        "submission_current": {
+                          "description": "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
                         "counter": {
                           "anyOf": [
                             {
@@ -161499,6 +161709,13 @@
                             {
                               "type": "null"
                             }
+                          ]
+                        },
+                        "submission_current": {
+                          "description": "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+                          "type": [
+                            "boolean",
+                            "null"
                           ]
                         },
                         "counter": {
@@ -163684,6 +163901,13 @@
                             }
                           ]
                         },
+                        "submission_current": {
+                          "description": "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        },
                         "counter": {
                           "anyOf": [
                             {
@@ -165864,6 +166088,13 @@
                             {
                               "type": "null"
                             }
+                          ]
+                        },
+                        "submission_current": {
+                          "description": "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+                          "type": [
+                            "boolean",
+                            "null"
                           ]
                         },
                         "counter": {
@@ -169696,6 +169927,13 @@
                             {
                               "type": "null"
                             }
+                          ]
+                        },
+                        "submission_current": {
+                          "description": "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
+                          "type": [
+                            "boolean",
+                            "null"
                           ]
                         },
                         "counter": {
@@ -197459,7 +197697,7 @@
                         "transfers"
                       ],
                       "additionalProperties": false,
-                      "description": "Incoming transfers to this center held by families outside your office or barangay scope, across all pages: counted, never listed or identified"
+                      "description": "Incoming transfers to this center held by families outside your office or barangay scope, or whose household record can't be read, across all pages: counted, never listed or identified"
                     },
                     "next_cursor": {
                       "type": [
@@ -341411,7 +341649,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Same person: the second sign-up is blocked and its open verification rejected as a duplicate; with `merge_requests` its requests move to the kept account in the same unit of work. Different people: it goes on to verification. Neither account is deleted.",
+        "description": "Same person: the second sign-up is blocked and its open verification rejected as a duplicate; with `merge_requests` its requests move to the kept account in the same unit of work. Refused while the second account's family is inside an evacuation center or on the way to one (409 `DUPLICATE_STILL_INSIDE`). Different people: it goes on to verification. Neither account is deleted.",
         "requestBody": {
           "required": true,
           "content": {
@@ -360561,6 +360799,31 @@
                                         "items": {
                                           "type": "string"
                                         }
+                                      },
+                                      "present": {
+                                        "description": "People recorded inside a center that is left out (its approval ended, its setup changed): in none of the totals. Null when it could not be read.",
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "present_families": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": -9007199254740991,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
                                       }
                                     },
                                     "required": [

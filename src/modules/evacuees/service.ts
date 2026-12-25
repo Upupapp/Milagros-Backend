@@ -203,6 +203,56 @@ export async function listFamilies(req: FastifyRequest, tx: RepositoryFactory, q
   );
   return { items: page.items, next_cursor: page.after && cursorAfter(page.after) };
 }
+/**
+ * The help families asked for in the app that nobody answered yet, oldest first, a page at a time (C10, 25 Dec 2026: a
+ * request showed only on that one family's page, so no one was told). No field says a request is open: it is answered once
+ * assistance was recorded for its family after it was sent. A family is here only for a person who can open its page.
+ */
+export async function listOpenRequests(req: FastifyRequest, tx: RepositoryFactory, query: { limit: number; cursor?: string }) {
+  const ctx = await access(req, tx);
+  const mine = (await tx.repo(C.barangays).find({})).filter((b) => inScope(ctx.person, 'sakuna', b.name)).map((b) => b.id);
+  if (!mine.length || ctx.offices?.length === 0) return { items: [], next_cursor: null };
+  const open = async (id: string) => {
+    const row = await tx.repo(C.evacuationFamilies).require(id);
+    const inside = new Set(row.state.stays.flatMap((s) => (s.state === 'present' && s.placement ? [s.placement.centre_id] : [])));
+    try {
+      const { display } = await bundle(req, tx, row);
+      const centres = await tx.repo(C.evacuationCentres).find({ in: { id: [...inside] } });
+      return { family_name: display.family_name, centre_names: centres.map((c) => c.profile_state?.profile.name ?? c.name) };
+    } catch (error) {
+      // Its page doesn't open either: outside this person's scope, or the household record has to be corrected first.
+      if (error instanceof AppError && error.statusCode === 403) return null;
+      if (familyRecordFault(error, ['EVAC_IDENTITY_INCONSISTENT'])) return null;
+      throw error;
+    }
+  };
+  // Each family is opened once, however often it asked.
+  const families = new Map<string, Awaited<ReturnType<typeof open>>>();
+  const page = await scanPage(
+    tx.repo(C.evacuationRequests),
+    {},
+    { limit: query.limit, cursor: query.cursor ?? null, budget: FAMILY_LIST_READS },
+    async (rows) => {
+      const ids = [...new Set(rows.map((r) => r.aggregate_id))];
+      const near = await tx
+        .repo(C.evacuationFamilies)
+        .project({ in: { id: ids, barangay_id: mine, ...(ctx.offices ? { office_id: ctx.offices } : {}) } }, ['id']);
+      const given = await tx
+        .repo(C.evacuationAssistance)
+        .project({ in: { aggregate_id: near.map((f) => f.id) } }, ['aggregate_id', 'created_at']);
+      // When assistance was last recorded for each family ('' when it never was): it comes oldest first, so the last one stays.
+      const last = new Map<string, string>(near.map((f) => [f.id, '']));
+      for (const a of given) last.set(a.aggregate_id, a.created_at);
+      return rows.filter((r) => last.has(r.aggregate_id) && last.get(r.aggregate_id)! <= r.created_at);
+    },
+    async ({ id, aggregate_id, request, created_at }) => {
+      if (!families.has(aggregate_id)) families.set(aggregate_id, await open(aggregate_id));
+      const family = families.get(aggregate_id);
+      return family ? { id, aggregate_id, ...family, request, created_at } : null;
+    },
+  );
+  return { items: page.items, next_cursor: page.after && cursorAfter(page.after) };
+}
 async function replay(req: FastifyRequest, tx: RepositoryFactory, actorId: string, uuid: string, payload: unknown, aggregateId?: string) {
   const digest = hash({ path: req.routeOptions.url, actor_person: req.staffCtx?.person.id ?? null, payload });
   const prior = await tx.repo(C.evacuationCommands).findOne({ actor_user_id: actorId, client_uuid: uuid });

@@ -47,6 +47,7 @@ Private notes require the needs grant to write/replay and are redacted in histor
 | GET /staff/evacuation-assistance/:id/history | original follow-up revisions with current private-field redaction |
 | POST /staff/evacuation-assistance/:id/complete | expected assistance version + completion source |
 | GET /staff/evacuation-families/:id/assistance-requests | scoped requests, no admission authority |
+| GET /staff/evacuation-assistance-requests | open requests of every family this person can open, oldest first; answered once assistance is recorded after them |
 | GET /citizen/own-evacuation | fresh allowlisted own-family state; version0/empty if not yet registered |
 | GET /citizen/own-evacuation/history | paged own current members only |
 | POST /citizen/own-evacuation/assistance-requests | client_uuid/request; existing registry required;3new/minute |
