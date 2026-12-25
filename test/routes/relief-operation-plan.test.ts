@@ -342,3 +342,77 @@ it('rules are not published for a draft operation; the plan counts its requests 
     await app.close();
   }
 });
+
+// Portal's "Change the plan" (25 Dec 2026): packs that left the warehouse still counted in the plan, so moving a hand-out day
+// was refused once an operation was half done.
+it('a started operation is checked only for what is still to be handed out; a draft being started for its whole plan', async () => {
+  const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { stock: '5.000' }),
+      store = app.deps.store;
+    const given = await f.approved();
+    const barangay_id = (await store.repo(C.reliefIntakes).require(given.id)).barangay_id,
+      other = (await store.repo(C.barangays).find({})).find((b) => b.id !== barangay_id)!;
+    const site = (barangay: string, planned_quantity: string) => ({
+      id: randomUUID(),
+      barangay_id: barangay,
+      warehouse_id: f.warehouse.id,
+      item_id: f.item.id,
+      planned_quantity,
+    });
+    const patch = async (id: string, data: Record<string, unknown>) => {
+      const row = await f.okay('GET', '/staff/relief-cycles/' + id, f.sa);
+      return f.call('PATCH', '/staff/relief-cycles/' + id, f.sa, {
+        client_uuid: randomUUID(),
+        expected_version: row.version,
+        data: { ...strip(row), ...data },
+      });
+    };
+    // The whole stock is planned: 1.250 for the family's barangay and 3.750 for the next one.
+    const mine = site(barangay_id, '1.250'),
+      next = site(other.id, '3.750');
+    const saved = await patch(f.cycle.id, { sites: [mine, next] });
+    assert.equal(saved.statusCode, 200, saved.body);
+
+    // The first barangay is served: 3.750 is left. Only the other one's day changes, before and after the receipt.
+    await f.reserve(given.id);
+    await f.release(given.id);
+    const day = (hours: number) => new Date(clock.now().getTime() + hours * 3600000).toISOString();
+    const released = await patch(f.cycle.id, { sites: [mine, { ...next, starts_at: day(2) }] });
+    assert.equal(released.statusCode, 200, released.body);
+    await f.okay('POST', `/staff/relief-operations/${given.id}/receipts`, f.reviewer, await f.receiveBody(given.id));
+    const received = await patch(f.cycle.id, { sites: [mine, { ...next, starts_at: day(3) }] });
+    assert.equal(received.statusCode, 200, received.body);
+
+    // More than is there is still refused, and a barangay that got more than its plan gives nothing to the others.
+    for (const sites of [
+      [mine, { ...next, planned_quantity: '3.751' }],
+      [
+        { ...mine, planned_quantity: '1.000' },
+        { ...next, planned_quantity: '3.751' },
+      ],
+    ]) {
+      const short = await patch(f.cycle.id, { sites });
+      assert.equal(short.statusCode, 409, short.body);
+      assert.deepEqual([short.json().error.code, short.json().error.details.giveable], ['RELIEF_SITE_SHORT', '3.750']);
+      assert.equal(short.json().error.details.planned, '3.751');
+    }
+
+    // A draft is checked as before, for all of it, when its sites change and when it starts.
+    const { sites: _s, ...cycle } = strip(await f.okay('GET', '/staff/relief-cycles/' + f.cycle.id, f.sa)),
+      draft = await f.okay('POST', '/staff/relief-cycles', f.sa, {
+        client_uuid: randomUUID(),
+        data: { ...cycle, code: randomUUID(), draft: true, sites: [site(barangay_id, '3.750')] },
+      });
+    const more = await patch(draft.id, { sites: [site(barangay_id, '3.751')] });
+    assert.equal(more.json().error.code, 'RELIEF_SITE_SHORT', more.body);
+    const lot = await store.repo(C.reliefLots).require(f.lot.id);
+    await store.repo(C.reliefLots).update(lot.id, { quarantined_atoms: '1' }, lot.version);
+    const start = await patch(draft.id, { draft: false });
+    assert.equal(start.statusCode, 409, start.body);
+    assert.equal(start.json().error.details.planned, '3.750');
+  } finally {
+    await app.close();
+  }
+});

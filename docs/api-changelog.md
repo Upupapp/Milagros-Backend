@@ -48,6 +48,10 @@ payment (which the resident starts again in the app) open nothing.
   (`S07-OWN-RELIEF-1` and `-2`) give no `decision`, `item`, `approved_quantity` or `assessment`, `relief-eligibility` no
   longer says `RELIEF_PENDING_PACK` for it, and no hand-out code can be made (`RELIEF_QR_APPROVAL_REQUIRED`). Staff reads
   are unchanged.
+- **Changing the plan of a started operation.** The stock check of `PATCH /staff/relief-cycles/{id}` takes off, for each
+  site, what already left a warehouse for it (released and handed out, as in `GET …/plan`; never below 0). In 409
+  `RELIEF_SITE_SHORT`, `planned` is then what is still to be handed out. A new operation, a draft and a draft being started
+  are checked for the whole plan, as before.
 
 ## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
 
