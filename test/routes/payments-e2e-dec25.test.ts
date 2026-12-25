@@ -291,6 +291,10 @@ describe('payments: full test of 25 Dec 2026', () => {
       return a.json();
     };
     const kept = await late();
+    await app.deps.background.drain();
+    const told = (await app.deps.store.repo(C.notifications).all()).find((n) => n.kind === 'payment.paid' && n.body.includes(kept.p.ref));
+    assert.match(told!.body, /This payment is not needed, so the office will refund it\. Payment /);
+    assert.doesNotMatch(told!.body, /Receipt/);
     const open = await appeal(kept.r.id);
     assert.deepEqual([open.receipt.referenceNumber, open.fee_status, open.refund], [kept.p.ref, 'paid', null]);
     const again = await call('POST', `/citizen/payments/${kept.r.id}/intent`, perlita, { method: 'GCash' });

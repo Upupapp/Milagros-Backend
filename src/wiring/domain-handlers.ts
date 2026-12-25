@@ -6,6 +6,7 @@ import { accessLevelOf } from '../modules/identity/access-level.ts';
 import { matchAccount, scanAll } from '../modules/duplicates/matcher.ts';
 import { linkImportedRequests } from '../modules/imports/link.ts';
 import { rememberRequestFiles } from '../modules/masterfile/service.ts';
+import { refundDue } from '../modules/payments/rows.ts';
 import { expireStale } from '../modules/payments/service.ts';
 import { autoCloseWindows } from '../modules/tulong/service.ts';
 import {
@@ -416,19 +417,26 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   events.on('payment.paid', 'notify-payment-paid', async (e) => {
     const userId = e.payload['user_id'];
     if (typeof userId !== 'string') return;
-    await store.run(async (tx) =>
-      notifier.notify(tx, {
+    await store.run(async (tx) => {
+      const p = await tx.repo(C.payments).findOne({ ref: String(e.payload['ref']) });
+      const owed = !!p && refundDue(p, await tx.repo(C.requests).get(p.request_id));
+      await notifier.notify(tx, {
         user_id: userId,
         category: 'requests',
         kind: 'payment.paid',
         level: 'success',
         event_id: e.id,
         title: 'Payment received',
-        body: `We received ${String(e.payload['amount'])} (${String(e.payload['method'])}) for ${String(e.payload['request_ref'])}. Receipt ${String(e.payload['ref'])}.`,
+        body: `We received ${String(e.payload['amount'])} (${String(e.payload['method'])}) for ${String(e.payload['request_ref'])}. ${
+          // Money that does not pay the request (an old fee, a second payment) is not announced as its receipt.
+          owed
+            ? `This payment is not needed, so the office will refund it. Payment ${String(e.payload['ref'])}.`
+            : `Receipt ${String(e.payload['ref'])}.`
+        }`,
         deep_link: `milagros://requests/${String(e.payload['request_ref'])}`,
         data: { payment_ref: String(e.payload['ref']), service: await serviceOf(tx, { reference: String(e.payload['request_ref']) }) },
-      }),
-    );
+      });
+    });
   });
   events.on('payment.refunded', 'notify-payment-refunded', async (e) => {
     const userId = e.payload['user_id'];
