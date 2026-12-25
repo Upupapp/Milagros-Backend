@@ -1139,15 +1139,16 @@ describe('BE-S03 command and citizen lifecycle', () => {
   it('open reports first: a page reads its open and closed parts as one, so a report closing meanwhile is not on it twice', async () => {
     const opened = (await commandFixture(app, sa)).bundle.incident.id as string;
     const store = app.deps.store,
-      real = store.repo.bind(store) as typeof store.repo;
+      real = store.repo.bind(store) as typeof store.repo,
+      realRead = store.read.bind(store) as typeof store.read;
     // Someone else closes it right after the page has read its open part. Bound here, so it is not part of the page's unit.
     const close = AsyncResource.bind(async () => {
       const cases = real(C.commandCases);
       return cases.update(opened, { phase: 'closed' }, (await cases.require(opened)).version);
     });
     let closing: Promise<unknown> | null = null;
-    const hooked = (spec: { name: string }) => {
-      const cases = real(spec as typeof C.commandCases);
+    const hooked = (repo: typeof store.repo) => (spec: { name: string }) => {
+      const cases = repo(spec as typeof C.commandCases);
       if (spec.name !== C.commandCases.name) return cases;
       const list: typeof cases.list = async (q) => {
         const page = await cases.list(q);
@@ -1158,7 +1159,11 @@ describe('BE-S03 command and citizen lifecycle', () => {
       };
       return { list };
     };
-    (store as { repo: unknown }).repo = hooked;
+    // Whether the page reads the store part by part or in one unit, its reads go through the hook.
+    Object.assign(store, {
+      repo: hooked(real),
+      read: (fn: (tx: unknown) => Promise<unknown>) => realRead((tx) => fn({ ...tx, repo: hooked(tx.repo.bind(tx) as typeof store.repo) })),
+    });
     const read = async () => {
       const r = await call('GET', '/staff/command-incidents?limit=25&order=open_first', sa);
       assert.equal(r.statusCode, 200, r.body);
@@ -1167,7 +1172,7 @@ describe('BE-S03 command and citizen lifecycle', () => {
     try {
       assert.deepEqual(await read(), [[opened, 'received']]);
     } finally {
-      (store as { repo: unknown }).repo = real;
+      Object.assign(store, { repo: real, read: realRead });
     }
     assert.ok(closing);
     await closing;
@@ -1369,7 +1374,7 @@ describe('BE-S03 command and citizen lifecycle', () => {
     const refused = async (incident: number, team: number, equipment: number) => {
       const r = await call('POST', `${f.path}/dispatch`, sa, {
         client_uuid: randomUUID(),
-        expected_version: f.bundle.incident.version + incident,
+        expected_version: validated.incident.version + incident,
         resources: [
           { resource_id: t.id, expected_version: t.version + team, quantity: 1 },
           { resource_id: e.id, expected_version: e.version + equipment, quantity: 3 },
@@ -1383,7 +1388,7 @@ describe('BE-S03 command and citizen lifecycle', () => {
       assert.equal(r.json().error.code, 'VERSION_CONFLICT');
       return r.json().error.details;
     };
-    const incident = f.bundle.incident;
+    const { incident } = validated;
     assert.deepEqual(await refused(1, 0, 0), {
       expected: incident.version + 1,
       actual: incident.version,

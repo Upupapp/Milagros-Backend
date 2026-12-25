@@ -754,10 +754,12 @@ describe('BE-S06 HTTP, atomic commands and own-family projection', () => {
     };
     for (const query of ['', '?q=zaragosa', '?barangay=Tawad'])
       assert.deepEqual([...(await list(query))], query === '?q=zaragosa' ? [] : [[stays!.id, undefined]], query);
+    // Covering Matanglad too also shows the family registered there from the start.
     await cover(['Tawad', 'Matanglad']);
     assert.deepEqual(
       await list(),
       new Map([
+        [f.id, undefined],
         [moved!.id, 'EVAC_IDENTITY_INCONSISTENT'],
         [stays!.id, undefined],
       ]),
