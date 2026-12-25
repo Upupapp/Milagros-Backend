@@ -486,9 +486,7 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
         out.set(holder.row_no, {
           row_no: holder.row_no,
           outcome: 'ok',
-          messages: [
-            `New registry record${people > 1 ? `, heading household ${householdLabel(holder)} (${people} people)` : ''}.`,
-          ],
+          messages: [`New registry record${people > 1 ? `, heading household ${householdLabel(holder)} (${people} people)` : ''}.`],
         });
       }
     }
