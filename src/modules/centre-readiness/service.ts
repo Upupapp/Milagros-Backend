@@ -577,9 +577,10 @@ async function noticeSubmitted(tx: RepositoryFactory, ctx: Context, id: string, 
     .map((a) => a.person_id);
   if (!approvers.length) return;
   const centre = await tx.repo(C.evacuationCentres).require(id);
-  const to = await Promise.all(approvers.map((p) => findTarget(tx, p)));
-  for (const { user, person } of to.filter((t) => t.user.id !== ctx.user.id))
-    await notifyStaff(tx, [user.id], {
+  // Whoever is still here: one approver whose account was deleted stopped the sending of this center for good.
+  const to = await activeStaff(tx, (p) => approvers.includes(p.id));
+  for (const { user_id, person } of to.filter((t) => t.user_id !== ctx.user.id))
+    await notifyStaff(tx, [user_id], {
       category: 'sakuna',
       level: 'warning',
       title: `Waiting for your approval: ${centre.profile_state?.profile.name ?? centre.name}`,
@@ -713,6 +714,8 @@ export async function setTeam(req: FastifyRequest, tx: RepositoryFactory, id: st
     const give = async () => {
       const views = [...(manager ? ROLE_VIEWS.manager : []), ...(mdrrmo ? ROLE_VIEWS.mdrrmo : [])];
       if (!views.length || personId === ctx.actor.id || !can(ctx.person, 'access', 'Permissions', 'Grant')) return;
+      // Someone deleted since keeps the part until somebody else is chosen, and has no access to give anything to.
+      if (!(await tx.repo(C.staffProfiles).findOne({ person_id: personId }))) return;
       const given = await giveView(tx, ctx, personId, views);
       if (given) access_given.push(given);
     };
@@ -733,13 +736,13 @@ export async function setTeam(req: FastifyRequest, tx: RepositoryFactory, id: st
         throw new AppError(
           422,
           'READINESS_PERSON_ACCESS',
-          `${target.person.name} can’t do this yet. Give them ${addsApprover ? 'Approve' : 'Prepare and Submit'} on Center readiness in Access control first.`,
+          `${target.person.name} can’t do this yet. First give them ${addsApprover ? 'Approve' : 'Prepare and Submit'} on Center readiness: Access control › Admin users › ${target.person.name} › What they can do.`,
         );
       if (!sees(target.person))
         throw new AppError(
           422,
           'READINESS_PERSON_ACCESS',
-          `${target.person.name} can’t see every family recorded at this center, so they couldn’t ${addsApprover ? 'approve' : 'send'} it. Give them that office in Access control › Office assignments first.`,
+          `${target.person.name} can’t see every family recorded at this center, so they couldn’t ${addsApprover ? 'approve' : 'send'} it. Give them that office first: Access control › Admin users › ${target.person.name} › Offices › Evacuees.`,
         );
       if (addsApprover && !office)
         throw new AppError(422, 'READINESS_MDRRMO_OFFICE', 'The MDRRMO isn’t in the office directory yet. Add it there first.');

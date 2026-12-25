@@ -23,7 +23,17 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { assertEventOpen, assertNotSender, filters, guard, permissions, scoped } from './access.ts';
 import { Assessment, Bundle, Category, Command, Create, Event, Hazard, History, Level, Save } from './schemas.ts';
-import { bundle, EARLIEST_START, fileBytes, hash, history, identity, startsTooEarly, validateContent } from './service.ts';
+import {
+  assertNeedOwners,
+  bundle,
+  EARLIEST_START,
+  fileBytes,
+  hash,
+  history,
+  identity,
+  startsTooEarly,
+  validateContent,
+} from './service.ts';
 import { evidenceBundle } from './service.ts';
 import type { ContentType } from './schemas.ts';
 import { fullName } from '../../lib/format-name.ts';
@@ -118,10 +128,12 @@ async function execute(
       next.content_revision++;
       next.validated_revision = null;
     }
+    await assertNeedOwners(tx, next);
     await validateContent(req, tx, next);
   } else if (action === 'submit') {
     if (row.status !== 'draft' && row.status !== 'correction')
       throw new AppError(409, 'INVALID_TRANSITION', 'Only drafts/corrections may be submitted');
+    await assertNeedOwners(tx, row);
     const checked = await validateContent(req, tx, row, true);
     next.identity_fingerprint = checked.fingerprint;
     next.canonical_person_keys = checked.keys;
@@ -171,7 +183,7 @@ async function execute(
   return bundle(req, tx, saved);
 }
 
-/** The same rule validateContent() applies when the assessment is saved. */
+/** The same rule assertNeedOwners() applies when the assessment is saved. */
 const eligibleOwner = (s: StaffProfileRow, offices: string[] | undefined, office: string, barangay: string) =>
   (s.super_admin || !!offices?.includes(office)) && (s.scope === 'lgu' || s.scope.includes(barangay));
 
@@ -526,6 +538,7 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
           review_source: '',
           correction_reason: '',
         });
+        await assertNeedOwners(tx, row);
         await validateContent(req, tx, row);
         await history(req, tx, row, 'create', b.data.source);
         await appendAudit(tx, req, { action: 'damage.create', entity: 'damage_assessment', entity_id: row.id, after: row });

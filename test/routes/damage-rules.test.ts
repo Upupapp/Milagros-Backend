@@ -50,6 +50,38 @@ describe('Damage reports: a second person decides, and an ended disaster takes n
     assert.equal(reopened.statusCode, 200, reopened.body);
   });
 
+  it('somebody who follows up a need was deleted: saving and sending ask for somebody else, approving goes on (U6, 26 Dec 2026)', async () => {
+    const need = { description: 'Rice for 40 families', quantity: '40', unit: 'packs' as const, proposed_resource_ref: null };
+    const made = await call('POST', '/staff/users', sa, { name: 'MDRRMO Staff 9', email: 'mdrrmo9@milagros-admin.test' });
+    assert.equal(made.statusCode, 201, made.body);
+    const gone = made.json().person.id as string;
+    const office = (await app.deps.store.repo(C.offices).find({ limit: 1 }))[0]!;
+    const access = await call('PUT', `/staff/damage-office-access/${gone}`, sa, { expected_version: 0, office_ids: [office.id] });
+    assert.equal(access.statusCode, 200, access.body);
+    const f = await damageFixture(app, sa, 'draft', { needs: [{ ...need, owner_person_id: gone }] });
+    const sent = await act(await damageSender(app), f.path, 'submit', f.b);
+    assert.equal(sent.statusCode, 200, sent.body);
+    const later = await damageFixture(app, sa, 'draft', { needs: [{ ...need, owner_person_id: gone }] });
+    assert.equal((await call('DELETE', `/staff/users/${gone}`, sa)).statusCode, 204);
+
+    // Sent before they left: the approver can't change it, and can still decide it.
+    const validated = await act(sa, f.path, 'validate', sent.json());
+    assert.equal(validated.statusCode, 200, validated.body);
+    // Not sent yet: whoever writes it is told which need, and what to do.
+    const refused = await act(await damageSender(app), later.path, 'submit', later.b);
+    assert.equal(refused.statusCode, 400, refused.body);
+    assert.equal(refused.json().error.code, 'INVALID_DAMAGE_CONTENT');
+    assert.match(refused.json().error.message, /^Choose somebody else to follow up “Rice for 40 families”\./);
+    assert.deepEqual(refused.json().error.details, { field: 'needs', need: 0 });
+    const chosen = await call('PATCH', later.path, sa, {
+      client_uuid: randomUUID(),
+      expected_version: later.b.assessment.version,
+      data: { ...later.b.assessment.data, needs: [{ ...need, owner_person_id: 'sa' }] },
+    });
+    assert.equal(chosen.statusCode, 200, chosen.body);
+    assert.equal((await act(await damageSender(app), later.path, 'submit', chosen.json())).statusCode, 200);
+  });
+
   // 25 Dec 2026: on an office laptop five minutes fast, every new damage report and report was refused as later than now.
   it('the reads that Damage & needs and Reports & executive open with tell the server’s time; the access read never does', async () => {
     const clock = app.deps.clock as ManualClock;

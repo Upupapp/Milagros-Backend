@@ -369,6 +369,45 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
     assert.equal(again.statusCode, 200, again.body);
     assert.equal(again.json().approvers[0].has_access, true);
   });
+  it('an approver whose account was deleted stops neither the sending nor a change of the manager (U6, 26 Dec 2026)', async () => {
+    const url = f.root + '/team',
+      put = (revision: string, manager: string, approver: string) =>
+        f.call('PUT', url, f.sa, {
+          client_uuid: randomUUID(),
+          expected_revision: revision,
+          manager_person_id: manager,
+          approver_person_id: approver,
+        });
+    const waiting = async (h: Record<string, string>) =>
+      (await f.call('GET', '/staff/notices', h))
+        .json()
+        .items.filter((n: { title: string }) => n.title.startsWith('Waiting for your approval')).length;
+    // Two people approve here; one of them leaves and is deleted.
+    assert.equal((await f.call('DELETE', '/staff/users/mswdo2', f.sa)).statusCode, 204);
+    await f.save();
+    await f.submit();
+    assert.equal(await waiting(f.both), 1, 'the other approver hears of it');
+    // The deleted one is the only approver now, and only the manager is changed: the approver is still named.
+    const first = (await f.call('GET', url, f.sa)).json();
+    const row = (await app.deps.store.repo(C.readinessAssignments).findOne({ centre_id: f.id, person_id: 'editor1' }))!;
+    await app.deps.store.repo(C.readinessAssignments).update(row.id, { mdrrmo: false, mdrrmo_office_id: null });
+    const now = (await f.call('GET', url, f.sa)).json();
+    assert.notEqual(now.revision, first.revision);
+    assert.deepEqual(
+      now.approvers.map((a: { person_id: string; name: string }) => [a.person_id, a.name]),
+      [['mswdo2', 'Account turned off']],
+    );
+    const changed = await put(now.revision, 'editor1', 'mswdo2');
+    assert.equal(changed.statusCode, 200, changed.body);
+    assert.deepEqual(
+      changed.json().managers.map((m: { person_id: string }) => m.person_id),
+      ['editor1'],
+    );
+    // Somebody who is gone can still not be chosen anew.
+    const other = await put(changed.json().revision, 'editor1', 'viewer');
+    assert.equal(other.statusCode, 200, other.body);
+    assert.equal((await put(other.json().revision, 'editor1', 'mswdo2')).statusCode, 404);
+  });
   it('unknown facts and incomplete/nonoverlap opening stay drafts; explicit zero/known facts required', async () => {
     for (const material of [
       { ...f.material, centre_limit: null },
