@@ -116917,7 +116917,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "A request leaves this list once help was given to its family (`occurred_at` of `POST /staff/evacuation-families/{id}/assistance`) in or after the minute it was sent. It also leaves 3 days after the last check-out of a family that went home after asking, and is back when the family returns; nothing is closed. A page holds `limit` requests unless the list ends. One call reads at most 2000 requests, the answered ones too, so a page can hold fewer, or none, with `next_cursor` set: follow it to go on.",
+        "description": "A request leaves this list once help was given to its family (`occurred_at` of `POST /staff/evacuation-families/{id}/assistance`) in or after the minute it was sent, and recorded after it was sent. It also leaves 3 days after the last check-out of a family that went home after asking, and is back when the family returns; nothing is closed. A page holds `limit` requests unless the list ends. One call reads at most 2000 requests, the answered ones too, so a page can hold fewer, or none, with `next_cursor` set: follow it to go on.",
         "parameters": [
           {
             "schema": {

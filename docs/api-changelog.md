@@ -7,6 +7,15 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 - **`Access-Control-Expose-Headers`** also names `Date`, on every answer. The portal goes by it for the day a disaster starts
   or ends, so a computer whose clock is wrong no longer offers a day the server refuses.
 
+## Unreleased: a relief program archived or paused meanwhile is named (26 Dec 2026)
+
+Codes only; what is allowed stays the same.
+
+- **`GET /staff/relief-operations/{id}/decision`:** `evaluation.reasons` says `RELIEF_PROGRAM_ARCHIVED` or
+  `RELIEF_PROGRAM_PAUSED` in place of `MAPPING_OR_PUBLICATION_CHANGED` when that is why nothing can be approved.
+- **`GET /staff/relief-operations/{id}/physical`:** `approved.reasons` says `APPROVED_PROGRAM_ARCHIVED` or
+  `APPROVED_PROGRAM_PAUSED` in place of `APPROVED_SOURCE_CHANGED`. An archived program's approval can still be cancelled.
+
 ## Unreleased: help asked in the app by a family in a center (25 Dec 2026)
 
 One new route; nothing else changes, and nothing in the app.
@@ -17,7 +26,8 @@ One new route; nothing else changes, and nothing in the app.
   `family_name`, `centre_names` (where its members are checked in now; empty when nobody is), `request` and `created_at`.
 - **Open** means that the family was given no help in or after the minute it asked. No field is stored for it: recording
   assistance (`POST /staff/evacuation-families/{id}/assistance`) answers every request sent up to the time the help was
-  given (`occurred_at`). Help given before a request is no answer to it, however late it is typed in.
+  given (`occurred_at`). Help given before a request is no answer to it, however late it is typed in, and neither is help
+  that was already on record when the request was sent.
 - **A family that went home** stays listed for 3 days after its last check-out, so somebody can still call it. After that,
   what it asked before that check-out is no longer listed, until someone of the family is inside a center or on the way to
   one again. Nothing is closed or changed: the family's page and the app go on showing its requests.

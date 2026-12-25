@@ -134,6 +134,17 @@ describe('Help asked in the app and not answered yet, for the staff who can open
     assert.deepEqual(await ids(), [], 'the form gives whole minutes, so help of the same minute is');
   });
 
+  it('help already on record when a request is sent is no answer to it, also within the same minute (26 Dec 2026)', async () => {
+    await ask('Synthetic: two blankets');
+    await give();
+    assert.deepEqual(await ids(), []);
+    clock.advance(20_000); // still the minute the help was given in
+    const again = await askFor(f.id, clock.now().toISOString());
+    assert.deepEqual(await ids(), [again.id]);
+    await give();
+    assert.deepEqual(await ids(), []);
+  });
+
   it('lets go of a family that went home more than 3 days ago, until it is back (25 Dec 2026)', async () => {
     const checkOut = async () => {
       clock.advance(MINUTE);

@@ -104,8 +104,15 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
     [cycle, item].every((r) => Date.parse(r.provenance.checked_at) <= at.getTime() && Date.parse(r.provenance.expires_at) > at.getTime()) &&
     at.getTime() >= Date.parse(cycle.opens_at) &&
     at.getTime() <= Date.parse(cycle.closes_at);
+  // 26 Dec 2026: an archived or paused program is named, so staff know what to do next.
   if (!current || !sourceCurrent)
-    reasons.push({ code: 'MAPPING_OR_PUBLICATION_CHANGED', detail: 'Map a current active publication, cycle, unit and recipient' });
+    reasons.push(
+      archived(a)
+        ? { code: 'RELIEF_PROGRAM_ARCHIVED', detail: 'This program was archived: match the request to another program, or decline it' }
+        : a.p.svc.status === 'Paused'
+          ? { code: 'RELIEF_PROGRAM_PAUSED', detail: 'This program is paused: nothing can be approved from it until it is resumed' }
+          : { code: 'MAPPING_OR_PUBLICATION_CHANGED', detail: 'Map a current active publication, cycle, unit and recipient' },
+    );
   const quantities = new Map<string, bigint>();
   for (const e of a.entries.filter((e) => e.state === 'current' && sameUnit(e.unit, m.line.item.unit))) {
     const n = atoms(e.quantity, e.unit.precision),

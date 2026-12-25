@@ -209,7 +209,8 @@ const LISTED_AFTER_LEAVING = 3 * 86_400_000;
  * The help families asked for in the app that nobody answered yet, oldest first, a page at a time (C10, 25 Dec 2026: a
  * request showed only on that one family's page, so no one was told). No field says a request is open: it is answered once
  * help was given to its family in or after the minute it was sent (the form gives whole minutes); help given before that is
- * no answer, however late it was typed in. A family that went home after asking leaves the list 3 days after its last
+ * no answer, however late it was typed in, and neither is help already on record when it was sent, also in that same minute
+ * (26 Dec 2026). A family that went home after asking leaves the list 3 days after its last
  * check-out, and is back on it when it returns: only this list lets go, nothing is closed. A family is here only for a
  * person who can open its page.
  */
@@ -245,20 +246,21 @@ export async function listOpenRequests(req: FastifyRequest, tx: RepositoryFactor
         .project({ in: { id: ids, barangay_id: mine, ...(ctx.offices ? { office_id: ctx.offices } : {}) } }, ['id', 'state']);
       const given = await tx
         .repo(C.evacuationAssistance)
-        .project({ in: { aggregate_id: near.map((f) => f.id) } }, ['aggregate_id', 'occurred_at']);
+        .project({ in: { aggregate_id: near.map((f) => f.id) } }, ['aggregate_id', 'occurred_at', 'created_at']);
       const away = near.filter(({ state }) => !STATUS.inside(state) && !STATUS.transit(state)).map((f) => f.id);
       const exits = await tx
         .repo(C.evacuationHistory)
         .project({ where: { action: 'checkout' }, in: { aggregate_id: away } }, ['aggregate_id', 'created_at']);
-      // Per family: when help was last given, and the last check-out of one with nobody inside or on the way (0: never).
-      const helped = new Map(near.map((f) => [f.id, 0])),
+      // Per family: when each help was given and typed in, and the last check-out of one with nobody inside or on the way (0: never).
+      const helped = new Map(near.map((f) => [f.id, [] as { given: number; typed: number }[]])),
         left = new Map<string, number>();
-      for (const a of given) helped.set(a.aggregate_id, Math.max(helped.get(a.aggregate_id)!, Date.parse(a.occurred_at)));
+      for (const a of given) helped.get(a.aggregate_id)!.push({ given: Date.parse(a.occurred_at), typed: Date.parse(a.created_at) });
       for (const e of exits) left.set(e.aggregate_id, Math.max(left.get(e.aggregate_id) ?? 0, Date.parse(e.created_at)));
       return rows.filter(({ aggregate_id, created_at }) => {
         const asked = Date.parse(created_at),
-          home = left.get(aggregate_id) ?? 0;
-        if (!helped.has(aggregate_id) || helped.get(aggregate_id)! >= asked - (asked % 60_000)) return false;
+          home = left.get(aggregate_id) ?? 0,
+          help = helped.get(aggregate_id);
+        if (!help || help.some((h) => h.given >= asked - (asked % 60_000) && h.typed >= asked)) return false;
         return home <= asked || at - home <= LISTED_AFTER_LEAVING;
       });
     },

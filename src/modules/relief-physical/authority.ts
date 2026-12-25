@@ -224,10 +224,18 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
   const reasons = sourceCurrent
     ? []
     : [
-        {
-          code: 'APPROVED_SOURCE_CHANGED',
-          detail: 'Current program, policy, identity, cycle or item source differs from approval; no implicit reapproval',
-        },
+        // 26 Dec 2026: an archived or paused program is named, so the desk knows what to do next.
+        svc.status === 'Archived'
+          ? {
+              code: 'APPROVED_PROGRAM_ARCHIVED',
+              detail: 'This program was archived after the approval: restore it, or cancel the approval',
+            }
+          : svc.status === 'Paused'
+            ? { code: 'APPROVED_PROGRAM_PAUSED', detail: 'This program is paused: nothing can be handed out from it until it is resumed' }
+            : {
+                code: 'APPROVED_SOURCE_CHANGED',
+                detail: 'Current program, policy, identity, cycle or item source differs from approval; no implicit reapproval',
+              },
       ];
   const sourceStatus = !def || !currentOffice ? ('unavailable' as const) : sourceCurrent ? ('current' as const) : ('changed' as const);
   // A missing permission is reported as MISSING_ACTION naming the action, separately from the state reason, so a locked button can say which.

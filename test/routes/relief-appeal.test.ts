@@ -302,6 +302,15 @@ it('after its program is archived, an appeal or a request can be declined or mat
     await f.reviewed(open);
     const own = await f.okay('GET', '/citizen/relief-intakes/' + appealed + OWN, f.citizen);
     assert.equal((await appeal(f, appealed, own.version)).statusCode, 200);
+    // Paused, then resumed: the reason says so while it lasts (26 Dec 2026).
+    const why = async (id: string) =>
+      (await f.okay('GET', root + id + '/decision?contract=S07-RELIEF-DECISION-1', f.reviewer)).evaluation.reasons.map(
+        (r: { code: string }) => r.code,
+      ) as string[];
+    await f.okay('POST', '/staff/services/' + f.svc.key + '/pause', f.sa);
+    assert.ok((await why(open)).includes('RELIEF_PROGRAM_PAUSED'));
+    await f.okay('POST', '/staff/services/' + f.svc.key + '/resume', f.sa);
+    assert.ok(!(await why(open)).some((code) => code.startsWith('RELIEF_PROGRAM_')));
     await f.okay('POST', '/staff/services/' + f.svc.key + '/archive', f.sa);
 
     for (const [id, stage] of [
@@ -311,6 +320,7 @@ it('after its program is archived, an appeal or a request can be declined or mat
       const d = await f.okay('GET', root + id + '/decision?contract=S07-RELIEF-DECISION-1', f.reviewer);
       assert.deepEqual([d.intake.stage, d.operation.ended, d.evaluation.status], [stage, false, 'needs_configuration']);
       assert.deepEqual([d.capabilities.approve.allowed, d.capabilities.decline.allowed], [false, true]);
+      assert.ok((await why(id)).includes('RELIEF_PROGRAM_ARCHIVED'));
       const approve = await f.call('POST', root + id + '/decision', f.reviewer, {
         ...f.decisionBody(d),
         evaluation_binding: 'SYNTHETIC-earlier-binding',
@@ -336,6 +346,29 @@ it('after its program is archived, an appeal or a request can be declined or mat
       );
       assert.equal(lost.current.intake.stage, 'declined');
     }
+  } finally {
+    await app.close();
+  }
+});
+
+// 26 Dec 2026: the desk read "changed after approval" for a program that was only paused, and nobody knew where to look.
+it('a pack approved before its program was paused or archived says so at the hand-out, and can be cancelled', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-12-01T02:00:00.000Z') });
+  try {
+    const f = await physicalFixture(app, { stock: '20.000' }),
+      { id } = await f.approved(),
+      move = (to: string) => f.okay('POST', '/staff/services/' + f.svc.key + '/' + to, f.sa),
+      desk = async () => {
+        const c = await f.context(id);
+        return [c.approved.reasons.map((r: { code: string }) => r.code), c.capabilities.reserve.allowed, c.capabilities.cancel.allowed];
+      };
+    assert.deepEqual(await desk(), [[], true, true]);
+    await move('pause');
+    assert.deepEqual(await desk(), [['APPROVED_PROGRAM_PAUSED'], false, true]);
+    await move('resume');
+    assert.deepEqual(await desk(), [[], true, true]);
+    await move('archive');
+    assert.deepEqual(await desk(), [['APPROVED_PROGRAM_ARCHIVED'], false, true]);
   } finally {
     await app.close();
   }
