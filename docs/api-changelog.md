@@ -16,7 +16,9 @@ payment (which the resident starts again in the app) open nothing.
   approved (`APPROVED_SOURCE_CHANGED`). They now compare the item, its unit and its decimal places. Approvals and codes made
   before this server hold again by themselves. A closed item (`active: false`) still stops them. A stock batch and a
   reservation show `unit` exactly as approved while it is the same unit, and `POST …/reservations` takes the approved unit's
-  `item_version` as `expected_item_version`, as the portal sends it, besides the item's own `version`.
+  `item_version` as `expected_item_version`, as the portal sends it, besides the item's own `version`. The `unit` sent with a
+  hold, release, delivery, receipt or paper record needs the right `unit_code` and `precision`; its `item_version` no longer
+  decides, and what is saved for a pack keeps the unit as approved.
 
 ## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
 

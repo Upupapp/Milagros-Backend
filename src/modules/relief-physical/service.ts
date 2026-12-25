@@ -223,7 +223,7 @@ export async function write(req: FastifyRequest, tx: RepositoryFactory, id: stri
         [a.item.version, a.context.approved.unit.item_version].includes(body.expected_item_version),
     );
     if (
-      bodyHash(body.unit) !== bodyHash(a.context.approved.unit) ||
+      !sameUnit(body.unit, a.context.approved.unit) ||
       atoms(body.quantity, body.unit.precision) !== atoms(a.context.approved.quantity, body.unit.precision)
     )
       throw new AppError(422, 'PHYSICAL_QUANTITY', 'Reserve the exact full approved item/unit/quantity');
@@ -319,7 +319,7 @@ export async function write(req: FastifyRequest, tx: RepositoryFactory, id: stri
     const body = S.ReleaseBody.parse(b);
     changed(equalRef(data.reservation, body.expected_reservation) && body.expected_lot_version === data.reservation?.lot.lot_version);
     if (
-      bodyHash(body.unit) !== bodyHash(a.context.approved.unit) ||
+      !sameUnit(body.unit, a.context.approved.unit) ||
       atoms(body.quantity, body.unit.precision) !== atoms(data.reservation!.quantity, body.unit.precision)
     )
       throw new AppError(422, 'PHYSICAL_QUANTITY', 'Release the full reserved quantity/unit');
@@ -343,7 +343,8 @@ export async function write(req: FastifyRequest, tx: RepositoryFactory, id: stri
       reservation_id: data.reservation!.id,
       lot_id: data.reservation!.lot.lot_id,
       quantity: body.quantity,
-      unit: body.unit,
+      // R2: saved as approved, whichever version of the item the page named: every later step is read against it.
+      unit: a.context.approved.unit,
       actor,
       occurred_at: body.occurred_at,
       recorded_at: a.at,
@@ -356,7 +357,7 @@ export async function write(req: FastifyRequest, tx: RepositoryFactory, id: stri
     const body = S.Deliver.parse(b);
     changed(equalRef(data.release, body.expected_release));
     if (
-      bodyHash(body.unit) !== bodyHash(data.release!.unit) ||
+      !sameUnit(body.unit, data.release!.unit) ||
       atoms(body.quantity, body.unit.precision) !== atoms(data.release!.quantity, body.unit.precision)
     )
       throw new AppError(422, 'PHYSICAL_QUANTITY', 'Record exactly the full issued delivery quantity');
@@ -365,7 +366,7 @@ export async function write(req: FastifyRequest, tx: RepositoryFactory, id: stri
       ...makeRef(),
       release_id: data.release!.id,
       quantity: body.quantity,
-      unit: body.unit,
+      unit: data.release!.unit,
       actor,
       occurred_at: body.occurred_at,
       recorded_at: a.at,
@@ -386,7 +387,7 @@ export async function write(req: FastifyRequest, tx: RepositoryFactory, id: stri
       damaged = atoms(body.damaged_received_quantity, p),
       missing = atoms(body.missing_quantity, p);
     if (
-      bodyHash(body.unit) !== bodyHash(data.release!.unit) ||
+      !sameUnit(body.unit, data.release!.unit) ||
       issued !== atoms(data.release!.quantity, p) ||
       usable + damaged + missing !== issued ||
       (a.policy.receipt.mode === 'full_usable_only' && (damaged !== 0n || missing !== 0n))
@@ -407,7 +408,7 @@ export async function write(req: FastifyRequest, tx: RepositoryFactory, id: stri
       usable_received_quantity: body.usable_received_quantity,
       damaged_received_quantity: body.damaged_received_quantity,
       missing_quantity: body.missing_quantity,
-      unit: body.unit,
+      unit: data.release!.unit,
       occurred_at: body.occurred_at,
       recorded_at: a.at,
       source: body.source,

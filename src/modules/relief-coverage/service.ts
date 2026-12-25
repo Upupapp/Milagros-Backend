@@ -218,7 +218,7 @@ function checkFact(a: Authority, f: z.infer<typeof S.Fact>, oldAssistanceKey?: s
       'COVERAGE_FACT_SOURCE_REQUIRED',
       'Record reconciliation in a reviewed family/centre register; authoritative operational records are read-only',
     );
-  conflict(bodyHash(f.unit) === bodyHash(a.scope.item.unit));
+  conflict(sameUnit(f.unit, a.scope.item.unit));
   positive(atoms(f.quantity, f.unit.precision));
   return s;
 }

@@ -603,6 +603,31 @@ it('an edit of the item, its low-stock level or its name, never stops an approve
   }
 });
 
+it('only the name of the item changes after the approval: the pack is held, released and received as approved', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      packs = [await f.approved(), await f.approved()],
+      unit = packs[0]!.decision.current.manual_decision.line.unit;
+    await f.editItem({ name: 'SYNTHETIC item with a clearer name' });
+    const version = (await app.deps.store.repo(C.reliefItems).require(f.item.id)).version;
+    assert.notEqual(version, unit.item_version);
+    // A page names the item as it was approved, or as it is now: the same item, in the same unit, so the same pack.
+    for (const [i, pack] of packs.entries()) {
+      const named = i ? { ...unit, item_version: version } : unit,
+        send = (path: string, body: object) => f.okay('POST', pack.root + path, f.reviewer, { ...body, unit: named });
+      await send('/reservations', { ...(await f.reserveBody(pack.id)), expected_item_version: named.item_version });
+      await send('/releases', await f.releaseBody(pack.id));
+      const done = (await send('/receipts', await f.receiveBody(pack.id))).current;
+      assert.equal(done.intake.stage, 'received');
+      for (const saved of [done.approved.unit, done.reservation.lot.unit, done.release.unit, done.receipt.unit])
+        assert.deepEqual(saved, unit);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
 it('a pack approved before an edit of the item still counts: the rule, not published again, gives no second one', async () => {
   const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
   try {
