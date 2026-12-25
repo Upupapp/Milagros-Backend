@@ -8,7 +8,7 @@ import { requireStaff, scopeIn } from '../access/service.ts';
 import { permissions as damagePermissions } from '../damage/access.ts';
 import { access as reliefAccess } from '../relief/service.ts';
 import { stockContext, stockLot } from '../relief/stock.ts';
-import { effectiveStage } from '../relief-intake/service.ts';
+import { effectiveStage, withWaitingDay } from '../relief-intake/service.ts';
 import { atoms, decimal } from '../relief/quantity.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import {
@@ -276,8 +276,11 @@ export async function reliefSummary(
     const byBarangayNow = await tx
       .repo(C.reliefIntakes)
       .countBy('barangay_id', { in: { stage: ['requested', 'under_review', 'make_up_pending', 'appeal_under_review'] } });
-    const at = req.server.deps.clock.now();
-    for (const r of await tx.repo(C.reliefIntakes).project({ where: { stage: 'waiting' } }, ['stage', 'eligible_from', 'barangay_id']))
+    const at = req.server.deps.clock.now(),
+      waiting = await tx
+        .repo(C.reliefIntakes)
+        .project({ where: { stage: 'waiting' } }, ['stage', 'family_id', 'eligible_from', 'eligible_days', 'barangay_id']);
+    for (const r of await withWaitingDay(tx, waiting))
       if (effectiveStage(r, at) !== 'waiting') byBarangayNow[r.barangay_id] = (byBarangayNow[r.barangay_id] ?? 0) + 1;
     pending = 0;
     for (const [id, n] of Object.entries(byBarangayNow)) if (inScope(person, 'sakuna', names.get(id) ?? '')) pending += n;

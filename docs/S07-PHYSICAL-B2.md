@@ -16,6 +16,8 @@ All paths below have the `/api/v1` prefix and actual staff bearer authentication
 
 `GET /staff/relief-operations/{intake_id}/stock-options?contract=S07-RELIEF-STOCK-OPTIONS-1&program_key=...&item_id=...` supplies complete scoped pages. Keep the binding and page selection together; a changed generation gives 409 and requires an explicit complete refresh. Read operations perform no expiry or other stock mutation.
 
+An approval goes with the family it was given to (R3, 25 Dec 2026). A newborn added to the household record, or an address or a member's details corrected, leaves `approved.source_status` `current`; people added since are not in `recipients`. It becomes `changed` when the head has another name, when someone counted at the approval is no longer in the household record, when the account is no longer verified, or when someone added since has a pack or a paper record of their own in the program. An approval from before 25 Dec 2026 also changes with any other edit of the head's own record.
+
 Seven POST suffixes under `/staff/relief-operations/{intake_id}`:
 
 | Suffix | Effect |

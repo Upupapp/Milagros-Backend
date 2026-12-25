@@ -3,9 +3,11 @@ import { resolveOfficeLabel } from '../reference/offices.ts';
 import { C, type ProgramWindowRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
+import { sameUnit } from '../relief/quantity.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
 import { bodyHash } from '../relief-intake/service.ts';
 import { ManualDecision, Claim } from '../relief-coverage/schemas.ts';
+import { sameFamily } from '../relief-coverage/recipient.ts';
 import { Material } from '../relief-rules/schemas.ts';
 import { closedButHeld, programHolds, publicationHolds } from '../relief-rules/holds.ts';
 import { termsVersion } from '../tulong/windows.ts';
@@ -25,7 +27,9 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
     decision = saved ? ManualDecision.parse(saved.decision) : null;
   const reasons: string[] = [];
   if (!op) reasons.push('RELIEF_QR_MAPPING_REQUIRED');
-  if (!decision || decision.kind !== 'approve' || !decision.line || !decision.claim) reasons.push('RELIEF_QR_APPROVAL_REQUIRED');
+  // A make-up pack is approved once the second person says so (NS-2, 25 Dec 2026): no code before that.
+  if (!decision || decision.kind !== 'approve' || !decision.line || !decision.claim || (decision.make_up && !decision.make_up.approval))
+    reasons.push('RELIEF_QR_APPROVAL_REQUIRED');
   if (identity.identity !== 'verified_account') reasons.push('RELIEF_QR_ACCOUNT_VERIFICATION_REQUIRED');
   const aliases = await recipientAliases(tx, Object.values(identity.member_keys)),
     headAliases = await recipientAliases(tx, [identity.member_keys[family.head_individual_id]!]);
@@ -77,24 +81,25 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
       office?.id === op.mapping.line.item.office.id &&
       publicationHolds(active, decision.publication, policy) &&
       programHolds(policy, svc, window) &&
-      identity.fingerprint === decision.identity_fingerprint &&
       identity.identity === 'verified_account' &&
       !aliases.ambiguous &&
-      item.version === decision.line.unit.item_version &&
+      (await sameFamily(tx, identity, decision, stored, members)) &&
+      sameUnit(item, decision.line.unit) &&
       item.active &&
       Date.parse(item.provenance.checked_at) <= Date.parse(at) &&
       Date.parse(item.provenance.expires_at) > Date.parse(at) &&
       closedButHeld(cycle, at, policy, physicalReservation);
     // Relief plan 4.2: the code stays usable when the rule is published again for the same item and unit, or the
-    // operation is renamed or closed while the pack is held. The binding names the approved publication and the
-    // operation as mapped, which are what it was before whenever nothing has changed, so existing codes keep working.
+    // operation is renamed or closed while the pack is held, and (R2 and R3, 25 Dec 2026) when the item is edited or the
+    // family adds a newborn. The binding names the approved publication, the operation as mapped, and the item and the family
+    // as approved, which are what it was before whenever nothing has changed, so existing codes keep working.
     sourceFacts = {
       active: sourceCurrent ? publication.material : active,
       service: svc?.published_version,
       definition: def,
       // The program's terms, not its count of applications (null: never changed, as codes made without a window have it).
       window: termsVersion(window) || null,
-      item_version: item.version,
+      item_version: sourceCurrent ? decision.line.unit.item_version : item.version,
       cycle_version: sourceCurrent ? op.mapping.cycle.version : cycle.version,
     };
     windowRow = window;
@@ -107,7 +112,7 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
       owner: intake.owner_user_id,
       account: intake.owner_account_id,
       intake_id: id,
-      identity: identity.fingerprint,
+      identity: sourceCurrent && decision ? decision.identity_fingerprint : identity.fingerprint,
       member: family.head_individual_id,
       decision,
       op: op?.mapping,

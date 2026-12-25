@@ -2,7 +2,7 @@ import type { FastifyRequest } from 'fastify';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { C } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import { staffContext } from '../relief-intake/service.ts';
+import { effectiveStage, staffContext } from '../relief-intake/service.ts';
 import { MappingOriginal } from '../relief-rules/schemas.ts';
 import { operational, program } from '../relief-rules/service.ts';
 import * as S from './schemas.ts';
@@ -30,8 +30,11 @@ export async function recoverMapping(req: FastifyRequest, tx: RepositoryFactory,
       'MAPPING_HISTORY_INCONSISTENT',
       'The assistance mapping history must be checked before this can continue. Contact the system administrator.',
     );
+  // During an appeal the program can be chosen again too, but the page that reads this takes "allowed" with Under review only,
+  // and shows nothing from it.
   const decision = await tx.repo(C.reliefDecisions).findOne({ intake_id: d.row.id }),
-    allowed = d.row.stage === 'under_review' || d.row.stage === 'appeal_under_review';
+    stage = effectiveStage(d.row, req.server.deps.clock.now()),
+    allowed = stage === 'under_review';
   return S.MappingOutcome.parse({
     original,
     current: {
@@ -40,7 +43,7 @@ export async function recoverMapping(req: FastifyRequest, tx: RepositoryFactory,
       intake: {
         id: d.row.id,
         version: d.row.version,
-        stage: d.row.stage,
+        stage,
         need: d.row.need,
         original_program: d.detail.program,
         family_label: d.detail.family.family_name,

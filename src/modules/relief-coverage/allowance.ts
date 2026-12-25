@@ -18,6 +18,11 @@ export interface AllowanceResult {
   can_get_now: boolean;
   /** The first Manila day the family (or person) can get its next pack; null when it can now, or never in this operation. */
   next_pack_date: string | null;
+  /**
+   * NS-1 (25 Dec 2026): the day after the last pack when the family is in an evacuation center, and when it is not. For the
+   * waiting list only (never sent). Null without a last pack, or when the rule has no shorter period in a center.
+   */
+  next_pack_days: { in_centre: string; elsewhere: string } | null;
   last_pack: { date: string; quantity: string; unit_code: string; intake_id: string } | null;
   pending: { intake_id: string; stage: string } | null;
   used_in_operation: number;
@@ -93,10 +98,10 @@ export function allowanceText(rule: AllowanceRule, policy: Policy, itemLabel: st
   return `Each ${who} gets ${what} ${often}`;
 }
 
-/** True when a member of the family is staying in an evacuation centre now (D3: a shorter period may apply). */
-async function inEvacuationCentre(tx: RepositoryFactory, familyId: string) {
-  const row = await tx.repo(C.evacuationFamilies).findOne({ family_id: familyId });
-  return !!row?.state.stays.some((s) => s.state === 'present' && s.placement !== null);
+/** Which of these families have a member staying in an evacuation centre now (D3: a shorter period may apply). One read. */
+export async function inEvacuationCentre(tx: RepositoryFactory, familyIds: string[]) {
+  const rows = await tx.repo(C.evacuationFamilies).project({ in: { family_id: familyIds } }, ['family_id', 'state']);
+  return new Set(rows.filter((r) => r.state.stays.some((s) => s.state === 'present' && s.placement !== null)).map((r) => r.family_id));
 }
 
 /**
@@ -165,8 +170,9 @@ export async function allowanceFor(
       last = { date: day, quantity: claim.quantity, unit_code: claim.unit.unit_code, intake_id: row.intake_id };
     }
   }
-  const evacuation = rule.period === 'rolling_days' && rule.evacuation_centre_days ? await inEvacuationCentre(tx, o.familyId) : false,
-    days = rule.period === 'rolling_days' ? (evacuation ? rule.evacuation_centre_days : rule.days) : null,
+  const centreDays = rule.period === 'rolling_days' ? rule.evacuation_centre_days : null,
+    evacuation = centreDays ? (await inEvacuationCentre(tx, [o.familyId])).has(o.familyId) : false,
+    days = rule.period === 'rolling_days' ? (evacuation ? centreDays : rule.days) : null,
     next = lastDay ? nextPackDay(rule, lastDay, days) : null,
     cap = rule.period === 'once_per_operation' ? 1 : rule.operation_cap,
     open =
@@ -184,6 +190,10 @@ export async function allowanceFor(
   return {
     can_get_now: reason === 'OK',
     next_pack_date: reason === 'RELIEF_NOT_YET_ELIGIBLE' ? next : null,
+    next_pack_days:
+      lastDay && centreDays
+        ? { in_centre: nextPackDay(rule, lastDay, centreDays)!, elsewhere: nextPackDay(rule, lastDay, rule.days)! }
+        : null,
     last_pack: last,
     pending,
     used_in_operation: used,

@@ -19,6 +19,8 @@ All paths below are under `/api/v1`; use existing auth sessions and no-store res
 - GET `/citizen/relief-distribution-reference-commands/:uuid?contract=S07-RELIEF-QR-1` recovers exact own original plus current presentation. Missing404 is not proof of nonexecution. Preserve pending UUID/body hash; do not mint a replacement/new UUID to clear uncertainty.
 - POST `/staff/relief-distribution-references/resolve`: `{contract,reference:<RAM-only code>,expected_program_key,expected_cycle_id}`. Actual staff/module access, current program assignment/Tulong authority, original/current office/warehouse and full target scope are checked before target data or selected-program mismatch is disclosed. Resolve returns safe approved recipient, original claim state/current source status and independent existing physical capabilities. No new applicant eligibility calculation or double-counting of the request's own claim. Lookup writes one safe metadata audit row only; source/stock/claim/physical domains remain unchanged.
 
+The code follows the approval (R3, 25 Dec 2026): a change of the household record that keeps `approved.source_status` `current` (see S07-PHYSICAL-B2.md), such as a newborn added, keeps the same code working.
+
 Result precedence is received→already_received, released/delivery_recorded→already_released (receipt may still be allowed), cancelled/source blocker→blocked, missing current account-owner recipient→recipient_unresolved, otherwise matched. None selects/attests automatically. Obtain the normal current physical context/stock choices and deliberate staff confirmation before existing physical commands.
 
 ## QR-assisted physical commands

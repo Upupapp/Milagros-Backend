@@ -301,6 +301,11 @@ export type IntakeData = {
   assessment: z.infer<typeof Assessment> | null;
   /** Relief plan 4.5: the Manila day a waiting request goes back to review (its next pack date). */
   eligible_from?: string | null;
+  /**
+   * NS-1 (25 Dec 2026): that day when the family is in an evacuation center, and when it is not, for a rule that gives
+   * packs more often in a center (D3). Read through `withWaitingDay`. Absent on a request listed by an older server.
+   */
+  eligible_days?: { in_centre: string; elsewhere: string } | null;
   /** Relief plan 4.8: the resident's one appeal of a decline. */
   appeal?: { reason: string; sent_at: string; declined_at: string } | null;
 };

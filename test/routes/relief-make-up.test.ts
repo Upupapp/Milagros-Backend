@@ -8,6 +8,8 @@ import { key } from '../relief-rules-fixtures.ts';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { DECISION } from '../../src/modules/relief-coverage/schemas.ts';
+import { ELIGIBILITY, INTAKE } from '../../src/modules/relief-intake/schemas.ts';
+import { CONTRACT as QR } from '../../src/modules/relief-qr/schemas.ts';
 
 const ROLLING_1 = { allowance_period: 'rolling_days', allowance_days_raw: '1', allowance_count_from: 'received', repeat_rule: '' };
 type Fixture = Awaited<ReturnType<typeof physicalFixture>>;
@@ -97,6 +99,29 @@ it('a make-up pack waits for a second person, then can be handed out; one per pe
     assert.equal(own.stage, 'under_review');
     // The app knows no make-up stage, so its history never carries one (24 Dec 2026).
     assert.ok(!own.history.some((h: { kind: string }) => h.kind === 'make_up_pending'));
+    // Nor what the first person asked for: it can still be refused (NS-2, 25 Dec 2026).
+    const told = async () => {
+      const track = await f.okay('GET', '/citizen/relief-tracking/' + second + '?contract=S07-OWN-RELIEF-2', f.citizen),
+        code = await f.okay('GET', '/citizen/own-relief-intakes/' + second + '/distribution-reference?contract=' + QR, f.citizen),
+        e = await f.okay('GET', '/citizen/relief-eligibility?contract=' + ELIGIBILITY, f.citizen);
+      return {
+        decision: track.decision?.kind ?? null,
+        amount: track.approved_quantity,
+        item: track.item?.label ?? null,
+        assessment: track.assessment?.status ?? null,
+        code: code.capabilities.generate,
+        why: e.programs[0].reason_code,
+      };
+    };
+    assert.deepEqual([own.decision, own.approved_quantity, own.item], [null, null, null]);
+    assert.deepEqual(await told(), {
+      decision: null,
+      amount: null,
+      item: null,
+      assessment: null,
+      code: false,
+      why: 'RELIEF_NOT_YET_ELIGIBLE',
+    });
 
     // Not handed out before the second approval.
     const early = await f.call('POST', root + '/reservations', f.reviewer, await f.reserveBody(second).catch(() => ({})));
@@ -123,6 +148,14 @@ it('a make-up pack waits for a second person, then can be handed out; one per pe
     assert.equal(ok.intake.stage, 'approved');
     assert.ok(ok.manual_decision.make_up.approval);
     assert.deepEqual(await affected(), [1, 0, 1, 0]);
+    assert.deepEqual(await told(), {
+      decision: 'approve',
+      amount: d.mapping.line.quantity,
+      item: d.mapping.line.item.label,
+      assessment: 'eligible',
+      code: true,
+      why: 'RELIEF_PENDING_PACK',
+    });
     await collect(f, second);
 
     // A make-up pack never moves the family's clock, and a second one in the period is refused.
@@ -171,6 +204,63 @@ it('a refused make-up pack declines the request with the reason', async () => {
     assert.equal(own.stage, 'declined');
     assert.equal(own.decision.citizen_reason, 'SYNTHETIC: a pack was given at the evacuation centre');
     assert.equal(own.appeal.allowed, true);
+  } finally {
+    await app.close();
+  }
+});
+
+// R3 (25 Dec 2026): a request has one record of what was approved for it. The refused make-up pack had left its own, so the
+// approval of the family's appeal could not be saved.
+it('a refused make-up pack that is appealed can be approved once the family may get its next pack, and is handed out', async () => {
+  const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { rule: ROLLING_1, stock: '20.000' });
+    const first = await f.approved();
+    await collect(f, first.id);
+    const id = await f.intake(),
+      root = '/staff/relief-operations/' + id,
+      d = await f.reviewed(id);
+    const sent = await f.okay('POST', root + '/decision', f.reviewer, {
+      ...f.decisionBody(d),
+      evaluation_binding: d.make_up_evaluation.binding,
+      make_up: { reason_code: 'missed_handout', note: null },
+    });
+    await secondPerson(f);
+    const refused = await f.okay(
+      'POST',
+      root + '/make-up-approval',
+      f.sa,
+      approval(sent.current.intake.version, false, 'SYNTHETIC: a pack was given today'),
+    );
+    const appealed = await f.call('POST', '/citizen/relief-intakes/' + id + '/appeal', f.citizen, {
+      ...key(INTAKE),
+      expected_version: refused.intake.version,
+      reason: 'SYNTHETIC: we did not get a pack today, please check again',
+    });
+    assert.equal(appealed.statusCode, 200, appealed.body);
+
+    // 11 Dec, 00:05 in Manila: the family may get its next pack.
+    clock.set('2026-12-10T16:05:00.000Z');
+    Object.assign(f.citizen, bearer(await signIn(app, PERLITA, 'demo')));
+    Object.assign(f.reviewer, bearer(await signIn(app, 'viewer@milagros-admin.test')));
+    const again = await f.reviewed(id);
+    assert.equal(again.evaluation.status, 'eligible');
+    const approved = await f.okay('POST', root + '/decision', f.reviewer, f.decisionBody(again));
+    assert.equal(approved.current.intake.stage, 'approved');
+    assert.equal(approved.current.manual_decision.make_up ?? null, null);
+    const claims = await app.deps.store.repo(C.reliefCoverageClaims).find({ where: { intake_id: id } });
+    assert.equal(claims.length, 1);
+    assert.equal(claims[0]!.claim.state, 'approved');
+    assert.equal(claims[0]!.claim.decision_id, approved.current.manual_decision.id);
+    await collect(f, id);
+
+    // It counts from now on: the family's next request reads this pack, and finds its approval.
+    const next = await f.reviewed(await f.intake());
+    assert.deepEqual(next.coverage.gaps, []);
+    assert.equal(next.allowance.last_pack.intake_id, id);
+    assert.equal(next.allowance.make_up_this_period, 0);
+    assert.equal(next.allowance.reason_code, 'RELIEF_NOT_YET_ELIGIBLE');
   } finally {
     await app.close();
   }

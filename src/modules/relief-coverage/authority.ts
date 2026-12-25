@@ -9,7 +9,7 @@ import { operational, program } from '../relief-rules/service.ts';
 import { assertInScope } from '../access/service.ts';
 import { hash } from '../damage/service.ts';
 import { NormalRecordedScope } from '../normal-arrival/authority.ts';
-import { atoms } from '../relief/quantity.ts';
+import { atoms, sameUnit } from '../relief/quantity.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
 import * as S from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
@@ -124,8 +124,10 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
       lineage = await tx.repo(C.evacuationCoverageHeads).findOne({ aggregate_id: id }),
       index = await tx.repo(C.evacuationStateIndex).findOne({ aggregate_id: id });
     assertInScope(req.staffCtx!.person, 'sakuna', (await tx.repo(C.barangays).require(row.barangay_id)).name);
+    // Who may see the family's stay, by the evacuation module's own rule (evacuees/service.ts `access`): people of the office
+    // that registered it, and the Super Admin, who sees every office's families there and was refused here (25 Dec 2026).
     const acl = await tx.repo(C.evacuationAccess).findOne({ person_id: req.staffCtx!.person.id });
-    if (!acl?.office_ids.includes(row.office_id))
+    if (!req.staffCtx!.person.superAdmin && !acl?.office_ids.includes(row.office_id))
       throw new AppError(403, 'COVERAGE_EVAC_OFFICE_SCOPE', 'Current explicit evacuation office scope required');
     const histories = await tx.repo(C.evacuationHistory).find({ where: { aggregate_id: id }, limit: 501 }),
       assistance = await tx.repo(C.evacuationAssistance).find({ where: { aggregate_id: id }, limit: 501 });
@@ -267,7 +269,7 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
   const superseded = new Set(stored.flatMap((r) => (r.entry.supersedes_id ? [r.entry.supersedes_id] : []))),
     entries = stored.map((r) => ({ ...r.entry, state: superseded.has(r.entry.id) ? ('superseded' as const) : r.entry.state }));
   for (const entry of entries)
-    if (entry.state === 'current' && bodyHash(entry.unit) !== bodyHash(scope.item.unit))
+    if (entry.state === 'current' && !sameUnit(entry.unit, scope.item.unit))
       gap(
         'COVERAGE_UNIT_CHANGED',
         'Current related coverage uses another item unit revision; correct or void the exact fact explicitly',
@@ -285,7 +287,7 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
         entry.provenance.source.source_id,
         'resolve_duplicate',
       );
-    const key = entry.assistance_key + ':' + entry.stage + ':' + bodyHash(entry.unit),
+    const key = [entry.assistance_key, entry.stage, entry.unit.unit_code, entry.unit.precision].join(':'),
       amount = atoms(entry.quantity, entry.unit.precision),
       before = amounts.get(key);
     if (before !== undefined && before !== amount)
@@ -308,7 +310,7 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
     )
       gap(
         'ASSISTANCE_RECONCILIATION_REQUIRED',
-        'Use a reviewed register with the returned S06 record reference as external record key and its actual occurrence time; record explicit evidenced quantity/unit',
+        'Use a reviewed register with the returned S06 record reference as external record key and its actual occurrence time; record explicit evidenced quantity/unit, 0 when it was none of this item',
         recorded.source_id,
         'review_source',
       );
@@ -321,9 +323,15 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
   const claims = [];
   for (const id of [...new Set(memberClaims.map((x) => x.claim_id))].sort()) {
     const claim = await tx.repo(C.reliefCoverageClaims).require(id),
-      command = await tx.repo(C.reliefCoverageCommands).findOne({ intake_id: claim.intake_id, namespace: S.DECISION, kind: 'approve' }),
-      original = S.DecisionOriginal.safeParse(command?.original);
-    if (!command || !original.success || original.data.claim_id !== id || original.data.decision_id !== claim.claim.decision_id) {
+      // The approval this claim is of: a make-up pack refused and then approved on appeal has two (R3, 25 Dec 2026).
+      approvals = await tx
+        .repo(C.reliefCoverageCommands)
+        .find({ where: { intake_id: claim.intake_id, namespace: S.DECISION, kind: 'approve' } }),
+      command = approvals.find((c) => {
+        const original = S.DecisionOriginal.safeParse(c.original);
+        return original.success && original.data.claim_id === id && original.data.decision_id === claim.claim.decision_id;
+      });
+    if (!command) {
       gap('CLAIM_SOURCE_UNAVAILABLE', 'A related allocation is missing its normal immutable decision lineage', id);
       continue;
     }
@@ -334,7 +342,7 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
     const intake = await tx.repo(C.reliefIntakes).require(claim.intake_id),
       family = await tx.repo(C.families).require(intake.family_id);
     assertInScope(req.staffCtx!.person, 'sakuna', (await tx.repo(C.barangays).require(family.barangay_id)).name);
-    if (claim.claim.state !== 'cancelled' && bodyHash(claim.claim.unit) !== bodyHash(scope.item.unit))
+    if (claim.claim.state !== 'cancelled' && !sameUnit(claim.claim.unit, scope.item.unit))
       gap('CLAIM_UNIT_CHANGED', 'Related shared claims use another unit revision; no implicit conversion', null, 'resolve_duplicate');
     claims.push(claim);
     sources.push({

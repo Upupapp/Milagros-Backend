@@ -8,7 +8,7 @@ import { ineligibleReason } from '../catalog/portal/service-def.ts';
 import { applyOverride, slotsTaken, termsVersion, windowReason } from '../tulong/windows.ts';
 import { ageOn } from '../residents/profile.ts';
 import { manilaDate } from '../../lib/time.ts';
-import { atoms } from '../relief/quantity.ts';
+import { atoms, sameUnit } from '../relief/quantity.ts';
 import { Evaluation } from '../relief-rules/schemas.ts';
 import { can } from '../access/engine.ts';
 import { advancePublicTracking } from '../relief-intake/tracking.ts';
@@ -17,6 +17,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { authority, bounded } from './authority.ts';
 import { operationEnded, operationOpen, programHolds, publicationHolds } from '../relief-rules/holds.ts';
 import { allowanceFor, type AllowanceResult } from './allowance.ts';
+import { headOf } from './recipient.ts';
 import { command, remember } from './service.ts';
 import * as S from './schemas.ts';
 
@@ -92,7 +93,7 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
   // active rule gives the same item in the same unit; only an item or unit change needs the program chosen again.
   const current =
     publicationHolds(active, m.publication, a.policy) &&
-    item.version === m.line.item.version &&
+    sameUnit(item, m.line.item.unit) &&
     operationOpen(cycle, at.toISOString()) &&
     item.active &&
     a.p.svc.status === 'Published' &&
@@ -105,13 +106,14 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
   if (!current || !sourceCurrent)
     reasons.push({ code: 'MAPPING_OR_PUBLICATION_CHANGED', detail: 'Map a current active publication, cycle, unit and recipient' });
   const quantities = new Map<string, bigint>();
-  for (const e of a.entries.filter((e) => e.state === 'current' && bodyHash(e.unit) === bodyHash(m.line.item.unit))) {
-    const n = atoms(e.quantity, e.unit.precision);
-    quantities.set(e.assistance_key, n > (quantities.get(e.assistance_key) ?? 0n) ? n : quantities.get(e.assistance_key)!);
+  for (const e of a.entries.filter((e) => e.state === 'current' && sameUnit(e.unit, m.line.item.unit))) {
+    const n = atoms(e.quantity, e.unit.precision),
+      before = quantities.get(e.assistance_key) ?? 0n;
+    quantities.set(e.assistance_key, n > before ? n : before);
   }
   let consumed = [...quantities.values()].reduce((x, y) => x + y, 0n);
   for (const row of a.claims)
-    if (row.claim.state !== 'cancelled' && bodyHash(row.claim.unit) === bodyHash(m.line.item.unit))
+    if (row.claim.state !== 'cancelled' && sameUnit(row.claim.unit, m.line.item.unit))
       consumed += atoms(row.claim.quantity, row.claim.unit.precision);
   const quantity = atoms(m.line.quantity, item.precision),
     maximum = atoms(a.policy.items[0].quantity_rule.amount, item.precision);
@@ -217,9 +219,11 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
  * Live test 24 Dec 2026 (G2.8): once the request's relief operation has ended, its mapping is no longer current, so
  * nothing can be approved; a decline (or keeping the decline of an appeal) is still taken, so no request or appeal is
  * left waiting for good and the family can send a new one.
+ * R3 (25 Dec 2026): an appeal can always be answered with "Keep the decline", whatever changed since the decline (the
+ * family's address or members, the program): it gives nothing. To approve it, the program is chosen again first.
  */
-const declinable = (ev: { status: string; operation_ended: boolean } | null) =>
-  ev !== null && (ev.status !== 'needs_configuration' || ev.operation_ended);
+const declinable = (ev: { status: string; operation_ended: boolean } | null, stage: string) =>
+  ev !== null && (ev.status !== 'needs_configuration' || ev.operation_ended || stage === 'appeal_under_review');
 function decidable(stage: string, saved: { kind: string } | null) {
   return (stage === 'under_review' && !saved) || (stage === 'appeal_under_review' && saved?.kind === 'decline');
 }
@@ -282,7 +286,7 @@ export async function detail(req: FastifyRequest, tx: RepositoryFactory, id: str
       : null,
     capabilities: {
       approve: cap(open && ev?.status === 'eligible'),
-      decline: cap(open && declinable(ev)),
+      decline: cap(open && declinable(ev, stage)),
       back_to_review: offList,
     },
     stock_effect: 'none',
@@ -294,8 +298,9 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
     cmd = await command(req, tx, a, b, S.DECISION, b.decision);
   if (cmd.prior) return S.DecisionOutcome.parse({ original: cmd.prior.original, current: await detail(req, tx, id, a) });
   const m = a.op.mapping,
+    stage = effectiveStage(a.d.row, req.server.deps.clock.now()),
     earlier = await tx.repo(C.reliefDecisions).findOne({ intake_id: id });
-  if (!decidable(effectiveStage(a.d.row, req.server.deps.clock.now()), earlier?.decision ?? null))
+  if (!decidable(stage, earlier?.decision ?? null))
     throw new AppError(409, 'DECISION_STAGE_REQUIRED', 'A single manual decision requires Under review');
   if (b.note && !can(req.staffCtx!.person, 'sakuna', 'Relief & logistics', 'View relief notes'))
     throw new AppError(403, 'RELIEF_NOTE_PERMISSION', 'Current View relief notes permission required for a private decision note');
@@ -315,7 +320,7 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
   if (makeUp?.reason_code === 'other' && !makeUp.note)
     throw new AppError(400, 'VALIDATION_FAILED', 'Say why the family needs a make-up pack', { field: 'make_up.note' });
   const evaluation = await evaluate(req, tx, a, !!makeUp);
-  if (evaluation.status === 'needs_configuration' && !(b.decision === 'decline' && declinable(evaluation)))
+  if (evaluation.status === 'needs_configuration' && !(b.decision === 'decline' && declinable(evaluation, stage)))
     throw new AppError(
       409,
       'DECISION_CONFIGURATION_CHANGED',
@@ -337,10 +342,14 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
       await tx
         .repo(C.reliefCoverageScopes)
         .insert({ id: a.scope.id, scope_key: a.key, scope: a.scope, membership_keys: a.membershipKeys, generation_sequence: 0 });
-    const claimId = req.server.deps.ids.uuid();
+    // A refused make-up pack leaves its claim, cancelled, and a request has one claim: when the family appealed and is
+    // approved after all (R3, 25 Dec 2026), that claim is taken up again. A second one could not be saved.
+    const before = await tx.repo(C.reliefCoverageClaims).findOne({ intake_id: id }),
+      cancelled = before?.claim.state === 'cancelled' ? before : null,
+      claimId = cancelled?.id ?? req.server.deps.ids.uuid();
     claim = S.Claim.parse({
       id: claimId,
-      version: 1,
+      version: (cancelled?.claim.version ?? 0) + 1,
       scope_id: a.scope.id,
       target: a.scope.target,
       program_key: m.program.key,
@@ -353,7 +362,12 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
       recorded_at: a.server_time,
       ...(makeUp ? { make_up: { reason_code: makeUp.reason_code, note: makeUp.note } } : {}),
     });
-    await tx.repo(C.reliefCoverageClaims).insert({ id: claimId, scope_id: a.scope.id, intake_id: id, program_key: m.program.key, claim });
+    const saved = { scope_id: a.scope.id, intake_id: id, program_key: m.program.key, claim, approved_head: headOf(a.d.identity) };
+    if (cancelled) {
+      await tx.repo(C.reliefCoverageClaims).update(cancelled.id, saved, cancelled.version);
+      const links = await tx.repo(C.reliefCoverageClaimMembers).find({ where: { claim_id: claimId } });
+      for (const link of links) await tx.repo(C.reliefCoverageClaimMembers).delete(link.id);
+    } else await tx.repo(C.reliefCoverageClaims).insert({ id: claimId, ...saved });
     for (const member_key of a.membershipKeys)
       await tx
         .repo(C.reliefCoverageClaimMembers)
@@ -435,7 +449,8 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
 /**
  * Relief plan 4.5 (owner's decision D1, 18 Dec 2026): a family that can't get its next pack yet is put on the waiting
  * list instead of being declined. The request reads Waiting until its next pack date, then goes back to review by
- * itself (`effectiveStage`). Only when the allowance says "not yet": a pending pack or a used-up operation is decided.
+ * itself (`effectiveStage`), on the earlier day once the family is in an evacuation center (`withWaitingDay`). Only when
+ * the allowance says "not yet": a pending pack or a used-up operation is decided.
  */
 export async function waitingList(req: FastifyRequest, tx: RepositoryFactory, id: string, b: z.infer<typeof S.WaitingList>) {
   const a = await authority(req, tx, id);
@@ -456,7 +471,9 @@ export async function waitingList(req: FastifyRequest, tx: RepositoryFactory, id
       reason: ev.allowance?.reason_code ?? null,
     });
   const at = a.server_time,
-    row = await tx.repo(C.reliefIntakes).update(id, { stage: 'waiting', eligible_from: next }, a.d.row.version);
+    row = await tx
+      .repo(C.reliefIntakes)
+      .update(id, { stage: 'waiting', eligible_from: next, eligible_days: ev.allowance?.next_pack_days ?? null }, a.d.row.version);
   await tx.repo(C.reliefIntakeHistory).insert({
     intake_id: id,
     intake_version: row.version,
@@ -508,7 +525,7 @@ export async function backToReview(req: FastifyRequest, tx: RepositoryFactory, i
     throw new AppError(409, 'DECISION_STAGE_REQUIRED', 'Only a request on the waiting list can be taken off it');
   if (b.expected_intake_version !== a.d.row.version) throw new AppError(409, 'DECISION_CHANGED', 'Refresh the request first');
   const at = a.server_time,
-    row = await tx.repo(C.reliefIntakes).update(id, { stage: 'under_review', eligible_from: null }, a.d.row.version);
+    row = await tx.repo(C.reliefIntakes).update(id, { stage: 'under_review', eligible_from: null, eligible_days: null }, a.d.row.version);
   await tx.repo(C.reliefIntakeHistory).insert({
     intake_id: id,
     intake_version: row.version,

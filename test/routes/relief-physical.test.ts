@@ -11,6 +11,17 @@ import { bodyHash } from '../../src/modules/relief-intake/service.ts';
 import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
 import { randomIdGen } from '../../src/ports/idgen.ts';
 
+/** Adds a member to the family from the app, as a newborn is; answers the member's id. */
+async function addMember(f: Awaited<ReturnType<typeof physicalFixture>>, full_name: string): Promise<string> {
+  const added = await f.call('POST', '/citizen/family-members', f.citizen, {
+    full_name,
+    relationship_to_head: 'Daughter',
+    birthdate: '2026-10-18',
+  });
+  assert.equal(added.statusCode, 201, added.body);
+  return added.json().individualId;
+}
+
 it('normal full physical journey preserves allocation, exact stock ledger, safe receipts and variance-only tracking', async () => {
   const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00.250Z') });
   try {
@@ -533,8 +544,8 @@ it('source changes prevent issue but cannot silently strand an authorized due ho
     const f = await physicalFixture(app, { duration: 60 }),
       a = await f.approved();
     await f.reserve(a.id);
-    // Synthetic source edit simulates a new catalogue revision. Allocation units and lot atoms remain immutable.
-    await app.deps.store.repo(C.reliefItems).update(f.item.id, { name: 'SYNTHETIC renamed current item' }, f.item.version);
+    // The item is closed: it is given to no one any more. Allocation units and lot atoms remain immutable.
+    await f.editItem({ active: false });
     clock.advance(60000);
     const c = await f.context(a.id);
     assert.equal(c.approved.source_status, 'changed');
@@ -544,13 +555,218 @@ it('source changes prevent issue but cannot silently strand an authorized due ho
       ...f.expected(c),
       expected_reservation: { id: c.reservation.id, version: c.reservation.version },
       expected_lot_version: c.reservation.lot.lot_version,
-      source: 'SYNTHETIC due hold release despite later item metadata',
+      source: 'SYNTHETIC due hold release although the item is closed',
     });
     assert.equal(expired.current.current_claim.state, 'approved');
     assert.equal(expired.current.capabilities.reserve.allowed, false);
     assert.equal(expired.current.reservation.lot.balance.reserved, '0.000');
-    assert.equal(expired.original.stock_effect.unit.item_version, 1);
-    assert.equal(expired.current.reservation.lot.unit.item_version, 2);
+    assert.deepEqual(expired.original.stock_effect.unit, expired.current.approved.unit);
+    assert.deepEqual(expired.current.reservation.lot.unit, expired.current.approved.unit);
+  } finally {
+    await app.close();
+  }
+});
+
+// R2 (25 Dec 2026): an approval compared the item's version, so any edit of the item, even its low-stock level, stopped every
+// pack already approved. What is compared is the item, its unit and its decimal places; a closed item still stops the pack.
+it('an edit of the item, its low-stock level or its name, never stops an approved pack; closing the item does', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      a = await f.approved();
+    await f.editItem({ low_buffer: '2.000' });
+    const c = await f.context(a.id),
+      batch = (await f.options(a.id)).items[0];
+    assert.equal(c.approved.source_status, 'current');
+    assert.equal(c.capabilities.reserve.allowed, true);
+    assert.equal(batch.physical_operation.allowed, true);
+    // The hand-out page compares these with the approved unit, version included, and sends that version back.
+    assert.deepEqual(batch.unit, c.approved.unit);
+    assert.deepEqual(batch.item.unit, c.approved.unit);
+
+    // An edit between opening the page and saving still asks for a fresh look.
+    const early = await f.reserveBody(a.id);
+    await f.editItem({ name: 'SYNTHETIC renamed item' });
+    const changed = await f.call('POST', a.root + '/reservations', f.reviewer, early);
+    assert.equal(changed.statusCode, 409, changed.body);
+    assert.equal(changed.json().error.code, 'PHYSICAL_CHANGED');
+
+    await f.editItem({ active: false });
+    const closed = await f.context(a.id);
+    assert.equal(closed.approved.source_status, 'changed');
+    assert.equal(closed.capabilities.reserve.allowed, false);
+    await f.editItem({ active: true });
+
+    const hold = await f.reserveBody(a.id);
+    assert.equal(hold.expected_item_version, c.approved.unit.item_version);
+    const held = await f.okay('POST', a.root + '/reservations', f.reviewer, hold);
+    assert.deepEqual(held.current.reservation, held.original.reservation, 'the page checks what it reads against what it saved');
+    await f.editItem({ low_buffer: '3.000' });
+    const ready = await f.context(a.id);
+    assert.equal(ready.capabilities.release.allowed, true);
+    assert.deepEqual(ready.reservation.lot.unit, ready.approved.unit);
+    await f.release(a.id);
+    await f.editItem({ low_buffer: '4.000' });
+    const received = await f.okay('POST', a.root + '/receipts', f.reviewer, await f.receiveBody(a.id));
+    assert.equal(received.current.intake.stage, 'received');
+  } finally {
+    await app.close();
+  }
+});
+
+it('only the name of the item changes after the approval: the pack is held, released and received as approved', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      packs = [await f.approved(), await f.approved()],
+      unit = packs[0]!.decision.current.manual_decision.line.unit;
+    await f.editItem({ name: 'SYNTHETIC item with a clearer name' });
+    const version = (await app.deps.store.repo(C.reliefItems).require(f.item.id)).version;
+    assert.notEqual(version, unit.item_version);
+    // A page names the item as it was approved, or as it is now: the same item, in the same unit, so the same pack.
+    for (const [i, pack] of packs.entries()) {
+      const named = i ? { ...unit, item_version: version } : unit,
+        send = (path: string, body: object) => f.okay('POST', pack.root + path, f.reviewer, { ...body, unit: named });
+      await send('/reservations', { ...(await f.reserveBody(pack.id)), expected_item_version: named.item_version });
+      await send('/releases', await f.releaseBody(pack.id));
+      const done = (await send('/receipts', await f.receiveBody(pack.id))).current;
+      assert.equal(done.intake.stage, 'received');
+      for (const saved of [done.approved.unit, done.reservation.lot.unit, done.release.unit, done.receipt.unit])
+        assert.deepEqual(saved, unit);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+it('a pack approved before an edit of the item still counts: the rule, not published again, gives no second one', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app, { rule: { repeat_rule: 'once_per_cycle' } });
+    await f.approved();
+    await f.editItem({ low_buffer: '2.000' });
+    const second = await f.reviewed(await f.intake());
+    assert.notEqual(second.mapping.line.item.unit.item_version, f.item.version, 'step 2 took the item as it is now');
+    assert.equal(second.evaluation.status, 'ineligible');
+    assert(second.evaluation.reasons.some((r: { code: string }) => r.code === 'COVERAGE_ALREADY_ALLOCATED'));
+    assert.equal(second.capabilities.approve.allowed, false);
+  } finally {
+    await app.close();
+  }
+});
+
+// R3 (25 Dec 2026): an approval compared every row of the household record, so a newborn added or an address corrected
+// stopped a pack already approved, and the family at the desk was sent away.
+it('a newborn or a corrected address never stops an approved pack, and the newborn is not offered as its recipient', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app, { delivery: true }),
+      { id, root } = await f.approved(),
+      people = (c: { recipients: { label: string }[] }) => c.recipients.map((r) => r.label),
+      before = people(await f.context(id));
+    await addMember(f, 'SYNTHETIC Newborn');
+    const c = await f.context(id);
+    assert.equal(c.approved.source_status, 'current');
+    assert.equal(c.capabilities.reserve.allowed, true);
+    assert.deepEqual(people(c), before);
+    await f.reserve(id);
+    await f.okay('PUT', '/citizen/household', f.citizen, { household: { complete_address: 'SYNTHETIC corrected address' } });
+    await f.release(id);
+    const out = await f.context(id);
+    await f.okay('POST', root + '/deliveries', f.reviewer, {
+      ...f.expected(out),
+      ...f.attest(),
+      expected_release: { id: out.release.id, version: out.release.version },
+      unit: out.release.unit,
+      quantity: out.release.quantity,
+    });
+    const received = await f.okay('POST', root + '/receipts', f.reviewer, await f.receiveBody(id));
+    assert.equal(received.current.intake.stage, 'received');
+  } finally {
+    await app.close();
+  }
+});
+
+it('an approved pack stops when its head has another name, someone counted is gone, or someone added had a pack', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      { store } = app.deps,
+      counted = await addMember(f, 'SYNTHETIC Counted member'),
+      { id } = await f.approved(),
+      claim = (await store.repo(C.reliefCoverageClaims).findOne({ intake_id: id }))!,
+      status = async () => {
+        const c = await f.context(id);
+        assert.equal(c.capabilities.reserve.allowed, c.approved.source_status === 'current');
+        return c.approved.source_status;
+      };
+    const { head_individual_id } = await store.repo(C.families).require((await store.repo(C.reliefIntakes).require(id)).family_id),
+      { first_name } = await store.repo(C.individuals).require(head_individual_id);
+    await store.repo(C.individuals).update(head_individual_id, { first_name: 'SYNTHETIC other person' });
+    assert.equal(await status(), 'changed');
+    await store.repo(C.individuals).update(head_individual_id, { first_name });
+    assert.equal(await status(), 'current');
+
+    // Someone who joins the family with a pack of their own from this program: together they would get two.
+    const joined = 'member:' + (await addMember(f, 'SYNTHETIC Joined member')),
+      link = { member_key: joined, program_key: f.svc.key, cycle_id: f.cycle.id, item_id: f.item.id };
+    assert.equal(await status(), 'current');
+    const theirs = await store.repo(C.reliefCoverageClaims).insert({
+      scope_id: randomUUID(),
+      intake_id: randomUUID(),
+      program_key: f.svc.key,
+      claim: { ...claim.claim, id: randomUUID(), state: 'received' },
+    });
+    await store.repo(C.reliefCoverageClaimMembers).insert({ claim_id: theirs.id, ...link });
+    assert.equal(await status(), 'changed');
+    await store.repo(C.reliefCoverageClaims).update(theirs.id, { claim: { ...theirs.claim, state: 'cancelled' } });
+    assert.equal(await status(), 'current');
+    const paper = await store.repo(C.reliefCoverageEntryMembers).insert({ entry_id: randomUUID(), ...link });
+    assert.equal(await status(), 'changed');
+    await store.repo(C.reliefCoverageEntryMembers).delete(paper.id);
+    assert.equal(await status(), 'current');
+
+    const removed = await f.call('DELETE', '/citizen/family-members/' + counted, f.citizen);
+    assert.equal(removed.statusCode, 200, removed.body);
+    assert.equal(await status(), 'changed');
+  } finally {
+    await app.close();
+  }
+});
+
+it("a second pack of the same family, approved after its newborn came, doesn't stop the first one", async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      first = await f.approved();
+    await addMember(f, 'SYNTHETIC Newborn');
+    const second = await f.approved();
+    for (const { id } of [first, second]) {
+      assert.equal((await f.context(id)).approved.source_status, 'current');
+      await f.reserve(id);
+      await f.release(id);
+    }
+  } finally {
+    await app.close();
+  }
+});
+
+it('a pack approved before this server holds after a newborn, while the record of its head is not changed', async () => {
+  const clock = new ManualClock('2026-10-19T00:00:00Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app),
+      { store } = app.deps;
+    clock.advance(1000);
+    const { id } = await f.approved(),
+      claim = (await store.repo(C.reliefCoverageClaims).findOne({ intake_id: id }))!;
+    await store.repo(C.reliefCoverageClaims).update(claim.id, { approved_head: undefined });
+    clock.advance(1000);
+    await addMember(f, 'SYNTHETIC Newborn');
+    assert.equal((await f.context(id)).approved.source_status, 'current');
+    const { head_individual_id } = await store.repo(C.families).require((await store.repo(C.reliefIntakes).require(id)).family_id);
+    await store.repo(C.individuals).update(head_individual_id, { first_name: 'SYNTHETIC other person' });
+    assert.equal((await f.context(id)).approved.source_status, 'changed');
   } finally {
     await app.close();
   }

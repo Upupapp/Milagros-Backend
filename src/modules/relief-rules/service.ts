@@ -7,13 +7,13 @@ import { pageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { assertCan, assertSub, assertInScope } from '../access/service.ts';
 import { can } from '../access/engine.ts';
-import { staffContext, staffDetail, bodyHash } from '../relief-intake/service.ts';
+import { staffContext, staffDetail, bodyHash, reviewOpen, withWaitingDay } from '../relief-intake/service.ts';
 import { liveDefinition } from '../catalog/service.ts';
 import { approvalsByState, termsVersion } from '../tulong/windows.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
-import { atoms, positive } from '../relief/quantity.ts';
+import { atoms, positive, sameUnit } from '../relief/quantity.ts';
 import { requestsIn } from '../relief/open-requests.ts';
 import { provenance } from '../relief/service.ts';
 import { preview } from './preview.ts';
@@ -570,11 +570,13 @@ export async function operational(req: FastifyRequest, tx: RepositoryFactory, id
       applicable_assignment: p.assignment,
     };
   }
-  const row = await tx.repo(C.reliefIntakes).require(id),
+  const row = (await withWaitingDay(tx, [await tx.repo(C.reliefIntakes).require(id)]))[0]!,
     identity = await canonicalFamily(tx, row.family_id);
   if (identity.owner_user_id !== row.owner_user_id || identity.owner_account_id !== row.owner_account_id)
     throw new AppError(409, 'INTAKE_FAMILY_CHANGED', "The intake's owner needs to be checked first. Reload the intake.");
-  if (row.stage !== 'under_review' && !allowLaterRead)
+  // R3 (25 Dec 2026): open during an appeal too. A family that corrected its address after a decline had to be matched again
+  // before it could be approved, and couldn't be.
+  if (!allowLaterRead && !reviewOpen(row, req.server.deps.clock.now()))
     throw new AppError(409, 'ASSESSMENT_STAGE_REQUIRED', 'Start assessment before mapping');
   assertCan(req.staffCtx!.person, 'sakuna', 'Relief & logistics', 'Approve relief');
   assertInScope(req.staffCtx!.person, 'sakuna', (await tx.repo(C.barangays).require(identity.barangay_id)).name);
@@ -680,7 +682,8 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
                 x.publication.material_hash === m.publication.material_hash &&
                 x.cycle.id === m.cycle.id &&
                 x.cycle.version === m.cycle.version &&
-                x.items[0]!.version === m.line.item.version,
+                x.items[0]!.id === m.line.item.id &&
+                sameUnit(x.items[0]!.unit, m.line.item.unit),
             ) &&
             p.eligibility.service_version === m.eligibility.service_version &&
             p.eligibility.window_version === m.eligibility.window_version &&
@@ -707,7 +710,8 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
     intake: {
       id,
       version: d.row.version,
-      stage: d.row.stage,
+      // The page of step 2 takes no other word: an appeal, or a waiting request whose date has come, is under review here.
+      stage: 'under_review',
       need: d.row.need,
       original_program: d.detail.program,
       family_label: d.detail.family.family_name,
@@ -774,7 +778,7 @@ export async function map(req: FastifyRequest, tx: RepositoryFactory, id: string
   conflict(
     cycle.version === b.expected_cycle_version &&
       bodyHash(item.unit) === bodyHash(b.line.unit) &&
-      bodyHash(line.unit) === bodyHash(item.unit) &&
+      sameUnit(line.unit, item.unit) &&
       programHolds(material, p.svc, p.window),
   );
   const quantity = positive(atoms(b.line.quantity, item.unit.precision)),

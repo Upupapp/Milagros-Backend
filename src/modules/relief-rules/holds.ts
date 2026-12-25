@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import type { ProgramWindowRow } from '../../data/collections.ts';
-import { bodyHash } from '../relief-intake/service.ts';
+import { sameUnit } from '../relief/quantity.ts';
 import { termsVersion } from '../tulong/windows.ts';
 import type { Material, Publication } from './schemas.ts';
 
@@ -48,7 +48,7 @@ export function publicationHolds(
   if (active.id === approved.id) return active.material_hash === approved.material_hash && active.revision === approved.revision;
   const now = active.material.items[0],
     then = policy.items[0];
-  return now.item_id === then.item_id && bodyHash(now.unit) === bodyHash(then.unit);
+  return now.item_id === then.item_id && sameUnit(now.unit, then.unit);
 }
 
 /** A relief operation (cycle) takes new work while it is open: not a draft, active, started, and not past its end. */

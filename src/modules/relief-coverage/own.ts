@@ -100,8 +100,8 @@ export const TrackingPage = z.object({
   server_time: instant,
 });
 async function tracking(req: FastifyRequest, tx: RepositoryFactory, own: z.infer<typeof OwnIntake>) {
-  // ownDetail/ownList authorize current session, exact account and canonical family before this join.
-  const decision = (await tx.repo(C.reliefDecisions).findOne({ intake_id: own.id }))?.decision ?? null;
+  // ownDetail/ownList authorize current session, exact account and canonical family before this join. What the resident may
+  // know of the decision is in `own` (nothing while a make-up pack waits for its second approval).
   const intake = await tx.repo(C.reliefIntakes).require(own.id),
     trackingVersion = await publicTrackingRevision(tx, own.id, own.version),
     program = intake.program_key ? { key: intake.program_key, label: intake.program_label ?? intake.program_key } : null;
@@ -137,7 +137,7 @@ async function tracking(req: FastifyRequest, tx: RepositoryFactory, own: z.infer
     released_quantity: null,
     delivery_quantity: null,
     received_quantity: null,
-    assessment: decision?.kind === 'approve' ? { status: 'eligible', checked_at: decision.recorded_at, citizen_reasons: [] } : null,
+    assessment: own.decision?.kind === 'approve' ? { status: 'eligible', checked_at: own.decision.recorded_at, citizen_reasons: [] } : null,
     decision: own.decision,
     delivery: null,
     receipt_breakdown: null,
@@ -154,8 +154,8 @@ async function tracking(req: FastifyRequest, tx: RepositoryFactory, own: z.infer
           kind: h.kind === 'draft' && i > 0 ? 'need_edited' : kinds[h.kind],
           stage: h.kind,
           recorded_at: h.recorded_at,
-          quantity: h.kind === 'approved' ? (decision?.line?.quantity ?? null) : null,
-          citizen_reason: ['approved', 'declined'].includes(h.kind) ? (decision?.citizen_reason ?? null) : null,
+          quantity: h.kind === 'approved' ? own.approved_quantity : null,
+          citizen_reason: ['approved', 'declined'].includes(h.kind) ? (own.decision?.citizen_reason ?? null) : null,
         })),
       ...(physical?.events ?? []),
     ].sort((a, b) => a.sequence - b.sequence),

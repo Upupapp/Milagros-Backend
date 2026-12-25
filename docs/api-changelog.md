@@ -9,6 +9,50 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 cashier's work queue, and is recorded with `mark-paid`. No field changes. A closed request, a partial refund and an online
 payment (which the resident starts again in the app) open nothing.
 
+## Unreleased: relief, the second round of fixes (25 Dec 2026)
+
+- **An edit of a relief item no longer stops approved packs (R2).** Published rules, step 2, counted records, approvals,
+  holds, releases and QR codes were bound to the item's `version`, so even a new low-stock level stopped every pack already
+  approved (`APPROVED_SOURCE_CHANGED`). They now compare the item, its unit and its decimal places. Approvals and codes made
+  before this server hold again by themselves. A closed item (`active: false`) still stops them. A stock batch and a
+  reservation show `unit` exactly as approved while it is the same unit, and `POST …/reservations` takes the approved unit's
+  `item_version` as `expected_item_version`, as the portal sends it, besides the item's own `version`. The `unit` sent with a
+  hold, release, delivery, receipt or paper record needs the right `unit_code` and `precision`; its `item_version` no longer
+  decides, and what is saved for a pack keeps the unit as approved.
+- **An appeal can always be answered (R3).** A family that changed its household record after a decline and appealed could be
+  neither approved nor declined: both need the program chosen again, and step 2 was closed during an appeal. Now the decline
+  of an appeal is always taken (`capabilities.decline.allowed`), and `GET`/`POST /staff/relief-operations/{id}` and `…/mapping`
+  work during an appeal, with `intake.stage` `under_review` as the page of step 2 expects. The same two calls and the check of
+  past relief work for a waiting request once its next pack date has come. A request declined by refusing its make-up pack can be
+  approved on appeal (it answered 409 `DUPLICATE`): its claim is used again.
+- **The Super Admin reviews the relief of families in a center.** Reading or deciding such a request was 403
+  `COVERAGE_EVAC_OFFICE_SCOPE` for a Super Admin with no evacuation office of their own, though Evacuee monitoring shows them
+  every office's families. Other staff still need the office that registered the family.
+- **A newborn no longer stops an approved pack (R3).** Any edit of the household record after the approval made it
+  `changed` (`APPROVED_SOURCE_CHANGED`) and the family's QR code stale. The pack and its code now hold while the head is the
+  same person with the same name, everyone counted at the approval is still in the household record and the account is
+  verified. Someone added since is not a possible recipient; if they have a pack or a paper record of their own in the
+  program, the approval still stops. Approvals made before this server hold too, unless the head's own record was changed
+  after them.
+- **Center help that was no pack can be matched (R1).** `POST …/coverage-entries` and a correction take `quantity` `"0"` for
+  a record of help given in a center (its `external_record_key` or `assistance_key`): clothes or medicine, none of the
+  program's item. It ends `ASSISTANCE_RECONCILIATION_REQUIRED`, so the past relief can be confirmed as `reconciled_records`,
+  and counts for nothing. Anything else typed with 0 is still 400 `RELIEF_QUANTITY`. A page that reads the entries must
+  accept `0` in a `current` one; the portal before 25 Dec 2026 neither sends nor reads it.
+- **The waiting date follows the family (NS-1).** For a rule with a shorter period in an evacuation center, a waiting
+  request's `eligible_from` (own and staff reads, the queue, `relief-eligibility` and the Sakuna summary) is the day that
+  holds now: the earlier one while a member stays in a center, the later one once the family has left. The request comes
+  back to review on that day; approving still checks the allowance. Requests put on the list by an older server keep
+  their one date until they are taken off the list and put on it again.
+- **A make-up pack says nothing until it is approved (NS-2).** While it waits for the second person, the resident's reads
+  (`S07-OWN-RELIEF-1` and `-2`) give no `decision`, `item`, `approved_quantity` or `assessment`, `relief-eligibility` no
+  longer says `RELIEF_PENDING_PACK` for it, and no hand-out code can be made (`RELIEF_QR_APPROVAL_REQUIRED`). Staff reads
+  are unchanged.
+- **Changing the plan of a started operation.** The stock check of `PATCH /staff/relief-cycles/{id}` takes off, for each
+  site, what already left a warehouse for it (released and handed out, as in `GET …/plan`; never below 0). In 409
+  `RELIEF_SITE_SHORT`, `planned` is then what is still to be handed out. A new operation, a draft and a draft being started
+  are checked for the whole plan, as before.
+
 ## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
 
 Additive only: no field is required, so older portals and apps carry on unchanged.

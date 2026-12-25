@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { buildDemoApp } from '../helpers.ts';
 import { ruleFixture, key } from '../relief-rules-fixtures.ts';
+import { physicalFixture } from '../relief-physical-fixtures.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { C } from '../../src/data/collections.ts';
 import { COVERAGE, DECISION, MAPPING_RECOVERY } from '../../src/modules/relief-coverage/schemas.ts';
@@ -429,6 +430,41 @@ it('referenced facts require explicit evidence dates; correction creates immutab
     await f.app.close();
   }
 });
+// R2 (25 Dec 2026): a paper record keeps the item's version of its day. After an edit of the item it is still the same unit.
+it('a paper record written before an edit of the item still counts when the program is chosen again', async () => {
+  const f = await fixture();
+  try {
+    const { id, root } = await f.mapped(),
+      c = await f.coverage(root),
+      source = c.sources.items.find((s: { kind: string }) => s.kind === 'reviewed_family_register');
+    await f.okay('POST', root + '/coverage-entries', f.reviewer, {
+      ...key(COVERAGE),
+      ...f.expected(c),
+      fact: {
+        source: { source_id: source.source_id, source_version: source.source_version },
+        external_record_key: 'Generated record 1',
+        assistance_key: null,
+        reference: 'Generated family register folio 1',
+        quantity: '1.000',
+        unit: c.scope.item.unit,
+        stage: 'issued',
+        occurred_at: c.server_time,
+        effective_at: c.server_time,
+      },
+    });
+    await f.editItem({ low_buffer: '2.000' });
+    await f.okay('POST', root + '/mapping', f.reviewer, f.mapBody(await f.operation(id)));
+    const after = await f.coverage(root);
+    assert.notEqual(after.scope.item.unit.item_version, after.entries.items[0].unit.item_version);
+    assert(!after.gaps.some((g: { code: string }) => g.code === 'COVERAGE_UNIT_CHANGED'));
+    await f.review(root, 'reconciled_records');
+    const d = await f.okay('GET', root + '/decision?contract=' + DECISION, f.reviewer);
+    assert.equal(d.evaluation.status, 'ineligible');
+    assert(d.evaluation.reasons.some((r: { code: string }) => r.code === 'COVERAGE_ALREADY_ALLOCATED'));
+  } finally {
+    await f.app.close();
+  }
+});
 class FaultStore extends MemoryEngine {
   protected override readonly persistsRows = true;
   fail = false;
@@ -619,6 +655,129 @@ it('normal S05/S06 arrival and recorded assistance become required sources that 
     assert.equal(voided.current.capabilities.review.allowed, false);
     assert(voided.current.gaps.some((g: { code: string }) => g.code === 'ASSISTANCE_RECONCILIATION_REQUIRED'));
     assert.deepEqual(await app.deps.store.repo(C.evacuationAssistance).require(beforeRecord.id), beforeRecord);
+  } finally {
+    await app.close();
+  }
+});
+// R1 (25 Dec 2026): a center's record of clothes or medicine could only be matched with more than 0 packs. Step 3 stayed shut,
+// and the family's request could be neither approved nor declined.
+it('center help that was no pack is matched with 0: it counts for nothing, and the family can get its pack', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00.250Z') });
+  try {
+    const normal = await normalArrivalFixture(app);
+    await normal.arrive();
+    await normal.grantOps(['View', 'Register evacuees', 'Manage evacuation', 'View evacuee needs', 'Record evacuee assistance']);
+    const given = await normal.call('POST', '/staff/evacuation-families/' + normal.aggregateId + '/assistance', normal.operator, {
+      client_uuid: crypto.randomUUID(),
+      expected_version: (await normal.current()).aggregate.version,
+      fields: {
+        kind: 'Dry clothes',
+        provider: 'Generated provider',
+        occurred_at: app.deps.clock.now().toISOString(),
+        follow_up: 'Generated follow-up',
+        citizen_summary: '',
+        private_note: '',
+      },
+    });
+    assert.equal(given.statusCode, 200, given.body);
+    const f = await physicalFixture(app, { rule: { repeat_rule: 'once_per_cycle' } }),
+      id = await f.intake(),
+      root = '/staff/relief-operations/' + id;
+    await f.okay('POST', root + '/mapping', f.reviewer, f.mapBody(await f.operation(id)));
+    const c = await f.okay('GET', root + '/coverage-context?contract=' + COVERAGE, f.reviewer),
+      register = c.sources.items.find((s: { kind: string }) => s.kind === 'reviewed_family_register'),
+      expected = (x: typeof c) => ({
+        ...key(COVERAGE),
+        expected_intake_version: x.intake_version,
+        expected_operation_version: x.operation_version,
+        scope_id: x.scope.id,
+        expected_scope_version: x.scope.version,
+        expected_identity_fingerprint: x.scope.target.identity_fingerprint,
+        expected_generation: x.generation,
+      }),
+      match = (external_record_key: string) =>
+        f.call('POST', root + '/coverage-entries', f.reviewer, {
+          ...expected(c),
+          fact: {
+            source: { source_id: register.source_id, source_version: register.source_version },
+            external_record_key,
+            assistance_key: null,
+            reference: 'Generated center record: clothes, no pack',
+            quantity: '0',
+            unit: c.scope.item.unit,
+            stage: 'received',
+            occurred_at: given.json().occurred_at,
+            effective_at: c.server_time,
+          },
+        });
+    assert.equal(c.capabilities.review.allowed, false);
+    const loose = await match('Generated barangay list, line 4');
+    assert.equal(loose.statusCode, 400, loose.body);
+    assert.equal(loose.json().error.code, 'RELIEF_QUANTITY');
+    const matched = await match(given.json().id);
+    assert.equal(matched.statusCode, 200, matched.body);
+    const now = matched.json().current;
+    assert.equal(now.entries.items[0].quantity, '0');
+    assert.deepEqual(
+      now.gaps.map((g: { code: string }) => g.code),
+      ['COVERAGE_REVIEW_REQUIRED'],
+    );
+    await f.okay('POST', root + '/coverage-reviews', f.reviewer, {
+      ...expected(now),
+      expected_source_inventory_hash: now.source_inventory_hash,
+      reviewed_sources: now.sources.items.map((s: { source_id: string; source_version: number }) => ({
+        source_id: s.source_id,
+        source_version: s.source_version,
+      })),
+      result: 'reconciled_records',
+      reference: 'Generated: the center record is matched',
+    });
+    const d = await f.okay('GET', root + '/decision?contract=' + DECISION, f.reviewer);
+    assert.equal(d.evaluation.status, 'eligible');
+    const approved = await f.okay('POST', root + '/decision', f.reviewer, f.decisionBody(d));
+    assert.equal(approved.current.intake.stage, 'approved');
+  } finally {
+    await app.close();
+  }
+});
+// 25 Dec 2026: the check is only who may see the family's stay. The Super Admin sees every office's families in Evacuee
+// monitoring, but was asked for an evacuation office of their own here, so they could approve relief for no family in a center.
+it('the relief of a family in a center: the Super Admin decides it with no evacuation office of their own; other staff need one', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00.250Z') });
+  try {
+    const normal = await normalArrivalFixture(app);
+    await normal.arrive();
+    const f = await physicalFixture(app),
+      store = app.deps.store,
+      id = await f.intake(),
+      root = '/staff/relief-operations/' + id;
+    assert.equal((await f.reviewed(id)).evaluation.status, 'eligible');
+    const held = (await store.repo(C.evacuationAccess).findOne({ person_id: 'viewer' }))!;
+    await store.repo(C.evacuationAccess).update(held.id, { office_ids: [] }, held.version);
+    const refused = await f.call('GET', root + '/decision?contract=' + DECISION, f.reviewer);
+    assert.equal(refused.statusCode, 403, refused.body);
+    assert.equal(refused.json().error.code, 'COVERAGE_EVAC_OFFICE_SCOPE');
+
+    // The Super Admin reviews relief as anyone does: with the program's office and a review assignment.
+    const target = await f.okay('GET', '/staff/relief-access-targets/sa', f.sa),
+      binding = await store.repo(C.reliefIntakeAssignments).findOne({ person_id: 'sa', scope_key: 'overall' });
+    await f.okay('PUT', '/staff/relief-access/' + target.target.profile_id, f.sa, {
+      expected_version: target.access.version,
+      office_ids: [...new Set([...target.access.office_ids, f.office.id])],
+      warehouse_ids: target.access.warehouse_ids,
+    });
+    if (!binding?.active)
+      await f.okay('PUT', '/staff/relief-intake-assignments/sa', f.sa, {
+        ...key('S07-INTAKE-ASSIGNMENTS-1'),
+        expected_version: binding?.version ?? 0,
+        scope: { kind: 'tulong_overall' },
+        active: true,
+      });
+    const own = await store.repo(C.evacuationAccess).findOne({ person_id: 'sa' });
+    assert(!own?.office_ids.includes(normal.office.id));
+    const d = await f.okay('GET', root + '/decision?contract=' + DECISION, f.sa);
+    const approved = await f.okay('POST', root + '/decision', f.sa, f.decisionBody(d));
+    assert.equal(approved.current.intake.stage, 'approved');
   } finally {
     await app.close();
   }

@@ -22,7 +22,7 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import * as S from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 import { manilaDate } from '../../lib/time.ts';
-import { allowanceFor } from '../relief-coverage/allowance.ts';
+import { allowanceFor, inEvacuationCentre } from '../relief-coverage/allowance.ts';
 import { operationEnded } from '../relief-rules/holds.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
 import { displayName } from '../../lib/format-name.ts';
@@ -67,18 +67,44 @@ export const OPEN_STAGES: z.infer<typeof S.OwnIntake>['stage'][] = [
   'released',
   'delivery_recorded',
 ];
-/**
- * Relief plan 4.5 (D1, 18 Dec 2026): a waiting request goes back to review by itself on its next pack date. It is read
- * that way (no write on a read): from that Manila day it shows, lists and is decided as Under review.
- */
 /** Relief plan 4.8 (D7): the last day to appeal a decline (Manila date, inclusive), 30 days after it, as other appeals. */
 export function reliefAppealLastDay(declinedAt: string) {
   const day = new Date(Date.parse(declinedAt) + 8 * 3600_000);
   day.setUTCDate(day.getUTCDate() + 30);
   return day.toISOString().slice(0, 10);
 }
+/**
+ * Relief plan 4.5 (D1, 18 Dec 2026): a waiting request goes back to review by itself on its next pack date. It is read
+ * that way (no write on a read): from that Manila day it shows, lists and is decided as Under review. The row comes from
+ * `withWaitingDay`, so that the day is the one that holds now.
+ */
 export function effectiveStage(row: { stage: z.infer<typeof S.OwnIntake>['stage']; eligible_from?: string | null }, at: Date) {
   return row.stage === 'waiting' && row.eligible_from && manilaDate(at) >= row.eligible_from ? 'under_review' : row.stage;
+}
+/**
+ * NS-1 (25 Dec 2026): the day a waiting request comes back follows the family into an evacuation center, where packs may
+ * come more often (D3), and out of it again. It was fixed when the request was put on the list, so a family that moved into
+ * a center stayed hidden until the later day. The day only says when staff look at the request again: what the family can
+ * get is checked when they decide. One read for any number of rows; no write.
+ */
+export async function withWaitingDay<T extends Pick<Intake, 'stage' | 'family_id' | 'eligible_from' | 'eligible_days'>>(
+  tx: RepositoryFactory,
+  rows: T[],
+): Promise<T[]> {
+  const families = rows.filter((r) => r.stage === 'waiting' && r.eligible_days).map((r) => r.family_id);
+  if (!families.length) return rows;
+  const inside = await inEvacuationCentre(tx, [...new Set(families)]);
+  return rows.map((r) => {
+    const days = r.stage === 'waiting' ? r.eligible_days : null;
+    return days ? { ...r, eligible_from: inside.has(r.family_id) ? days.in_centre : days.elsewhere } : r;
+  });
+}
+/**
+ * Whether staff can choose the program (step 2) and check past relief (step 3), again if need be: while the request is under
+ * review, a waiting one whose date has come included, and while the appeal of a decline is (relief plan 4.8).
+ */
+export function reviewOpen(row: Parameters<typeof effectiveStage>[0], at: Date) {
+  return ['under_review', 'appeal_under_review'].includes(effectiveStage(row, at));
 }
 export async function currentUser(req: FastifyRequest, tx: RepositoryFactory) {
   const issued = requireUser(req),
@@ -174,25 +200,32 @@ async function owned(req: FastifyRequest, tx: RepositoryFactory, id: string) {
   if (row.family_id !== who.identity.family_id) throw new AppError(404, 'NOT_FOUND', 'No visible own intake');
   return { ...who, row };
 }
-async function view(req: FastifyRequest, tx: RepositoryFactory, row: Intake, own = true) {
-  const history = await tx.repo(C.reliefIntakeHistory).find({ where: { intake_id: row.id }, limit: 501 });
+async function view(req: FastifyRequest, tx: RepositoryFactory, saved: Intake, own = true) {
+  const row = (await withWaitingDay(tx, [saved]))[0]!,
+    history = await tx.repo(C.reliefIntakeHistory).find({ where: { intake_id: row.id }, limit: 501 });
   limit(history.length);
   history.sort((a, b) => a.intake_version - b.intake_version);
   if (history.length !== row.version || history.some((h, i) => h.intake_version !== i + 1))
     throw new AppError(503, 'INTAKE_HISTORY_INCOMPLETE', 'Intake history requires verification');
   const p = await programLabel(tx, row.program_key, row.program_label);
+  // An approval keeps the program and item it was given for. A decline gives nothing, and when it is appealed the program can
+  // be chosen again (R3, 25 Dec 2026).
   const manual = (await tx.repo(C.reliefDecisions).findOne({ intake_id: row.id }))?.decision ?? null,
-    op = manual ? await tx.repo(C.reliefOperations).findOne({ intake_id: row.id }) : null;
-  if (manual && (!op || op.mapping.version !== manual.mapping_version || op.mapping.publication.id !== manual.publication.id))
+    given = manual?.kind === 'approve' ? manual : null,
+    op = given ? await tx.repo(C.reliefOperations).findOne({ intake_id: row.id }) : null;
+  if (given && (!op || op.mapping.version !== given.mapping_version || op.mapping.publication.id !== given.publication.id))
     throw new AppError(
       503,
       'INTAKE_DECISION_LINEAGE_UNAVAILABLE',
       'The decision and its mapped items cannot be confirmed right now. Try again shortly.',
     );
-  const item =
-    manual?.line && op
-      ? { label: op.mapping.line.item.label, unit_code: manual.line.unit.unit_code, precision: manual.line.unit.precision }
-      : null;
+  // NS-2 (25 Dec 2026): a make-up pack is not given until the second person approves it, so the resident sees no decision, item
+  // or amount before that. The app said "approve" and how much, and the pack could still be refused.
+  const told = own && row.stage === 'make_up_pending' ? null : manual,
+    item =
+      told?.line && op
+        ? { label: op.mapping.line.item.label, unit_code: told.line.unit.unit_code, precision: told.line.unit.precision }
+        : null;
   const program = p ? { key: p.key, label: p.label } : null;
   const physical = ['reserved', 'released', 'delivery_recorded', 'received'].includes(row.stage);
   const safePhysical = await ownPhysical(tx, { id: row.id, item });
@@ -207,11 +240,11 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, row: Intake, own
     capabilities: { edit: own && row.stage === 'draft', submit: own && row.stage === 'draft' },
     item,
     requested_quantity: null,
-    approved_quantity: manual?.line?.quantity ?? null,
+    approved_quantity: told?.line?.quantity ?? null,
     released_quantity: null,
     received_quantity: null,
     variance: null,
-    decision: manual ? { kind: manual.kind, recorded_at: manual.recorded_at, citizen_reason: manual.citizen_reason } : null,
+    decision: told ? { kind: told.kind, recorded_at: told.recorded_at, citizen_reason: told.citizen_reason } : null,
     eligible_from: effectiveStage(row, req.server.deps.clock.now()) === 'waiting' ? (row.eligible_from ?? null) : null,
     appeal: appealView(req, row, manual, manual?.kind === 'decline' && !!(await endedOperation(req, tx, row.id))),
     dependency: {
@@ -717,7 +750,7 @@ export async function queue(
     { limit: q.limit, cursor: from && cursorAfter(from), budget: QUEUE_READS },
     async (rows) => {
       // A waiting request belongs to To review (and Under review) only once its date has come, and to Waiting until then.
-      let left = rows.filter((row) => {
+      let left = (await withWaitingDay(tx, rows)).filter((row) => {
         if (row.stage !== 'waiting') return true;
         const due = effectiveStage(row, req.server.deps.clock.now()) !== 'waiting';
         return group === 'waiting' ? !due : due || !['open', 'under_review'].includes(group);
@@ -964,9 +997,11 @@ export async function ownEligibility(req: FastifyRequest, tx: RepositoryFactory,
       tx,
       family.member_ids.map((id) => family.member_keys[id]!),
     );
-  const open = (await tx.repo(C.reliefIntakes).find({ in: { stage: OPEN_STAGES }, where: { family_id: family.family_id }, limit: 501 }))
-    .filter((r) => !q.program_key || !r.program_key || r.program_key === q.program_key)
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
+  const newest = (await tx.repo(C.reliefIntakes).find({ in: { stage: OPEN_STAGES }, where: { family_id: family.family_id }, limit: 501 }))
+      .filter((r) => !q.program_key || !r.program_key || r.program_key === q.program_key)
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      .slice(0, 1),
+    open = (await withWaitingDay(tx, newest))[0];
   const out = [];
   for (const p of await programs(tx)) {
     if (q.program_key && p.key !== q.program_key) continue;
@@ -984,6 +1019,8 @@ export async function ownEligibility(req: FastifyRequest, tx: RepositoryFactory,
       familyId: family.family_id,
       memberCount: family.member_ids.length,
       itemLabel: item.name,
+      // A make-up pack still waiting for its second approval is no pack to collect yet (NS-2).
+      excludeIntakeId: open?.stage === 'make_up_pending' ? open.id : null,
       at,
     });
     out.push({

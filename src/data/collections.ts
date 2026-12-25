@@ -240,6 +240,8 @@ interface CoverageClaimRow extends Row {
   intake_id: string;
   program_key: string;
   claim: z.infer<typeof CoverageSchemas.Claim>;
+  /** The family's head at the approval, as a hash (relief-coverage/recipient.ts); absent on approvals before 25 Dec 2026. */
+  approved_head?: string;
 }
 interface CoverageClaimMemberRow extends Row {
   claim_id: string;

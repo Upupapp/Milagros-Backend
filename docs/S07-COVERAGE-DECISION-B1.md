@@ -17,7 +17,7 @@ All paths below have `/api/v1` prefix. Every GET requires its matching `contract
 
 A's mapping/rule endpoints retain their existing contracts. The new mapping recovery route returns the exact historical `S07-RELIEF-ASSESSMENT-2` original and an independently authorized full-stage current response. It never posts another mapping or inserts A's pre-decision evaluation into a later-stage response.
 
-Coverage and decision writes require `under_review`. Reads/original recovery retain the actual later stage, with write capabilities false. Decision evaluation is null after a decision. An immutable decision keeps its original approved claim snapshot even after the separate live claim changes.
+Coverage and decision writes require `under_review` (a waiting request whose next pack date has come reads so) or, for the appeal of a decline, `appeal_under_review`. An appeal can be declined again whatever changed since; approving it needs a current mapping and review. Reads/original recovery retain the actual later stage, with write capabilities false. Decision evaluation is null after a decision. An immutable decision keeps its original approved claim snapshot even after the separate live claim changes.
 
 ## Local integration setup
 
@@ -32,7 +32,7 @@ Before a paired run, verify the exact compatible web/mobile source and build inv
 5. Read B coverage and every source/entry page. Record supported register facts/corrections, reconcile known operational records, then submit the complete source/version inventory with its hash, current generation, identity, versions and an explicit review reference/result.
 6. Read B `/decision` for the actual current eligibility evaluation. A's evaluation endpoint remains its accepted partial/unknown contract. Approve only with the returned eligible binding and exact mapped line, or explicitly decline with a safe reason. Re-read citizen V1/V2, then recover exact originals without replay.
 
-Relevant S06 source history additionally requires current explicit evacuation office scope and geographical access. Creating or changing normal centre/readiness/arrival/checkout/transfer data requires those services' existing separate actions/assignments. Coverage review supplies none of those permissions.
+Relevant S06 source history additionally requires current explicit evacuation office scope (every office for the Super Admin, as in Evacuee monitoring) and geographical access. Creating or changing normal centre/readiness/arrival/checkout/transfer data requires those services' existing separate actions/assignments. Coverage review supplies none of those permissions.
 
 ## Source authority and reconciliation
 
@@ -40,7 +40,7 @@ Canonical membership keys follow linked resident accounts, rather than only a cu
 
 The required inventory contains normal family/membership/centre history, explicit reviewed family/centre registers, actual recorded S06 assistance and existing structured B1 claims. Known claims are read-only authoritative sources and already count toward the published repeat/cap rule. Do not copy a claim into a register fact. Existing records require `reconciled_records`, rather than a no-records assertion.
 
-S06 free-text assistance has no authoritative item/unit/quantity. It is never silently converted into stock or a relief quantity. To reconcile a matching record, choose a returned reviewed family/centre register, use the actual S06 source's `reference` as `external_record_key`, enter its displayed occurrence to the form's one-second precision, and supply explicit evidenced quantity/unit/reference. The server assigns the canonical assistance key. Review remains disabled until every required recorded assistance source is reconciled. Unresolvable or non-applicable untyped history remains pending; inventing a positive quantity is not a resolution.
+S06 free-text assistance has no authoritative item/unit/quantity. It is never silently converted into stock or a relief quantity. To reconcile a matching record, choose a returned reviewed family/centre register, use the actual S06 source's `reference` as `external_record_key`, enter its displayed occurrence to the form's one-second precision, and supply explicit evidenced quantity/unit/reference. The server assigns the canonical assistance key. Review remains disabled until every required recorded assistance source is reconciled. Help that was none of the program's item (clothes, medicine) is matched the same way with quantity `0` (R1, 25 Dec 2026): the record is reconciled and counts for nothing. Only a recorded S06 assistance is matched with 0; any other fact needs a positive quantity (400 `RELIEF_QUANTITY`). Unresolvable untyped history remains pending; inventing a positive quantity is not a resolution.
 
 For a returned operational record, the server validates interval membership using that actual record's precise timestamp while preserving an explicitly entered whole-second timestamp in the fact/receipt. This supports an event in a cycle's opening millisecond interval without inventing an earlier event. Arbitrary fractional timestamps and unlinked events do not receive that precision allowance. Void evidence validates its current provenance interval, without requiring the old immutable event to move into a newly edited interval.
 
