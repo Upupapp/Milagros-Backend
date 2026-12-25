@@ -13,6 +13,8 @@ import {
   VersionConflictError,
   defineCollection,
   type DataStore,
+  type FindQuery,
+  type Repository,
   type Row,
 } from '../../src/ports/repository.ts';
 import { ReferenceSequences } from '../../src/modules/reference/sequences.ts';
@@ -273,6 +275,36 @@ export function repositoryContract(adapter: string, open: OpenStore) {
           spec.name,
         );
       }
+    });
+
+    it('find takes the newest rows with a limit: inside a time, at one exact time, and after writes in the same unit', async () => {
+      const repo = store.repo(Widgets);
+      // Two rows share each second: S0 and S1, S2 and S3, S4 and S5, S6 and S7.
+      for (let i = 0; i < 8; i++) {
+        await repo.insert(w(`S${i}`, { owner: i % 2 ? 'odd' : 'even', name: `n${i}` }));
+        if (i % 2) clock.advance(1000);
+      }
+      const at = (second: number) => `2026-10-04T01:00:0${second}.000Z`;
+      const skus = async (q: FindQuery<Widget>, from: Repository<Widget> = repo) =>
+        (await from.find({ order: 'desc', ...q })).map((r) => r.sku);
+      assert.deepEqual(await skus({ limit: 3 }), ['S7', 'S6', 'S5']);
+      assert.deepEqual(await skus({ limit: 0 }), []);
+      assert.deepEqual(await skus({ where: { owner: 'even' }, limit: 2 }), ['S6', 'S4']);
+      assert.deepEqual(await skus({ range: { field: 'created_at', gte: at(1), lt: at(3) }, limit: 3 }), ['S5', 'S4', 'S3']);
+      assert.deepEqual(await skus({ range: { field: 'created_at', gte: at(3), lt: at(1) } }), []);
+      assert.deepEqual(await skus({ order: 'asc', range: { field: 'created_at', gte: at(1) }, limit: 3 }), ['S2', 'S3', 'S4']);
+      // A page that ended at S3 goes on with the other row of that second.
+      const s3 = (await repo.findOne({ sku: 'S3' }))!;
+      assert.deepEqual(await skus({ where: { created_at: s3.created_at }, range: { field: 'id', lt: s3.id }, limit: 5 }), ['S2']);
+      await store.run(async (tx) => {
+        const r = tx.repo(Widgets);
+        await r.delete(s3.id);
+        await r.insert(w('Late', { owner: 'even' }), { created_at: at(1) });
+        assert.deepEqual(await skus({ range: { field: 'created_at', gte: at(1), lt: at(2) }, limit: 1 }, r), ['Late']);
+        assert.deepEqual(await skus({ where: { created_at: at(1) } }, r), ['Late', 'S2']);
+        assert.deepEqual(await skus({ limit: 1 }, r), ['S7']);
+      });
+      assert.deepEqual(await skus({ range: { field: 'created_at', lt: at(2) }, limit: 3 }), ['Late', 'S2', 'S1']);
     });
 
     it('list rejects a garbage cursor', async () => {

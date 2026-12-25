@@ -199,6 +199,26 @@ export const AUDITED_WRITES: Record<string, WriteRule> = {
   'DELETE /citizen/account': w('privacy_request', 'account_deletion', 'id'),
 };
 
+const LOOKS: ReadonlySet<string> = new Set([
+  'resident.search',
+  'resident.privacy_search',
+  'relief_qr.resolve',
+  'resident_id.scan',
+  'view_as.start',
+]);
+/** Ends like a look, but staff put a family on the waiting list. */
+const NOT_LOOKS: ReadonlySet<string> = new Set(['relief_decision.waiting_list']);
+/**
+ * Whether a row only says that somebody looked, and nothing changed (26 Dec 2026). The portal sorts by the same rule
+ * (core/audit-labels.ts `isView`): change both.
+ */
+export function isLook(action: string): boolean {
+  if (LOOKS.has(action)) return true;
+  if (NOT_LOOKS.has(action)) return false;
+  const last = action.split('.').at(-1) ?? '';
+  return /(?:^|_)(?:list|read|reads|lookup)$/.test(last) || last === 'url_issue';
+}
+
 /** List filters whose values are free text (a name, a number typed into search): the key is kept, the value withheld. */
 export const FREE_TEXT_FILTERS: ReadonlySet<string> = new Set(['q', 'query', 'search', 'number', 'prepared_for']);
 /** Request-body keys that are bookkeeping, not fields of the record. */

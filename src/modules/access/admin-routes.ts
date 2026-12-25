@@ -1,10 +1,10 @@
-import { pageAfterId } from '../../lib/pagination.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C, type AuditLogRow, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { LOG_FILTERS, logPage, logQuestion } from '../audit/log.ts';
 import { minimise } from '../audit/policy.ts';
 import { TABS, TAB_ITEMS, can, canOpenSub, type Person } from './engine.ts';
 import {
@@ -731,30 +731,48 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
         tags,
         operationId: 'listAuditLog',
         summary: 'Audit log, newest first (append-only)',
+        description:
+          'Every question given applies. With `kind` or `actor=resident` a page can be short or empty while `next_cursor` is set (one request looks through at most 5,000 rows): only `next_cursor` null is the end.',
         security: bearer,
         querystring: ListQuery.extend({
-          entity: z.string().optional(),
+          entity: z
+            .string()
+            .refine((v) => v.split(',').length <= 40, 'At most 40 kinds')
+            .optional()
+            .meta({ description: 'One kind of record, or several with commas (at most 40)' }),
           entity_id: z.string().optional(),
           actor_person_id: z.string().optional(),
           action: z.string().optional(),
+          from: z.iso.date().optional().meta({ description: 'First day (Manila), included' }),
+          to: z.iso.date().optional().meta({ description: 'Last day (Manila), included' }),
+          kind: z.enum(['changes', 'looks']).optional().meta({
+            description: '`looks`: rows that only say that somebody opened, listed or searched something; `changes`: all others',
+          }),
+          actor: z.enum(['resident', 'system']).optional().meta({
+            description: '`resident`: what residents did in the app; `system`: what the system did by itself',
+          }),
         }),
-        response: { 200: Page(AuditEntry), ...errorResponses(400, 401, 403) },
+        response: {
+          200: Page(AuditEntry).extend({
+            filters: z.array(z.string()).meta({
+              description:
+                'The questions this server understands (`entities`: several kinds in `entity`). An older server leaves this out.',
+            }),
+          }),
+          ...errorResponses(400, 401, 403),
+        },
       },
     },
     async (req) => {
-      const q = req.query;
-      const where: Partial<AuditLogRow> = {};
-      if (q.entity) where.entity = q.entity;
-      if (q.entity_id) where.entity_id = q.entity_id;
-      if (q.actor_person_id) where.actor_person_id = q.actor_person_id;
-      if (q.action) where.action = q.action;
-      const rows = (await store.repo(C.auditLog).all(where)).sort((a, b) =>
-        a.created_at === b.created_at ? (a.id < b.id ? 1 : -1) : a.created_at < b.created_at ? 1 : -1,
-      );
-      const page = pageAfterId(rows, q.cursor, q.limit ?? 50, 'a:');
-      const deleted = await deletedEntities(store, page.items);
+      const { cursor, limit = 50, ...asked } = req.query;
+      const page = await logPage(store, logQuestion(asked), limit, cursor);
+      const deleted = await deletedEntities(store, page.rows);
       const words = readsResidents((await requireStaff(req)).person);
-      return { items: page.items.map((r) => ({ ...auditDto(r, words), ...deleted(r) })), next_cursor: page.next_cursor };
+      return {
+        items: page.rows.map((r) => ({ ...auditDto(r, words), ...deleted(r) })),
+        next_cursor: page.next_cursor,
+        filters: [...LOG_FILTERS],
+      };
     },
   );
 };

@@ -394,9 +394,10 @@ class EngineRepository<T extends Row> implements Repository<T> {
 
   /**
    * Rows matching the query (uncloned, unordered unless `ordered` is true). Candidates come from the narrowest
-   * declared index (equality, IN or sorted range); without one, a scan in (created_at, id) order.
+   * declared index (equality, IN or sorted range); without one, a scan in (created_at, id) order. `limit` is the most
+   * rows the caller will use, from the end `q.order` starts at: a scan stops there.
    */
-  private select(q: FindQuery<T>): { rows: Row[]; ordered: boolean } {
+  private select(q: FindQuery<T>, limit = Infinity): { rows: Row[]; ordered: boolean } {
     const where = (q.where ?? {}) as Record<string, unknown>;
     const ins = (q.in ?? {}) as Record<string, ReadonlyArray<unknown> | undefined>;
     for (const v of Object.values(ins)) if (v && v.length === 0) return { rows: [], ordered: true };
@@ -445,8 +446,18 @@ class EngineRepository<T extends Row> implements Repository<T> {
       if (d) for (const [id, row] of d.changes) if (!seen!.has(id)) take(row ?? undefined);
       return { rows: out, ordered: false };
     }
-    // 4. scan in (created_at, id) order; this unit's new rows are merged afterwards
-    for (const k of base.order) take(this.rowOf(k.i, d));
+    // 4. scan in (created_at, id) order, only the time asked for; this unit's new rows are merged afterwards (so a limit
+    // may stop the scan only when there are none). The newest page of a long log doesn't walk the whole log (26 Dec 2026).
+    const at = where['created_at'];
+    const time = q.range?.field === 'created_at' ? q.range : undefined;
+    const from = typeof at === 'string' ? { c: at, i: '' } : time?.gte === undefined ? undefined : { c: time.gte, i: '' };
+    const to = typeof at === 'string' ? { c: at, i: '\uffff' } : time?.lt === undefined ? undefined : { c: time.lt, i: '' };
+    const start = from ? lowerBound(base.order, from, cmpKey) : 0,
+      end = to ? lowerBound(base.order, to, cmpKey) : base.order.length,
+      most = seen ? Infinity : limit,
+      newestFirst = q.order === 'desc';
+    for (let n = 0; n < end - start && out.length < most; n++) take(this.rowOf(base.order[newestFirst ? end - 1 - n : start + n]!.i, d));
+    if (newestFirst) out.reverse();
     let ordered = true;
     if (d)
       for (const [id, row] of d.changes)
@@ -480,7 +491,7 @@ class EngineRepository<T extends Row> implements Repository<T> {
   }
 
   private ordered(q: FindQuery<T>): Row[] {
-    const { rows, ordered } = this.select(q);
+    const { rows, ordered } = this.select(q, q.limit === undefined ? undefined : Math.max(0, Math.trunc(q.limit)));
     if (!ordered) rows.sort((a, b) => cmpKey(keyOfRow(a), keyOfRow(b)));
     if (q.order === 'desc') rows.reverse();
     return rows;
