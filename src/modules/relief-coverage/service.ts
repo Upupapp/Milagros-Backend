@@ -57,7 +57,7 @@ export function context(a: Authority) {
             {
               code: 'ASSISTANCE_RECONCILIATION_REQUIRED',
               detail:
-                'Record the evidenced quantity/unit through a reviewed register linked to each actual S06 assistance reference before reviewing the inventory',
+                'Record the evidenced quantity/unit (0 when it was none of this item) through a reviewed register linked to each actual S06 assistance reference before reviewing the inventory',
             },
           ],
         }
@@ -219,7 +219,10 @@ function checkFact(a: Authority, f: z.infer<typeof S.Fact>, oldAssistanceKey?: s
       'Record reconciliation in a reviewed family/centre register; authoritative operational records are read-only',
     );
   conflict(sameUnit(f.unit, a.scope.item.unit));
-  positive(atoms(f.quantity, f.unit.precision));
+  // R1 (25 Dec 2026): what a center recorded may be none of this item (clothes, medicine). Its record is then matched with 0,
+  // which counts for nothing; a record typed from any other list says an amount.
+  const amount = atoms(f.quantity, f.unit.precision);
+  if (!record) positive(amount);
   return s;
 }
 export async function writeCoverage(

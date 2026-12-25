@@ -310,7 +310,7 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
     )
       gap(
         'ASSISTANCE_RECONCILIATION_REQUIRED',
-        'Use a reviewed register with the returned S06 record reference as external record key and its actual occurrence time; record explicit evidenced quantity/unit',
+        'Use a reviewed register with the returned S06 record reference as external record key and its actual occurrence time; record explicit evidenced quantity/unit, 0 when it was none of this item',
         recorded.source_id,
         'review_source',
       );

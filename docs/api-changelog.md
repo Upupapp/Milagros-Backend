@@ -34,6 +34,11 @@ payment (which the resident starts again in the app) open nothing.
   verified. Someone added since is not a possible recipient; if they have a pack or a paper record of their own in the
   program, the approval still stops. Approvals made before this server hold too, unless the head's own record was changed
   after them.
+- **Center help that was no pack can be matched (R1).** `POST …/coverage-entries` and a correction take `quantity` `"0"` for
+  a record of help given in a center (its `external_record_key` or `assistance_key`): clothes or medicine, none of the
+  program's item. It ends `ASSISTANCE_RECONCILIATION_REQUIRED`, so the past relief can be confirmed as `reconciled_records`,
+  and counts for nothing. Anything else typed with 0 is still 400 `RELIEF_QUANTITY`. A page that reads the entries must
+  accept `0` in a `current` one; the portal before 25 Dec 2026 neither sends nor reads it.
 
 ## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
 

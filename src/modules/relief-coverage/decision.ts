@@ -107,8 +107,9 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
     reasons.push({ code: 'MAPPING_OR_PUBLICATION_CHANGED', detail: 'Map a current active publication, cycle, unit and recipient' });
   const quantities = new Map<string, bigint>();
   for (const e of a.entries.filter((e) => e.state === 'current' && sameUnit(e.unit, m.line.item.unit))) {
-    const n = atoms(e.quantity, e.unit.precision);
-    quantities.set(e.assistance_key, n > (quantities.get(e.assistance_key) ?? 0n) ? n : quantities.get(e.assistance_key)!);
+    const n = atoms(e.quantity, e.unit.precision),
+      before = quantities.get(e.assistance_key) ?? 0n;
+    quantities.set(e.assistance_key, n > before ? n : before);
   }
   let consumed = [...quantities.values()].reduce((x, y) => x + y, 0n);
   for (const row of a.claims)
