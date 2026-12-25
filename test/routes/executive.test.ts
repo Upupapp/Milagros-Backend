@@ -124,7 +124,8 @@ describe('BE-S09 frozen reports, privacy and accountable plans', () => {
     assert.match(workbook, /name="About this report"/);
     const figures = book.get('xl/worksheets/sheet1.xml')!.toString('utf8');
     for (const id of [...params.office_ids, ...params.barangay_ids]) assert.ok(!figures.includes(id), 'an id on the Figures sheet');
-    assert.ok(figures.includes(office!.name));
+    // The office is any of the 24, and one has an "&" in its name, which the sheet's XML writes as &amp;.
+    assert.ok(figures.includes(office!.name.replace(/&/g, '&amp;')));
     assert.match(figures, /<c r="C\d+" s="(10|17)" t="inlineStr"><is><t xml:space="preserve">No data</, 'No data is grey');
     assert.doesNotMatch(figures, /<f>/, 'no formulas');
     const about = book.get(`xl/worksheets/sheet${(workbook.match(/<sheet /g) ?? []).length}.xml`)!.toString('utf8');
