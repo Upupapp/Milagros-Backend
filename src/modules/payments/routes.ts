@@ -54,6 +54,12 @@ const Payment = z
     }),
   })
   .meta({ id: 'Payment', description: 'A payment for a request. Amounts are integer centavos; `amount` is the display label.' });
+const MyPayment = Payment.extend({
+  refund_due: z.boolean().meta({
+    description:
+      'true while this money is owed back to the resident: the request closed undelivered, another payment already paid it, or the fee was corrected after this was paid',
+  }),
+}).meta({ id: 'MyPayment' });
 const StaffPayment = Payment.extend({
   barangay: z.string(),
   handled_by: z.enum(['barangay', 'lgu']).nullable().meta({
@@ -164,7 +170,7 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'listMyPayments',
         summary: 'My payments, newest first',
         security: bearer,
-        response: { 200: z.object({ items: z.array(Payment) }), ...errorResponses(401, 403) },
+        response: { 200: z.object({ items: z.array(MyPayment) }), ...errorResponses(401, 403) },
       },
     },
     async (req) => myPayments(req),

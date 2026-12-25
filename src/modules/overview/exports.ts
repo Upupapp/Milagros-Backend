@@ -19,7 +19,7 @@ import { OVERVIEW_HEADS, activeDokyuItems, canExportSakuna, exportAllowed, type 
 import { residentAnalytics } from './resident-analytics.ts';
 import { SECTOR_LABELS, type Sector } from '../registry/people.ts';
 import { serviceAnalytics } from './service-analytics.ts';
-import { isPesoFigure, paymentTables, plainData, serviceTables, type ReportTable } from './report-tables.ts';
+import { NOT_YET_PAID, isPesoFigure, paymentTables, plainData, serviceTables, type ReportTable } from './report-tables.ts';
 import type { SuppressedTable } from './suppress.ts';
 import { advisorySummary, centreSummary, incidentSummary, type Filters } from './summary.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
@@ -137,6 +137,7 @@ const WORDS: Record<string, string> = {
   DIGITAL_ID_SCOPE_NARROWER: 'Your Resident ID access covers fewer barangays',
   whole_lgu: 'Whole LGU',
   your_barangays: 'Your barangays',
+  weekends_excluded_holidays_not_counted: 'Weekends are left out. Holidays count as working days.',
   // Standards batch 3: the ID is "Resident ID" (the stored codes stay).
   your_digital_id_and_residents_barangays: 'Barangays in both your Resident ID and Residents access',
   first_successful_fetch_of_own_active_digital_id: 'The first time the resident opened their active Resident ID',
@@ -278,11 +279,84 @@ const labelFigure = (figure: string) =>
 /** The overviews whose files are read as reports: pesos, Manila dates and names in every row (E2E 25 Dec 2026). */
 const PLAIN = new Set(['dokyu', 'tulong', 'payments']);
 
+/** What those files call a figure, by the name its key gives it. */
+const READABLE: Record<string, string> = {
+  Open: 'Open now',
+  'Filed in range': 'Filed in these dates',
+  'Filed trend': 'Filed over time',
+  Bucket: 'Grouped',
+  'Decided in range': 'Decided in these dates',
+  'Time to decide': 'Filing to decision',
+  'Median days': 'Usual days (median)',
+  'P90 days': 'Days within which 9 in 10 were done',
+  'Median working days': 'Usual working days (median)',
+  'P90 working days': 'Working days within which 9 in 10 were done',
+  'Released in range': 'Released in these dates',
+  Turnaround: 'Filing to release',
+  'Distribution working days': 'Working days taken',
+  Within: 'Within the published time',
+  Over: 'Past the published time',
+  'No target': 'No published time',
+  'Ready in range': 'Ready in these dates',
+  'To ready': `Filing to ${READY_FOR_PICKUP}`,
+  'Overdue open': 'Open past the published time',
+  'Awaiting release': 'Approved, waiting for release',
+  Stages: 'Step',
+  'Days in stage': 'Days in this step',
+  Oldest: 'Longest waiting',
+  'Oldest open': 'Open the longest',
+  'Reference no': 'Reference',
+  'Type name': 'Service',
+  Since: 'Waiting since',
+  Services: 'Service',
+  'Open with flags': 'Open with a flagged requirement',
+  'Median working days to ready': `Usual working days to ${READY_FOR_PICKUP} (median)`,
+  'Target working days': 'Published working days',
+  'Within target': 'Within the published time',
+  'Working days note': 'How working days are counted',
+  Waiting: 'Waiting now',
+  'Cash payouts': 'Cash releases',
+  'Cash payouts without amount': 'Cash releases with no amount recorded',
+  'Goods payouts': 'Goods releases',
+  'Service payouts': 'Service releases',
+  'With none of these': 'In none of these groups',
+  'Profile not found': 'Resident record not found',
+  Incomplete: 'Some programs could not be counted',
+  Programs: 'Program',
+  'Cash released scope': 'Cash released covers',
+  'Set aside reason': 'Set aside, why not shown',
+  'Remaining (pesos)': 'Left (pesos)',
+  'Remaining reason': 'Left, why not shown',
+  'Gross (pesos)': 'Paid (pesos)',
+  'Net (pesos)': 'Collected, less refunds (pesos)',
+  'Average (pesos)': 'Average payment (pesos)',
+  'E wallet share': 'GCash and Maya',
+  'E wallet net (pesos)': 'Collected, less refunds (pesos)',
+  'Of net (pesos)': 'Out of all collected (pesos)',
+  'Net by day': 'Collected over time',
+  'Days in range': 'Days in these dates',
+  Matched: 'Matched payments',
+  Discrepancies: 'Differences found',
+  'Matched share': 'Matched payments (percent)',
+  'By kind': 'Differences by kind',
+};
+const readable = (figure: string) =>
+  figure
+    .split(' · ')
+    .map((part) =>
+      part
+        .split(': ')
+        .map((w) => (Object.hasOwn(READABLE, w) ? READABLE[w]! : w))
+        .join(': '),
+    )
+    .join(' · ');
+
 /** One block's figure rows (Figure, Value), through the Sakuna v2 table builder. */
 export function blockRows(dataset: string, body: Body, key: string, label: string): Part {
   const b = body[key] as { status: string; reasons: string[] } | undefined;
   if (!b) return { name: label, status: 'denied', reasons: ['NO_ACCESS'], rows: [] };
   const plain = PLAIN.has(dataset) ? { ...body, [key]: { ...b, data: plainData((b as { data?: unknown }).data) } } : body;
+  const figureName = (f: string) => labelFigure(PLAIN.has(dataset) ? readable(f) : f);
   const built = analyticsTable(dataset, '', plain, [key], { [key]: label });
   return {
     name: label,
@@ -292,10 +366,9 @@ export function blockRows(dataset: string, body: Body, key: string, label: strin
       .slice(1)
       .filter((r) => r[0] !== 'Not available' && !(/reason$/i.test(String(r[1] ?? '')) && (r[2] === null || r[2] === undefined)))
       .map((r) => {
-        if (PLAIN.has(dataset) && typeof r[2] === 'number' && isPesoFigure(String(r[1])))
-          return [labelFigure(String(r[1])), { peso: r[2] }];
+        if (PLAIN.has(dataset) && typeof r[2] === 'number' && isPesoFigure(String(r[1]))) return [figureName(String(r[1])), { peso: r[2] }];
         const v = word(String(r[1] ?? ''), r[2]);
-        return [labelFigure(String(r[1] ?? '')), typeof v === 'string' ? enumLabel(v) : v] as [string, Cell];
+        return [figureName(String(r[1] ?? '')), typeof v === 'string' ? enumLabel(v) : v] as [string, Cell];
       }),
   };
 }
@@ -573,7 +646,7 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
         for (const [k, l] of [
           ['collections', 'Collected'],
           ['states', 'Payments by state'],
-          ['pending', 'Started, not yet paid'],
+          ['pending', NOT_YET_PAID],
           ['reconciliation', 'Reconciliation'],
         ] as const)
           parts.push(blockRows('payments', body, k, l));
@@ -691,10 +764,12 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
     ...(notIncluded.length ? [`Not included: ${notIncluded.join('; ')}.`] : []),
     ...(flag ? [flag] : []),
     ...got.summary,
-    ...got.notStored.map((r) => `Not stored: ${r}`),
+    // What a page leaves out is explained to its reader only where the file has no report tables of its own.
+    ...(report ? [] : got.notStored.map((r) => `Not stored: ${r}`)),
   ];
   const footer = `${SECTION[page]} overview · ${rangeLabel}${flag ? ` · ${flag}` : ''}`;
   const shown = got.parts.filter((p) => p.status !== 'denied' && p.status !== 'unavailable');
+  const sheets = shown.filter((p) => !(report && p.name === NOT_YET_PAID));
   const columns = [
     { header: 'Figure', width: 60 },
     { header: 'Value', width: 40 },
@@ -722,7 +797,7 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
           rows: t.rows,
           footer,
         })),
-        ...shown.map((p) => ({
+        ...sheets.map((p) => ({
           sheet: p.name,
           title: `${p.name}${report ? ': every figure' : ''}${p.status === 'partial' ? ` (partly shown: ${reasonWords(p.reasons)})` : ''}`,
           meta: [title],

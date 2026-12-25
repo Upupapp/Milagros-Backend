@@ -1,7 +1,8 @@
-import type { FileRow, RequestAttachment, RequestHistoryEntry, RequestRow, TulongPayoutRow } from '../../data/collections.ts';
+import type { FileRow, PaymentRow, RequestAttachment, RequestHistoryEntry, RequestRow, TulongPayoutRow } from '../../data/collections.ts';
 import { MIME } from '../files/purposes.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { STATUS_LABELS } from '../reference/data.ts';
+import { refundDue } from '../payments/rows.ts';
 import { formatPeso } from '../../lib/format-money.ts';
 
 /** Days a resident has to appeal a rejection, counted from the day it was rejected (owner ruling, 3 October 2026). */
@@ -69,35 +70,35 @@ export const payMethodOf = (r: Pick<RequestRow, 'requires_payment' | 'payment_me
   r.requires_payment ? (r.payment_method ?? 'Onsite') : r.payment_method;
 
 /**
- * E2E 25 Dec 2026: money going back to the resident. `due`: they paid and the request then closed undelivered, or the
- * payment arrived after it closed or for an amount that is no longer the fee (no receipt, nothing given back yet);
- * `partial` and `refunded`: what a cashier gave back. Null when there is nothing to say.
+ * E2E 25 Dec 2026: money going back to the resident, read from the request's own payments, so refunds made before the
+ * request said so read the same. `due`: they paid and the request then closed undelivered, or the payment is for an amount
+ * that is no longer the fee (nothing given back yet); `partial` and `refunded`: what a cashier gave back. Null when there
+ * is nothing to say: also while a receipt stands on a request that was not closed undelivered, for any other payment.
  */
-export function refundView(r: Pick<RequestRow, 'status' | 'receipt' | 'payment_refund' | 'handled_by' | 'barangay'>) {
-  const done = r.payment_refund ?? null;
-  const paid = r.receipt ? Math.round((parseFee(r.receipt.amount).amount ?? 0) * 100) : 0;
-  const back = done && done.ref === r.receipt?.reference_number ? done.refunded_centavos : 0;
-  const unused = done && !r.receipt ? done.amount_centavos - done.refunded_centavos : 0;
-  const owed =
-    r.status === 'Rejected' || r.status === 'Cancelled' ? (r.receipt ? paid - back : unused) : done?.refunded_centavos === 0 ? unused : 0;
-  const state =
-    owed > 0
-      ? ('due' as const)
-      : !done
-        ? null
-        : done.refunded_centavos < done.amount_centavos
-          ? ('partial' as const)
-          : ('refunded' as const);
-  if (!state) return null;
-  const centavos = state === 'due' ? owed : done!.refunded_centavos;
-  return {
+export function refundView(r: Pick<RequestRow, 'status' | 'receipt' | 'handled_by' | 'barangay'>, payments: readonly PaymentRow[]) {
+  const receipt = r.receipt;
+  const own = payments.find((p) => p.ref === receipt?.reference_number);
+  const undelivered = UNDELIVERED_STATUSES.has(r.status);
+  const due = receipt && !undelivered ? [] : payments.filter((p) => refundDue(p, r)).sort((x, y) => x.ref.localeCompare(y.ref));
+  // A receipt with no payment row behind it (filed before payments were kept) is owed back in full.
+  const unlisted = undelivered && receipt && !own ? Math.round((parseFee(receipt.amount).amount ?? 0) * 100) : 0;
+  const owed = due.reduce((t, p) => t + p.amount_centavos - p.refunded_centavos, unlisted);
+  const view = (state: 'due' | 'partial' | 'refunded', centavos: number, reference: string, at: string | null) => ({
     state,
     amount_centavos: centavos,
     amount: formatPeso(centavos),
-    reference: state === 'due' && r.receipt ? r.receipt.reference_number : done!.ref,
+    reference,
     office: cashierOffice(r),
-    at: state === 'due' ? null : done!.at,
-  };
+    at,
+  });
+  if (owed > 0) return view('due', owed, (due.find((p) => p === own) ?? due[0])?.ref ?? receipt!.reference_number, null);
+  const back = (receipt ? (own ? [own] : []) : payments)
+    .filter((p) => p.refunded_centavos > 0)
+    .map((p) => ({ p, at: p.refunds.at(-1)?.at ?? p.updated_at }))
+    .sort((x, y) => y.at.localeCompare(x.at))[0];
+  if (!back) return null;
+  const { p, at } = back;
+  return view(p.refunded_centavos < p.amount_centavos ? 'partial' : 'refunded', p.refunded_centavos, p.ref, at);
 }
 
 /**
@@ -146,14 +147,28 @@ export function amountApproved(r: Pick<RequestRow, 'status' | 'amount_approved_c
 
 /** The record details the resident writes in Purpose instead of attaching a file ("Details of the record being requested"). */
 const TEXT_ANSWER = /details of the record being requested/i;
-/** How a requirement is met: by a file, or by what the resident typed in Purpose (X05, 25 Dec 2026). */
-export const answerOf = (requirement: string): 'file' | 'text' => (TEXT_ANSWER.test(requirement) ? 'text' : 'file');
+/** Requirement lines the office does itself (mobile `_notResidentUploadedPhrasing`): "Brief interview / case assessment…". */
+const OFFICE_STEP = /brief interview|case study|case assessment/i;
+/** How a requirement is met: by a file, by what the resident typed in Purpose (X05, 25 Dec 2026), or by the office itself. */
+export const answerOf = (requirement: string): 'file' | 'text' | 'office' =>
+  TEXT_ANSWER.test(requirement) ? 'text' : OFFICE_STEP.test(requirement) ? 'office' : 'file';
+
+/**
+ * What cleared a flag: a granted appeal (it clears every open flag at the moment it is decided; no new file came in), or
+ * the resident's correction, sent in the app or brought to the office. Null while the flag is open.
+ */
+const clearedBy = (r: Pick<RequestRow, 'appeal'>, resolvedAt: string | null) =>
+  resolvedAt === null
+    ? null
+    : r.appeal?.state === 'granted' && r.appeal.decided_at === resolvedAt
+      ? ('appeal' as const)
+      : ('replacement' as const);
 
 /** Tulong: what was handed over at release (the payout), as the request shows it. */
 export type ReleasedPayout = Pick<TulongPayoutRow, 'form' | 'amount_centavos'>;
 
 /** The mobile ServiceRequest JSON (ServiceRequest.fromJson keys), plus server fields (snake_case) the app may ignore. */
-export function toMobileRequest(r: RequestRow, payout: ReleasedPayout | null = null) {
+export function toMobileRequest(r: RequestRow, payout: ReleasedPayout | null, payments: readonly PaymentRow[]) {
   const approved = amountApproved(r);
   const released = payout?.amount_centavos ?? null;
   return {
@@ -195,6 +210,7 @@ export function toMobileRequest(r: RequestRow, payout: ReleasedPayout | null = n
       reason: f.reason,
       flaggedAt: f.flagged_at,
       resolvedAt: f.resolved_at,
+      cleared_by: clearedBy(r, f.resolved_at),
     })),
     expectedDays: r.expected_days,
     formFields: r.form_fields,
@@ -223,7 +239,7 @@ export function toMobileRequest(r: RequestRow, payout: ReleasedPayout | null = n
         }
       : null,
     // server extras
-    refund: refundView(r),
+    refund: refundView(r, payments),
     service_key: r.service_key,
     service_version: r.service_version,
     item: r.item,

@@ -2,6 +2,22 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: round three of the full test (25 Dec 2026)
+
+- **What cleared a flag.** `flaggedRequirements[]` has `cleared_by`: replacement (the resident sent or brought the
+  correction), appeal (a granted appeal cleared it, nothing was replaced), or null while it is open. Older requests have it too.
+- **Steps the office does itself** (an interview, a case study, a case assessment) have `answer`: office in
+  `requirements[]` and `flaggedRequirements[]`. Flagging one is 400 `OFFICE_REQUIREMENT`. One flagged earlier no longer
+  holds back the resident's resubmit, which clears it.
+- **`GET /citizen/payments`** items have `refund_due`: true while that payment is owed back, also when another payment paid
+  the request.
+- **`refund` is read from the payments.** A refund made before the field existed reads as refunded, and money paid for a
+  fee that was corrected reads as due while the current fee is unpaid, also when part of it was given back. While a receipt
+  stands on a request that is not Rejected or Cancelled, `refund` speaks only of that receipt's payment.
+- **Overview files (Dokyu, Tulong, Payments).** No "Not stored:" lines, and the summary says "ready for pickup". The figure
+  sheets use plain names and no longer repeat lists of records, which have their own tables. "Started, not yet paid" is one
+  table, one row per payment, with Official Receipt no. and Request.
+
 ## Unreleased: Dokyu and Tulong fixes from the full test (25 Dec 2026)
 
 New fields and one new route; older portals and apps carry on, except for the refusals named here.

@@ -135,10 +135,9 @@ async function settle(
         ...(pays
           ? {
               payment_method: p.method,
-              payment_refund: null,
               receipt: { ...receiptFor(r, p.method, p.ref, at), official_receipt_number: orNumber },
             }
-          : { payment_refund: { ref: p.ref, amount_centavos: p.amount_centavos, refunded_centavos: 0, at } }),
+          : {}),
         status_history: [
           ...r.status_history,
           { status: r.status, at, remarks: note, actor: by.actor, by_user_id: by.user_id ?? r.applicant_user_id, kind: 'note' },
@@ -230,9 +229,13 @@ export async function createIntent(req: FastifyRequest, requestId: string, metho
 
 export async function myPayments(req: FastifyRequest) {
   const { user } = await requireCitizen(req);
-  const rows = await req.server.deps.store.repo(C.payments).all({ user_id: user.id });
+  const { store } = req.server.deps;
+  const rows = await store.repo(C.payments).all({ user_id: user.id });
   rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
-  return { items: rows.map((p) => paymentDto(p, req)) };
+  const ids = [...new Set(rows.filter((p) => p.status === 'paid').map((p) => p.request_id))];
+  const found = ids.length ? await store.repo(C.requests).project({ in: { id: ids } }, ['id', 'status', 'receipt']) : [];
+  const requests = new Map(found.map((r) => [r.id, r]));
+  return { items: rows.map((p) => ({ ...paymentDto(p, req), refund_due: refundDue(p, requests.get(p.request_id)) })) };
 }
 
 /** The mobile Receipt JSON for a paid payment of mine (by id or PAY reference). */
@@ -562,7 +565,6 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
       },
       p.version,
     );
-    const own = r.receipt?.reference_number === p.ref || !r.receipt;
     const takeBack = full && r.receipt?.reference_number === p.ref && r.status !== 'Released';
     // Paid twice: refunding the payment the receipt names leaves the other one, so the receipt moves to it.
     const other = takeBack
@@ -584,7 +586,6 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
           : takeBack
             ? { receipt: null }
             : {}),
-        ...(own && !other ? { payment_refund: { ref: p.ref, amount_centavos: p.amount_centavos, refunded_centavos: refunded, at } } : {}),
         status_history: [
           ...r.status_history,
           {

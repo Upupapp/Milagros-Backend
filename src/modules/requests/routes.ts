@@ -60,13 +60,17 @@ export const MobileServiceRequest = z
       z.object({
         id: z.string(),
         requirementLabel: z.string(),
-        answer: z.enum(['file', 'text']).meta({
+        answer: z.enum(['file', 'text', 'office']).meta({
           description:
-            'file: send a new file (POST …/requirements/{flagId}/replace). text: the resident corrects what they typed in Purpose (PUT /citizen/requests/{id}/details)',
+            'file: send a new file (POST …/requirements/{flagId}/replace). text: the resident corrects what they typed in Purpose (PUT /citizen/requests/{id}/details). office: a step the office does itself; it can no longer be flagged',
         }),
         reason: z.string(),
         flaggedAt: z.string(),
         resolvedAt: z.string().nullable(),
+        cleared_by: z.enum(['appeal', 'replacement']).nullable().meta({
+          description:
+            'What cleared the flag: replacement (the resident sent or brought the correction) or appeal (a granted appeal cleared it and nothing was replaced). Null while it is open',
+        }),
       }),
     ),
     expectedDays: z.string(),
@@ -101,7 +105,7 @@ export const MobileServiceRequest = z
       .nullable()
       .meta({
         description:
-          'Money going back to the resident. due: paid, and the request then closed undelivered; partial or refunded: what a cashier gave back (the receipt may still be there when it was refunded after release). Null otherwise, and again null once paid anew',
+          'Money going back to the resident. due: paid, and the request then closed undelivered, or paid for a fee the office has since corrected while the current fee is still unpaid; partial or refunded: what a cashier gave back (the receipt may still be there when it was refunded after release). Null otherwise, and again null once paid anew',
       }),
     appeal: z
       .object({

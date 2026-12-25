@@ -94,7 +94,7 @@ describe('overview summary sentences (Q-51)', () => {
       [
         '1 request is open now; it is at Submitted.',
         '1 request was released in this range, with a median of 1 working day from request to release.',
-        '1 document is marked to release and waiting for pickup; it has waited 2 hours.',
+        '1 document is ready for pickup; it has waited 2 hours.',
       ],
     );
     assert.equal(
@@ -109,7 +109,7 @@ describe('overview summary sentences (Q-51)', () => {
           stages: [stage('Draft', 1, '2026-09-01'), stage('Submitted', 1, '2026-10-02'), stage('Mark to Release', 1, '2026-10-01')],
         }),
       })[0],
-      '3 requests are open now; 1 of them is at Mark to Release.',
+      '3 requests are open now; 1 of them is at Ready for pickup.',
     );
     assert.equal(
       dokyuSummary({ queue: queue({ open: 0, released: 2, median: 0 }) })[1],

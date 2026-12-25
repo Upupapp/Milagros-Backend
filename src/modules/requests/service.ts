@@ -2,6 +2,7 @@ import { recipientAliases } from '../residents/identity-aliases.ts';
 import type { FastifyRequest } from 'fastify';
 import {
   C,
+  type PaymentRow,
   type RequestAttachment,
   type RequestContact,
   type RequestReceipt,
@@ -219,18 +220,13 @@ export async function checkFiling(
 
 /** Requirement lines the app marks optional by their wording (mobile requirement_document_type.dart `_optionalPhrasing`). */
 const OPTIONAL_PHRASING = /if applicable|if available|if any/i;
-/**
- * Requirement lines that are not a file the resident attaches (mobile `_notResidentUploadedPhrasing`): a staff step
- * ("Brief interview / case assessment…") or the details of the record, which the resident writes in Purpose.
- */
-const NOT_UPLOADED = /brief interview|case study|case assessment|details of the record being requested/i;
 
 /**
  * BE-11: the requirements a resident must attach a file for when filing in the app, as the app's wizard enforces them:
  * mandatory (not marked optional by the office, decision 7), not optional by wording, and an actual document.
  */
 export function uploadRequired(def: Pick<ServiceDefinition, 'requirements'>, optional: readonly string[]): string[] {
-  return def.requirements.filter((label) => !optional.includes(label) && !OPTIONAL_PHRASING.test(label) && !NOT_UPLOADED.test(label));
+  return def.requirements.filter((label) => !optional.includes(label) && !OPTIONAL_PHRASING.test(label) && answerOf(label) === 'file');
 }
 
 /** 400 VALIDATION_FAILED naming each mandatory requirement with no file (`details[]`: path, field, requirement, message). */
@@ -396,7 +392,7 @@ export async function submitRequest(
   const { store, clock, refs, events } = req.server.deps;
   return store.run(async (tx) => {
     const replay = await tx.repo(C.requests).findOne({ applicant_user_id: user.id, client_uuid: body.client_uuid });
-    if (replay) return { replay: true, request: toMobileRequest(replay) };
+    if (replay) return { replay: true, request: await mobileRequest(tx, replay) };
     const account = await tx.repo(C.residentAccounts).require(signedIn.id);
     const { svc, def } = await liveServiceFor(tx, body.service_key);
     if (!hasCapability(account.status, def.kind))
@@ -455,7 +451,7 @@ export async function submitRequest(
       { actor_user_id: user.id, request_id: req.id },
     );
     await announcePaidAtFiling(tx, events, row, { actor_user_id: user.id, request_id: req.id });
-    return { replay: false, request: toMobileRequest(row) };
+    return { replay: false, request: await mobileRequest(tx, row) };
   });
 }
 
@@ -467,11 +463,28 @@ export async function myRequest(tx: RepositoryFactory, userId: string, id: strin
 }
 
 /** What was handed over for each released application (Tulong), by request id. */
-export async function payoutsOf(tx: RepositoryFactory, rows: readonly RequestRow[]): Promise<Map<string, ReleasedPayout>> {
+async function payoutsOf(tx: RepositoryFactory, rows: readonly RequestRow[]): Promise<Map<string, ReleasedPayout>> {
   const ids = rows.filter((r) => r.kind === 'tulong' && RECEIVED.has(r.status)).map((r) => r.id);
   if (!ids.length) return new Map();
   return new Map((await tx.repo(C.tulongPayouts).find({ in: { request_id: ids } })).map((p) => [p.request_id, p]));
 }
+
+/** The payments of each request with a fee, by request id. One indexed read for the whole list. */
+async function paymentsOf(tx: RepositoryFactory, rows: readonly RequestRow[]): Promise<Map<string, PaymentRow[]>> {
+  const out = new Map<string, PaymentRow[]>();
+  const ids = rows.filter((r) => r.requires_payment).map((r) => r.id);
+  if (!ids.length) return out;
+  for (const p of await tx.repo(C.payments).find({ in: { request_id: ids } })) out.set(p.request_id, [...(out.get(p.request_id) ?? []), p]);
+  return out;
+}
+
+/** The request JSON of each row, with what was handed over and the money going back. */
+async function mobileRequests(tx: RepositoryFactory, rows: readonly RequestRow[]) {
+  const payouts = await payoutsOf(tx, rows);
+  const payments = await paymentsOf(tx, rows);
+  return rows.map((r) => toMobileRequest(r, payouts.get(r.id) ?? null, payments.get(r.id) ?? []));
+}
+export const mobileRequest = async (tx: RepositoryFactory, r: RequestRow) => (await mobileRequests(tx, [r]))[0]!;
 
 export async function listMyRequests(req: FastifyRequest, q: { kind?: 'dokyu' | 'tulong' | undefined; status?: string | undefined }) {
   const { user } = await requireCitizen(req);
@@ -479,8 +492,7 @@ export async function listMyRequests(req: FastifyRequest, q: { kind?: 'dokyu' | 
   if (q.kind) rows = rows.filter((r) => r.kind === q.kind);
   if (q.status) rows = rows.filter((r) => r.status === q.status);
   rows.sort((a, b) => b.submitted_at.localeCompare(a.submitted_at));
-  const payouts = await payoutsOf(req.server.deps.store, rows);
-  return { items: rows.map((r) => toMobileRequest(r, payouts.get(r.id))) };
+  return { items: await mobileRequests(req.server.deps.store, rows) };
 }
 
 export async function getMyRequest(req: FastifyRequest, id: string) {
@@ -488,7 +500,7 @@ export async function getMyRequest(req: FastifyRequest, id: string) {
   const store = req.server.deps.store;
   const r = await myRequest(store, user.id, id);
   return {
-    ...toMobileRequest(r, (await payoutsOf(store, [r])).get(r.id)),
+    ...(await mobileRequest(store, r)),
     form: (await definitionAt(store, r.service_key, r.service_version)).formSpec,
   };
 }
@@ -535,7 +547,7 @@ export async function cancelMyRequest(req: FastifyRequest, id: string, reason?: 
       },
       { actor_user_id: user.id, request_id: req.id },
     );
-    return toMobileRequest(updated);
+    return mobileRequest(tx, updated);
   });
 }
 
@@ -568,7 +580,7 @@ export async function replaceFlagged(req: FastifyRequest, id: string, flagId: st
     );
     // The new file is also the resident's current copy, so the refused one is not offered on the next form (T36, 25 Dec 2026).
     await rememberRequestFiles(tx, { ...updated, attachments: [next] });
-    return toMobileRequest(updated);
+    return mobileRequest(tx, updated);
   });
 }
 
@@ -596,7 +608,7 @@ export async function correctMyDetails(req: FastifyRequest, id: string, body: { 
       },
       r.version,
     );
-    return toMobileRequest(updated);
+    return mobileRequest(tx, updated);
   });
 }
 
@@ -608,15 +620,17 @@ export async function resubmitMine(req: FastifyRequest, id: string) {
     const r = await myRequest(tx, user.id, id);
     if (r.status !== 'Under Review')
       throw new AppError(409, 'NOT_UNDER_REVIEW', `${aRecord(r.kind)} that is ${residentStatusLabel(r.status)} cannot be resubmitted`);
-    if (!r.flagged_requirements.length)
+    // A step the office does itself, flagged before that was refused, asks nothing of the resident: it never holds this back.
+    const asked = r.flagged_requirements.filter((f) => f.resolved_at || answerOf(f.requirement_label) !== 'office');
+    if (!asked.length)
       throw new AppError(409, 'NOTHING_FLAGGED', `Nothing was flagged; the office is still checking this ${recordNoun(r.kind)}`);
-    if (r.flagged_requirements.some((f) => !f.resolved_at))
-      throw new AppError(409, 'FLAGS_OPEN', 'Replace every flagged requirement first');
+    if (asked.some((f) => !f.resolved_at)) throw new AppError(409, 'FLAGS_OPEN', 'Replace every flagged requirement first');
     const at = clock.now().toISOString();
     const updated = await tx.repo(C.requests).update(
       r.id,
       {
         status: 'Resubmitted',
+        flagged_requirements: r.flagged_requirements.map((f) => (f.resolved_at ? f : { ...f, resolved_at: at })),
         // A replaced file stays unticked (flagging unticked it), like every file the resident sends: staff open the new copy and
         // tick it (E2E 24 Dec 2026; before, resubmitting ticked the replaced files).
         received_requirements: r.received_requirements,
@@ -640,6 +654,6 @@ export async function resubmitMine(req: FastifyRequest, id: string) {
       { type: 'request.resubmitted', entity: 'request', entity_id: r.id, payload: { user_id: user.id, reference: r.reference_no } },
       { actor_user_id: user.id, request_id: req.id },
     );
-    return toMobileRequest(updated);
+    return mobileRequest(tx, updated);
   });
 }

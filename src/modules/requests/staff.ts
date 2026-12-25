@@ -18,7 +18,7 @@ import { findResident } from '../residents/service.ts';
 import { recordCounterPayment } from '../payments/service.ts';
 import { assertCashierFor } from '../payments/cashier.ts';
 import { closeRequestPayments, ensureCounterPayment, refundDue } from '../payments/rows.ts';
-import { answerOf, historyWithKinds, isOpenRequest, liveClaimCode, payMethodOf, toMobileRequest } from './dto.ts';
+import { answerOf, historyWithKinds, isOpenRequest, liveClaimCode, payMethodOf } from './dto.ts';
 import { CASE_EVENTS } from '../notifications/case-notices.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
 import {
@@ -27,7 +27,7 @@ import {
   createRequest,
   isAssessedFee,
   liveServiceFor,
-  payoutsOf,
+  mobileRequest,
   type AttachmentInput,
 } from './service.ts';
 import { splitContact } from './form.ts';
@@ -63,6 +63,9 @@ const openFlags = (r: RequestRow) => r.flagged_requirements.filter((f) => !f.res
 const needsFee = (r: RequestRow) => r.requires_payment && isAssessedFee(r.fee) && !r.fee_assessed;
 const isPaid = (r: RequestRow) => !r.requires_payment || r.receipt !== null;
 
+/** What staff can ask the resident to correct: not a step the office does itself (an interview, a case study). */
+const flaggable = (def: ServiceDefinition) => def.requirements.filter((q) => answerOf(q) !== 'office');
+
 /** Why a step cannot be taken yet ('' when it can), as the portal shows it. */
 function blockedReason(r: RequestRow, def: ServiceDefinition, s: Step, optional: string[]): string {
   // Only mandatory requirements gate approval (decision 7: mandatory unless the office marked them optional).
@@ -72,8 +75,8 @@ function blockedReason(r: RequestRow, def: ServiceDefinition, s: Step, optional:
     return needsFee(r) ? 'Set the fee and record the payment first.' : 'Record the payment first.';
   // Its fee was refunded while it waited for pickup: nothing leaves the office unpaid.
   if (s.to === 'Released' && r.requires_payment && !isPaid(r)) return 'The payment was refunded. Record the payment before releasing it.';
-  if (s.to === 'Under Review' && !def.requirements.some((q) => !openFlags(r).some((f) => f.requirement_label === q))) {
-    return def.requirements.length ? 'Every requirement is already flagged.' : 'This service has no requirements to flag.';
+  if (s.to === 'Under Review' && !flaggable(def).some((q) => !openFlags(r).some((f) => f.requirement_label === q))) {
+    return flaggable(def).length ? 'Every requirement is already flagged.' : 'This service has no requirements to flag.';
   }
   return '';
 }
@@ -243,7 +246,7 @@ export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r
   return {
     ...queueRow(ctx.person, r, !!svc && switchedOff(svc)),
     // Staff never see the claim code: the resident shows it at pickup.
-    request: { ...toMobileRequest(r, (await payoutsOf(tx, [r])).get(r.id)), claim_code: null },
+    request: { ...(await mobileRequest(tx, r)), claim_code: null },
     contact: r.contact ?? null,
     answers: labelledAnswers(def, r.form_fields),
     requirements: def.requirements.map((label) => {
@@ -418,7 +421,12 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
       if (!def.requirements.includes(label))
         throw new AppError(400, 'UNKNOWN_REQUIREMENT', `Choose one of the requirements of ${def.name} to flag`, {
           field: 'requirement',
-          requirements: def.requirements,
+          requirements: flaggable(def),
+        });
+      if (answerOf(label) === 'office')
+        throw new AppError(400, 'OFFICE_REQUIREMENT', 'The office does this step, so there is nothing for the resident to correct.', {
+          field: 'requirement',
+          requirements: flaggable(def),
         });
       if (openFlags(r).some((f) => f.requirement_label === label))
         throw new AppError(409, 'ALREADY_FLAGGED', `"${label}" is already flagged`);

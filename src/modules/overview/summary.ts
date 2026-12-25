@@ -10,6 +10,7 @@
  * The export prints the same sentences, rebuilt from the blocks it writes.
  */
 import { formatCount, formatPeso } from '../../lib/format-money.ts';
+import { READY_FOR_PICKUP, residentStatusLabel } from '../../lib/status-labels.ts';
 import type { Sector } from '../registry/people.ts';
 type Block = { status: string; data: unknown } | undefined;
 const ok = (...bs: Block[]) =>
@@ -139,12 +140,13 @@ export function dokyuSummary(b: { queue?: Block; pickup?: Block }, q: Filters = 
       .sort((s, t) => t.open - s.open || (s.oldest?.since ?? '').localeCompare(t.oldest?.since ?? ''))[0];
     if (x.open === 0) out.push(`No ${noun(q, 'requests')} are open now.`);
     else if (largest) {
+      const at = residentStatusLabel(largest.status);
       const where =
         x.open === 1
-          ? `it is at ${largest.status}`
+          ? `it is at ${at}`
           : largest.open === x.open
-            ? `all of them are at ${largest.status}`
-            : `${n(largest.open)} of them ${be(largest.open)} at ${largest.status}`;
+            ? `all of them are at ${at}`
+            : `${n(largest.open)} of them ${be(largest.open)} at ${at}`;
       out.push(`${what(q, 'request', 'requests', x.open)} ${be(x.open)} open now; ${where}.`);
     }
     if (x.released_in_range === 0) out.push(`No ${noun(q, 'requests')} were released in this range.`);
@@ -163,7 +165,7 @@ export function dokyuSummary(b: { queue?: Block; pickup?: Block }, q: Filters = 
     out.push(
       p.waiting === 0
         ? `No ${noun(q, 'documents')} are waiting for pickup now.`
-        : `${what(q, 'document', 'documents', p.waiting)} ${be(p.waiting)} marked to release and waiting for pickup; ${p.waiting === 1 ? 'it has' : 'the longest has'} waited ${waited(p.oldest[0]!.days_waiting)}.`,
+        : `${what(q, 'document', 'documents', p.waiting)} ${be(p.waiting)} ${READY_FOR_PICKUP.toLowerCase()}; ${p.waiting === 1 ? 'it has' : 'the longest has'} waited ${waited(p.oldest[0]!.days_waiting)}.`,
     );
   }
   return out.slice(0, 3);

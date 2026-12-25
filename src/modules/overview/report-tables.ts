@@ -7,7 +7,8 @@ import type { PaidPayment } from './payment-analytics.ts';
 /**
  * The Dokyu, Tulong and Payments overview files as people read them (E2E 25 Dec 2026, PAY-14, D09, T28): short tables of
  * the page's own figures, with pesos, Manila dates, names and the status words staff see. The PDF and the Word file print
- * these tables; the spreadsheet has them too, and keeps every figure row (one per day and so on) on sheets after them.
+ * these tables; the spreadsheet has them too, and keeps every figure row (one per day and so on) on sheets after them. Lists of
+ * requests or payments are tables only: as figure rows, one record took ten lines.
  */
 export interface ReportTable {
   name: string;
@@ -24,6 +25,12 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 /** How a figure was counted, for a program and not a reader; and ids and keys beside a name. */
 const LEFT_OUT = new Set(['id', 'basis', 'authority', 'meaning', 'service_key', 'version']);
 
+/** Requests or payments one by one. */
+const isRecordList = (v: unknown) =>
+  Array.isArray(v) &&
+  v.length > 0 &&
+  v.every((x) => typeof (x as Body | null)?.['ref'] === 'string' || typeof (x as Body | null)?.['reference_no'] === 'string');
+
 /** A block's data with names, pesos, Manila dates and staff status words, before it is laid out as figure rows. */
 export function plainData(v: unknown): unknown {
   if (typeof v === 'string') return ISO_TIME.test(v) ? formatDateTime(v) : ISO_DAY.test(v) ? formatDate(v) : residentStatusLabel(v);
@@ -31,15 +38,15 @@ export function plainData(v: unknown): unknown {
   if (v === null || typeof v !== 'object') return v;
   return Object.fromEntries(
     Object.entries(v)
-      .filter(([k]) => !LEFT_OUT.has(k))
+      .filter(([k, x]) => !LEFT_OUT.has(k) && !isRecordList(x))
       .map(([k, x]) => [/(^|_)centavos$/.test(k) ? k.replace(/_?centavos$/, `_${PESOS}`) : residentStatusLabel(k), plainData(x)]),
   );
 }
-/** A list entry is called by its reference, service, method, status or month; its barangay stays a figure of its own. */
+/** A list entry is called by its service, method, status or month; its barangay stays a figure of its own. */
 function plainEntry(x: unknown): unknown {
   if (x === null || typeof x !== 'object' || Array.isArray(x)) return x;
   const { barangay, ...o } = x as Record<string, unknown>;
-  const by = ['reference_no', 'ref', 'item', 'method', 'status', 'working_days', 'month'].find((k) => typeof o[k] === 'string');
+  const by = ['item', 'method', 'status', 'working_days', 'month'].find((k) => typeof o[k] === 'string');
   if (!by || o['name'] || o['label'] || o['start']) return x;
   const { [by]: name, ...rest } = o;
   return { name, ...rest, ...(barangay === undefined ? {} : { Barangay: barangay }) };
@@ -228,6 +235,9 @@ const DISCREPANCY: Record<string, string> = {
 };
 const paymentWord = (s: unknown) => PAYMENT_STATUS_WORD[s as keyof typeof PAYMENT_STATUS_WORD] ?? americanWords(String(s));
 
+/** The payments started and not yet paid: one table, which takes the place of the block's figure rows in the spreadsheet. */
+export const NOT_YET_PAID = 'Started, not yet paid';
+
 /** The Payments overview's figures as tables, and one row per payment with its Official Receipt number. */
 export function paymentTables(body: Body): ReportTable[] {
   const out: ReportTable[] = [];
@@ -292,9 +302,10 @@ export function paymentTables(body: Body): ReportTable[] {
   if (pending) {
     const items = pending['oldest'] as Rows;
     out.push({
-      name: listName('Not paid yet', items.length, pending['pending'] as number),
+      name: listName(NOT_YET_PAID, items.length, pending['pending'] as number),
       columns: cols(
         ['Payment', 20],
+        ['Official Receipt no.', 18],
         ['Request', 18],
         ['Service', 30],
         ['Barangay', 18],
@@ -304,6 +315,7 @@ export function paymentTables(body: Body): ReportTable[] {
       ),
       rows: items.map((p) => [
         p['ref'] as string,
+        (p['or_number'] as string | null) ?? '',
         p['request_ref'] as string,
         p['item'] as string,
         p['barangay'] as string,

@@ -99,7 +99,10 @@ const StaffRequestDetail = StaffQueueRow.extend({
     z.object({
       label: z.string(),
       mandatory: z.boolean(),
-      answer: z.enum(['file', 'text']).meta({ description: 'text: met by what the resident typed in Purpose, not by a file' }),
+      answer: z.enum(['file', 'text', 'office']).meta({
+        description:
+          'text: met by what the resident typed in Purpose, not by a file; office: a step the office does itself (an interview, a case study), which cannot be flagged (400 OFFICE_REQUIREMENT)',
+      }),
       received: z.boolean(),
       flag: z.object({ id: z.string(), reason: z.string(), flagged_at: z.string() }).nullable(),
       file_ids: z.array(z.string()),
@@ -560,7 +563,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'resubmitMyRequest',
         summary: 'Resubmit after replacing every flagged requirement',
         description:
-          '409 FLAGS_OPEN while a flagged requirement is not replaced. The request becomes Resubmitted and goes back to the queue.',
+          '409 FLAGS_OPEN while a flagged requirement is not replaced (one whose `answer` is `office` does not count: it is cleared). The request becomes Resubmitted and goes back to the queue.',
         security: bearer,
         params: IdParams,
         response: { 200: MobileServiceRequest, ...errorResponses(401, 403, 404, 409) },

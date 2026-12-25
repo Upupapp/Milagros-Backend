@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, notesFor, staff, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
+import { caller, notesFor, staff, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 const GROUNDS = 'The certificate I sent was for the current term. A clearer copy is attached.';
 const DAY = 24 * 3600_000;
@@ -24,13 +24,13 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     tick();
     return call('POST', `/staff/requests/${id}/transition`, h, body);
   };
-  const fileAid = async () => {
+  const fileAid = async (service_key = 'tulong_medical') => {
     tick();
     const r = await call(
       'POST',
       '/citizen/requests',
       ben.h,
-      await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }),
+      await withRequiredFiles(app, ben.h, { client_uuid: randomUUID(), service_key }),
     );
     assert.equal(r.statusCode, 201, r.body);
     return r.json().id as string;
@@ -68,6 +68,70 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     await signInAll();
   });
   after(() => app.close());
+
+  it('a granted appeal keeps the rejection in the history and says it cleared the flags; an office step takes no flag', async () => {
+    const id = await fileAid('tulong_financial');
+    const head = bearer(await signIn(app, staff('mswdo-head')));
+    assert.equal((await move(sa, id, { to: 'Under Verification' })).statusCode, 200);
+    const rows = (await call('GET', `/staff/requests/${id}`, sa)).json().requirements as { label: string; answer: string }[];
+    const office = rows.find((q) => q.answer === 'office')!.label;
+    assert.match(office, /interview|case study|case assessment/i);
+    const reason = 'The copy cannot be read.';
+    const refused = await move(sa, id, { to: 'Under Review', requirement: office, reason });
+    assert.deepEqual(
+      [refused.statusCode, refused.json().error.code, refused.json().error.message],
+      [400, 'OFFICE_REQUIREMENT', 'The office does this step, so there is nothing for the resident to correct.'],
+    );
+    assert.ok(!refused.json().error.details.requirements.includes(office));
+    const [one, two] = rows.filter((q) => q.answer === 'file').map((q) => q.label);
+    for (const requirement of [one, two]) {
+      const flagged = await move(sa, id, { to: 'Under Review', requirement, reason });
+      assert.equal(flagged.statusCode, 200, flagged.body);
+    }
+    const first = (await mine(id)).flaggedRequirements[0];
+    assert.equal(first.cleared_by, null);
+    tick();
+    const file_id = await uploadAs(app, ben.h);
+    const sent = await call('POST', `/citizen/requests/${id}/requirements/${first.id}/replace`, ben.h, { file_id });
+    assert.equal(sent.statusCode, 200, sent.body);
+    assert.equal((await move(head, id, { to: 'Rejected', reason: 'The hospital bill is not in your name.' })).statusCode, 200);
+    assert.equal((await appeal(id)).statusCode, 200);
+    const grant = await move(sa, id, { to: 'Under Verification', reason: 'The bill is in order after all.' });
+    assert.equal(grant.statusCode, 200, grant.body);
+    const r = await mine(id);
+    assert.deepEqual(
+      r.flaggedRequirements.map((f: { cleared_by: string }) => f.cleared_by),
+      ['replacement', 'appeal'],
+    );
+    const step = r.statusHistory.find((h: { status: string }) => h.status === 'Rejected');
+    assert.deepEqual([step.kind, step.remarks], ['step', 'The hospital bill is not in your name.']);
+    assert.ok(step.at);
+    await cancel(id);
+  });
+
+  it('an office step flagged before that was refused never holds back the resubmit', async () => {
+    const id = await fileAid('tulong_financial');
+    assert.equal((await move(sa, id, { to: 'Under Verification' })).statusCode, 200);
+    const rows = (await call('GET', `/staff/requests/${id}`, sa)).json().requirements as { label: string; answer: string }[];
+    const requirement = rows.find((q) => q.answer === 'file')!.label;
+    assert.equal((await move(sa, id, { to: 'Under Review', requirement, reason: 'The copy cannot be read.' })).statusCode, 200);
+    const repo = app.deps.store.repo(C.requests);
+    const [asked] = (await repo.get(id))!.flagged_requirements;
+    const office = { ...asked!, id: randomUUID(), requirement_label: rows.find((q) => q.answer === 'office')!.label };
+    const resubmit = () => call('POST', `/citizen/requests/${id}/resubmit`, ben.h);
+    // Only the office's own step: there is nothing for the resident to send.
+    await repo.update(id, { flagged_requirements: [office] });
+    assert.equal((await resubmit()).json().error.code, 'NOTHING_FLAGGED');
+    await repo.update(id, { flagged_requirements: [office, asked!] });
+    assert.equal((await resubmit()).json().error.code, 'FLAGS_OPEN');
+    const file_id = await uploadAs(app, ben.h);
+    assert.equal((await call('POST', `/citizen/requests/${id}/requirements/${asked!.id}/replace`, ben.h, { file_id })).statusCode, 200);
+    const sent = await resubmit();
+    assert.equal(sent.statusCode, 200, sent.body);
+    assert.equal(sent.json().status, 'Resubmitted');
+    assert.ok(sent.json().flaggedRequirements.every((f: { resolvedAt: string | null }) => f.resolvedAt));
+    await cancel(id);
+  });
 
   it('the rejected request offers one appeal, with the last day to file it', async () => {
     const id = await rejected(mswdo2);

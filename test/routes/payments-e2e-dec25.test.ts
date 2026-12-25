@@ -355,6 +355,55 @@ describe('payments: full test of 25 Dec 2026', () => {
     assert.deepEqual([found.length, found[0].method], [1, 'Onsite']);
   });
 
+  it('the refund is read from the payments, so older refunds and older corrected fees say it too, in the list as well', async () => {
+    const inList = async (id: string) =>
+      ((await call('GET', '/citizen/requests', perlita)).json().items as { id: string; refund: unknown }[]).find((x) => x.id === id)!
+        .refund;
+    const inStaff = async (id: string) => (await call('GET', `/staff/requests/${id}`, sa)).json().request.refund;
+    const store = app.deps.store;
+    // As stored before the request carried anything about a refund: only the payment row knows.
+    const r = await file({ payment_method: 'Onsite' });
+    const [p] = await pendingOf(r.id);
+    const at = clock.now().toISOString();
+    await store.repo(C.payments).update(p!.id, {
+      status: 'refunded',
+      paid_at: at,
+      refunded_centavos: p!.amount_centavos,
+      refunds: [{ refund_ref: `${p!.ref}-R1`, amount_centavos: p!.amount_centavos, reason: 'Sample', by: 'Sample Cashier', at }],
+    });
+    await store.repo(C.requests).update(r.id, { status: 'Cancelled', closed_at: at });
+    const given = (await mine(r.id)).refund;
+    assert.deepEqual([given.state, given.amount, given.reference, given.at], ['refunded', '₱50.00', p!.ref, at]);
+    assert.deepEqual(await inList(r.id), given);
+    assert.deepEqual(await inStaff(r.id), given);
+
+    // The old amount was paid, then the fee was corrected: the current fee is still to pay and the old money goes back.
+    const c = await file({ service_key: 'dokyu_cedula', form_fields: {}, payment_method: 'Onsite' });
+    const fee = (amount: number) => call('POST', `/staff/requests/${c.id}/fee`, sa, { amount });
+    await fee(100);
+    const [old] = await pendingOf(c.id);
+    await fee(150);
+    await store.repo(C.payments).update(old!.id, { status: 'paid', paid_at: at });
+    const dto = await mine(c.id);
+    assert.deepEqual(
+      [dto.receipt, dto.amount_due, dto.refund.state, dto.refund.amount, dto.refund.reference],
+      [null, '₱150.00', 'due', '₱100.00', old!.ref],
+    );
+    assert.deepEqual(await inStaff(c.id), dto.refund);
+    await refund(old!.id, { amount_centavos: 4000 });
+    const rest = (await mine(c.id)).refund;
+    assert.deepEqual([rest.state, rest.amount], ['due', '₱60.00'], 'the rest is still owed');
+    // The current fee is paid too: only the resident's list of payments still says which one goes back.
+    const [now] = await pendingOf(c.id);
+    assert.equal((await call('POST', `/staff/payments/${now!.id}/mark-paid`, sa, { or_number: 'OR-REV-3' })).statusCode, 200);
+    assert.equal((await mine(c.id)).refund, null);
+    const listed = (await call('GET', '/citizen/payments', perlita)).json().items as { id: string; refund_due: boolean }[];
+    assert.deepEqual(
+      [old!.id, now!.id, p!.id].map((id) => listed.find((x) => x.id === id)!.refund_due),
+      [true, false, false],
+    );
+  });
+
   it('PAY-21: the audit entry of a refund names the payment', async () => {
     const r = await file({ payment_method: 'Onsite' });
     const [p] = await pendingOf(r.id);

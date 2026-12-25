@@ -11,8 +11,8 @@ import { appendAudit } from '../audit/audit.ts';
 import { definitionAt } from '../catalog/service.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { ensureCounterPayment } from '../payments/rows.ts';
-import { APPEAL_DAYS, appealDeadline, toMobileRequest } from './dto.ts';
-import { myRequest } from './service.ts';
+import { APPEAL_DAYS, appealDeadline } from './dto.ts';
+import { mobileRequest, myRequest } from './service.ts';
 import {
   PICKUP_SUBS,
   addStepSource,
@@ -278,7 +278,7 @@ export async function fileMyAppeal(req: FastifyRequest, id: string, grounds: str
       { type: 'request.status_changed', entity: 'request', entity_id: r.id, payload: statusPayload(updated, 'Appeal filed.') },
       { actor_user_id: user.id, request_id: req.id },
     );
-    return toMobileRequest(updated);
+    return mobileRequest(tx, updated);
   });
 }
 

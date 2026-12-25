@@ -95,7 +95,6 @@ export async function ensureCounterPayment(
       r.id,
       {
         payment_method: paid.method,
-        payment_refund: null,
         receipt: { ...receiptFor(r, paid.method, paid.ref, paid.paid_at ?? at), official_receipt_number: paid.or_number ?? null },
         status_history: [
           ...r.status_history,

@@ -197,6 +197,46 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
       assert.equal(total(await get(`/staff/test-export-parts/sakuna?${range}&type=sos`)), 0);
     });
 
+    it('dokyu, tulong and payments: names people read, no developer notes, one row per payment not yet paid', async () => {
+      const seeded = (await app.deps.store.repo(C.payments).all({}))[0]!;
+      const { id: _id, version: _v, created_at: _c, updated_at: _u, ...row } = seeded;
+      for (const n of [1, 2])
+        await app.deps.store.repo(C.payments).insert({
+          ...row,
+          ref: `PAY-2026-900${n}`,
+          provider_ref: null,
+          status: 'pending',
+          paid_at: null,
+          or_number: n === 1 ? 'OR 5501' : null,
+        });
+      for (const page of ['dokyu', 'tulong', 'payments'] as const) {
+        const file = async (format: string) => {
+          const r = await call('GET', `/staff/overview-exports/${page}?format=${format}&from=2026-10-13&to=2026-11-11`, sa);
+          assert.equal(r.statusCode, 200, r.body);
+          return r.rawPayload;
+        };
+        const xlsx = await file('xlsx');
+        const word = readZip(await file('docx'))
+          .get('word/document.xml')!
+          .toString('utf8');
+        for (const text of [workbookText(xlsx), pdfTextOf(await file('pdf')), word]) {
+          assert.ok(!/Not stored:|marked to release|Mark to Release/i.test(text), page);
+          assert.ok(!/P90|Bucket|Turnaround|Or number|Request ref|Type name|Reference no|E wallet|Discrepancies/.test(text), page);
+        }
+        if (page !== 'payments') continue;
+        const sheets = [...readZip(xlsx)]
+          .filter(([k]) => k.startsWith('xl/worksheets/'))
+          .map(([, v]) => v.toString('utf8'))
+          .filter((x) => x.includes('Started, not yet paid<'));
+        assert.equal(sheets.length, 1, 'one sheet');
+        const rows = [...sheets[0]!.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)].map((m) => m[1]!);
+        assert.ok(rows.some((x) => x.includes('Official Receipt no.') && x.includes('Request')));
+        const paying = rows.filter((x) => x.includes('PAY-2026-900'));
+        assert.equal(paying.length, 2);
+        assert.ok(paying.some((x) => x.includes('OR 5501') && x.includes(seeded.request_ref)));
+      }
+    });
+
     it('sakuna in all three formats: the spec file name, header, data flag on every page, "Prepared for" printed and audited', async () => {
       const who = 'Provincial DRRMO & <MDRRMO>';
       for (const format of ['pdf', 'xlsx', 'docx'] as const) {
