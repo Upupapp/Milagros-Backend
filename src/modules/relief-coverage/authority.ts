@@ -321,9 +321,15 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
   const claims = [];
   for (const id of [...new Set(memberClaims.map((x) => x.claim_id))].sort()) {
     const claim = await tx.repo(C.reliefCoverageClaims).require(id),
-      command = await tx.repo(C.reliefCoverageCommands).findOne({ intake_id: claim.intake_id, namespace: S.DECISION, kind: 'approve' }),
-      original = S.DecisionOriginal.safeParse(command?.original);
-    if (!command || !original.success || original.data.claim_id !== id || original.data.decision_id !== claim.claim.decision_id) {
+      // The approval this claim is of: a make-up pack refused and then approved on appeal has two (R3, 25 Dec 2026).
+      approvals = await tx
+        .repo(C.reliefCoverageCommands)
+        .find({ where: { intake_id: claim.intake_id, namespace: S.DECISION, kind: 'approve' } }),
+      command = approvals.find((c) => {
+        const original = S.DecisionOriginal.safeParse(c.original);
+        return original.success && original.data.claim_id === id && original.data.decision_id === claim.claim.decision_id;
+      });
+    if (!command) {
       gap('CLAIM_SOURCE_UNAVAILABLE', 'A related allocation is missing its normal immutable decision lineage', id);
       continue;
     }

@@ -7,9 +7,10 @@ import { buildDemoApp, bearer, signIn, PERLITA } from '../helpers.ts';
 import { physicalFixture } from '../relief-physical-fixtures.ts';
 import { key } from '../relief-rules-fixtures.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
-import { DECISION } from '../../src/modules/relief-coverage/schemas.ts';
+import { COVERAGE, DECISION } from '../../src/modules/relief-coverage/schemas.ts';
 import { CONTRACT as QR } from '../../src/modules/relief-qr/schemas.ts';
 import { ELIGIBILITY } from '../../src/modules/relief-intake/schemas.ts';
+import { ASSESS } from '../../src/modules/relief-rules/schemas.ts';
 
 // The sample cycle and item are checked for one day, so the route tests use a 1-day period; the 7-day and calendar
 // arithmetic is in test/unit/relief-allowance.test.ts.
@@ -282,6 +283,46 @@ it('live test G1.7 (24 Dec 2026): the decision context says when "Take it off th
     assert.equal(again.intake.stage, 'under_review');
     assert.equal(again.capabilities.back_to_review.allowed, false);
     assert.equal(again.capabilities.back_to_review.reasons[0].code, 'DECISION_STAGE_REQUIRED');
+  } finally {
+    await app.close();
+  }
+});
+
+// R3 (25 Dec 2026): a waiting request goes back to review by itself on its date, but its program couldn't be chosen again then,
+// nor its past relief checked. A family whose record had changed while it waited could not be decided at all.
+it('once its date has come, a waiting request can be matched and checked again as any other under review', async () => {
+  const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { rule: ROLLING_1, stock: '20.000' });
+    await collect(f, (await f.approved()).id);
+    const id = await f.intake(),
+      root = '/staff/relief-operations/' + id,
+      d = await f.reviewed(id),
+      coverage = () => f.okay('GET', root + '/coverage-context?contract=' + COVERAGE, f.reviewer);
+    await f.okay('POST', root + '/waiting-list', f.reviewer, {
+      ...key(DECISION),
+      expected_intake_version: d.intake.version,
+      note: null,
+    });
+    // While it waits there is nothing to choose or to check.
+    const early = await f.call('GET', root + '?contract=' + ASSESS, f.reviewer);
+    assert.equal(early.statusCode, 409, early.body);
+    assert.equal(early.json().error.code, 'ASSESSMENT_STAGE_REQUIRED');
+    const listed = await coverage();
+    assert.equal(listed.intake_stage, 'waiting');
+    assert.equal(listed.capabilities.review.allowed, false);
+    await f.okay('PUT', '/citizen/household', f.citizen, { household: { complete_address: 'SYNTHETIC corrected address' } });
+
+    // 11 Dec, 00:05 in Manila.
+    clock.set('2026-12-10T16:05:00.000Z');
+    await fresh(f);
+    assert.equal((await coverage()).intake_stage, 'under_review');
+    const again = await f.reviewed(id);
+    assert.equal(again.intake.stage, 'under_review');
+    assert.equal(again.evaluation.status, 'eligible');
+    const approved = await f.okay('POST', root + '/decision', f.reviewer, f.decisionBody(again));
+    assert.equal(approved.current.intake.stage, 'approved');
   } finally {
     await app.close();
   }

@@ -7,8 +7,10 @@ import { physicalFixture } from '../relief-physical-fixtures.ts';
 import { key } from '../relief-rules-fixtures.ts';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
+import { MAPPING_RECOVERY } from '../../src/modules/relief-coverage/schemas.ts';
 import { INTAKE } from '../../src/modules/relief-intake/schemas.ts';
 import { reliefAppealLastDay } from '../../src/modules/relief-intake/service.ts';
+import { ASSESS } from '../../src/modules/relief-rules/schemas.ts';
 
 const OWN = '?contract=S07-OWN-RELIEF-1';
 type Fixture = Awaited<ReturnType<typeof physicalFixture>>;
@@ -215,6 +217,74 @@ it('live test G2.8 (24 Dec 2026): once the operation has ended, an appeal is sti
     assert.equal(now.stage, 'declined');
     assert.match(now.decision.citizen_reason, /operation has ended/);
     assert.equal(now.appeal.allowed, false);
+  } finally {
+    await app.close();
+  }
+});
+
+// R3 (25 Dec 2026): a change in the family's record since the decline asks for the program to be chosen again (step 2), which
+// was closed during an appeal: staff could neither approve the appeal nor keep the decline, for good.
+it('after the family corrects its address, its appeal can be answered: the decline kept, or the program chosen again', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-12-01T02:00:00.000Z') });
+  try {
+    const f = await physicalFixture(app, { stock: '20.000' }),
+      keep = await declined(f),
+      give = await declined(f),
+      root = '/staff/relief-operations/',
+      decision = (id: string) => f.okay('GET', root + id + '/decision?contract=S07-RELIEF-DECISION-1', f.reviewer),
+      own = (id: string) => f.okay('GET', '/citizen/relief-intakes/' + id + OWN, f.citizen);
+    // Declined and not appealed: nothing is chosen again.
+    const early = await f.call('GET', root + give + '?contract=' + ASSESS, f.reviewer);
+    assert.equal(early.statusCode, 409, early.body);
+    assert.equal(early.json().error.code, 'ASSESSMENT_STAGE_REQUIRED');
+    for (const id of [keep, give]) assert.equal((await appeal(f, id, (await own(id)).version)).statusCode, 200);
+    await f.okay('PUT', '/citizen/household', f.citizen, { household: { complete_address: 'SYNTHETIC corrected address' } });
+
+    // "Keep the decline" gives nothing, so nothing that changed stops it. An approval still needs the program chosen again.
+    const d = await decision(keep);
+    assert.equal(d.evaluation.status, 'needs_configuration');
+    assert.equal(d.operation.ended, false);
+    assert.equal(d.capabilities.approve.allowed, false);
+    assert.equal(d.capabilities.decline.allowed, true);
+    const approve = await f.call('POST', root + keep + '/decision', f.reviewer, {
+      ...f.decisionBody(d),
+      evaluation_binding: 'SYNTHETIC-earlier-binding',
+    });
+    assert.equal(approve.statusCode, 409, approve.body);
+    assert.equal(approve.json().error.code, 'DECISION_CONFIGURATION_CHANGED');
+    const kept = await f.okay('POST', root + keep + '/decision', f.reviewer, {
+      ...f.decisionBody(d),
+      decision: 'decline',
+      evaluation_binding: null,
+      lines: [],
+      citizen_reason: 'SYNTHETIC: checked again; the family lives outside the area of this relief',
+    });
+    assert.equal(kept.current.intake.stage, 'declined');
+
+    // Step 2 again. A lost answer can still be looked up, and the family goes on reading its appeal.
+    const mapping = f.mapBody(await f.operation(give));
+    await f.okay('POST', root + give + '/mapping', f.reviewer, mapping);
+    const recovered = await f.okay(
+      'GET',
+      '/staff/relief-mapping-command-tracking/' + mapping.client_uuid + '?contract=' + MAPPING_RECOVERY,
+      f.reviewer,
+    );
+    assert.equal(recovered.current.intake.stage, 'appeal_under_review');
+    assert.equal(recovered.current.manual_decision.kind, 'decline');
+    // The portal takes "allowed" with Under review only, and shows nothing from it.
+    assert.equal(recovered.current.capabilities.map.allowed, false);
+    assert.equal((await own(give)).stage, 'appeal_under_review');
+    const listed = await f.okay('GET', '/staff/relief-intakes?contract=S07-ASSESSMENT-1', f.reviewer);
+    assert(listed.items.some((i: { intake: { id: string } }) => i.intake.id === give));
+
+    // Chosen and checked again: approved as any other.
+    const again = await f.reviewed(give);
+    assert.equal(again.intake.stage, 'appeal_under_review');
+    assert.equal(again.capabilities.approve.allowed, true);
+    const approved = await f.okay('POST', root + give + '/decision', f.reviewer, f.decisionBody(again));
+    assert.equal(approved.current.intake.stage, 'approved');
+    assert.equal((await own(give)).stage, 'approved');
+    assert.equal((await f.context(give)).capabilities.reserve.allowed, true);
   } finally {
     await app.close();
   }

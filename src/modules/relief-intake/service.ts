@@ -80,6 +80,13 @@ export function reliefAppealLastDay(declinedAt: string) {
 export function effectiveStage(row: { stage: z.infer<typeof S.OwnIntake>['stage']; eligible_from?: string | null }, at: Date) {
   return row.stage === 'waiting' && row.eligible_from && manilaDate(at) >= row.eligible_from ? 'under_review' : row.stage;
 }
+/**
+ * Whether staff can choose the program (step 2) and check past relief (step 3), again if need be: while the request is under
+ * review, a waiting one whose date has come included, and while the appeal of a decline is (relief plan 4.8).
+ */
+export function reviewOpen(row: Parameters<typeof effectiveStage>[0], at: Date) {
+  return ['under_review', 'appeal_under_review'].includes(effectiveStage(row, at));
+}
 export async function currentUser(req: FastifyRequest, tx: RepositoryFactory) {
   const issued = requireUser(req),
     user = await tx.repo(C.users).require(issued.id);
@@ -181,9 +188,12 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, row: Intake, own
   if (history.length !== row.version || history.some((h, i) => h.intake_version !== i + 1))
     throw new AppError(503, 'INTAKE_HISTORY_INCOMPLETE', 'Intake history requires verification');
   const p = await programLabel(tx, row.program_key, row.program_label);
+  // An approval keeps the program and item it was given for. A decline gives nothing, and when it is appealed the program can
+  // be chosen again (R3, 25 Dec 2026).
   const manual = (await tx.repo(C.reliefDecisions).findOne({ intake_id: row.id }))?.decision ?? null,
-    op = manual ? await tx.repo(C.reliefOperations).findOne({ intake_id: row.id }) : null;
-  if (manual && (!op || op.mapping.version !== manual.mapping_version || op.mapping.publication.id !== manual.publication.id))
+    given = manual?.kind === 'approve' ? manual : null,
+    op = given ? await tx.repo(C.reliefOperations).findOne({ intake_id: row.id }) : null;
+  if (given && (!op || op.mapping.version !== given.mapping_version || op.mapping.publication.id !== given.publication.id))
     throw new AppError(
       503,
       'INTAKE_DECISION_LINEAGE_UNAVAILABLE',

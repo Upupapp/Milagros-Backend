@@ -19,6 +19,12 @@ payment (which the resident starts again in the app) open nothing.
   `item_version` as `expected_item_version`, as the portal sends it, besides the item's own `version`. The `unit` sent with a
   hold, release, delivery, receipt or paper record needs the right `unit_code` and `precision`; its `item_version` no longer
   decides, and what is saved for a pack keeps the unit as approved.
+- **An appeal can always be answered (R3).** A family that changed its household record after a decline and appealed could be
+  neither approved nor declined: both need the program chosen again, and step 2 was closed during an appeal. Now the decline
+  of an appeal is always taken (`capabilities.decline.allowed`), and `GET`/`POST /staff/relief-operations/{id}` and `…/mapping`
+  work during an appeal, with `intake.stage` `under_review` as the page of step 2 expects. The same two calls and the check of
+  past relief work for a waiting request once its next pack date has come. A request declined by refusing its make-up pack can be
+  approved on appeal (it answered 409 `DUPLICATE`): its claim is used again.
 
 ## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
 

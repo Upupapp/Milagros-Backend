@@ -17,7 +17,7 @@ All paths below have `/api/v1` prefix. Every GET requires its matching `contract
 
 A's mapping/rule endpoints retain their existing contracts. The new mapping recovery route returns the exact historical `S07-RELIEF-ASSESSMENT-2` original and an independently authorized full-stage current response. It never posts another mapping or inserts A's pre-decision evaluation into a later-stage response.
 
-Coverage and decision writes require `under_review`. Reads/original recovery retain the actual later stage, with write capabilities false. Decision evaluation is null after a decision. An immutable decision keeps its original approved claim snapshot even after the separate live claim changes.
+Coverage and decision writes require `under_review` (a waiting request whose next pack date has come reads so) or, for the appeal of a decline, `appeal_under_review`. An appeal can be declined again whatever changed since; approving it needs a current mapping and review. Reads/original recovery retain the actual later stage, with write capabilities false. Decision evaluation is null after a decision. An immutable decision keeps its original approved claim snapshot even after the separate live claim changes.
 
 ## Local integration setup
 

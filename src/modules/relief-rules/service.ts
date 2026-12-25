@@ -7,7 +7,7 @@ import { pageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { assertCan, assertSub, assertInScope } from '../access/service.ts';
 import { can } from '../access/engine.ts';
-import { staffContext, staffDetail, bodyHash } from '../relief-intake/service.ts';
+import { staffContext, staffDetail, bodyHash, reviewOpen } from '../relief-intake/service.ts';
 import { liveDefinition } from '../catalog/service.ts';
 import { approvalsByState, termsVersion } from '../tulong/windows.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
@@ -574,7 +574,9 @@ export async function operational(req: FastifyRequest, tx: RepositoryFactory, id
     identity = await canonicalFamily(tx, row.family_id);
   if (identity.owner_user_id !== row.owner_user_id || identity.owner_account_id !== row.owner_account_id)
     throw new AppError(409, 'INTAKE_FAMILY_CHANGED', "The intake's owner needs to be checked first. Reload the intake.");
-  if (row.stage !== 'under_review' && !allowLaterRead)
+  // R3 (25 Dec 2026): open during an appeal too. A family that corrected its address after a decline had to be matched again
+  // before it could be approved, and couldn't be.
+  if (!allowLaterRead && !reviewOpen(row, req.server.deps.clock.now()))
     throw new AppError(409, 'ASSESSMENT_STAGE_REQUIRED', 'Start assessment before mapping');
   assertCan(req.staffCtx!.person, 'sakuna', 'Relief & logistics', 'Approve relief');
   assertInScope(req.staffCtx!.person, 'sakuna', (await tx.repo(C.barangays).require(identity.barangay_id)).name);
@@ -708,7 +710,8 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
     intake: {
       id,
       version: d.row.version,
-      stage: d.row.stage,
+      // The page of step 2 takes no other word: an appeal, or a waiting request whose date has come, is under review here.
+      stage: 'under_review',
       need: d.row.need,
       original_program: d.detail.program,
       family_label: d.detail.family.family_name,
