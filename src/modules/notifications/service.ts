@@ -10,20 +10,25 @@ import {
   type NotificationRow,
   type NotificationTemplateRow,
   type PrefChannel,
+  type ResidentAccountRow,
 } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { Deps } from '../../container.ts';
 import type { FindQuery, NewRow, Repository, RepositoryFactory } from '../../ports/repository.ts';
 import { requireUser } from '../../plugins/auth.ts';
-import { inScope } from '../access/engine.ts';
+import { canOpenSub, inScope } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
+import type { Person } from '../access/portal/types.ts';
 import { assertAudienceInScope, assertCan, assertSub, requireStaff, scopeIn, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { saveChange } from '../audit/no-change.ts';
+import { displayName, fullName } from '../../lib/format-name.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { STATUS } from '../../lib/status-labels.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { notifyStaff } from '../staff-notices/service.ts';
 import { DEFAULT_CHANNELS, DEFAULT_QUIET, type NewNotification } from './notifier.ts';
+import { checkPlaceholders, templateHelp } from './template-help.ts';
 
 const TAB = 'notifications';
 
@@ -131,12 +136,13 @@ const tplDto = (t: NotificationTemplateRow) => ({
   edited_by: t.edited_by,
   updated_at: t.updated_at,
   version: t.version,
+  ...templateHelp(t.key),
 });
 export async function listTemplates(req: FastifyRequest) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, 'Templates');
   return {
-    placeholders: '{title} and {body} are the built-in wording; data keys such as {reference} or {ref} also work.',
+    placeholders: '{title} and {body} are the standard wording. Each message lists the codes it knows.',
     items: (await req.server.deps.store.repo(C.notificationTemplates).all()).sort((a, b) => a.name.localeCompare(b.name)).map(tplDto),
   };
 }
@@ -158,6 +164,9 @@ export async function updateTemplate(
     const t = await tx.repo(C.notificationTemplates).findOne({ key });
     if (!t) throw new AppError(404, 'NOT_FOUND', `No template "${key}"`);
     const clean = definedOnly(patch) as Partial<NotificationTemplateRow>;
+    // Only words that change are checked, so a template stored with a wrong code can still be paused.
+    for (const field of ['title', 'body'] as const)
+      if (clean[field] !== undefined && clean[field] !== t[field]) checkPlaceholders(t.key, field, clean[field]);
     const { saved } = await saveChange(tx, req, tx.repo(C.notificationTemplates), t, clean, {
       expectedVersion: expected_version,
       meta: { edited_by: ctx.actor.name },
@@ -493,17 +502,45 @@ async function deliveryLogPage(
     }
   }
 }
+/** The request number a notice is about; a payment notice has it only in its link. */
+const requestNumber = (n: NotificationRow) =>
+  n.data['reference'] || (/^milagros:\/\/requests\/([A-Z]+-\d{4}-\d+)/.exec(n.deep_link ?? '')?.[1] ?? null);
+/** The rows `q` asks for, of residents `p` may open: one request's notices by its number, else everyone whose name has those words. */
+async function deliveryLogMatch(tx: RepositoryFactory, p: Person, q: string): Promise<FindQuery<DeliveryLogRow>['in']> {
+  const text = q.trim().replace(/\s+/g, ' ');
+  const r = await tx.repo(C.requests).findOne({ reference_no: text.toUpperCase() });
+  if (r && inScope(p, 'residents', r.barangay)) {
+    const links = [r.id, r.reference_no].map((x) => `milagros://requests/${x}`);
+    const notes = r.applicant_user_id ? await tx.repo(C.notifications).all({ user_id: r.applicant_user_id }) : [];
+    return { notification_id: notes.filter((n) => links.some((l) => n.deep_link === l || n.deep_link === `${l}/chat`)).map((n) => n.id) };
+  }
+  const words = text.toLowerCase().split(' ');
+  const people = (await tx.repo(C.residentAccounts).find({ in: scopeIn<ResidentAccountRow>(p, 'residents') })).filter((a) => {
+    const name = fullName(a).toLowerCase();
+    return words.every((w) => name.includes(w));
+  });
+  return { user_id: people.map((a) => a.user_id) };
+}
 export async function deliveryLog(
   req: FastifyRequest,
-  q: { broadcast_id?: string | undefined; status?: string | undefined; limit?: number | undefined; cursor?: string | undefined },
+  q: {
+    broadcast_id?: string | undefined;
+    status?: string | undefined;
+    q?: string | undefined;
+    limit?: number | undefined;
+    cursor?: string | undefined;
+  },
 ) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, TAB, 'Delivery log');
   const { store } = req.server.deps;
+  // Who the resident is, and searching for them, only for staff who may open the resident registry.
+  const people = canOpenSub(ctx.person, 'residents', subSlug('Resident registry'));
+  if (q.q?.trim()) assertSub(ctx.person, 'residents', 'Resident registry');
   // Scope: residents' rows by their barangay; rows with no barangay only for LGU-wide staff (same rule as before, now indexed).
   const query: FindQuery<DeliveryLogRow> = {
     where: { broadcast_id: q.broadcast_id, status: q.status as DeliveryLogRow['status'] | undefined },
-    in: scopeIn<DeliveryLogRow>(ctx.person, TAB),
+    in: { ...scopeIn<DeliveryLogRow>(ctx.person, TAB), ...(q.q?.trim() ? await deliveryLogMatch(store, ctx.person, q.q) : {}) },
   };
   const summary = { ...EMPTY_STATS(), ...(await store.repo(C.deliveryLog).countBy('status', query)) };
   // v1.1.6: cursor paging; without a cursor the first page is what it always was (newest 100, or `limit`).
@@ -513,11 +550,19 @@ export async function deliveryLog(
     const n = await store.repo(C.notifications).get(id);
     if (n) notes.set(id, n);
   }
+  const user_id = people ? [...new Set(rows.map((l) => l.user_id).filter((x): x is string => !!x))] : [];
+  const residents = new Map(
+    (user_id.length ? await store.repo(C.residentAccounts).find({ in: { user_id } }) : [])
+      .filter((a) => inScope(ctx.person, 'residents', a.barangay))
+      .map((a) => [a.user_id, a]),
+  );
   return {
     summary,
+    total: Object.values(summary).reduce((a, n) => a + n, 0),
     next_cursor,
     items: rows.map((l) => {
       const n = l.notification_id ? notes.get(l.notification_id) : undefined;
+      const resident = l.user_id ? residents.get(l.user_id) : undefined;
       return {
         id: l.id,
         at: l.created_at,
@@ -529,6 +574,8 @@ export async function deliveryLog(
         title: n?.title ?? null,
         barangay: l.barangay ?? null,
         broadcast_id: l.broadcast_id ?? n?.data['broadcast_id'] ?? null,
+        person: resident ? displayName(resident) : null,
+        reference: resident && n ? requestNumber(n) : null,
       };
     }),
   };
@@ -561,6 +608,24 @@ export async function fanOut(
       deep_link: input.deep_link,
       event_id: input.event_id,
       data: input.data,
+    });
+  });
+}
+/** Tells the residents who marked an event Interested that it was moved or removed (they asked, like the reminder). Chunked. */
+export async function notifyInterested(
+  deps: Deps,
+  eventId: string,
+  notice: { kind: 'event.changed' | 'event.removed'; title: string; body: string; event_id: string },
+) {
+  await deps.store.run(async (tx) => {
+    const users = (await tx.repo(C.eventInterests).all({ event_id: eventId })).map((i) => i.user_id);
+    await queueFanOut(deps.jobs, tx, `${notice.kind}:${notice.event_id}`, users, {
+      category: 'events',
+      level: notice.kind === 'event.removed' ? 'warning' : 'info',
+      deep_link: `milagros://events/${eventId}`,
+      data: { event_id: eventId },
+      requested: true,
+      ...notice,
     });
   });
 }

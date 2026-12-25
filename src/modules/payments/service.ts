@@ -13,11 +13,22 @@ import { tabByKey } from '../access/portal/nav.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { definitionAt } from '../catalog/service.ts';
+import { parseFee } from '../catalog/seed.ts';
 import { manilaDate } from '../../lib/time.ts';
-import { isOpenRequest } from '../requests/dto.ts';
+import { OPEN_REQUEST_STATUSES, cashierOffice, isOpenRequest, payMethodOf } from '../requests/dto.ts';
 import { receiptFor } from '../requests/service.ts';
-import { assertCashierFor } from './cashier.ts';
-import { feeCentavos, insertPayment, refundDue } from './rows.ts';
+import { assertCashierFor, isCashierFor } from './cashier.ts';
+import {
+  assertOrNumberFree,
+  ensureCounterPayment,
+  expirePayment,
+  feeCentavos,
+  insertPayment,
+  paysFee,
+  readWithReceipt,
+  refundDue,
+  storeReceipt,
+} from './rows.ts';
 import { formatPeso } from '../../lib/format-money.ts';
 import { formatDate } from '../../lib/format-date.ts';
 import { recordNoun } from '../../lib/display-words.ts';
@@ -50,7 +61,7 @@ function paymentDto(p: PaymentRow, req?: FastifyRequest) {
 }
 
 /** The paid request's level and status (null when the request is gone). */
-type RequestOf = Pick<RequestRow, 'handled_by' | 'status'> | null;
+type RequestOf = Pick<RequestRow, 'handled_by' | 'status' | 'receipt' | 'requires_payment' | 'fee'> | null;
 
 /**
  * `handled_by` is the paid request's level (`barangay` or `lgu`), the value the cashier rule (`cashier.ts`) checks, so
@@ -63,8 +74,8 @@ function staffPaymentDto(p: PaymentRow, r: RequestOf, req?: FastifyRequest) {
     barangay: p.barangay,
     handled_by: r?.handled_by ?? null,
     item: p.item,
-    // BE-11: paid for a request that then closed undelivered (Cancelled or Rejected): refund it (POST …/refund).
-    refund_due: refundDue(p, r?.status),
+    // BE-11: paid for a request that then closed undelivered, or paid twice: refund it (POST …/refund).
+    refund_due: refundDue(p, r),
     request_status: r?.status ?? null,
     provider_ref: p.provider_ref,
     recorded_by_user_id: p.recorded_by_user_id,
@@ -88,6 +99,8 @@ async function settle(
   providerEventId: string | null,
   orNumber: string | null = null,
 ) {
+  const r = await tx.repo(C.requests).require(p.request_id);
+  await assertOrNumberFree(tx, r, orNumber);
   const paid = await tx.repo(C.payments).update(
     p.id,
     {
@@ -99,16 +112,42 @@ async function settle(
     },
     p.version,
   );
-  const r = await tx.repo(C.requests).require(p.request_id);
-  if (!r.receipt) {
-    const note = isOpenRequest(r)
-      ? `Payment ${p.ref} received (${p.method}).`
-      : `Payment ${p.ref} received after the request closed (${r.status}): refund it.`;
+  // An old checkout page can still take a fee the office has since corrected: that amount does not pay the request.
+  const pays = isOpenRequest(r) && paysFee(p, r);
+  // The fee is paid: nothing else may still be waiting for it (an open checkout page, or the counter payment).
+  if (r.receipt || pays || !isOpenRequest(r))
+    for (const other of await tx.repo(C.payments).all({ request_id: r.id })) {
+      if (other.id !== p.id && other.status === 'pending') await expirePayment(tx, other, 'superseded', at);
+    }
+  const back = `It is to be refunded at the ${cashierOffice(r)}.`;
+  if (r.receipt) {
+    // Paid twice (cash at the counter while a checkout was open): the first receipt stands and this one is owed back.
+    const note = `Payment ${p.ref} received (${p.method}), but payment ${r.receipt.reference_number} already paid this ${recordNoun(r.kind)}. ${back}`;
     await tx.repo(C.requests).update(
       r.id,
       {
-        payment_method: p.method,
-        receipt: isOpenRequest(r) ? { ...receiptFor(r, p.method, p.ref, at), official_receipt_number: orNumber } : null,
+        status_history: [
+          ...r.status_history,
+          { status: r.status, at, remarks: note, actor: by.actor, by_user_id: by.user_id ?? r.applicant_user_id, kind: 'note' },
+        ],
+      },
+      r.version,
+    );
+  } else {
+    const note = pays
+      ? `Payment ${p.ref} received (${p.method}).`
+      : isOpenRequest(r)
+        ? `Payment ${p.ref} received (${p.method}) for ${formatPeso(p.amount_centavos)}, but the fee is now ${r.fee}. ${back}`
+        : `Payment ${p.ref} received after the ${recordNoun(r.kind)} closed (${r.status}). ${back}`;
+    await tx.repo(C.requests).update(
+      r.id,
+      {
+        ...(pays
+          ? {
+              payment_method: p.method,
+              receipt: { ...receiptFor(r, p.method, p.ref, at), official_receipt_number: orNumber },
+            }
+          : {}),
         status_history: [
           ...r.status_history,
           { status: r.status, at, remarks: note, actor: by.actor, by_user_id: by.user_id ?? r.applicant_user_id, kind: 'note' },
@@ -145,7 +184,7 @@ export async function createIntent(req: FastifyRequest, requestId: string, metho
   const { store, clock, refs, payments } = req.server.deps;
   const minutes = req.server.config.PAYMENT_CHECKOUT_MINUTES;
   return store.run(async (tx) => {
-    const r = await myRequestRow(tx, user.id, requestId);
+    const r = await readWithReceipt(tx, await myRequestRow(tx, user.id, requestId));
     if (!r.requires_payment) throw new AppError(409, 'NO_FEE', `This ${recordNoun(r.kind)} has no fee`);
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', `This ${recordNoun(r.kind)} is already paid`);
     if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The ${recordNoun(r.kind)} is ${r.status}`);
@@ -200,9 +239,15 @@ export async function createIntent(req: FastifyRequest, requestId: string, metho
 
 export async function myPayments(req: FastifyRequest) {
   const { user } = await requireCitizen(req);
-  const rows = await req.server.deps.store.repo(C.payments).all({ user_id: user.id });
+  const { store } = req.server.deps;
+  const rows = await store.repo(C.payments).all({ user_id: user.id });
   rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
-  return { items: rows.map((p) => paymentDto(p, req)) };
+  const ids = [...new Set(rows.filter((p) => p.status === 'paid').map((p) => p.request_id))];
+  const found = ids.length
+    ? await store.repo(C.requests).project({ in: { id: ids } }, ['id', 'status', 'receipt', 'requires_payment', 'fee'])
+    : [];
+  const requests = new Map(found.map((r) => [r.id, r]));
+  return { items: rows.map((p) => ({ ...paymentDto(p, req), refund_due: refundDue(p, requests.get(p.request_id)) })) };
 }
 
 /** The mobile Receipt JSON for a paid payment of mine (by id or PAY reference). */
@@ -323,6 +368,46 @@ async function paymentForStaff(tx: RepositoryFactory, ctx: StaffContext, id: str
   return p;
 }
 
+/** At most this many unpaid requests are listed for a search. */
+const UNPAID_LIMIT = 20;
+
+/**
+ * PAY-01 (25 Dec 2026): the open requests a search finds whose fee is set and unpaid, with no payment waiting. The
+ * resident chose GCash or Maya and never opened the payment page (or it ended), and now stands at the counter with cash.
+ * The cashier records it with POST /staff/requests/{id}/payment.
+ */
+async function unpaidRequests(tx: RepositoryFactory, ctx: StaffContext, words: string[], barangay: string | undefined) {
+  if (!words.length) return [];
+  const found = (
+    await tx.repo(C.requests).find({ where: { kind: 'dokyu', ...(barangay ? { barangay } : {}) }, in: { status: OPEN_REQUEST_STATUSES } })
+  )
+    .filter((r) => r.requires_payment && !r.receipt && parseFee(r.fee).amount !== null && isCashierFor(ctx.person, r))
+    .filter((r) => {
+      const text = [r.reference_no, r.applicant_name, r.type_name].join(' ').toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+  const ids = found.map((r) => r.id);
+  const waiting = new Set(
+    (ids.length ? await tx.repo(C.payments).find({ where: { status: 'pending' }, in: { request_id: ids } }) : []).map((p) => p.request_id),
+  );
+  return found
+    .filter((r) => !waiting.has(r.id))
+    .sort((a, b) => b.submitted_at.localeCompare(a.submitted_at))
+    .slice(0, UNPAID_LIMIT)
+    .map((r) => ({
+      request_id: r.id,
+      request_reference: r.reference_no,
+      applicant_name: r.applicant_name,
+      type_name: r.type_name,
+      item: r.item,
+      barangay: r.barangay,
+      handled_by: r.handled_by,
+      method: payMethodOf(r),
+      amount_centavos: feeCentavos(r.fee),
+      amount: formatPeso(feeCentavos(r.fee)),
+    }));
+}
+
 export async function staffPayments(
   req: FastifyRequest,
   q: {
@@ -330,6 +415,8 @@ export async function staffPayments(
     method?: string | undefined;
     date?: string | undefined;
     request?: string | undefined;
+    refund_due?: boolean | undefined;
+    q?: string | undefined;
     barangay?: string | undefined;
     cursor?: string | undefined;
     limit?: number | undefined;
@@ -349,17 +436,41 @@ export async function staffPayments(
   if (q.method) rows = rows.filter((p) => p.method === q.method);
   if (q.date) rows = rows.filter((p) => manilaDate(new Date(p.paid_at ?? p.created_at)) === q.date);
   if (q.request) rows = rows.filter((p) => p.request_id === q.request || p.request_ref === q.request);
+  const requestsOf = async (list: PaymentRow[]) => {
+    const ids = [...new Set(list.map((p) => p.request_id))];
+    const found = ids.length
+      ? await req.server.deps.store
+          .repo(C.requests)
+          .project({ in: { id: ids } }, ['id', 'handled_by', 'status', 'receipt', 'requires_payment', 'fee', 'applicant_name', 'type_name'])
+      : [];
+    return new Map(found.map((r) => [r.id, r]));
+  };
+  if (q.refund_due) {
+    rows = rows.filter((p) => p.status === 'paid');
+    const of = await requestsOf(rows);
+    rows = rows.filter((p) => refundDue(p, of.get(p.request_id)));
+  }
+  const words = (q.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length) {
+    const of = await requestsOf(rows);
+    rows = rows.filter((p) => {
+      const r = of.get(p.request_id);
+      const text = [p.ref, p.or_number, p.request_ref, r?.applicant_name, r?.type_name].filter(Boolean).join(' ').toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+  }
   rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
   const page = optionalPageAfterId(rows, q.cursor, q.limit);
-  const ids = [...new Set(page.items.map((p) => p.request_id))];
-  const requests = new Map(
-    (ids.length ? await req.server.deps.store.repo(C.requests).project({ in: { id: ids } }, ['id', 'handled_by', 'status']) : []).map(
-      (r) => [r.id, r],
-    ),
-  );
+  const requests = await requestsOf(page.items);
   return {
     items: page.items.map((p) => staffPaymentDto(p, requests.get(p.request_id) ?? null, req)),
     total: rows.length,
+    paid_centavos: rows.filter((p) => p.status === 'paid').reduce((n, p) => n + p.amount_centavos - p.refunded_centavos, 0),
+    // On the first page only, and only where an unpaid fee belongs: the whole list or the pending one.
+    unpaid_requests:
+      q.cursor || q.date || q.refund_due || (q.status && q.status !== 'pending')
+        ? []
+        : (await unpaidRequests(req.server.deps.store, ctx, words, q.barangay)).filter((r) => !q.method || r.method === q.method),
     next_cursor: page.next_cursor,
   };
 }
@@ -411,7 +522,7 @@ export async function markPaid(req: FastifyRequest, id: string, orNumber: string
   const deps = req.server.deps;
   return deps.store.run(async (tx) => {
     const p = await paymentForStaff(tx, ctx, id);
-    const r = await tx.repo(C.requests).require(p.request_id);
+    const r = await readWithReceipt(tx, await tx.repo(C.requests).require(p.request_id));
     assertCashierFor(ctx.person, r);
     // BE-11: as POST /staff/requests/{id}/payment: a closed request takes no payment (its pending one was voided).
     if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The ${recordNoun(r.kind)} is ${r.status}`, { status: r.status });
@@ -426,7 +537,7 @@ export async function markPaid(req: FastifyRequest, id: string, orNumber: string
       before: { status: p.status },
       after: { status: 'paid', ref: p.ref, request: r.reference_no, or_number: orNumber },
     });
-    return staffPaymentDto(paid, r, req);
+    return staffPaymentDto(paid, await tx.repo(C.requests).require(r.id), req);
   });
 }
 
@@ -442,13 +553,14 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
   assertCan(ctx.person, 'payments', 'Transactions', 'Refund');
   return deps.store.run(async (tx) => {
     const p = await paymentForStaff(tx, ctx, id);
-    const r = await tx.repo(C.requests).require(p.request_id);
-    assertCashierFor(ctx.person, r);
+    const found = await tx.repo(C.requests).require(p.request_id);
+    assertCashierFor(ctx.person, found);
     if (p.status !== 'paid') throw new AppError(409, 'NOT_REFUNDABLE', `Payment ${p.ref} is ${p.status}`);
     const left = p.amount_centavos - p.refunded_centavos;
     const amount = body.amount_centavos ?? left;
     if (amount > left) throw new AppError(400, 'REFUND_TOO_LARGE', `At most ${formatPeso(left)} can be refunded`, { max_centavos: left });
     const at = deps.clock.now().toISOString();
+    const r = await storeReceipt(tx, found, at);
     // Cash and the app's instant mock payment are refunded at the counter; the gateway refunds its own payments.
     const refund_ref =
       p.provider === deps.payments.name && p.provider_ref
@@ -467,10 +579,26 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
       p.version,
     );
     const takeBack = full && r.receipt?.reference_number === p.ref && r.status !== 'Released';
-    await tx.repo(C.requests).update(
+    // Paid twice: refunding the payment the receipt names leaves the other one, so the receipt moves to it.
+    const other = takeBack
+      ? (await tx.repo(C.payments).all({ request_id: r.id })).find(
+          (x) => x.id !== p.id && x.status === 'paid' && x.refunded_centavos === 0 && paysFee(x, r),
+        )
+      : undefined;
+    const after = await tx.repo(C.requests).update(
       r.id,
       {
-        ...(takeBack ? { receipt: null } : {}),
+        ...(other
+          ? {
+              payment_method: other.method,
+              receipt: {
+                ...receiptFor(r, other.method, other.ref, other.paid_at ?? at),
+                official_receipt_number: other.or_number ?? null,
+              },
+            }
+          : takeBack
+            ? { receipt: null }
+            : {}),
         status_history: [
           ...r.status_history,
           {
@@ -485,15 +613,13 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
       },
       r.version,
     );
-    if (takeBack && p.provider === 'counter' && isOpenRequest(r)) {
-      await insertPayment(tx, r, { ref: await deps.refs.next('PAY'), method: p.method, provider: 'counter', status: 'pending' }, at);
-    }
+    if (takeBack && p.provider === 'counter') await ensureCounterPayment(tx, deps.refs, { ...after, payment_method: 'Onsite' }, at);
     await appendAudit(tx, req, {
       action: 'payment.refund',
       entity: 'payment',
       entity_id: p.id,
       before: { status: p.status, refunded_centavos: p.refunded_centavos },
-      after: { status: updated.status, refunded_centavos: refunded, refund_ref, reason: body.reason },
+      after: { status: updated.status, ref: p.ref, refunded_centavos: refunded, refund_ref, reason: body.reason },
     });
     await deps.events.emit(
       tx,

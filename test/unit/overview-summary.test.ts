@@ -6,6 +6,7 @@ import {
   advisorySummary,
   centreSummary,
   dokyuSummary,
+  hoursBetween,
   incidentSummary,
   paymentSummary,
   residentSummary,
@@ -37,21 +38,26 @@ const queue = (
 describe('overview summary sentences (Q-51)', () => {
   it('waits under a day read in hours', () => {
     assert.equal(waited(0), 'under 1 hour');
-    assert.equal(waited(0.01), 'under 1 hour');
-    assert.equal(waited(1 / 24), '1 hour');
-    assert.equal(waited(5 / 24), '5 hours');
-    assert.equal(waited(1), '1 day');
-    assert.equal(waited(2.4), '2 days');
+    assert.equal(waited(1), '1 hour');
+    assert.equal(waited(5), '5 hours');
+    assert.equal(waited(23), '23 hours');
+    assert.equal(waited(24), '1 day');
+    assert.equal(waited(57), '2 days');
+    const at = '2026-12-25T07:04:00.000Z';
+    assert.equal(waited(hoursBetween(at, '2026-12-25T07:03:00.000Z')), 'under 1 hour', 'a clock a little behind');
+    assert.equal(waited(hoursBetween(at, '2026-12-25T08:03:59.000Z')), 'under 1 hour');
+    assert.equal(waited(hoursBetween(at, '2026-12-25T10:49:00.000Z')), '3 hours', '3 h 45 min, not 5 hours');
+    assert.equal(waited(hoursBetween(at, '2026-12-26T06:50:00.000Z')), '23 hours', 'not yet a day');
   });
 
   it('residents: "now" for the queue, hours for a short wait, the singular for one, a barangay named', () => {
-    const v = (waiting: number, days: number, verified: number, q = {}) =>
-      residentSummary({ verification: ok({ waiting, oldest_waiting_days: days, verified_in_range: verified }) }, q);
-    assert.deepEqual(v(6, 0.2, 5), [
+    const v = (waiting: number, hours: number, verified: number, q = {}) =>
+      residentSummary({ verification: ok({ waiting, oldest_waiting_hours: hours, verified_in_range: verified }) }, q);
+    assert.deepEqual(v(6, 5, 5), [
       '6 residents are waiting for verification now; the oldest has waited 5 hours.',
       '5 residents were verified in this range.',
     ]);
-    assert.deepEqual(v(1, 3, 1), [
+    assert.deepEqual(v(1, 72, 1), [
       '1 resident is waiting for verification now; it has waited 3 days.',
       '1 resident was verified in this range.',
     ]);
@@ -89,12 +95,12 @@ describe('overview summary sentences (Q-51)', () => {
     assert.deepEqual(
       dokyuSummary({
         queue: queue({ open: 1, stages: [stage('Submitted', 1)], released: 1, median: 1 }),
-        pickup: ok({ waiting: 1, oldest: [{ days_waiting: 0.1 }] }),
+        pickup: ok({ waiting: 1, oldest: [{ hours_waiting: 2 }] }),
       }),
       [
         '1 request is open now; it is at Submitted.',
         '1 request was released in this range, with a median of 1 working day from request to release.',
-        '1 document is marked to release and waiting for pickup; it has waited 2 hours.',
+        '1 document is ready for pickup; it has waited 2 hours.',
       ],
     );
     assert.equal(
@@ -109,7 +115,7 @@ describe('overview summary sentences (Q-51)', () => {
           stages: [stage('Draft', 1, '2026-09-01'), stage('Submitted', 1, '2026-10-02'), stage('Mark to Release', 1, '2026-10-01')],
         }),
       })[0],
-      '3 requests are open now; 1 of them is at Mark to Release.',
+      '3 requests are open now; 1 of them is at Ready for pickup.',
     );
     assert.equal(
       dokyuSummary({ queue: queue({ open: 0, released: 2, median: 0 }) })[1],

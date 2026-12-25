@@ -17,11 +17,21 @@ import { hasCapability } from '../identity/access-level.ts';
 import { findResident } from '../residents/service.ts';
 import { recordCounterPayment } from '../payments/service.ts';
 import { assertCashierFor } from '../payments/cashier.ts';
-import { closeRequestPayments, refundDue } from '../payments/rows.ts';
-import { UNDELIVERED_STATUSES, historyWithKinds, isOpenRequest, liveClaimCode, toMobileRequest } from './dto.ts';
+import { closeRequestPayments, ensureCounterPayment, readWithReceipt, refundDue, storeReceipt, withReceipt } from '../payments/rows.ts';
+import { answerOf, historyWithKinds, isOpenRequest, liveClaimCode, payMethodOf } from './dto.ts';
 import { CASE_EVENTS } from '../notifications/case-notices.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
-import { checkFiling, createRequest, isAssessedFee, liveServiceFor, type AttachmentInput } from './service.ts';
+import {
+  announcePaidAtFiling,
+  checkFiling,
+  createRequest,
+  isAssessedFee,
+  liveServiceFor,
+  mobileRequest,
+  paymentsOf,
+  type AttachmentInput,
+} from './service.ts';
+import { splitContact } from './form.ts';
 import { formatPesoAmount } from '../../lib/format-money.ts';
 import { aRecord, recordNoun } from '../../lib/display-words.ts';
 
@@ -54,6 +64,9 @@ const openFlags = (r: RequestRow) => r.flagged_requirements.filter((f) => !f.res
 const needsFee = (r: RequestRow) => r.requires_payment && isAssessedFee(r.fee) && !r.fee_assessed;
 const isPaid = (r: RequestRow) => !r.requires_payment || r.receipt !== null;
 
+/** What staff can ask the resident to correct: not a step the office does itself (an interview, a case study). */
+const flaggable = (def: ServiceDefinition) => def.requirements.filter((q) => answerOf(q) !== 'office');
+
 /** Why a step cannot be taken yet ('' when it can), as the portal shows it. */
 function blockedReason(r: RequestRow, def: ServiceDefinition, s: Step, optional: string[]): string {
   // Only mandatory requirements gate approval (decision 7: mandatory unless the office marked them optional).
@@ -61,8 +74,10 @@ function blockedReason(r: RequestRow, def: ServiceDefinition, s: Step, optional:
     return 'Tick every mandatory requirement as received first.';
   if (s.to === 'Mark to Release' && !isPaid(r))
     return needsFee(r) ? 'Set the fee and record the payment first.' : 'Record the payment first.';
-  if (s.to === 'Under Review' && !def.requirements.some((q) => !openFlags(r).some((f) => f.requirement_label === q))) {
-    return def.requirements.length ? 'Every requirement is already flagged.' : 'This service has no requirements to flag.';
+  // Its fee was refunded while it waited for pickup: nothing leaves the office unpaid.
+  if (s.to === 'Released' && r.requires_payment && !isPaid(r)) return 'The payment was refunded. Record the payment before releasing it.';
+  if (s.to === 'Under Review' && !flaggable(def).some((q) => !openFlags(r).some((f) => f.requirement_label === q))) {
+    return flaggable(def).length ? 'Every requirement is already flagged.' : 'This service has no requirements to flag.';
   }
   return '';
 }
@@ -212,7 +227,13 @@ export async function staffQueue(req: FastifyRequest, q: QueueQuery, brgy: strin
   rows.sort((a, b) => a.submitted_at.localeCompare(b.submitted_at) || a.reference_no.localeCompare(b.reference_no));
   const page = pageAfterId(rows, q.cursor, q.limit);
   const off = new Set((await req.server.deps.store.repo(C.services).all({ kind: q.kind })).filter(switchedOff).map((s) => s.key));
-  return { items: page.items.map((r) => queueRow(person, r, off.has(r.service_key))), total: rows.length, next_cursor: page.next_cursor };
+  // One read for the page: a request that a payment already pays reads paid, also before its receipt is stored.
+  const payments = await paymentsOf(
+    req.server.deps.store,
+    page.items.filter((r) => !isPaid(r) && isOpenRequest(r)),
+  );
+  const items = page.items.map((r) => queueRow(person, withReceipt(r, payments.get(r.id) ?? []), off.has(r.service_key)));
+  return { items, total: rows.length, next_cursor: page.next_cursor };
 }
 
 /** The labelled answers, in form order (hidden or unanswered questions left out). */
@@ -222,26 +243,27 @@ function labelledAnswers(def: ServiceDefinition, answers: Record<string, unknown
   );
 }
 
-export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r: RequestRow, now: Date) {
+export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, row: RequestRow, now: Date) {
+  const payments = row.requires_payment ? await tx.repo(C.payments).all({ request_id: row.id }) : [];
+  const r = withReceipt(row, payments);
   const def = await definitionAt(tx, r.service_key, r.service_version);
   const optional = await optionalAt(tx, r.service_key, r.service_version);
   const svc = await tx.repo(C.services).findOne({ key: r.service_key });
   const steps = stepsFor(ctx.person, r, def, { actor: actorName(ctx), actorUserId: ctx.user.id, now }, optional);
-  // BE-11: a payment made for a request that then closed undelivered is owed back until a cashier refunds it.
-  const owed =
-    r.requires_payment && UNDELIVERED_STATUSES.has(r.status)
-      ? (await tx.repo(C.payments).all({ request_id: r.id })).filter((p) => refundDue(p, r.status))
-      : [];
+  // BE-11: a payment made for a request that then closed undelivered, or a second payment, is owed back until refunded.
+  const owed = payments.filter((p) => refundDue(p, r));
   return {
     ...queueRow(ctx.person, r, !!svc && switchedOff(svc)),
     // Staff never see the claim code: the resident shows it at pickup.
-    request: { ...toMobileRequest(r), claim_code: null },
+    request: { ...(await mobileRequest(tx, r)), claim_code: null },
+    contact: r.contact ?? null,
     answers: labelledAnswers(def, r.form_fields),
     requirements: def.requirements.map((label) => {
       const flag = openFlags(r).find((f) => f.requirement_label === label) ?? null;
       return {
         label,
         mandatory: !optional.includes(label),
+        answer: answerOf(label),
         received: r.received_requirements.includes(label),
         flag: flag ? { id: flag.id, reason: flag.reason, flagged_at: flag.flagged_at } : null,
         file_ids: r.attachments.filter((a) => a.requirement_label === label).map((a) => a.file_id),
@@ -252,7 +274,7 @@ export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r
       fee: r.fee,
       needs_fee: needsFee(r),
       paid: isPaid(r),
-      method: r.payment_method,
+      method: payMethodOf(r),
       reference: r.receipt?.reference_number ?? null,
       or_number: r.receipt?.official_receipt_number ?? null,
       refund_due: owed.length > 0,
@@ -345,20 +367,21 @@ export function addAfterTransitionHook(h: AfterTransitionHook) {
 export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, ctx: StaffContext, id: string, body: TransitionInput) {
   const { clock, events } = req.server.deps;
   {
-    const r = await requestForStaff(tx, ctx.person, id);
+    const found = await requestForStaff(tx, ctx.person, id);
     // v1.1.5: 409 VERSION_CONFLICT (was STALE) like every other versioned write. `details.legacy_code: "STALE"` and
     // `details.version` keep older readers working until v1.2.0, which drops them.
-    if (body.version !== undefined && body.version !== r.version) {
-      throw new AppError(409, 'VERSION_CONFLICT', `Someone else changed this ${recordNoun(r.kind)}; reload it`, {
+    if (body.version !== undefined && body.version !== found.version) {
+      throw new AppError(409, 'VERSION_CONFLICT', `Someone else changed this ${recordNoun(found.kind)}; reload it`, {
         expected: body.version,
-        actual: r.version,
-        version: r.version,
+        actual: found.version,
+        version: found.version,
         legacy_code: 'STALE',
       });
     }
-    const def = await definitionAt(tx, r.service_key, r.service_version);
     const now = clock.now();
     const at = now.toISOString();
+    const r = await storeReceipt(tx, found, at);
+    const def = await definitionAt(tx, r.service_key, r.service_version);
     const actor = actorName(ctx);
     const steps = stepsFor(
       ctx.person,
@@ -408,7 +431,12 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
       if (!def.requirements.includes(label))
         throw new AppError(400, 'UNKNOWN_REQUIREMENT', `Choose one of the requirements of ${def.name} to flag`, {
           field: 'requirement',
-          requirements: def.requirements,
+          requirements: flaggable(def),
+        });
+      if (answerOf(label) === 'office')
+        throw new AppError(400, 'OFFICE_REQUIREMENT', 'The office does this step, so there is nothing for the resident to correct.', {
+          field: 'requirement',
+          requirements: flaggable(def),
         });
       if (openFlags(r).some((f) => f.requirement_label === label))
         throw new AppError(409, 'ALREADY_FLAGGED', `"${label}" is already flagged`);
@@ -438,7 +466,7 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
     }
     // BE-11: rejecting (final or not) voids pending payments; a payment already made is flagged to refund.
     const notes = body.to === 'Rejected' ? await closeRequestPayments(tx, r, body.to, at, { actor, user_id: ctx.user.id }) : [];
-    const updated = await tx.repo(C.requests).update(
+    let updated = await tx.repo(C.requests).update(
       r.id,
       {
         ...patch,
@@ -451,6 +479,8 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
       },
       r.version,
     );
+    // An appeal reopened it: the fee waits at the counter again.
+    if (!isOpenRequest(r) && isOpenRequest(updated)) updated = await ensureCounterPayment(tx, req.server.deps.refs, updated, at);
     // A release names who handed it over and how the claimant was checked (never the claim code itself).
     const release =
       updated.status === 'Released' && updated.release
@@ -540,19 +570,20 @@ export async function tickRequirement(req: FastifyRequest, id: string, body: { r
   });
 }
 
-/** Sets the fee for a service whose fee the office assesses per request: whole pesos, 1 to 1,000,000, not once paid. */
+/** Sets the fee for a service whose fee the office assesses per request: ₱1 to ₱1,000,000, centavos allowed, not once paid. */
 export async function assessFee(req: FastifyRequest, id: string, amount: number) {
   const ctx = await requireStaff(req);
   const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
-    const r = await requestForStaff(tx, ctx.person, id);
+    const r = await readWithReceipt(tx, await requestForStaff(tx, ctx.person, id));
     assertWork(ctx.person, r, 'Process');
     if (!r.requires_payment || !(isAssessedFee(r.fee) || r.fee_assessed))
       throw new AppError(409, 'FEE_FIXED', `This ${recordNoun(r.kind)} has a fixed fee; only a fee the office assesses can be set`);
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', 'The fee cannot change once it is paid');
+    if (!isOpenRequest(r)) throw new AppError(409, 'REQUEST_CLOSED', `The ${recordNoun(r.kind)} is ${r.status}`, { status: r.status });
     const fee = formatPesoAmount(amount);
     const at = clock.now().toISOString();
-    const updated = await tx.repo(C.requests).update(
+    const changed = await tx.repo(C.requests).update(
       r.id,
       {
         fee,
@@ -561,6 +592,7 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
       },
       r.version,
     );
+    const updated = await ensureCounterPayment(tx, req.server.deps.refs, changed, at);
     await appendAudit(tx, req, { action: 'request.fee', entity: 'request', entity_id: r.id, before: { fee: r.fee }, after: { fee } });
     // E2E2-07: tell the resident there is a fee to pay. The notice is a case notice, on by owner ruling of 18 Nov 2026
     // (case-notice-rulings.ts `fee_and_relief_notices`). Walk-in requests have no resident account to notify.
@@ -596,7 +628,7 @@ export async function recordPayment(req: FastifyRequest, id: string, method: str
   const ctx = await requireStaff(req);
   const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
-    const r = await findRequest(tx, id);
+    const r = await readWithReceipt(tx, await findRequest(tx, id));
     assertCashierFor(ctx.person, r);
     if (!r.requires_payment) throw new AppError(409, 'NO_FEE', `This ${recordNoun(r.kind)} has no fee`);
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', `This ${recordNoun(r.kind)} is already paid`);
@@ -656,6 +688,7 @@ interface WalkInInput {
   attachments?: AttachmentInput[] | undefined;
   received?: string[] | undefined;
   pay_now?: 'GCash' | 'Maya' | 'Onsite' | undefined;
+  or_number?: string | undefined;
   remarks?: string | undefined;
 }
 
@@ -677,26 +710,45 @@ export async function fileWalkIn(req: FastifyRequest, body: WalkInInput) {
         status: account.status,
       });
     const now = clock.now();
-    const answers = await checkFiling(tx, def, account, body.form_fields ?? {}, now);
+    const { contact, fields } = splitContact(def, body.form_fields ?? {});
+    const answers = await checkFiling(tx, def, account, fields, now);
+    // The record details are typed, not brought: without them nobody can find the record (D06, 25 Dec 2026).
+    const typed = def.requirements.find((q) => answerOf(q) === 'text');
+    if (typed && !body.purpose?.trim())
+      throw new AppError(400, 'RECORD_DETAILS_REQUIRED', 'Write whose record it is, with the date and place.', {
+        field: 'purpose',
+        requirement: typed,
+      });
     const requiresPayment = def.kind === 'dokyu' && def.payment.required;
-    const pay = requiresPayment && body.pay_now && !isAssessedFee(def.fee) ? body.pay_now : null;
+    if (requiresPayment && body.pay_now && isAssessedFee(def.fee))
+      throw new AppError(
+        409,
+        'FEE_NOT_SET',
+        'The fee for this document is not set yet. File the request without the payment, then set the fee.',
+        { field: 'pay_now' },
+      );
+    const pay = requiresPayment && body.pay_now ? body.pay_now : null;
     if (pay && !def.payment.methods.includes(pay))
       throw new AppError(400, 'PAYMENT_METHOD_INVALID', `Choose one of: ${def.payment.methods.join(', ')}`, {
         methods: def.payment.methods,
       });
     // v1.1.6: taking the money now is the cashier's; anyone else files without `pay_now` and the Treasurer records it.
     if (pay) assertCashierFor(ctx.person, { handled_by: def.handledBy, barangay: account.barangay });
+    // Not paid now: the fee waits at the counter, where the Treasurer records it.
+    const later = requiresPayment && def.payment.methods.includes('Onsite') ? 'Onsite' : null;
     const row = await createRequest(tx, refs, {
       svc,
       def,
       account,
       answers,
+      contact,
       client_uuid: null,
       purpose: (body.purpose ?? '').trim(),
       citizen_remarks: null,
       attachments: body.attachments ?? [],
       attachOwner: ctx.user.id,
-      method: pay,
+      method: pay ?? later,
+      orNumber: pay ? (body.or_number ?? null) : null,
       payNow: !requiresPayment || pay !== null,
       payProvider: 'counter',
       source: 'Barangay Encoder',
@@ -732,6 +784,7 @@ export async function fileWalkIn(req: FastifyRequest, body: WalkInInput) {
       },
       { actor_user_id: ctx.user.id, request_id: req.id },
     );
+    await announcePaidAtFiling(tx, events, row, { actor_user_id: ctx.user.id, request_id: req.id });
     return staffDetailDto(tx, ctx, row, now);
   });
 }

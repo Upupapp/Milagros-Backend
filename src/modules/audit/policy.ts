@@ -45,6 +45,8 @@ export const AUDITED_READS: Record<string, ReadRule> = {
   'GET /staff/duplicates/:id': read('duplicate_candidate'),
   'GET /staff/verification-queue': list('verification_submission'),
   'GET /staff/verification/:id': read('verification_submission'),
+  // Notifications: the delivery log names residents to staff who may open them
+  'GET /staff/delivery-log': list('delivery_log'),
   // Digital ID
   'GET /staff/resident-ids': list('resident_id'),
   'GET /staff/resident-ids/:id': read('resident_id'),
@@ -177,6 +179,7 @@ export const AUDITED_WRITES: Record<string, WriteRule> = {
   'POST /citizen/requests/:id/cancel': w('request', 'withdraw', ':id'),
   'POST /citizen/requests/:id/appeal': w('request', 'appeal', ':id'),
   'POST /citizen/requests/:id/requirements/:flagId/replace': w('request', 'requirement_replace', ':id'),
+  'PUT /citizen/requests/:id/details': w('request', 'details_correct', ':id'),
   'POST /citizen/requests/:id/resubmit': w('request', 'resubmit', ':id'),
   'POST /citizen/command-reports': w('command_incident', 'report', 'id'),
   'POST /citizen/incidents': w('incident', 'report', 'id'),
@@ -190,6 +193,7 @@ export const AUDITED_WRITES: Record<string, WriteRule> = {
   'POST /citizen/relief-intakes/:id/appeal': w('relief_intake', 'appeal', ':id'),
   'POST /citizen/own-relief-intakes/:id/distribution-reference': w('relief_intake', 'distribution_reference', ':id'),
   'POST /citizen/problem-reports': w('problem_report', 'create', 'id'),
+  'POST /citizen/problem-reports/:id/messages': w('problem_report', 'write_back', ':id'),
   'POST /citizen/privacy-requests': w('privacy_request', 'create', 'id', { detail: (b) => ({ type: str(responseAt(b, 'type')) }) }),
   'DELETE /citizen/account': w('privacy_request', 'account_deletion', 'id'),
 };
@@ -290,6 +294,7 @@ const RESIDENT_RECORD_FIELDS = [
   'grounds',
   'citizen_remarks',
   'form_fields',
+  'contact',
   'answers',
   'lat',
   'lng',

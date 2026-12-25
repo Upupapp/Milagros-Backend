@@ -1,7 +1,8 @@
-import type { FileRow, RequestAttachment, RequestHistoryEntry, RequestRow } from '../../data/collections.ts';
+import type { FileRow, PaymentRow, RequestAttachment, RequestHistoryEntry, RequestRow, TulongPayoutRow } from '../../data/collections.ts';
 import { MIME } from '../files/purposes.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { STATUS_LABELS } from '../reference/data.ts';
+import { refundDue, withReceipt } from '../payments/rows.ts';
 import { formatPeso } from '../../lib/format-money.ts';
 
 /** Days a resident has to appeal a rejection, counted from the day it was rejected (owner ruling, 3 October 2026). */
@@ -60,6 +61,74 @@ export function attachmentFrom(
   };
 }
 
+/** Where a counter fee is paid and refunded: only the Treasurer's offices take money (payments/cashier.ts). */
+export const cashierOffice = (r: Pick<RequestRow, 'handled_by' | 'barangay'>) =>
+  r.handled_by === 'barangay' ? `Barangay ${r.barangay} Treasurer's Office` : "Municipal Treasurer's Office";
+
+/** How the fee is paid. A walk-in filed unpaid before 25 Dec 2026 has no method: it is paid at the counter, like one filed now. */
+export const payMethodOf = (r: Pick<RequestRow, 'requires_payment' | 'payment_method'>) =>
+  r.requires_payment ? (r.payment_method ?? 'Onsite') : r.payment_method;
+
+type PayableRequestOf = NonNullable<Parameters<typeof refundDue>[1]>;
+type RefundOf = PayableRequestOf & Pick<RequestRow, 'handled_by' | 'barangay'>;
+
+const refundOf = (r: RefundOf, state: 'due' | 'partial' | 'refunded', centavos: number, reference: string, at: string | null) => ({
+  state,
+  amount_centavos: centavos,
+  amount: formatPeso(centavos),
+  reference,
+  office: cashierOffice(r),
+  at,
+});
+
+/** What a cashier gave back last, of these payments. */
+function givenBack(r: RefundOf, payments: readonly PaymentRow[]) {
+  const back = payments
+    .filter((p) => p.refunded_centavos > 0)
+    .map((p) => ({ p, at: p.refunds.at(-1)?.at ?? p.updated_at }))
+    .sort((x, y) => y.at.localeCompare(x.at))[0];
+  if (!back) return null;
+  const { p, at } = back;
+  return refundOf(r, p.refunded_centavos < p.amount_centavos ? 'partial' : 'refunded', p.refunded_centavos, p.ref, at);
+}
+
+const owedOn = (r: RefundOf, payments: readonly PaymentRow[]) =>
+  payments.filter((p) => refundDue(p, r)).sort((x, y) => x.ref.localeCompare(y.ref));
+const leftOf = (payments: readonly PaymentRow[]) => payments.reduce((t, p) => t + p.amount_centavos - p.refunded_centavos, 0);
+
+/**
+ * The fee is paid, and another payment of the request is owed back or was given back (paid twice, or an old amount paid
+ * before the fee was corrected). What `refund` already counts, once the request closed undelivered, is left out.
+ */
+export function otherRefundView(r: RefundOf, payments: readonly PaymentRow[]) {
+  if (!r.receipt) return null;
+  const others = payments.filter((p) => p.ref !== r.receipt!.reference_number);
+  const due = owedOn(r, others);
+  if (due.length && !UNDELIVERED_STATUSES.has(r.status)) return refundOf(r, 'due', leftOf(due), due[0]!.ref, null);
+  return givenBack(
+    r,
+    others.filter((p) => !due.includes(p)),
+  );
+}
+
+/**
+ * E2E 25 Dec 2026: money going back to the resident, read from the request's own payments, so refunds made before the
+ * request said so read the same. `due`: they paid and the request then closed undelivered, or the payment is for an amount
+ * that is no longer the fee (nothing given back yet); `partial` and `refunded`: what a cashier gave back. Null when there
+ * is nothing to say: also while a receipt stands on a request that was not closed undelivered, for any other payment.
+ */
+export function refundView(r: RefundOf, payments: readonly PaymentRow[]) {
+  const receipt = r.receipt;
+  const own = payments.find((p) => p.ref === receipt?.reference_number);
+  const undelivered = UNDELIVERED_STATUSES.has(r.status);
+  const due = receipt && !undelivered ? [] : owedOn(r, payments);
+  // A receipt with no payment row behind it (filed before payments were kept) is owed back in full.
+  const unlisted = undelivered && receipt && !own ? Math.round((parseFee(receipt.amount).amount ?? 0) * 100) : 0;
+  const owed = unlisted + leftOf(due);
+  if (owed > 0) return refundOf(r, 'due', owed, (due.find((p) => p === own) ?? due[0])?.ref ?? receipt!.reference_number, null);
+  return givenBack(r, receipt ? (own ? [own] : []) : payments);
+}
+
 /**
  * v1.1.5: what the resident owes. `fee_centavos` is the fee as it stands (the office's assessed amount once set; null
  * while a fee "Assessed by the office" is not set yet, and for free requests). `amount_due_centavos` is what is still
@@ -77,10 +146,10 @@ function feeView(r: RequestRow) {
     amount_due_centavos: due,
     amount_due: due === null ? null : formatPeso(due),
     payment_instructions:
-      r.requires_payment && !r.receipt && !closed && r.payment_method === 'Onsite'
+      r.requires_payment && !r.receipt && !closed && payMethodOf(r) === 'Onsite'
         ? feeCentavos === null
-          ? `The ${r.office} will set the fee. You will be notified; then pay it at the office counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
-          : `Pay ${formatPeso(feeCentavos)} at the ${r.office} counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
+          ? `The ${r.office} will set the fee. You will be notified; then pay it at the ${cashierOffice(r)} and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
+          : `Pay ${formatPeso(feeCentavos)} at the ${cashierOffice(r)} and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
         : null,
     fee_status: !r.requires_payment
       ? ('free' as const)
@@ -104,9 +173,33 @@ export function amountApproved(r: Pick<RequestRow, 'status' | 'amount_approved_c
   return ['Approved', 'Mark to Release', 'Released', 'Completed'].includes(r.status) ? (r.amount_approved_centavos ?? null) : null;
 }
 
+/** The record details the resident writes in Purpose instead of attaching a file ("Details of the record being requested"). */
+const TEXT_ANSWER = /details of the record being requested/i;
+/** Requirement lines the office does itself (mobile `_notResidentUploadedPhrasing`): "Brief interview / case assessment…". */
+const OFFICE_STEP = /brief interview|case study|case assessment/i;
+/** How a requirement is met: by a file, by what the resident typed in Purpose (X05, 25 Dec 2026), or by the office itself. */
+export const answerOf = (requirement: string): 'file' | 'text' | 'office' =>
+  TEXT_ANSWER.test(requirement) ? 'text' : OFFICE_STEP.test(requirement) ? 'office' : 'file';
+
+/**
+ * What cleared a flag: a granted appeal (it clears every open flag at the moment it is decided; no new file came in), or
+ * the resident's correction, sent in the app or brought to the office. Null while the flag is open.
+ */
+const clearedBy = (r: Pick<RequestRow, 'appeal'>, resolvedAt: string | null) =>
+  resolvedAt === null
+    ? null
+    : r.appeal?.state === 'granted' && r.appeal.decided_at === resolvedAt
+      ? ('appeal' as const)
+      : ('replacement' as const);
+
+/** Tulong: what was handed over at release (the payout), as the request shows it. */
+export type ReleasedPayout = Pick<TulongPayoutRow, 'form' | 'amount_centavos'>;
+
 /** The mobile ServiceRequest JSON (ServiceRequest.fromJson keys), plus server fields (snake_case) the app may ignore. */
-export function toMobileRequest(r: RequestRow) {
+export function toMobileRequest(row: RequestRow, payout: ReleasedPayout | null, payments: readonly PaymentRow[]) {
+  const r = withReceipt(row, payments);
   const approved = amountApproved(r);
+  const released = payout?.amount_centavos ?? null;
   return {
     id: r.id,
     referenceNumber: r.reference_no,
@@ -142,15 +235,17 @@ export function toMobileRequest(r: RequestRow) {
     flaggedRequirements: r.flagged_requirements.map((f) => ({
       id: f.id,
       requirementLabel: f.requirement_label,
+      answer: answerOf(f.requirement_label),
       reason: f.reason,
       flaggedAt: f.flagged_at,
       resolvedAt: f.resolved_at,
+      cleared_by: clearedBy(r, f.resolved_at),
     })),
     expectedDays: r.expected_days,
     formFields: r.form_fields,
     requiresPayment: r.requires_payment,
     fee: r.fee,
-    paymentMethod: r.payment_method,
+    paymentMethod: payMethodOf(r),
     receipt: r.receipt
       ? {
           type: r.receipt.type,
@@ -173,6 +268,8 @@ export function toMobileRequest(r: RequestRow) {
         }
       : null,
     // server extras
+    refund: refundView(r, payments),
+    other_refund: otherRefundView(r, payments),
     service_key: r.service_key,
     service_version: r.service_version,
     item: r.item,
@@ -188,6 +285,9 @@ export function toMobileRequest(r: RequestRow) {
     ...feeView(r),
     amount_approved_centavos: approved,
     amount_approved: approved === null ? null : formatPeso(approved),
+    amount_released_centavos: released,
+    amount_released: released === null ? null : formatPeso(released),
+    released_as: payout?.form ?? null,
     version: r.version,
   };
 }

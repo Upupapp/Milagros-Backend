@@ -366,8 +366,13 @@ describe('registration verification (Sprint 9)', () => {
       (await call('POST', `/staff/verification/${sub!.id}/decision`, sa, { decision: 'approve', checks: ALL })).json().error.code,
       'VERIFICATION_BLOCKED',
     );
-    const row = (await call('GET', '/staff/verification-queue?barangay=Matanglad', sa)).json().items[0];
+    // desk-X05 (25 Dec 2026): it is still on record, but no longer listed as waiting.
+    const row = (await call('GET', '/staff/verification-queue?barangay=Matanglad&status=all', sa))
+      .json()
+      .items.find((x: { id: string }) => x.id === sub!.id);
     assert.equal(row.can_review, false);
+    const open = (await call('GET', '/staff/verification-queue?barangay=Matanglad', sa)).json();
+    assert.ok(!open.items.some((x: { id: string }) => x.id === sub!.id));
   });
 
   it("a transfer moves an open verification to the new barangay's queue", async () => {

@@ -93,6 +93,10 @@ export async function putProgramWindow(req: FastifyRequest, key: string, body: W
     const w = body.window;
     if (w?.mode === 'dates' && !(w.from && w.to && w.from <= w.to))
       throw new AppError(400, 'WINDOW_INVALID', 'Set the opening and closing dates (opening on or before closing)', { field: 'window' });
+    if (w && w.slots !== null && w.slots < 1)
+      throw new AppError(400, 'WINDOW_INVALID', 'Set at least 1 slot. To stop applications, close them instead.', {
+        field: 'window.slots',
+      });
     const e = body.eligibility;
     if (e && e.minAge !== null && e.maxAge !== null && e.minAge > e.maxAge)
       throw new AppError(400, 'ELIGIBILITY_INVALID', 'The minimum age is above the maximum age', { field: 'eligibility' });

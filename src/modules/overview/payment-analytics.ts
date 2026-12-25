@@ -60,7 +60,23 @@ const row = (p: PaymentRow) => ({
   status: p.status,
   created_at: p.created_at,
   paid_at: p.paid_at,
+  or_number: p.or_number ?? null,
 });
+/** At most this many payments are listed one by one in an export (the newest); the totals always cover them all. */
+export const PAID_LIST_MAX = 2000;
+export type PaidPayment = ReturnType<typeof row>;
+/** Every payment the Collected figures count, newest first, for the overview's export (PAY-14, 25 Dec 2026). */
+async function paidList(tx: RepositoryFactory, s: Scope, range: Range): Promise<PaidPayment[]> {
+  const paid = await tx.repo(C.payments).find({
+    in: paymentIn(s, ['paid', 'refunded']) as never,
+    range: { field: 'paid_at', ...manilaDays(range.from, range.to) },
+    limit: ANALYTICS_LIMIT + 1,
+  });
+  return paid
+    .sort((a, b) => b.paid_at!.localeCompare(a.paid_at!))
+    .slice(0, PAID_LIST_MAX)
+    .map(row);
+}
 
 /** Paid in range (by paid_at), net of refunds: the money the Transactions page lists as paid or refunded. */
 async function collections(tx: RepositoryFactory, s: Scope, range: Range) {
@@ -398,6 +414,7 @@ export async function paymentAnalytics(
     method?: (typeof METHODS)[number] | undefined;
     compare?: 'previous' | undefined;
   },
+  opts: { list?: boolean } = {},
 ) {
   const { person } = await requireStaff(req);
   if (!canOpenTab(person, 'payments')) throw new AppError(403, 'NO_ACCESS', 'No access to Payments');
@@ -457,5 +474,9 @@ export async function paymentAnalytics(
       { metric: 'payer_name', reason: "Payments show the request reference, not the payer's name" },
     ],
   };
-  return { ...body, summary: paymentSummary(body, { barangay: s.barangay, method: q.method }) };
+  return {
+    ...body,
+    summary: paymentSummary(body, { barangay: s.barangay, method: q.method }),
+    ...(opts.list && now.collections.data ? { paid_list: await paidList(store, s, range) } : {}),
+  };
 }

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { formatPesoAmount } from '../../lib/format-money.ts';
 import { canonicalServiceKey, normalizeDefinitionKeys } from './keys.ts';
 import { DEFAULT_REJECTION_REASONS, type FormStep, type ServiceDefinition } from './portal/service-def.ts';
 
@@ -72,14 +73,32 @@ export const PORTAL_ITEM: Record<string, { item: string; group: string }> = {
   tulong_tesda_registration: { item: 'TESDA', group: 'Livelihood & skills' },
 };
 
-/** "₱50.00" → 50; "Free" → null (no payment); anything else (ranges, formulas) → assessed by the office. */
+/** "₱50.00" or "50" → 50; "Free" or 0 → null (no payment); anything else (ranges, formulas) → assessed by the office. */
 export function parseFee(fee: string): { required: boolean; amount: number | null } {
   // A sample amount keeps its value for (test) payments; the suffix only says it is not confirmed (SAMPLE_SUFFIX).
   const text = fee.endsWith(SAMPLE_SUFFIX) ? fee.slice(0, -SAMPLE_SUFFIX.length) : fee;
   if (/^free$/i.test(text.trim())) return { required: false, amount: null };
-  const m = /^₱\s?([0-9,]+(?:\.[0-9]+)?)$/.exec(text.trim());
-  return { required: true, amount: m ? Number(m[1]!.replace(/,/g, '')) : null };
+  const m = /^₱?\s?([0-9][0-9,]*(?:\.[0-9]+)?)$/.exec(text.trim());
+  const amount = m ? Number(m[1]!.replace(/,/g, '')) : null;
+  return amount === 0 ? { required: false, amount: null } : { required: true, amount };
 }
+
+/**
+ * E2E 25 Dec 2026 (D01): the fee text and the amount to pay always agree. A bare number is pesos ("155" reads
+ * "₱155.00"), "Free" and 0 are free, and the office-assessed wording leaves the amount to each request. `kept` is the
+ * text the service already had: it stays as it is (an older variable fee such as "₱500.00 and up"). Null: any other
+ * text, which nobody could be charged from.
+ */
+export function settleFee<D extends Pick<ServiceDefinition, 'fee' | 'payment'>>(def: D, kept?: string): D | null {
+  const { required, amount } = parseFee(def.fee);
+  const sample = def.fee.endsWith(SAMPLE_SUFFIX);
+  const text = (sample ? def.fee.slice(0, -SAMPLE_SUFFIX.length) : def.fee).trim();
+  if (required && amount === null && def.fee !== kept && !/assessed by the office/i.test(text)) return null;
+  if (amount !== null && (amount < 1 || amount > 1_000_000 || !/^[^.]*(\.[0-9]{1,2})?$/.test(text))) return null;
+  const fee = !required ? 'Free' : amount !== null && !text.startsWith('₱') ? formatPesoAmount(amount) : text;
+  return { ...def, fee: sample ? `${fee}${SAMPLE_SUFFIX}` : fee, payment: { ...def.payment, required, amount } };
+}
+export const FEE_HELP = 'Write the fee as an amount, such as 155 or 155.50, or "Free", or "Assessed by the office".';
 
 const ASSISTANCE_FORM: Record<string, 'Cash' | 'Goods' | 'Service'> = {
   tulong_food: 'Goods',

@@ -14,7 +14,7 @@ import { preparedFor } from '../overview/exports.ts';
 import { testDataReasons } from '../overview/envelope.ts';
 import { postCounts, SUB } from './balita-overview.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
-import { formatCount } from '../../lib/format-money.ts';
+import { formatCount, formatPesoPlain } from '../../lib/format-money.ts';
 
 /**
  * BL-30 (Q-73): the Balita summary report as PDF, Excel or Word, for Balita posts Publish holders, with an optional
@@ -66,7 +66,8 @@ export async function balitaExport(
   const posts = await store.repo(C.posts).all();
   const cats = new Map((await store.repo(C.postCategories).all()).map((c) => [c.key, c.name]));
   const audience = (p: PostRow) => p.barangay ?? 'Whole LGU';
-  const sections: Array<{ name: string; columns: Array<{ header: string; width: number }>; rows: Cell[][] }> = [];
+  /** `unit`: the word for one, printed beside the number in the PDF, whose rows have no column names. */
+  const sections: Array<{ name: string; columns: Array<{ header: string; width: number; unit?: string }>; rows: Cell[][] }> = [];
   const published = posts
     .filter((p) => p.status === 'Published' && inPeriod(p.published_at, from, to))
     .sort((a, b) => (b.published_at ?? '').localeCompare(a.published_at ?? ''));
@@ -107,9 +108,9 @@ export async function balitaExport(
         { header: 'Kind', width: 12 },
         { header: 'Category', width: 18 },
         { header: 'Audience', width: 16 },
-        { header: 'Comments', width: 10 },
-        { header: 'Likes', width: 8 },
-        { header: 'Views', width: 8 },
+        { header: 'Comments', width: 10, unit: 'comment' },
+        { header: 'Likes', width: 8, unit: 'like' },
+        { header: 'Views', width: 8, unit: 'view' },
       ],
       rows: published.map((p) => {
         const c = counts.get(p.id)!;
@@ -187,7 +188,9 @@ export async function balitaExport(
       : typeof c === 'object'
         ? 'datetime' in c
           ? formatDateTime(c.datetime)
-          : formatDate(c.date)
+          : 'peso' in c
+            ? formatPesoPlain(c.peso)
+            : formatDate(c.date)
         : typeof c === 'number'
           ? formatCount(c)
           : String(c);
@@ -226,7 +229,15 @@ export async function balitaExport(
             { header: 'Item', width: 70 },
             { header: 'Details', width: 90 },
           ],
-          rows: sections.flatMap((s) => s.rows.map((r) => [s.name, text(r[0] ?? ''), r.slice(1).map(text).filter(Boolean).join(' · ')])),
+          rows: sections.flatMap((s) =>
+            s.rows.map((r) => {
+              const named = r.map((c, i) => {
+                const unit = s.columns[i]?.unit;
+                return unit ? `${text(c)} ${unit}${c === 1 ? '' : 's'}` : text(c);
+              });
+              return [s.name, named[0] ?? '', named.slice(1).filter(Boolean).join(' · ')];
+            }),
+          ),
           footer,
         },
         now,

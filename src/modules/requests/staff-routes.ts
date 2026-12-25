@@ -84,11 +84,25 @@ const Step = z
 
 const StaffRequestDetail = StaffQueueRow.extend({
   request: MobileServiceRequest,
+  contact: z
+    .object({
+      name: z.string().nullable(),
+      barangay: z.string().nullable(),
+      purok: z.string().nullable(),
+      mobile: z.string().nullable(),
+      email: z.string().nullable(),
+    })
+    .nullable()
+    .meta({ description: 'The contact details the resident confirmed on the form; null when the app sent none (and for a walk-in)' }),
   answers: z.array(z.object({ step: z.string(), key: z.string(), label: z.string(), value: z.unknown() })),
   requirements: z.array(
     z.object({
       label: z.string(),
       mandatory: z.boolean(),
+      answer: z.enum(['file', 'text', 'office']).meta({
+        description:
+          'text: met by what the resident typed in Purpose, not by a file; office: a step the office does itself (an interview, a case study), which cannot be flagged (400 OFFICE_REQUIREMENT)',
+      }),
       received: z.boolean(),
       flag: z.object({ id: z.string(), reason: z.string(), flagged_at: z.string() }).nullable(),
       file_ids: z.array(z.string()),
@@ -329,7 +343,14 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'Set the fee the office assesses for this request',
         security: bearer,
         params: IdParams,
-        body: z.object({ amount: z.number().int().min(1).max(1_000_000) }),
+        body: z.object({
+          amount: z
+            .number()
+            .min(1)
+            .max(1_000_000)
+            .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, 'Use at most two decimals, such as 120.50')
+            .meta({ description: 'Pesos, with centavos when needed (120.5 is ₱120.50). Can be corrected until the fee is paid' }),
+        }),
         response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
       },
     },
@@ -417,7 +438,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'fileWalkIn',
         summary: 'File a walk-in request at the counter',
         description:
-          'For a verified resident in your barangays (by account id or resident number, MM-RES-…); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `pay_now`: payment taken now (v1.1.6: cashier roles only, else 403 `CASHIER_ROLE_REQUIRED`; file without it and the Treasurer records the payment). Source "Barangay Encoder".',
+          'For a verified resident in your barangays (by account id or resident number, MM-RES-…); Process on the item. Same form, window and eligibility rules as the app. `received`: requirements handed over at the counter; `purpose` is required (400 RECORD_DETAILS_REQUIRED) for a document that needs the details of the record (birth and death certificates); `pay_now` on a fee that is not set yet is 409 FEE_NOT_SET; `pay_now`: payment taken now (v1.1.6: cashier roles only, else 403 `CASHIER_ROLE_REQUIRED`; file without it and the Treasurer records the payment). Source "Barangay Encoder".',
         security: bearer,
         body: z.object({
           resident_id: z.string().min(1),
@@ -430,6 +451,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
             .optional(),
           received: z.array(z.string()).max(50).optional(),
           pay_now: z.enum(['GCash', 'Maya', 'Onsite']).optional(),
+          or_number: OrNumber.optional().meta({ description: 'With `pay_now`: the paper Official Receipt number' }),
           remarks: z.string().max(500).optional(),
         }),
         response: { 201: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
@@ -541,7 +563,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'resubmitMyRequest',
         summary: 'Resubmit after replacing every flagged requirement',
         description:
-          '409 FLAGS_OPEN while a flagged requirement is not replaced. The request becomes Resubmitted and goes back to the queue.',
+          '409 FLAGS_OPEN while a flagged requirement is not replaced (one whose `answer` is `office` does not count: it is cleared). The request becomes Resubmitted and goes back to the queue.',
         security: bearer,
         params: IdParams,
         response: { 200: MobileServiceRequest, ...errorResponses(401, 403, 404, 409) },

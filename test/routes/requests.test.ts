@@ -288,8 +288,8 @@ describe('request submission (Sprint 13)', () => {
     assert.equal((await file(perlita, { service_key: 'dokyu_first_time_jobseeker', form_fields: jf })).statusCode, 201);
     const full = await file(perlita, { service_key: 'dokyu_first_time_jobseeker', form_fields: jf });
     assert.equal(full.json().error.code, 'SERVICE_CLOSED');
-    assert.equal(full.json().error.message, 'All 1 slots are taken.');
-    assert.equal((await call('GET', '/catalog/dokyu_first_time_jobseeker')).json().closed_reason, 'All 1 slots are taken.');
+    assert.equal(full.json().error.message, 'The only slot is taken.');
+    assert.equal((await call('GET', '/catalog/dokyu_first_time_jobseeker')).json().closed_reason, 'The only slot is taken.');
   });
 
   it('lists and opens my requests (with the pinned form); others cannot see them', async () => {

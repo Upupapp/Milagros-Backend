@@ -350,6 +350,8 @@ export async function verificationQueue(
   const items = [];
   for (const r of rows) items.push(await queueRow(store, r, clock.now()));
   let list = items;
+  // A closed or blocked account can't be reviewed any more, so it is not waiting (desk-X05, 25 Dec 2026).
+  if (status === 'open') list = list.filter((r) => !r.blocked);
   if (q.q) {
     const needle = q.q.toLowerCase();
     list = list.filter((r) => r.name.toLowerCase().includes(needle) || r.resident_no.toLowerCase().includes(needle));

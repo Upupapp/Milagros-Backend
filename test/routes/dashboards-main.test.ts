@@ -123,6 +123,7 @@ describe('Dashboards: main dashboard additions and urgent candidates (DB-40, Q-4
     const card = body.cards.find((c: { tab: string; key: string }) => c.tab === 'dokyu' && c.key === 'mark_to_release');
     assert.equal(card.value, 1);
     assert.equal(card.oldest_waiting_days, k.oldest_mark_to_release.days_waiting);
+    assert.equal(card.oldest_waiting_hours, k.oldest_mark_to_release.hours_waiting);
     assert.equal(
       body.cards.find((c: { tab: string; key: string }) => c.tab === 'dokyu' && c.key === 'open').oldest_waiting_days,
       k.oldest_open.days_waiting,

@@ -70,6 +70,10 @@ const Template = z
     edited_by: z.string().nullable(),
     updated_at: z.string(),
     version: z.number().int(),
+    placeholders: z
+      .array(z.string())
+      .meta({ description: 'The codes this message knows, without braces: title and body, and reference where there is one' }),
+    example: z.object({ title: z.string(), body: z.string() }).meta({ description: 'The standard wording, with sample values' }),
   })
   .meta({ id: 'NotificationTemplate' });
 const Stats = z.record(z.string(), z.number());
@@ -228,6 +232,8 @@ export const notificationRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'updateNotificationTemplate',
         summary: 'Reword or pause a template (Send)',
         security: bearer,
+        description:
+          'A code in braces the message does not know is 400 UNKNOWN_PLACEHOLDER, naming it and the allowed ones. Paused: no phone alert; the message still shows in the app.',
         params: z.object({ key: z.string().min(1) }),
         body: z
           .object({
@@ -315,16 +321,18 @@ export const notificationRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'What was sent, to which barangay, and how it went (mock channel)',
         security: bearer,
         description:
-          'Newest first. v1.1.6: cursor paging: pass `next_cursor` back as `cursor` for the next `limit` rows (default 100, max 500, unchanged); `next_cursor` is null on the last page. `summary` counts every matching row, not just the page.',
+          'Newest first. `person` and `reference` (the request number) are null unless the caller may open the resident registry; `q` needs that too (403 otherwise). v1.1.6: cursor paging: pass `next_cursor` back as `cursor` for the next `limit` rows (default 100, max 500, unchanged); `next_cursor` is null on the last page. `summary` counts every matching row, not just the page.',
         querystring: z.object({
           broadcast_id: z.string().optional(),
           status: z.enum(['sent', 'failed', 'no_device', 'muted', 'paused']).optional(),
+          q: z.string().max(100).optional().meta({ description: 'A resident name, or a whole request number' }),
           limit: z.coerce.number().int().min(1).max(500).optional(),
           cursor: z.string().max(400).optional().meta({ description: 'v1.1.6: `next_cursor` from the previous page' }),
         }),
         response: {
           200: z.object({
             summary: Stats,
+            total: z.number().int().meta({ description: 'Every matching row, not just the page' }),
             next_cursor: z.string().nullable().meta({ description: 'v1.1.6: null on the last page' }),
             items: z.array(z.record(z.string(), z.unknown())),
           }),

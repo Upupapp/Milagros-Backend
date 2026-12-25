@@ -32,6 +32,7 @@ import { assertInScope, requireStaff, scopeIn, staffGuard } from '../access/serv
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { attachFile } from '../files/service.ts';
+import { notifyStaff } from '../staff-notices/service.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { assertMemberRoom, assertNotDuplicate, membersOf, nextPosition } from '../residents/households.ts';
@@ -725,6 +726,18 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
           entity_id: row.id,
           before: { update: row, record: record?.before ?? null },
           after: { update: saved, record: record?.after ?? null },
+        });
+        // dash-04 (25 Dec 2026): the sender is told. No names: the update itself says who and why.
+        await notifyStaff(tx, [row.actor_user_id], {
+          category: 'system',
+          level: b.decision === 'approve' ? 'success' : 'warning',
+          title: `Barangay update ${b.decision === 'approve' ? 'approved' : 'rejected'}`,
+          detail:
+            `The ${KIND_LABEL[row.kind]} you sent on ${day(row.created_at)} was ${b.decision === 'approve' ? 'approved' : 'rejected'}.` +
+            (b.decision === 'reject' ? ' Open it to read the reason.' : ''),
+          link: `/residents/barangay-updates/${row.id}`,
+          link_label: 'Open the update',
+          key: `barangay-update:${row.id}:decided`,
         });
         return out(saved, ctx.person, ctx.user.id);
       });

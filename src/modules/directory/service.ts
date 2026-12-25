@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type BarangayHallRow, type DirectoryOfficeRow, type OfficeHoursRow, type OfficialRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import type { CollectionSpec, DataStore, NewRow, Row } from '../../ports/repository.ts';
+import type { CollectionSpec, DataStore, NewRow, RepositoryFactory, Row } from '../../ports/repository.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, changedOnly, markNoChange, saveChange } from '../audit/no-change.ts';
@@ -35,23 +35,75 @@ interface CrudSpec<T extends Row> {
   unique?: keyof T & string;
 }
 
+/**
+ * The Mayor's and the Vice Mayor's offices read their head from Elected officials, so one change there shows on the office
+ * for staff and residents alike (desk-X01). An office whose official is missing or hidden keeps what is stored on it.
+ */
+export function withElectedHead(office: DirectoryOfficeRow, officials: OfficialRow[]): DirectoryOfficeRow {
+  if (office.key !== 'mayors-office' && office.key !== 'vice-mayor') return office;
+  const vice = office.key === 'vice-mayor';
+  const o = [...officials]
+    .sort((a, b) => a.sort - b.sort)
+    .find((x) => x.shown && x.kind === 'executive' && x.name.trim() && /mayor/i.test(x.position) && /vice/i.test(x.position) === vice);
+  if (!o) return office;
+  const name = o.name.trim();
+  return {
+    ...office,
+    subtitle: `${name} · ${o.position.split(' · ')[0]!.trim()}`,
+    head_name: name,
+    head_title: o.position,
+    // The office's own photo is of the head stored on it.
+    head_photo_file_id: name === office.head_name ? office.head_photo_file_id : null,
+  };
+}
+/** What staff see of a directory row: an office with its present head. */
+async function shownRows<T extends Row>(store: RepositoryFactory, c: CrudSpec<T>, rows: T[]): Promise<T[]> {
+  if (c.entity !== 'directory_office') return rows;
+  const officials = await store.repo(C.officials).all();
+  return rows.map((r) => withElectedHead(r as unknown as DirectoryOfficeRow, officials) as unknown as T);
+}
+
 export async function listRows<T extends Row & { sort?: number }>(req: FastifyRequest, c: CrudSpec<T>) {
   await staffFor(req, DIR_TAB, c.sub, 'View');
-  const rows = await req.server.deps.store.repo(c.spec).all();
+  const { store } = req.server.deps;
+  const rows = await shownRows(store, c, await store.repo(c.spec).all());
   return { items: rows.sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0)) };
 }
 /** v1.1.5: one office (id or key) or official, for the portal's edit forms. */
 export async function getRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string) {
   await staffFor(req, DIR_TAB, c.sub, 'View');
-  const repo = req.server.deps.store.repo(c.spec);
+  const { store } = req.server.deps;
+  const repo = store.repo(c.spec);
   const r = (await repo.get(id)) ?? (c.unique ? await repo.findOne({ [c.unique]: id } as Partial<T>) : null);
   if (!r) throw new AppError(404, 'NOT_FOUND', `No ${c.label} "${id}"`);
-  return r;
+  return (await shownRows(store, c, [r]))[0]!;
 }
-export async function createRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, data: Record<string, unknown>) {
+/**
+ * DIR-01 (25 Dec 2026): the portal asks for no key, so it is made from the name. An office the app knows by its key (the
+ * seeded ones), deleted and added back under its name, gets that key again. A key already taken gets -2, -3, …
+ */
+function officeKey(name: string, taken: ReadonlySet<string>): string {
+  const known = OFFICE_DIRECTORY_SEED.find((o) => o.name.toLowerCase() === name.trim().toLowerCase())?.key;
+  if (known && !taken.has(known)) return known;
+  const slug = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f'’]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 36)
+    .replace(/^-+|-+$/g, '');
+  const base = slug.length >= 2 ? slug : 'office';
+  let key = base;
+  for (let n = 2; taken.has(key); n++) key = `${base}-${n}`;
+  return key;
+}
+export async function createRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, input: Record<string, unknown>) {
   await staffFor(req, DIR_TAB, c.sub, 'Edit');
   return req.server.deps.store.run(async (tx) => {
     const repo = tx.repo(c.spec);
+    const data = { ...input };
+    if (c.unique && !data[c.unique])
+      data[c.unique] = officeKey(String(data['name']), new Set((await repo.all()).map((r) => String(r[c.unique!]))));
     if (c.unique && (await repo.findOne({ [c.unique]: data[c.unique] } as Partial<T>)))
       throw new AppError(409, 'DUPLICATE', `A ${c.label} with that ${c.unique} exists`);
     const row = await repo.insert(definedOnly(data) as NewRow<T>);
@@ -63,7 +115,7 @@ export async function createRow<T extends Row>(req: FastifyRequest, c: CrudSpec<
         { purposes: ['portrait'], field: c.photoField },
       );
     await appendAudit(tx, req, { action: `${c.entity}.create`, entity: c.entity, entity_id: row.id, before: null, after: row });
-    return row;
+    return (await shownRows(tx, c, [row]))[0]!;
   });
 }
 export async function updateRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string, input: Record<string, unknown>) {
@@ -85,7 +137,7 @@ export async function updateRow<T extends Row>(req: FastifyRequest, c: CrudSpec<
     const { saved } = await saveChange(tx, req, repo, r, diff, {
       audit: (saved) => ({ action: `${c.entity}.update`, entity: c.entity, entity_id: r.id, before: r, after: saved }),
     });
-    return saved;
+    return (await shownRows(tx, c, [saved]))[0]!;
   });
 }
 export async function deleteRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, id: string, expectedVersion?: number | undefined) {
@@ -125,13 +177,23 @@ const hoursDto = (r: OfficeHoursRow) => ({
   closed: r.open === null,
   label: r.open && r.close ? `${fmt(r.open)} – ${fmt(r.close)}` : 'No office hours',
 });
+/** The open days: three or more in a row as a range, others one by one ("Mon–Fri", "Mon, Tue, Thu"; DIR-02, 25 Dec 2026). */
+function openDays(open: OfficeHoursRow[]): string {
+  const runs: OfficeHoursRow[][] = [];
+  for (const r of open) {
+    const run = runs.at(-1);
+    if (run && r.sort === run.at(-1)!.sort + 1) run.push(r);
+    else runs.push([r]);
+  }
+  const short = (r: OfficeHoursRow) => r.day.slice(0, 3);
+  return runs.map((run) => (run.length > 2 ? `${short(run[0]!)}–${short(run.at(-1)!)}` : run.map(short).join(', '))).join(', ');
+}
 function summary(rows: OfficeHoursRow[]): string {
   const open = rows.filter((r) => r.open).sort((a, b) => a.sort - b.sort);
   if (!open.length) return 'No office hours';
   const same = open.every((r) => r.open === open[0]!.open && r.close === open[0]!.close);
-  const span = `${open[0]!.day.slice(0, 3)}–${open.at(-1)!.day.slice(0, 3)}`;
   return same
-    ? `${span} · ${fmt(open[0]!.open!)} – ${fmt(open[0]!.close!)}`
+    ? `${openDays(open)} · ${fmt(open[0]!.open!)} – ${fmt(open[0]!.close!)}`
     : open.map((r) => `${r.day.slice(0, 3)} ${fmt(r.open!)}–${fmt(r.close!)}`).join(', ');
 }
 /**
@@ -247,6 +309,7 @@ export async function directory(store: DataStore) {
     offices: offices
       .filter((o) => o.shown)
       .sort((a, b) => a.sort - b.sort)
+      .map((o) => withElectedHead(o, officials))
       .map((o) => ({
         id: o.key,
         name: o.name,

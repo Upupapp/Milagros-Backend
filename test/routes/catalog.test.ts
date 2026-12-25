@@ -207,7 +207,7 @@ describe('service catalogue (Sprint 12)', () => {
     const item = (await call('GET', '/catalog/dokyu_indigency')).json();
     assert.equal(item.status, 'Paused');
     assert.equal(item.accepting_requests, false);
-    assert.equal(item.closed_reason, 'This is paused. Resume it to accept requests.');
+    assert.equal(item.closed_reason, 'This is paused for now. Please check again later.');
     assert.equal((await call('POST', '/staff/services/dokyu_indigency/pause', sa)).json().error.code, 'INVALID_SERVICE_STATUS');
     assert.equal((await call('POST', '/staff/services/dokyu_indigency/resume', sa)).json().status, 'Published');
     assert.equal((await call('POST', '/staff/services/dokyu_indigency/archive', sa)).json().status, 'Archived');
@@ -227,7 +227,7 @@ describe('service catalogue (Sprint 12)', () => {
     await call('POST', '/staff/services/tulong_food/publish', sa);
     const item = (await call('GET', '/catalog/tulong_food')).json();
     assert.equal(item.accepting_requests, false);
-    assert.equal(item.closed_reason, 'The window opens on 2026-11-01.');
+    assert.equal(item.closed_reason, 'Applications open on 1 Nov 2026.');
   });
 
   it('staff see and manage only what their access allows', async () => {

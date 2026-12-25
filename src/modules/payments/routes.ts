@@ -54,6 +54,12 @@ const Payment = z
     }),
   })
   .meta({ id: 'Payment', description: 'A payment for a request. Amounts are integer centavos; `amount` is the display label.' });
+const MyPayment = Payment.extend({
+  refund_due: z.boolean().meta({
+    description:
+      'true while this money is owed back to the resident: the request closed undelivered, another payment already paid it, or the fee was corrected after this was paid',
+  }),
+}).meta({ id: 'MyPayment' });
 const StaffPayment = Payment.extend({
   barangay: z.string(),
   handled_by: z.enum(['barangay', 'lgu']).nullable().meta({
@@ -71,13 +77,27 @@ const StaffPayment = Payment.extend({
   version: z.number().int(),
   refund_due: z.boolean().meta({
     description:
-      'BE-11: true while the payment is paid (not fully refunded) and its request closed undelivered (Cancelled or Rejected, final or not): a cashier refunds it with POST /staff/payments/{id}/refund. The request history carries a note saying so.',
+      'BE-11: true while the payment is paid (not fully refunded) and its request closed undelivered (Cancelled or Rejected, final or not), another payment already paid the request, or it was for a fee the office has since corrected: a cashier refunds it with POST /staff/payments/{id}/refund. The request history carries a note saying so.',
   }),
   request_status: z
     .string()
     .nullable()
     .meta({ description: "BE-11: the paid request's current status (null only if the request no longer exists)" }),
 }).meta({ id: 'StaffPayment' });
+const UnpaidRequest = z
+  .object({
+    request_id: z.string(),
+    request_reference: z.string(),
+    applicant_name: z.string(),
+    type_name: z.string(),
+    item: z.string(),
+    barangay: z.string(),
+    handled_by: z.enum(['barangay', 'lgu']),
+    method: z.string().nullable().meta({ description: 'How the resident chose to pay' }),
+    amount_centavos: z.number().int(),
+    amount: z.string(),
+  })
+  .meta({ id: 'UnpaidRequest', description: 'An open request with a fee to pay and no payment waiting' });
 const Receipt = z
   .object({
     type: z.enum(['free', 'gcash', 'maya', 'onsite']),
@@ -150,7 +170,7 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'listMyPayments',
         summary: 'My payments, newest first',
         security: bearer,
-        response: { 200: z.object({ items: z.array(Payment) }), ...errorResponses(401, 403) },
+        response: { 200: z.object({ items: z.array(MyPayment) }), ...errorResponses(401, 403) },
       },
     },
     async (req) => myPayments(req),
@@ -185,6 +205,10 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
           method: z.enum(['GCash', 'Maya', 'Onsite']).optional(),
           date: Day.optional(),
           request: z.string().optional(),
+          refund_due: z.stringbool().optional().meta({ description: 'true: only payments owed back to the resident' }),
+          q: z.string().max(100).optional().meta({
+            description: 'Words found in the payment, request or Official Receipt number, the resident or the service (all of them)',
+          }),
           barangay: z.string().optional().meta({ description: 'v1.1.2: one barangay by name; 403 OUT_OF_SCOPE outside your barangays' }),
           barangay_id: z.uuid().optional().meta({ description: 'v1.1.2: one barangay by id (same rules as `barangay`)' }),
           cursor: z.string().optional(),
@@ -200,6 +224,11 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
           200: z.object({
             items: z.array(StaffPayment),
             total: z.number().int().meta({ description: 'v1.1.2: the full filtered count' }),
+            paid_centavos: z.number().int().meta({ description: 'Paid, less refunds, over the full filtered list (not only this page)' }),
+            unpaid_requests: z.array(UnpaidRequest).meta({
+              description:
+                'With `q`, for a cashier: open requests found whose fee is set and unpaid with no payment waiting (GCash or Maya chosen, never started). Cash for one is recorded with POST /staff/requests/{id}/payment. At most 20.',
+            }),
             next_cursor: z.string().nullable().meta({ description: 'v1.1.2: null on the last page (always null without paging)' }),
           }),
           ...errorResponses(400, 401, 403),

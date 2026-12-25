@@ -2,7 +2,9 @@ import { recipientAliases } from '../residents/identity-aliases.ts';
 import type { FastifyRequest } from 'fastify';
 import {
   C,
+  type PaymentRow,
   type RequestAttachment,
+  type RequestContact,
   type RequestReceipt,
   type RequestRow,
   type ResidentAccountRow,
@@ -20,13 +22,16 @@ import { fullName } from '../../lib/format-name.ts';
 import { STATUS_LABELS } from '../reference/data.ts';
 import { residentStatusLabel } from '../../lib/status-labels.ts';
 import { ageOn, ensureIndividual } from '../residents/profile.ts';
-import { attachmentFrom, toMobileRequest } from './dto.ts';
+import { answerOf, attachmentFrom, toMobileRequest, type ReleasedPayout } from './dto.ts';
 import type { ReferenceSequences } from '../reference/sequences.ts';
-import { validateAnswers } from './form.ts';
+import type { Deps } from '../../container.ts';
+import { formatPeso } from '../../lib/format-money.ts';
+import { splitContact, validateAnswers } from './form.ts';
+import { rememberRequestFiles } from '../masterfile/service.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { canonicalServiceKey } from '../catalog/keys.ts';
 import { assertDokyuOffered } from '../catalog/dokyu-offer.ts';
-import { closeRequestPayments, insertPayment } from '../payments/rows.ts';
+import { assertOrNumberFree, closeRequestPayments, ensureCounterPayment, insertPayment } from '../payments/rows.ts';
 import { claimSlot, slotsTaken, windowReason, windowRowFor } from '../tulong/windows.ts';
 import { aRecord, recordNoun } from '../../lib/display-words.ts';
 
@@ -194,15 +199,16 @@ export function receiptFor(
   };
 }
 
-/** Checks shared by app submissions and walk-ins: window/slots, eligibility, answers. Returns the validated answers. */
+/** Checks shared by app submissions and walk-ins: window/slots, eligibility, answers. Returns the validated answers. `forResident` words a closed service for the resident. */
 export async function checkFiling(
   tx: RepositoryFactory,
   def: ServiceDefinition,
   account: ResidentAccountRow,
   formFields: Record<string, unknown>,
   now: Date,
+  forResident = false,
 ) {
-  const closed = windowReason(def, await windowRowFor(tx, def.key), manilaDate(now), await slotsTaken(tx, def.key));
+  const closed = windowReason(def, await windowRowFor(tx, def.key), manilaDate(now), await slotsTaken(tx, def.key), forResident);
   if (closed) throw new AppError(409, 'SERVICE_CLOSED', closed);
   const ind = await ensureIndividual(tx, account);
   await assertEligible(tx, def, account, ind.birthdate, now);
@@ -214,18 +220,13 @@ export async function checkFiling(
 
 /** Requirement lines the app marks optional by their wording (mobile requirement_document_type.dart `_optionalPhrasing`). */
 const OPTIONAL_PHRASING = /if applicable|if available|if any/i;
-/**
- * Requirement lines that are not a file the resident attaches (mobile `_notResidentUploadedPhrasing`): a staff step
- * ("Brief interview / case assessment…") or the details of the record, which the resident writes in Purpose.
- */
-const NOT_UPLOADED = /brief interview|case study|case assessment|details of the record being requested/i;
 
 /**
  * BE-11: the requirements a resident must attach a file for when filing in the app, as the app's wizard enforces them:
  * mandatory (not marked optional by the office, decision 7), not optional by wording, and an actual document.
  */
 export function uploadRequired(def: Pick<ServiceDefinition, 'requirements'>, optional: readonly string[]): string[] {
-  return def.requirements.filter((label) => !optional.includes(label) && !OPTIONAL_PHRASING.test(label) && !NOT_UPLOADED.test(label));
+  return def.requirements.filter((label) => !optional.includes(label) && !OPTIONAL_PHRASING.test(label) && answerOf(label) === 'file');
 }
 
 /** 400 VALIDATION_FAILED naming each mandatory requirement with no file (`details[]`: path, field, requirement, message). */
@@ -252,6 +253,7 @@ interface NewRequest {
   def: ServiceDefinition;
   account: ResidentAccountRow;
   answers: Record<string, unknown>;
+  contact: RequestContact | null;
   client_uuid: string | null;
   purpose: string;
   citizen_remarks: string | null;
@@ -263,6 +265,8 @@ interface NewRequest {
   payNow: boolean;
   /** Payment row provider when settled at filing: 'instant' (app mock payment) or 'counter' (cash at a walk-in). */
   payProvider?: 'instant' | 'counter';
+  /** The paper Official Receipt number of cash taken while filing a walk-in. */
+  orNumber?: string | null;
   source: RequestRow['source'];
   encodedBy: string | null;
   history: { actor: string; remarks: string; by_user_id: string };
@@ -296,6 +300,7 @@ export async function createRequest(tx: RepositoryFactory, refs: Pick<ReferenceS
     applicant_name: fullName(account),
     purpose: n.purpose,
     form_fields: n.answers,
+    contact: n.contact,
     status: 'Submitted',
     status_history: [
       { status: 'Submitted', at, remarks: n.history.remarks, actor: n.history.actor, by_user_id: n.history.by_user_id, kind: 'step' },
@@ -332,7 +337,8 @@ export async function createRequest(tx: RepositoryFactory, refs: Pick<ReferenceS
   // Every Dokyu request settled now gets a receipt, free or paid (mock payment: settled at once, as in the app).
   const settle = def.kind === 'dokyu' && (!requiresPayment || (n.payNow && n.method !== null));
   const payRef = settle ? await refs.next('PAY') : null;
-  const receipt = payRef ? receiptFor(base, n.method, payRef, at) : null;
+  if (payRef) await assertOrNumberFree(tx, base, n.orNumber ?? null);
+  const receipt = payRef ? { ...receiptFor(base, n.method, payRef, at), official_receipt_number: n.orNumber ?? null } : null;
   const saved = await tx
     .repo(C.requests)
     .update(row.id, { attachments, receipt, received_requirements: def.requirements.filter((r) => received.includes(r)) });
@@ -348,13 +354,34 @@ export async function createRequest(tx: RepositoryFactory, refs: Pick<ReferenceS
         status: 'paid',
         paid_at: at,
         recorded_by_user_id: n.encodedBy,
+        or_number: n.orNumber ?? null,
       },
       at,
     );
-  } else if (requiresPayment && !payRef && n.method === 'Onsite' && !isAssessedFee(saved.fee)) {
-    await insertPayment(tx, saved, { ref: await refs.next('PAY'), method: 'Onsite', provider: 'counter', status: 'pending' }, at);
-  }
+  } else await ensureCounterPayment(tx, refs, saved, at);
   return saved;
+}
+
+/** A fee paid while filing sends the same "payment received" notice as one paid later. */
+export async function announcePaidAtFiling(
+  tx: RepositoryFactory,
+  events: Deps['events'],
+  r: RequestRow,
+  meta: { actor_user_id: string | null; request_id: string | null },
+) {
+  if (!r.requires_payment || !r.receipt) return;
+  const p = await tx.repo(C.payments).findOne({ ref: r.receipt.reference_number });
+  if (!p) return;
+  await events.emit(
+    tx,
+    {
+      type: 'payment.paid',
+      entity: 'payment',
+      entity_id: p.id,
+      payload: { user_id: p.user_id, ref: p.ref, request_ref: p.request_ref, amount: formatPeso(p.amount_centavos), method: p.method },
+    },
+    meta,
+  );
 }
 
 export async function submitRequest(
@@ -365,7 +392,7 @@ export async function submitRequest(
   const { store, clock, refs, events } = req.server.deps;
   return store.run(async (tx) => {
     const replay = await tx.repo(C.requests).findOne({ applicant_user_id: user.id, client_uuid: body.client_uuid });
-    if (replay) return { replay: true, request: toMobileRequest(replay) };
+    if (replay) return { replay: true, request: await mobileRequest(tx, replay) };
     const account = await tx.repo(C.residentAccounts).require(signedIn.id);
     const { svc, def } = await liveServiceFor(tx, body.service_key);
     if (!hasCapability(account.status, def.kind))
@@ -378,7 +405,8 @@ export async function submitRequest(
       });
     }
     const now = clock.now();
-    const answers = await checkFiling(tx, def, account, body.form_fields ?? {}, now);
+    const { contact, fields } = splitContact(def, body.form_fields ?? {});
+    const answers = await checkFiling(tx, def, account, fields, now, true);
     // BE-11: the app will not send a request without its mandatory files; neither does the API (walk-ins may: staff
     // see the papers at the counter and tick them as received).
     await assertRequiredUploads(tx, def, body.attachments ?? []);
@@ -399,6 +427,7 @@ export async function submitRequest(
       def,
       account,
       answers,
+      contact,
       client_uuid: body.client_uuid,
       purpose: (body.purpose ?? '').trim(),
       citizen_remarks: body.citizen_remarks?.trim() || null,
@@ -421,7 +450,8 @@ export async function submitRequest(
       },
       { actor_user_id: user.id, request_id: req.id },
     );
-    return { replay: false, request: toMobileRequest(row) };
+    await announcePaidAtFiling(tx, events, row, { actor_user_id: user.id, request_id: req.id });
+    return { replay: false, request: await mobileRequest(tx, row) };
   });
 }
 
@@ -432,20 +462,47 @@ export async function myRequest(tx: RepositoryFactory, userId: string, id: strin
   return r;
 }
 
+/** What was handed over for each released application (Tulong), by request id. */
+async function payoutsOf(tx: RepositoryFactory, rows: readonly RequestRow[]): Promise<Map<string, ReleasedPayout>> {
+  const ids = rows.filter((r) => r.kind === 'tulong' && RECEIVED.has(r.status)).map((r) => r.id);
+  if (!ids.length) return new Map();
+  return new Map((await tx.repo(C.tulongPayouts).find({ in: { request_id: ids } })).map((p) => [p.request_id, p]));
+}
+
+/** The payments of each request with a fee, by request id. One indexed read for the whole list. */
+export async function paymentsOf(tx: RepositoryFactory, rows: readonly RequestRow[]): Promise<Map<string, PaymentRow[]>> {
+  const out = new Map<string, PaymentRow[]>();
+  const ids = rows.filter((r) => r.requires_payment).map((r) => r.id);
+  if (!ids.length) return out;
+  for (const p of await tx.repo(C.payments).find({ in: { request_id: ids } })) out.set(p.request_id, [...(out.get(p.request_id) ?? []), p]);
+  return out;
+}
+
+/** The request JSON of each row, with what was handed over and the money going back. */
+async function mobileRequests(tx: RepositoryFactory, rows: readonly RequestRow[]) {
+  const payouts = await payoutsOf(tx, rows);
+  const payments = await paymentsOf(tx, rows);
+  return rows.map((r) => toMobileRequest(r, payouts.get(r.id) ?? null, payments.get(r.id) ?? []));
+}
+export const mobileRequest = async (tx: RepositoryFactory, r: RequestRow) => (await mobileRequests(tx, [r]))[0]!;
+
 export async function listMyRequests(req: FastifyRequest, q: { kind?: 'dokyu' | 'tulong' | undefined; status?: string | undefined }) {
   const { user } = await requireCitizen(req);
   let rows = await req.server.deps.store.repo(C.requests).all({ applicant_user_id: user.id });
   if (q.kind) rows = rows.filter((r) => r.kind === q.kind);
   if (q.status) rows = rows.filter((r) => r.status === q.status);
   rows.sort((a, b) => b.submitted_at.localeCompare(a.submitted_at));
-  return { items: rows.map(toMobileRequest) };
+  return { items: await mobileRequests(req.server.deps.store, rows) };
 }
 
 export async function getMyRequest(req: FastifyRequest, id: string) {
   const { user } = await requireCitizen(req);
   const store = req.server.deps.store;
   const r = await myRequest(store, user.id, id);
-  return { ...toMobileRequest(r), form: (await definitionAt(store, r.service_key, r.service_version)).formSpec };
+  return {
+    ...(await mobileRequest(store, r)),
+    form: (await definitionAt(store, r.service_key, r.service_version)).formSpec,
+  };
 }
 
 export async function cancelMyRequest(req: FastifyRequest, id: string, reason?: string) {
@@ -490,7 +547,7 @@ export async function cancelMyRequest(req: FastifyRequest, id: string, reason?: 
       },
       { actor_user_id: user.id, request_id: req.id },
     );
-    return toMobileRequest(updated);
+    return mobileRequest(tx, updated);
   });
 }
 
@@ -521,7 +578,37 @@ export async function replaceFlagged(req: FastifyRequest, id: string, flagId: st
       },
       r.version,
     );
-    return toMobileRequest(updated);
+    // The new file is also the resident's current copy, so the refused one is not offered on the next form (T36, 25 Dec 2026).
+    await rememberRequestFiles(tx, { ...updated, attachments: [next] });
+    return mobileRequest(tx, updated);
+  });
+}
+
+/**
+ * Corrects the record details typed in Purpose while staff have them flagged (X05, 25 Dec 2026): the new text replaces the
+ * old one and the flag is resolved, as a replaced file does. The resident then resubmits.
+ */
+export async function correctMyDetails(req: FastifyRequest, id: string, body: { requirement: string; purpose: string }) {
+  const { user } = await requireCitizen(req);
+  const { store, clock } = req.server.deps;
+  return store.run(async (tx) => {
+    const r = await myRequest(tx, user.id, id);
+    if (answerOf(body.requirement) !== 'text')
+      throw new AppError(400, 'NOT_TEXT', 'This requirement needs a file. Attach a new one instead.', { field: 'requirement' });
+    if (r.status !== 'Under Review')
+      throw new AppError(409, 'NOT_UNDER_REVIEW', `${aRecord(r.kind)} that is ${residentStatusLabel(r.status)} takes no corrections`);
+    const open = r.flagged_requirements.filter((f) => f.requirement_label === body.requirement && !f.resolved_at);
+    if (!open.length) throw new AppError(409, 'NOT_FLAGGED', 'The office did not ask for a change to these details');
+    const at = clock.now().toISOString();
+    const updated = await tx.repo(C.requests).update(
+      r.id,
+      {
+        purpose: body.purpose,
+        flagged_requirements: r.flagged_requirements.map((f) => (open.includes(f) ? { ...f, resolved_at: at } : f)),
+      },
+      r.version,
+    );
+    return mobileRequest(tx, updated);
   });
 }
 
@@ -533,15 +620,17 @@ export async function resubmitMine(req: FastifyRequest, id: string) {
     const r = await myRequest(tx, user.id, id);
     if (r.status !== 'Under Review')
       throw new AppError(409, 'NOT_UNDER_REVIEW', `${aRecord(r.kind)} that is ${residentStatusLabel(r.status)} cannot be resubmitted`);
-    if (!r.flagged_requirements.length)
+    // A step the office does itself, flagged before that was refused, asks nothing of the resident: it never holds this back.
+    const asked = r.flagged_requirements.filter((f) => f.resolved_at || answerOf(f.requirement_label) !== 'office');
+    if (!asked.length)
       throw new AppError(409, 'NOTHING_FLAGGED', `Nothing was flagged; the office is still checking this ${recordNoun(r.kind)}`);
-    if (r.flagged_requirements.some((f) => !f.resolved_at))
-      throw new AppError(409, 'FLAGS_OPEN', 'Replace every flagged requirement first');
+    if (asked.some((f) => !f.resolved_at)) throw new AppError(409, 'FLAGS_OPEN', 'Replace every flagged requirement first');
     const at = clock.now().toISOString();
     const updated = await tx.repo(C.requests).update(
       r.id,
       {
         status: 'Resubmitted',
+        flagged_requirements: r.flagged_requirements.map((f) => (f.resolved_at ? f : { ...f, resolved_at: at })),
         // A replaced file stays unticked (flagging unticked it), like every file the resident sends: staff open the new copy and
         // tick it (E2E 24 Dec 2026; before, resubmitting ticked the replaced files).
         received_requirements: r.received_requirements,
@@ -565,6 +654,6 @@ export async function resubmitMine(req: FastifyRequest, id: string) {
       { type: 'request.resubmitted', entity: 'request', entity_id: r.id, payload: { user_id: user.id, reference: r.reference_no } },
       { actor_user_id: user.id, request_id: req.id },
     );
-    return toMobileRequest(updated);
+    return mobileRequest(tx, updated);
   });
 }

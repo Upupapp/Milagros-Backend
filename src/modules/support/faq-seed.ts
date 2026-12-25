@@ -1,4 +1,20 @@
 // Seeded from the app's Help & Support screen (lib/screens/support/help_support_screen.dart), so the server FAQ starts identical.
+/** SUP-10 (25 Dec 2026): [question, answer] as first seeded, and what replaces them. Rows staff changed are left alone. */
+export const FAQ_CORRECTIONS: Array<[question: string, answer: string, fixed: { question: string; answer: string }]> = [
+  [
+    'How do I upload a PDF or DOCX?',
+    'When attaching a file, choose Choose a document (PDF/DOCX) and select the file from your device’s document picker.',
+    {
+      question: 'How do I upload a file?',
+      answer: 'When attaching a file, tap Choose File / PDF and select a JPG, PNG or PDF file from your phone.',
+    },
+  ],
+  [
+    'Cannot upload PDF/DOCX',
+    'Confirm the file is a supported type (PDF or DOCX) and try selecting it again from your device’s document picker.',
+    { question: 'Cannot upload a file', answer: 'Make sure the file is a JPG, PNG or PDF, then try selecting it again.' },
+  ],
+];
 export const FAQ_SEED: Array<[section: string, question: string, answer: string]> = [
   [
     'Account & Profile',
@@ -78,8 +94,8 @@ export const FAQ_SEED: Array<[section: string, question: string, answer: string]
   ],
   [
     'Uploading Documents and Photos',
-    'How do I upload a PDF or DOCX?',
-    'When attaching a file, choose Choose a document (PDF/DOCX) and select the file from your device’s document picker.',
+    'How do I upload a file?',
+    'When attaching a file, tap Choose File / PDF and select a JPG, PNG or PDF file from your phone.',
   ],
   [
     'Uploading Documents and Photos',
@@ -114,11 +130,7 @@ export const FAQ_SEED: Array<[section: string, question: string, answer: string]
     'Cannot select photo',
     'Make sure you allowed photo/gallery access when prompted, then try again. On some devices you may need to choose "Allow" rather than "Allow once" for repeated use.',
   ],
-  [
-    'Troubleshooting',
-    'Cannot upload PDF/DOCX',
-    'Confirm the file is a supported type (PDF or DOCX) and try selecting it again from your device’s document picker.',
-  ],
+  ['Troubleshooting', 'Cannot upload a file', 'Make sure the file is a JPG, PNG or PDF, then try selecting it again.'],
   [
     'Troubleshooting',
     'Upload failed',

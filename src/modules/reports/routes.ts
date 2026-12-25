@@ -30,14 +30,20 @@ const WorkItem = z
   .object({
     kind: z.string(),
     id: z.string(),
-    ref: z.string(),
+    ref: z.string().meta({ description: 'The number staff read; for a payment, its payment number' }),
     title: z.string(),
     who: z.string().nullable(),
-    barangay: z.string().nullable(),
+    barangay: z
+      .string()
+      .nullable()
+      .meta({ description: 'The place to show: a barangay, or `Whole LGU` for an advisory for the whole municipality' }),
     status: z.string(),
-    since: z.string(),
+    since: z.string().meta({ description: 'When the present step started' }),
     action: z.string(),
     link: z.string(),
+    waiting_for: z
+      .enum(['staff', 'resident'])
+      .meta({ description: '`resident`: listed so staff can follow it, but the resident acts next (a flagged request); not staff work' }),
   })
   .meta({ id: 'WorkItem' });
 
@@ -51,6 +57,10 @@ const DashItem = z
     status: z.string(),
     since: z.string(),
     days_waiting: z.number(),
+    hours_waiting: z
+      .number()
+      .int()
+      .meta({ description: 'Whole hours waited so far (3 h 45 min is 3): say the wait from this, not from the rounded days' }),
     link: z.string(),
     incident_type: z.string().nullable().meta({ description: 'Incidents: the stored type (sos, flood, …); null otherwise' }),
     target_working_days: z.number().int().nullable().meta({ description: 'Overdue requests: the published processing time (Q-58)' }),
@@ -123,6 +133,7 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
                   .number()
                   .nullable()
                   .meta({ description: 'DB-40: days the oldest item behind this card has waited; null where not applicable' }),
+                oldest_waiting_hours: z.number().int().nullable().meta({ description: 'The same wait in whole hours' }),
               }),
             ),
             ...DashboardExtras,
@@ -140,8 +151,13 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
         tags,
         operationId: 'getWorkQueue',
         summary: 'Records waiting on an action I hold, oldest first (My work queue)',
+        description:
+          '`total` and `counts` are of every record, whatever the `limit`. `sort=newest` puts the latest step first. Kinds include `barangay_update` and `advisory_approval`, only for people who may decide them.',
         security: bearer,
-        querystring: z.object({ limit: z.coerce.number().int().min(1).max(500).optional() }),
+        querystring: z.object({
+          limit: z.coerce.number().int().min(1).max(500).optional(),
+          sort: z.enum(['oldest', 'newest']).optional().meta({ description: 'By `since`; oldest first when left out' }),
+        }),
         response: {
           200: z.object({ total: z.number().int(), counts: z.record(z.string(), z.number()), items: z.array(WorkItem) }),
           ...errorResponses(400, 401, 403),
@@ -156,10 +172,10 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'staffSearch',
-        summary: 'Search pages, residents, requests, services and posts I can open',
+        summary: 'Search pages, residents, requests, payments, incidents, services and posts I can open',
         security: bearer,
         description:
-          'Same matching as the portal (every word must match; Filipino/English synonyms; one or two typos forgiven in longer words). Records outside my scope or items are never returned.',
+          'Same matching as the portal (every word must match; Filipino/English synonyms; one or two typos forgiven in longer words). Payments are found by payment, Official Receipt or request number; incidents by number, title or type, with `link` as the incident’s own page and `open` null. Records outside my scope or items are never returned.',
         querystring: z.object({ q: z.string().trim().min(1).max(100), limit: z.coerce.number().int().min(1).max(100).optional() }),
         response: {
           200: z.object({

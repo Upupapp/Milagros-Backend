@@ -10,6 +10,7 @@
  * The export prints the same sentences, rebuilt from the blocks it writes.
  */
 import { formatCount, formatPeso } from '../../lib/format-money.ts';
+import { READY_FOR_PICKUP, residentStatusLabel } from '../../lib/status-labels.ts';
 import type { Sector } from '../registry/people.ts';
 type Block = { status: string; data: unknown } | undefined;
 const ok = (...bs: Block[]) =>
@@ -23,13 +24,13 @@ const count = (v: number, one: string, more: string) => `${n(v)} ${v === 1 ? one
 const many = (v: number, one: string, more: string) => count(v, one, more);
 const be = (v: number) => (v === 1 ? 'is' : 'are');
 const was = (v: number) => (v === 1 ? 'was' : 'were');
-/** A wait in days as people say it: under a day in hours ("5 hours", "under 1 hour"), else whole days. */
-export function waited(daysWaiting: number): string {
-  if (daysWaiting < 1) {
-    const hours = Math.round(daysWaiting * 24);
-    return hours < 1 ? 'under 1 hour' : many(hours, 'hour', 'hours');
-  }
-  return many(Math.round(daysWaiting), 'day', 'days');
+/** Whole hours from `since` until now: 3 h 45 min is 3, as the Release & pickup page counts. */
+export const hoursBetween = (since: string, now: string | number | Date): number =>
+  Math.max(0, Math.floor((new Date(now).getTime() - Date.parse(since)) / 3600_000));
+/** A wait in whole hours as people say it: under a day in hours ("5 hours", "under 1 hour"), else whole days. */
+export function waited(hours: number): string {
+  if (hours < 24) return hours < 1 ? 'under 1 hour' : many(hours, 'hour', 'hours');
+  return many(Math.floor(hours / 24), 'day', 'days');
 }
 /** "a", "a and b", "a, b and c". */
 const and = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
@@ -139,12 +140,13 @@ export function dokyuSummary(b: { queue?: Block; pickup?: Block }, q: Filters = 
       .sort((s, t) => t.open - s.open || (s.oldest?.since ?? '').localeCompare(t.oldest?.since ?? ''))[0];
     if (x.open === 0) out.push(`No ${noun(q, 'requests')} are open now.`);
     else if (largest) {
+      const at = residentStatusLabel(largest.status);
       const where =
         x.open === 1
-          ? `it is at ${largest.status}`
+          ? `it is at ${at}`
           : largest.open === x.open
-            ? `all of them are at ${largest.status}`
-            : `${n(largest.open)} of them ${be(largest.open)} at ${largest.status}`;
+            ? `all of them are at ${at}`
+            : `${n(largest.open)} of them ${be(largest.open)} at ${at}`;
       out.push(`${what(q, 'request', 'requests', x.open)} ${be(x.open)} open now; ${where}.`);
     }
     if (x.released_in_range === 0) out.push(`No ${noun(q, 'requests')} were released in this range.`);
@@ -159,11 +161,11 @@ export function dokyuSummary(b: { queue?: Block; pickup?: Block }, q: Filters = 
     }
   }
   if (ok(b.pickup)) {
-    const p = d<{ waiting: number; oldest: Array<{ days_waiting: number }> }>(b.pickup);
+    const p = d<{ waiting: number; oldest: Array<{ hours_waiting: number }> }>(b.pickup);
     out.push(
       p.waiting === 0
         ? `No ${noun(q, 'documents')} are waiting for pickup now.`
-        : `${what(q, 'document', 'documents', p.waiting)} ${be(p.waiting)} marked to release and waiting for pickup; ${p.waiting === 1 ? 'it has' : 'the longest has'} waited ${waited(p.oldest[0]!.days_waiting)}.`,
+        : `${what(q, 'document', 'documents', p.waiting)} ${be(p.waiting)} ${READY_FOR_PICKUP.toLowerCase()}; ${p.waiting === 1 ? 'it has' : 'the longest has'} waited ${waited(p.oldest[0]!.hours_waiting)}.`,
     );
   }
   return out.slice(0, 3);
@@ -191,11 +193,11 @@ export function residentSummary(b: { registrations?: Block; verification?: Block
     out.push(v === 0 ? `No ${more} are ${registered}${inB(q)}.` : `${count(v, one, more)} ${be(v)} ${registered}${inB(q)}.`);
   }
   if (ok(b.verification)) {
-    const v = d<{ waiting: number; oldest_waiting_days: number | null; verified_in_range: number }>(b.verification);
+    const v = d<{ waiting: number; oldest_waiting_hours: number | null; verified_in_range: number }>(b.verification);
     out.push(
       v.waiting === 0
         ? `No ${more}${inB(q)} are waiting for verification now.`
-        : `${count(v.waiting, one, more)}${inB(q)} ${be(v.waiting)} waiting for verification now; ${v.waiting === 1 ? 'it has' : 'the oldest has'} waited ${waited(v.oldest_waiting_days ?? 0)}.`,
+        : `${count(v.waiting, one, more)}${inB(q)} ${be(v.waiting)} waiting for verification now; ${v.waiting === 1 ? 'it has' : 'the oldest has'} waited ${waited(v.oldest_waiting_hours ?? 0)}.`,
     );
     out.push(
       v.verified_in_range === 0

@@ -1,5 +1,6 @@
 // VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/service-def.ts and form-edit.ts (publishIssues) @ b1d66a5.
 // Only the pure types and rules the server needs. Minimal edits for strict TS (non-null assertions, optional fields).
+import { formatDate } from '../../../lib/format-date.ts';
 
 /**
  * A service an admin adds in the portal. The shape follows the mobile app's
@@ -151,18 +152,31 @@ export function isVisible(f: FormField, answers: Record<string, string>, all: Fo
   return (f.visibleWhenValueIn ?? []).includes(answers[f.visibleWhenKey] ?? '');
 }
 
-/** Why a service cannot take a new request right now, or '' if it can. */
-export function closedReason(d: ServiceDefinition, today: string, openRequests: number): string {
+/**
+ * Why a service cannot take a new request right now, or '' if it can. `forResident` words it for the resident (server
+ * change, 25 Dec 2026): staff read what they can do about it, a resident never does.
+ */
+export function closedReason(d: ServiceDefinition, today: string, openRequests: number, forResident = false): string {
   if (d.status === 'Draft') return 'This is still a draft.';
-  if (d.status === 'Paused') return 'This is paused. Resume it to accept requests.';
-  if (d.status === 'Archived') return 'This is archived.';
-  if (d.window.mode === 'dates') {
-    if (d.window.from && today < d.window.from) return 'The window opens on ' + d.window.from + '.';
-    if (d.window.to && today > d.window.to) return 'The window closed on ' + d.window.to + '.';
+  if (d.status === 'Paused')
+    return forResident ? 'This is paused for now. Please check again later.' : 'This is paused. Resume it to accept requests.';
+  if (d.status === 'Archived') return forResident ? 'This is no longer offered.' : 'This is archived.';
+  if (forResident && d.window.mode === 'dates') {
+    const what = d.kind === 'dokyu' ? 'Requests' : 'Applications';
+    if (d.window.from && today < d.window.from) return what + ' open on ' + formatDate(d.window.from) + '.';
+    if (d.window.to && today > d.window.to) return what + ' closed on ' + formatDate(d.window.to) + '.';
   }
-  if (d.window.slots !== null && openRequests >= d.window.slots) return 'All ' + d.window.slots + ' slots are taken.';
+  if (d.window.mode === 'dates') {
+    if (d.window.from && today < d.window.from) return 'The window opens on ' + formatDate(d.window.from) + '.';
+    if (d.window.to && today > d.window.to) return 'The window closed on ' + formatDate(d.window.to) + '.';
+  }
+  if (d.window.slots !== null && openRequests >= d.window.slots) return slotsFull(d.window.slots);
   return '';
 }
+
+/** "All 10 slots are taken."; a program with one slot, or an older one saved with none, reads right too. */
+export const slotsFull = (slots: number) =>
+  slots > 1 ? 'All ' + slots + ' slots are taken.' : slots === 1 ? 'The only slot is taken.' : 'No slots are open right now.';
 
 /** Why a resident may not apply, or '' if they may. Being a verified resident is always required. */
 export function ineligibleReason(
@@ -205,6 +219,7 @@ export function publishIssues(d: ServiceDefinition, nameTaken: boolean): string[
     // A fixed fee has an amount; an assessed one is set on each request.
     if (d.payment.amount !== null && !(d.payment.amount > 0)) out.push('Set the fee amount.');
   }
+  if (d.window.slots !== null && d.window.slots < 1) out.push('Set at least 1 slot, or leave the slots empty for no limit.');
   if (!d.process.length) out.push('List the steps the resident sees.');
   if (!d.rejectionReasons.length) out.push('Give at least one reason staff can pick when rejecting.');
   const labels = fields.map((f) => f.label.trim().toLowerCase());

@@ -9,11 +9,18 @@ interface PdfColumn {
   header: string;
   width: number;
 }
+interface PdfSection {
+  heading: string;
+  columns: PdfColumn[];
+  rows: string[][];
+}
 interface PdfTable {
   title: string;
   meta: string[];
-  columns: PdfColumn[];
-  rows: string[][];
+  columns?: PdfColumn[];
+  rows?: string[][];
+  /** Several tables, each under its heading, instead of the one table. */
+  sections?: PdfSection[];
   footer: string;
 }
 
@@ -73,31 +80,34 @@ export async function pdfTable(t: PdfTable, at: Date): Promise<Uint8Array> {
     lh = 9.5,
     pad = 3;
   const usable = W - 2 * M;
-  // Each column first gets room for its longest word (header bold, cells regular; capped at a quarter of the page), so
-  // refs, dates and words are not broken; the rest of the width is shared by the columns' relative widths.
-  const longest = t.columns.map((c, i) =>
-    Math.min(
-      usable / 4,
-      2 * pad +
-        Math.max(
-          ...winAnsiText(c.header)
-            .split(' ')
-            .map((w) => bold.widthOfTextAtSize(w, size)),
-          ...t.rows.map((r) =>
-            Math.max(
-              0,
-              ...winAnsiText(r[i] ?? '')
-                .split(' ')
-                .map((w) => font.widthOfTextAtSize(w, size)),
+  const layout = (t: Pick<PdfSection, 'columns' | 'rows'>) => {
+    // Each column first gets room for its longest word (header bold, cells regular; capped at a quarter of the page), so
+    // refs, dates and words are not broken; the rest of the width is shared by the columns' relative widths.
+    const longest = t.columns.map((c, i) =>
+      Math.min(
+        usable / 4,
+        2 * pad +
+          Math.max(
+            ...winAnsiText(c.header)
+              .split(' ')
+              .map((w) => bold.widthOfTextAtSize(w, size)),
+            ...t.rows.map((r) =>
+              Math.max(
+                0,
+                ...winAnsiText(r[i] ?? '')
+                  .split(' ')
+                  .map((w) => font.widthOfTextAtSize(w, size)),
+              ),
             ),
           ),
-        ),
-    ),
-  );
-  const need = longest.reduce((s, w) => s + w, 0);
-  const total = t.columns.reduce((s, c) => s + c.width, 0) || 1;
-  const widths =
-    need >= usable ? longest.map((w) => (w / need) * usable) : longest.map((w, i) => w + ((usable - need) * t.columns[i]!.width) / total);
+      ),
+    );
+    const need = longest.reduce((s, w) => s + w, 0);
+    const total = t.columns.reduce((s, c) => s + c.width, 0) || 1;
+    return need >= usable
+      ? longest.map((w) => (w / need) * usable)
+      : longest.map((w, i) => w + ((usable - need) * t.columns[i]!.width) / total);
+  };
   const ink = rgb(0.1, 0.1, 0.12),
     line = rgb(0.75, 0.78, 0.82),
     fill = rgb(0.91, 0.93, 0.95);
@@ -114,6 +124,7 @@ export async function pdfTable(t: PdfTable, at: Date): Promise<Uint8Array> {
     }
     y -= 6;
   };
+  let widths: number[] = [];
   const drawRow = (cells: string[], f: PDFFont, shade: boolean) => {
     const lines = cells.map((c, i) => wrap(c ?? '', f, size, widths[i]! - 2 * pad));
     const h = Math.max(1, ...lines.map((l) => l.length)) * lh + 2 * pad;
@@ -127,20 +138,34 @@ export async function pdfTable(t: PdfTable, at: Date): Promise<Uint8Array> {
     y -= h;
     return h;
   };
-  const header = t.columns.map((c) => c.header);
+  const nextPage = () => {
+    page = doc.addPage([W, H]);
+    y = H - M;
+  };
   drawHeaderBlock();
-  drawRow(header, bold, true);
-  if (!t.rows.length) {
-    page.drawText('No records match these filters.', { x: M, y: y - 14, size: 9, font, color: ink });
-  }
-  for (const row of t.rows) {
-    const need = Math.max(1, ...row.map((c, i) => wrap(c ?? '', font, size, widths[i]! - 2 * pad).length)) * lh + 2 * pad;
-    if (y - need < M + 16) {
-      page = doc.addPage([W, H]);
-      y = H - M;
-      drawRow(header, bold, true);
+  for (const s of t.sections ?? [{ heading: '', columns: t.columns ?? [], rows: t.rows ?? [] }]) {
+    const header = s.columns.map((c) => c.header);
+    widths = layout(s);
+    if (s.heading) {
+      // A heading keeps its header row and first rows with it.
+      if (y - 60 < M + 16) nextPage();
+      page.drawText(winAnsiText(s.heading), { x: M, y: y - 12, size: 10, font: bold, color: ink });
+      y -= 17;
     }
-    drawRow(row, font, false);
+    drawRow(header, bold, true);
+    if (!s.rows.length) {
+      page.drawText(t.sections ? 'None.' : 'No records match these filters.', { x: M, y: y - 14, size: 9, font, color: ink });
+      y -= 18;
+    }
+    for (const row of s.rows) {
+      const need = Math.max(1, ...row.map((c, i) => wrap(c ?? '', font, size, widths[i]! - 2 * pad).length)) * lh + 2 * pad;
+      if (y - need < M + 16) {
+        nextPage();
+        drawRow(header, bold, true);
+      }
+      drawRow(row, font, false);
+    }
+    y -= 12;
   }
   const pages = doc.getPages();
   pages.forEach((p, i) => {

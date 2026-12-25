@@ -6,10 +6,12 @@ import { accessLevelOf } from '../modules/identity/access-level.ts';
 import { matchAccount, scanAll } from '../modules/duplicates/matcher.ts';
 import { linkImportedRequests } from '../modules/imports/link.ts';
 import { rememberRequestFiles } from '../modules/masterfile/service.ts';
+import { refundDue } from '../modules/payments/rows.ts';
 import { expireStale } from '../modules/payments/service.ts';
 import { autoCloseWindows } from '../modules/tulong/service.ts';
 import {
   fanOut,
+  notifyInterested,
   remindEvents,
   runFanOutChunk,
   sendBroadcast,
@@ -18,7 +20,7 @@ import {
 } from '../modules/notifications/service.ts';
 import type { NewNotification } from '../modules/notifications/notifier.ts';
 import type { RepositoryFactory } from '../ports/repository.ts';
-import { balitaNotice, publishDuePosts } from '../modules/content/service.ts';
+import { balitaNotice, noticeNewComment, publishDuePosts } from '../modules/content/service.ts';
 import { CASE_EVENTS, caseNotice, enabledCaseNotices } from '../modules/notifications/case-notices.ts';
 import { buildExport, eraseResident } from '../modules/support/service.ts';
 import { CHAT_EVENT } from '../modules/request-chat/service.ts';
@@ -416,19 +418,26 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   events.on('payment.paid', 'notify-payment-paid', async (e) => {
     const userId = e.payload['user_id'];
     if (typeof userId !== 'string') return;
-    await store.run(async (tx) =>
-      notifier.notify(tx, {
+    await store.run(async (tx) => {
+      const p = await tx.repo(C.payments).findOne({ ref: String(e.payload['ref']) });
+      const owed = !!p && refundDue(p, await tx.repo(C.requests).get(p.request_id));
+      await notifier.notify(tx, {
         user_id: userId,
         category: 'requests',
         kind: 'payment.paid',
         level: 'success',
         event_id: e.id,
         title: 'Payment received',
-        body: `We received ${String(e.payload['amount'])} (${String(e.payload['method'])}) for ${String(e.payload['request_ref'])}. Receipt ${String(e.payload['ref'])}.`,
+        body: `We received ${String(e.payload['amount'])} (${String(e.payload['method'])}) for ${String(e.payload['request_ref'])}. ${
+          // Money that does not pay the request (an old fee, a second payment) is not announced as its receipt.
+          owed
+            ? `This payment is not needed, so the office will refund it. Payment ${String(e.payload['ref'])}.`
+            : `Receipt ${String(e.payload['ref'])}.`
+        }`,
         deep_link: `milagros://requests/${String(e.payload['request_ref'])}`,
         data: { payment_ref: String(e.payload['ref']), service: await serviceOf(tx, { reference: String(e.payload['request_ref']) }) },
-      }),
-    );
+      });
+    });
   });
   events.on('payment.refunded', 'notify-payment-refunded', async (e) => {
     const userId = e.payload['user_id'];
@@ -534,12 +543,24 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       category: 'events',
       kind: 'event.published',
       title: 'New event',
-      body: String(e.payload['title']),
+      body: [e.payload['title'], e.payload['when']].filter(Boolean).join(', '),
       deep_link: `milagros://events/${e.entity_id}`,
       barangay: typeof e.payload['barangay'] === 'string' ? e.payload['barangay'] : null,
       event_id: e.id,
       data: { event_id: String(e.entity_id) },
     });
+  });
+  for (const type of ['event.changed', 'event.removed'] as const)
+    events.on(type, `notify-${type}`, async (e) => {
+      await notifyInterested(deps, String(e.entity_id), {
+        kind: type,
+        title: String(e.payload['title']),
+        body: String(e.payload['body']),
+        event_id: e.id,
+      });
+    });
+  events.on('post.commented', 'staff-notice-comments', async (e) => {
+    await noticeNewComment(store, String(e.entity_id), String(e.payload['comment_id']));
   });
   // BL-25: scheduled Balita drafts publish on time (each one fans out then).
   jobs.register('posts.publish_due', async () => {

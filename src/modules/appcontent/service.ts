@@ -103,6 +103,15 @@ function photos(req: FastifyRequest, r: AppContentRow) {
     draft: draft ? { file_id: draft, ...signed(draft) } : null,
   };
 }
+/** What staff call the item, for its audit lines: a banner's description, a poster's title, "Welcome screen 2", the text's place. */
+function contentName(kind: AppContentKind, key: string, data: Record<string, unknown> | null): string {
+  if (kind === 'banner') return String(data?.['alt'] ?? '');
+  if (kind === 'poster') return String(data?.['title'] ?? key);
+  if (kind === 'welcome') return `${KINDS.welcome.label} ${key}`;
+  const [where = '', lang = ''] = key.split(':');
+  return `${where.replace(/_/g, ' ')} (${lang})`;
+}
+const nameOf = (r: AppContentRow) => contentName(r.kind, r.key, r.draft ?? r.live);
 const rowDto = (r: AppContentRow) => ({
   id: r.id,
   kind: r.kind,
@@ -205,12 +214,18 @@ export async function createContent(req: FastifyRequest, kind: AppContentKind, d
       entity: 'app_content',
       entity_id: row.id,
       before: null,
-      after: { key, draft: data },
+      after: { name: nameOf(row), key, draft: data },
     });
     return staffDto(req, row);
   });
 }
 
+/** What an edit cannot change (it is the item's identity), and why, in staff words. */
+const FIXED_KEY: Record<Exclude<AppContentKind, 'banner'>, { path: string; message: string }> = {
+  poster: { path: '/tab', message: 'A poster stays on its tab. Edit the poster of the other tab instead.' },
+  welcome: { path: '/n', message: 'The screen number cannot change. Edit the other screen instead.' },
+  text: { path: '/where', message: 'The place and the language cannot change. Add a new text instead.' },
+};
 /** Edit: changes go to the draft (merged over the current draft or live copy). */
 export async function editContent(req: FastifyRequest, kind: AppContentKind, id: string, body: Record<string, unknown>) {
   const ctx = await staffFor(req, kind, 'Edit');
@@ -221,10 +236,10 @@ export async function editContent(req: FastifyRequest, kind: AppContentKind, id:
     assertVersion('app_content', r, expected as number | undefined);
     const base = r.draft ?? r.live ?? {};
     const draft = { ...base, ...definedOnly(patch) };
-    if (KINDS[kind].keyOf(draft, 0) !== r.key && kind !== 'banner')
-      throw new AppError(400, 'VALIDATION_FAILED', 'The key fields (tab, screen number, where/language) cannot change; create a new item', {
-        field: kind === 'poster' ? 'tab' : 'key',
-      });
+    if (KINDS[kind].keyOf(draft, 0) !== r.key && kind !== 'banner') {
+      const { path, message } = FIXED_KEY[kind];
+      throw new AppError(400, 'VALIDATION_FAILED', message, [{ path, message }]);
+    }
     // v1.1.2: nothing to change (the draft, or the live copy when there is no draft, already reads like this) → no-op.
     if (isDeepStrictEqual(draft, base)) {
       markNoChange(req);
@@ -238,8 +253,9 @@ export async function editContent(req: FastifyRequest, kind: AppContentKind, id:
       action: `app_content.${kind}.edit`,
       entity: 'app_content',
       entity_id: r.id,
-      before: { draft: r.draft },
-      after: { draft },
+      // The words the edit started from (the live ones when there was no draft), so the history shows old and new.
+      before: { name: nameOf(saved), draft: base },
+      after: { name: nameOf(saved), draft },
     });
     return staffDto(req, saved);
   });
@@ -257,8 +273,8 @@ export async function discardDraft(req: FastifyRequest, kind: AppContentKind, id
       action: `app_content.${kind}.discard`,
       entity: 'app_content',
       entity_id: r.id,
-      before: { draft: r.draft },
-      after: { draft: null },
+      before: { name: nameOf(saved), draft: r.draft },
+      after: { name: nameOf(saved), draft: null },
     });
     return staffDto(req, saved);
   });
@@ -286,8 +302,8 @@ export async function publishContent(req: FastifyRequest, kind: AppContentKind, 
       action: `app_content.${kind}.publish`,
       entity: 'app_content',
       entity_id: r.id,
-      before: { live: r.live, status: r.status, sort: r.sort },
-      after: { live, status: 'Live', sort: saved.sort },
+      before: { name: nameOf(saved), live: r.live, status: r.status, sort: r.sort },
+      after: { name: nameOf(saved), live, status: 'Live', sort: saved.sort },
     });
     await events.emit(
       tx,
@@ -331,8 +347,8 @@ export async function hideContent(req: FastifyRequest, kind: AppContentKind, id:
       action: `app_content.${kind}.hide`,
       entity: 'app_content',
       entity_id: r.id,
-      before: { status: r.status },
-      after: { status: 'Hidden' },
+      before: { name: nameOf(r), status: r.status },
+      after: { name: nameOf(r), status: 'Hidden' },
     });
     return staffDto(req, saved);
   });
@@ -349,7 +365,7 @@ export async function deleteContent(req: FastifyRequest, kind: AppContentKind, i
       action: `app_content.${kind}.delete`,
       entity: 'app_content',
       entity_id: r.id,
-      before: rowDto(r),
+      before: { name: nameOf(r), ...rowDto(r) },
       after: null,
     });
     return { deleted: true as const };

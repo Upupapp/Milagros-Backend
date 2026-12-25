@@ -355,7 +355,7 @@ async function legacySync(tx: RepositoryFactory, row: AlertRow, ctx: Awaited<Ret
  * signed-in account. A Super Admin too. Review and approval stay one tick for anyone else (owner, 14 Dec 2026), and the
  * writer may still review it.
  */
-async function wroteIt(tx: RepositoryFactory, a: AlertRow, ctx: { person: { id: string }; user: { id: string } }) {
+export async function wroteIt(tx: RepositoryFactory, a: AlertRow, ctx: { person: { id: string }; user: { id: string } }) {
   const rows = await tx.repo(C.alertHistory).find({ where: { advisory_id: a.id } });
   return rows.some(
     (h) =>

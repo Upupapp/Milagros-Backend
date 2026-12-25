@@ -180,14 +180,14 @@ describe('notifications (Sprint 25)', () => {
     assert.equal((await call('PATCH', '/staff/notification-templates/verification.approved', viewer, { title: 'x' })).statusCode, 403);
     assert.equal((await call('PATCH', '/staff/notification-templates/nope', sa, { title: 'x' })).statusCode, 404);
     const t = await call('PATCH', '/staff/notification-templates/verification.approved', sa, {
-      title: 'Welcome, verified resident {resident_no}!',
+      title: 'Welcome, verified resident! {title}',
     });
     assert.equal(t.statusCode, 200, t.body);
     assert.equal(t.json().edited_by, 'Super Admin');
     const v = await verifiedCitizen(app, { first: 'Lourdes', last: 'Tempo', mobile: '09175550103', barangay: 'Matanglad' });
     await drain();
     const n = (await notes(v.userId)).find((x) => x.kind === 'verification.approved')!;
-    assert.match(n.title, /^Welcome, verified resident/);
+    assert.equal(n.title, 'Welcome, verified resident! You are verified');
     await call('PATCH', '/staff/notification-templates/verification.approved', sa, { status: 'Paused' });
     const w = await verifiedCitizen(app, { first: 'Milagros', last: 'Pausa', mobile: '09175550104', barangay: 'Matanglad' });
     await drain();

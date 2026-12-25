@@ -41,6 +41,9 @@ const Head = {
   }),
 };
 const Trend = z.object({ bucket: z.enum(['day', 'week']), points: z.array(z.object({ start: z.string(), count: n })) });
+const HoursWaiting = n.meta({
+  description: 'Whole hours waited so far (3 h 45 min is 3): say the wait from this, not from the rounded days',
+});
 const Oldest = z
   .object({
     id: z.string(),
@@ -49,6 +52,7 @@ const Oldest = z
     barangay: z.string(),
     since: z.string(),
     days_waiting: z.number(),
+    hours_waiting: HoursWaiting,
   })
   .nullable();
 const Days = z.object({ basis: z.string(), n, median_days: nn, p90_days: nn });
@@ -96,7 +100,18 @@ const Queue = z.object({
     description: 'Requests still being processed (not at Mark to Release) past their service target; null when no service has a target',
   }),
   awaiting_release: z
-    .object({ statuses: z.array(z.string()), total: n, items: z.array(Oldest.unwrap().extend({ status: z.string() })) })
+    .object({
+      statuses: z.array(z.string()),
+      total: n,
+      items: z.array(
+        Oldest.unwrap().extend({
+          status: z.string(),
+          amount_approved_centavos: nn.optional().meta({
+            description: 'Tulong only: the amount the office approved, in centavos; null when none was recorded',
+          }),
+        }),
+      ),
+    })
     .meta({ description: 'Approved or at Mark to Release, oldest approval first (at most 50; total is all)' }),
   stages: z.array(z.object({ status: z.string(), open: n, days_in_stage: Days, oldest: Oldest })),
   services: z.array(
@@ -134,6 +149,7 @@ const Pickup = z.object({
         barangay: z.string(),
         since: z.string(),
         days_waiting: z.number(),
+        hours_waiting: HoursWaiting,
       }),
     )
     .meta({ description: 'Oldest first, at most 50; waiting is the total' }),
@@ -471,6 +487,7 @@ const Verification = z.object({
   waiting: n,
   by_status: z.record(z.string(), n),
   oldest_waiting_days: nn,
+  oldest_waiting_hours: nn.meta({ description: 'The same wait in whole hours' }),
   waiting_by_age: z.array(z.object({ band: z.string(), count: n })),
   waiting_by_day: z
     .array(z.object({ band: z.enum(['today', '1_day', '2_days_or_more']), count: n }))
@@ -566,6 +583,7 @@ const PayRow = z.object({
   status: z.string(),
   created_at: z.string(),
   paid_at: z.string().nullable(),
+  or_number: z.string().nullable().meta({ description: 'The paper Official Receipt number, when the cashier recorded one' }),
 });
 const Collections = z.object({
   basis: z.literal('paid_at'),

@@ -2193,6 +2193,13 @@ export interface RequestRelease {
   expires_at: string | null;
 }
 
+export interface RequestContact {
+  name: string | null;
+  barangay: string | null;
+  purok: string | null;
+  mobile: string | null;
+  email: string | null;
+}
 export interface RequestRow extends Row {
   /** Client idempotency key (unique per applicant): a replay returns the same request. */
   client_uuid: string | null;
@@ -2213,6 +2220,8 @@ export interface RequestRow extends Row {
   applicant_name: string;
   purpose: string;
   form_fields: Record<string, unknown>;
+  /** The contact details the resident confirmed on the form (E2E 25 Dec 2026); null when none were sent. */
+  contact?: RequestContact | null;
   status: string;
   status_history: RequestHistoryEntry[];
   attachments: RequestAttachment[];
@@ -2414,12 +2423,19 @@ export interface ProblemReportRow extends Row {
   /** BE-18: the note the closing staff member left for the resident, and their name (absent on reports closed before). */
   closing_note?: string | null;
   closed_by?: string | null;
+  /** SUP-09 (25 Dec 2026): when the resident last wrote back, which put the report back to New. */
+  reopened_at?: string | null;
 }
 export interface ProblemReplyRow extends Row {
   report_id: string;
   by: string;
-  by_user_id: string;
+  /** Null on a closing note kept in the thread when the resident wrote back (who closed it is stored by name only). */
+  by_user_id: string | null;
   text: string;
+  /** SUP-09: written by the resident; absent on staff replies. */
+  from_resident?: boolean;
+  /** SUP-09: when it was said, on a closing note put in the thread later; else created_at. */
+  said_at?: string;
 }
 export interface FaqRow extends Row {
   section: string;

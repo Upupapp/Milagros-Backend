@@ -8,12 +8,12 @@ import { assertInScope, requireStaff, scopeIn } from '../access/service.ts';
 import { KIND_SUBS } from '../catalog/service.ts';
 import { switchedOff } from '../catalog/dokyu-offer.ts';
 import { canExportOverview } from './policy.ts';
-import { DONE_STATUSES, OPEN_REQUEST_STATUSES } from '../requests/dto.ts';
+import { DONE_STATUSES, OPEN_REQUEST_STATUSES, historyWithKinds } from '../requests/dto.ts';
 import { PICKUP_SUBS } from '../requests/staff.ts';
 import { CLASSES } from '../residents/options.ts';
 import { ageOn } from '../registry/people.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { dokyuSummary, tulongSummary } from './summary.ts';
+import { dokyuSummary, hoursBetween, tulongSummary } from './summary.ts';
 import { SERIES_MIN_N, endOfDay, medianPerDay, perDay, shiftDay, statusAt, weekdayWeeks, type Spark } from './series.ts';
 import {
   ANALYTICS_BOUND,
@@ -58,6 +58,7 @@ const REQUEST_FIELDS = [
   'flagged_requirements',
   'release',
   'source',
+  'amount_approved_centavos',
 ] as const;
 type Req = Pick<RequestRow, (typeof REQUEST_FIELDS)[number]>;
 /** What a resolution counts as per kind: Tulong may also end Completed. */
@@ -106,15 +107,17 @@ export function spread(values: number[], digits: (n: number) => number = round1)
 }
 /** The first history entry reaching one of `statuses`. */
 const firstAt = (r: Pick<Req, 'status_history'>, statuses: string[]) => r.status_history.find((h) => statuses.includes(h.status)) ?? null;
-/** When the request entered its current status (the last history entry), else its submission. */
+/** When the request entered its current status (the last step; a note such as a fee being set moves nothing), else its submission. */
 export const sinceOf = (r: Pick<Req, 'status_history' | 'submitted_at' | 'status'>) =>
-  [...r.status_history].reverse().find((h) => h.status === r.status)?.at ?? r.submitted_at;
+  historyWithKinds(r.status_history)
+    .reverse()
+    .find((h) => h.status === r.status && h.kind === 'step')?.at ?? r.submitted_at;
 
-/** Each completed stay in a status: from entering it to the next history entry (the stay ends at that entry). */
+/** Each completed stay in a status: from entering it to the next step (a note, such as a fee being set, ends no stay). */
 export function stays(r: Pick<Req, 'status_history'>) {
   const out: Array<{ status: string; start: string; end: string }> = [];
-  for (let i = 0; i + 1 < r.status_history.length; i++)
-    out.push({ status: r.status_history[i]!.status, start: r.status_history[i]!.at, end: r.status_history[i + 1]!.at });
+  const steps = historyWithKinds(r.status_history).filter((h) => h.kind === 'step');
+  for (let i = 0; i + 1 < steps.length; i++) out.push({ status: steps[i]!.status, start: steps[i]!.at, end: steps[i + 1]!.at });
   return out;
 }
 
@@ -262,6 +265,7 @@ async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope
           barangay: o.barangay,
           since: sinceOf(o),
           days_waiting: round1(daysBetween(sinceOf(o), req.server.deps.clock.now().toISOString())),
+          hours_waiting: hoursBetween(sinceOf(o), req.server.deps.clock.now()),
         }
       : null;
   };
@@ -335,6 +339,8 @@ async function queueFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scope
         status: r.status,
         since,
         days_waiting: round1(daysBetween(since, nowIso)),
+        hours_waiting: hoursBetween(since, nowIso),
+        ...(s.kind === 'tulong' ? { amount_approved_centavos: r.amount_approved_centavos ?? null } : {}),
       };
     })
     .sort((a, b) => a.since.localeCompare(b.since) || a.reference_no.localeCompare(b.reference_no));
@@ -436,7 +442,7 @@ async function pickupFigures(req: FastifyRequest, tx: RepositoryFactory, s: Scop
       since: r.release?.marked_at ?? sinceOf(r),
     }))
     .sort((a, b) => a.since.localeCompare(b.since) || a.reference_no.localeCompare(b.reference_no))
-    .map((x) => ({ ...x, days_waiting: round1(daysBetween(x.since, now)) }));
+    .map((x) => ({ ...x, days_waiting: round1(daysBetween(x.since, now)), hours_waiting: hoursBetween(x.since, now) }));
   return { waiting: items.length, oldest: items.slice(0, 50) };
 }
 
@@ -1017,7 +1023,10 @@ export async function serviceAnalytics(req: FastifyRequest, q: ServiceQuery) {
       { metric: 'holidays', reason: 'Holidays are not stored: working days exclude weekends only' },
       ...(kind === 'tulong'
         ? [
-            { metric: 'set_aside', reason: 'An approval stores no amount; the amount is fixed only when the payout is recorded' },
+            {
+              metric: 'set_aside',
+              reason: 'Approved amounts are listed with the applications waiting for release, not taken off the budget',
+            },
             { metric: 'goods_and_services_value', reason: 'Goods and service payouts have no peso value' },
             { metric: 'other_sectors', reason: 'Only the senior citizen, PWD, solo parent and 4Ps beneficiary classes are recorded' },
           ]

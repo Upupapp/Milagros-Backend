@@ -49,12 +49,31 @@ const Item = z
   .meta({ id: 'AppContentItem' });
 const Deleted = z.object({ deleted: z.literal(true) });
 
+/** App screens a banner may open (`milagros://balita`, `milagros://events/<id>`), besides an https web address. */
+const APP_LINK = /^milagros:\/\/(?:(?:home|tulong|dokyu|advisories|support)|(?:balita|events)(?:\/[\w-]+)?)$/;
+const isWebLink = (v: string) => {
+  if (!/^https:\/\/[^\s]+$/.test(v) || !URL.canParse(v)) return false;
+  return new URL(v).hostname.includes('.');
+};
+const BannerLink = z
+  .string()
+  .trim()
+  .max(300)
+  .refine(
+    (v) => v === '' || APP_LINK.test(v) || isWebLink(v),
+    'Type a web address that starts with https://, or choose a screen of the app.',
+  )
+  .meta({
+    description:
+      'What tapping the banner opens: an https address, or an app screen (milagros://home, tulong, dokyu, balita, events, advisories or support; balita and events also with an id). Empty or null: nothing',
+  });
+
 const BODIES = {
   banner: z.object({
     alt: Short(200).min(3),
     caption: Short(200).optional(),
     photo_file_id: Photo.optional(),
-    link: z.string().max(300).nullable().optional(),
+    link: BannerLink.nullable().optional(),
     sort: z.number().int().min(0).max(100).optional(),
   }),
   poster: z.object({

@@ -10,8 +10,9 @@ import { assertInScope, assertSub, requireStaff, scopeList } from '../access/ser
 import { appendAudit } from '../audit/audit.ts';
 import { definitionAt } from '../catalog/service.ts';
 import { manilaDate } from '../../lib/time.ts';
-import { APPEAL_DAYS, appealDeadline, toMobileRequest } from './dto.ts';
-import { myRequest } from './service.ts';
+import { ensureCounterPayment } from '../payments/rows.ts';
+import { APPEAL_DAYS, appealDeadline } from './dto.ts';
+import { mobileRequest, myRequest } from './service.ts';
 import {
   PICKUP_SUBS,
   addStepSource,
@@ -152,7 +153,16 @@ addTransitionHook(async (tx, r, body, at, ctx, req) => {
     const grant = body.to === 'Under Verification';
     const appeal: RequestAppealRow = { ...r.appeal, state: grant ? 'granted' : 'denied', decision, decided_at: at, decided_by: actor };
     return grant
-      ? { patch: { appeal, admin_remarks: null, rejection_guidance: null }, remarks: `Appeal granted: ${decision}` }
+      ? {
+          // A paper flagged before the rejection can be ticked, or flagged again, by whoever takes it from here.
+          patch: {
+            appeal,
+            admin_remarks: null,
+            rejection_guidance: null,
+            flagged_requirements: r.flagged_requirements.map((f) => (f.resolved_at ? f : { ...f, resolved_at: at })),
+          },
+          remarks: `Appeal granted: ${decision}`,
+        }
       : {
           patch: {
             appeal,
@@ -243,7 +253,7 @@ export async function fileMyAppeal(req: FastifyRequest, id: string, grounds: str
     if (text.length < MIN_TEXT)
       throw new AppError(400, 'GROUNDS_REQUIRED', 'Please say why the decision should be looked at again.', { field: 'grounds' });
     const at = now.toISOString();
-    const updated = await tx.repo(C.requests).update(
+    const reopened = await tx.repo(C.requests).update(
       r.id,
       {
         ...openAppeal(r, text, 'Citizen', at),
@@ -262,12 +272,13 @@ export async function fileMyAppeal(req: FastifyRequest, id: string, grounds: str
       },
       r.version,
     );
+    const updated = await ensureCounterPayment(tx, req.server.deps.refs, reopened, at);
     await events.emit(
       tx,
       { type: 'request.status_changed', entity: 'request', entity_id: r.id, payload: statusPayload(updated, 'Appeal filed.') },
       { actor_user_id: user.id, request_id: req.id },
     );
-    return toMobileRequest(updated);
+    return mobileRequest(tx, updated);
   });
 }
 

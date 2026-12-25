@@ -124,7 +124,10 @@ describe('BE-11: QA-02 Dokyu fixes', () => {
       assert.deepEqual([dto.receipt, dto.fee_status, dto.amount_due_centavos], [null, 'closed', 0]);
       const last = dto.statusHistory.at(-1);
       assert.deepEqual([last.status, last.kind], ['Rejected', 'note']);
-      assert.match(last.remarks, /received after the request closed \(Rejected\): refund it/);
+      assert.match(
+        last.remarks,
+        /received after the request closed \(Rejected\)\. It is to be refunded at the Barangay Matanglad Treasurer's Office\./,
+      );
     });
 
     it('a request paid and then rejected keeps its payment, flagged refund due until a cashier refunds it', async () => {
@@ -145,7 +148,11 @@ describe('BE-11: QA-02 Dokyu fixes', () => {
         .map((h: { status: string; kind: string; remarks: string }) => [h.status, h.kind, h.remarks]);
       assert.deepEqual(notes, [
         ['Rejected', 'step', 'The proof of residency is for another barangay.'],
-        ['Rejected', 'note', `Payment ${pending!.ref} was made before the request closed (Rejected): refund it.`],
+        [
+          'Rejected',
+          'note',
+          `Payment ${pending!.ref} is to be refunded at the Barangay Matanglad Treasurer's Office: ₱50.00. The request closed (Rejected) after it was paid.`,
+        ],
       ]);
       const payment = (await call('GET', `/staff/payments?request=${r.id}`, sa)).json().items[0];
       assert.deepEqual([payment.status, payment.refund_due, payment.request_status], ['paid', true, 'Rejected']);
@@ -173,7 +180,12 @@ describe('BE-11: QA-02 Dokyu fixes', () => {
           .json()
           .statusHistory.slice(-1)
           .map((h: { kind: string; remarks: string }) => [h.kind, h.remarks]),
-        [['note', `Payment ${pending!.ref} was made before the request closed (Cancelled): refund it.`]],
+        [
+          [
+            'note',
+            `Payment ${pending!.ref} is to be refunded at the Barangay Matanglad Treasurer's Office: ₱50.00. The request closed (Cancelled) after it was paid.`,
+          ],
+        ],
       );
       assert.equal((await call('GET', `/staff/payments/${pending!.id}`, sa)).json().refund_due, true);
       assert.equal((await call('GET', `/staff/requests/${r.id}`, sa)).json().payment.refund_due, true);

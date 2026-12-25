@@ -21,6 +21,137 @@ One new route; nothing else changes, and nothing in the app.
 - **Paging** as in the family list: `limit` 1 to 50 (default 25) and `cursor`. One call reads at most 2,000 requests, the
   answered ones too, so a page can be short or empty with `next_cursor` set: follow it until it is null.
 
+## Unreleased: fixes from the test of the other modules (25 Dec 2026)
+
+- **My work queue.** `GET /staff/work-queue` takes `sort=newest`. Items have `waiting_for`: staff, or resident for a
+  flagged request. New kinds, only for people who may decide them: `barangay_update` and `advisory_approval`. Blocked and
+  closed accounts are left out (also of the verification queue's open list, its dashboard count and the Residents overview). `since` of a privacy
+  request is its present step. The dashboard card "Waiting on staff" no longer counts requests waiting for the resident, and
+  the older-app incident cards are left out at 0 for someone who can't view app incident reports.
+- **Who has it.** The Municipal Information Officer, the Content editor and the Data Protection Officer get My work queue
+  (ruling `support_work_queue`, once per environment). Whoever sent a barangay update gets a staff notice of the decision.
+- **`GET /staff/search`** also finds payments, by payment, Official Receipt or request number, and incidents, by number,
+  title or type. An incident's `link` is its own page (`/sakuna/command-and-response/incident/{id}`, or
+  `/sakuna/incident-reports/{id}` for a report from an older app) and its `open` is null.
+- **Work queue place.** `barangay` of an `advisory_approval` item is "Whole LGU" when the advisory is for the whole
+  municipality. The `ref` of a `payment` item is its payment number, as before.
+- **Mayor and Vice Mayor.** `GET /directory` and `/staff/directory/offices` read the head, head title and subtitle of the
+  Mayor's and the Vice Mayor's offices from the official who is shown, so one change in Elected officials reaches both.
+- **Resident record.** `GET /staff/residents/{id}` has `closed_at_request`: when a completed deletion request closed the
+  account, else null.
+- **Balita summary PDF.** The numbers beside a post have words: "2 comments · 1 like · 5 views".
+- **Problem reports.** New `POST /citizen/problem-reports/{id}/messages` `{message}`: the resident writes back on a replied
+  or closed report, which is New again; 409 `REPORT_WAITING` while it already waits. Reports have `messages[]` (from: you or
+  office) and `can_write_back`; `replies[]` stays the staff replies only. Staff reports have `version`, and a reply takes
+  `expected_version` (409 `VERSION_CONFLICT` when someone else answered first).
+- **Privacy requests.** Decline also from Pending Review. The note on how identity was checked no longer goes to the resident,
+  nor into their data copy. `counts` has one number per status. What a deletion kept has plain labels and reasons, and a
+  verification still waiting is closed with the account.
+- **FAQ.** 409 `DUPLICATE_QUESTION` for a question that already exists. A section that differs only in capitals joins the
+  existing one. `counts` has Published and Draft. The two answers about files say JPG, PNG or PDF; staff edits are kept.
+- **Directory.** `key` is optional when adding an office: it is made from the name. The hours text lists only the open days,
+  as in "Mon, Tue, Thu · 7:00 AM – 6:00 PM".
+- **Events.** `date_label` (staff) and `date` (app) are always made from `starts_on` and `ends_on`, also for stored events; a
+  `date_label` sent is ignored. `GET /staff/events` takes `q` (title or venue). Residents marked Interested get one alert
+  per save when a published, not finished event changes date, time or venue (`event.changed`) or is archived
+  (`event.removed`), both linked `milagros://events/<id>`. The "New event" alert also says when and where.
+- **Comments.** The active staff who can hide comments get a staff notice "New comments on <post title>", linked to the post,
+  at most one unread per post.
+- **Balita posts.** `sort=created` orders by the date each row shows: published date, else last change.
+- **Categories.** Renaming to a name in use is 409 `DUPLICATE`, as adding is.
+- **Refusals that name the field.** A wrong end date, a changed poster tab or welcome screen number, and a category name with
+  no letters or numbers have `details: [{ path, message }]`, as other validation errors do.
+- **Home banners.** `link` is an https address or an app screen: `milagros://` home, tulong, dokyu, balita, events,
+  advisories or support (balita and events also with `/<id>`). Empty or null: nothing. Anything else is 400.
+- **Audit log.** App content lines have `name` before and after, and an edit's `before` holds the words it started from.
+  Publishing, scheduling and archiving a post or event has `title`; hiding a comment has `post_title`.
+- **Message templates.** Each has `placeholders` (codes without braces) and `example` (the standard wording with sample
+  values). Saving an unknown code is 400 `UNKNOWN_PLACEHOLDER`, naming it and the allowed ones.
+- **Delivery log.** `total` counts every matching row. Items have `person` and `reference` (the request number), null
+  unless the caller may open the resident registry; `q` finds a name or a whole request number, for the same staff (403
+  otherwise), among the residents of their own barangays. Reading it leaves an audit row.
+
+## Unreleased: last round of the full test (25 Dec 2026)
+
+- **`other_refund`** in the request JSON (resident and staff), same fields as `refund`: the fee is paid, and another payment
+  of the request is owed back or was given back. Null otherwise. `refund` is unchanged.
+- **Waiting time in whole hours.** The sentences of the overviews and their files count true whole hours (3 h 45 min is
+  3 hours) and whole days, as Release & pickup does. New: `hours_waiting` beside every `days_waiting`, and
+  `oldest_waiting_hours` beside `oldest_waiting_days` (dashboard cards, Residents overview). The day fields are unchanged.
+- **Double payments refunded before 25 Dec 2026.** An open request without a receipt reads paid when one of its payments is
+  paid, not refunded, and exactly the current fee. Paying it again is 409 `ALREADY_PAID`. The receipt is stored at the
+  next step staff take, or when that payment is refunded; the leftover pending payment then ends.
+
+## Unreleased: round three of the full test (25 Dec 2026)
+
+- **What cleared a flag.** `flaggedRequirements[]` has `cleared_by`: replacement (the resident sent or brought the
+  correction), appeal (a granted appeal cleared it, nothing was replaced), or null while it is open. Older requests have it too.
+- **Steps the office does itself** (an interview, a case study, a case assessment) have `answer`: office in
+  `requirements[]` and `flaggedRequirements[]`. Flagging one is 400 `OFFICE_REQUIREMENT`. One flagged earlier no longer
+  holds back the resident's resubmit, which clears it.
+- **`GET /citizen/payments`** items have `refund_due`: true while that payment is owed back, also when another payment paid
+  the request.
+- **`refund` is read from the payments.** A refund made before the field existed reads as refunded, and money paid for a
+  fee that was corrected reads as due while the current fee is unpaid, also when part of it was given back. While a receipt
+  stands on a request that is not Rejected or Cancelled, `refund` speaks only of that receipt's payment.
+- **Overview files (Dokyu, Tulong, Payments).** No "Not stored:" lines, and the summary says "ready for pickup". The figure
+  sheets use plain names and no longer repeat lists of records, which have their own tables. "Started, not yet paid" is one
+  table, one row per payment, with Official Receipt no. and Request.
+
+## Unreleased: Dokyu and Tulong fixes from the full test (25 Dec 2026)
+
+New fields and one new route; older portals and apps carry on, except for the refusals named here.
+
+- **Amount released (Tulong).** Requests return `amount_released_centavos`, `amount_released` ("₱4,500.00") and
+  `released_as` (Cash, Goods or Service), null until released.
+- **Contact details from the form.** `form_fields` may hold applicantFullName, applicantBarangay, applicantPurok,
+  applicantContact and applicantEmail (before: 400 FORM_INVALID). Staff read them as `contact` on the request, null when
+  none were sent. A mobile number that is not a PH mobile is 400 FORM_INVALID, naming the field.
+- **Typed requirements.** `requirements[]` (staff) and `flaggedRequirements[]` have `answer`: file or text. New
+  `PUT /citizen/requests/{id}/details` `{requirement, purpose}` corrects what the resident typed while it is flagged.
+- **Form answers.** A number below 0, and an average grade that is not 0 to 100, are 400 FORM_INVALID on that question.
+- **Work queue.** `since` of a request is when its current step started. A request with an open appeal has the action
+  "Decide the appeal", and is listed only for someone who may decide it. The dashboard card
+  "Waiting on staff" counts the same. In the overviews, a note (a fee being set) no longer ends a stay in `days_in_stage`.
+- **Services.** `closed_reason` in the catalog is worded for residents, with dates as "30 Dec 2026"; staff keep their
+  wording. The fee text and `payment.amount` always agree, and "155" is saved as "₱155.00"; a fee that is no amount,
+  Free or office-assessed is 400 `FEE_INVALID`. A window with 0 slots is 400 `WINDOW_INVALID`.
+- **Walk-ins.** 400 `RECORD_DETAILS_REQUIRED` without `purpose` for a birth or death certificate; 409 `FEE_NOT_SET` for
+  `pay_now` on a fee that is not set yet (before, the payment was dropped without a word).
+- **Overviews.** `awaiting_release.items[]` has `amount_approved_centavos` (Tulong) and the payment rows have
+  `or_number`. The Dokyu, Tulong and Payments files are in pesos and Manila time, with names and staff status words. Their
+  PDF and Word files print short tables, and the spreadsheet has those tables and every figure row. The Payments file has
+  one row per payment with its Official Receipt number (the newest 2,000).
+- **Phone numbers in forms.** A question that asks for a contact, mobile, phone or landline number takes a complete PH mobile
+  or landline; anything else is 400 FORM_INVALID on that question.
+- **A replaced file** (`POST /citizen/requests/{id}/requirements/{flagId}/replace`) is also the resident's copy in
+  `GET /citizen/master-file`, in place of the refused one.
+- **Unpaid requests found by the cashier.** `GET /staff/payments` with `q` returns `unpaid_requests`: open requests with a fee
+  to pay and no payment waiting (GCash or Maya chosen but never started). Record the cash with
+  `POST /staff/requests/{id}/payment`, which also ends any open checkout. Empty without `q`.
+- **Unpaid walk-ins** filed before the counter payment existed read as Onsite, with `payment_instructions`.
+- **Late online payments.** Money for a fee the office has since corrected does not pay the request: the payment reads
+  `refund_due`, the request's `refund` is `due`, and the current fee stays to be paid. Money that arrives after a request
+  closed also shows as `refund` `due`; if an appeal reopens the request first, that payment pays it and nothing is asked twice.
+  `POST /staff/requests/{id}/fee` on a closed request is 409 `REQUEST_CLOSED`.
+- **CSV exports.** Requests print "Ready for pickup"; payments have `or_number` as the last column. The audit entry of a
+  refund has the payment `ref`.
+
+## Unreleased: refunds, counter payments and receipts (25 Dec 2026)
+
+Additive only.
+
+- **Requests say when money is due back.** Requests return `refund` (null, or `state` due, partial or refunded, with
+  `amount_centavos`, `amount`, `reference`, `office` and `at`). A second payment of the same request is due back too.
+- **`GET /staff/payments`** takes `q` and `refund_due`, and returns `paid_centavos`, the total of the whole filtered list.
+  Payments due back are in the cashier's work queue with the action Refund.
+- **One pending counter payment, at the current fee.** It is made at filing, when the fee is set or corrected, for an
+  unpaid walk-in, after a refund and when an appeal reopens a request. The one with an old amount expires.
+- **The fee may have centavos** (up to 2 decimals), and a walk-in paid in cash takes optional `or_number`.
+- **New refusals.** 409 `OR_NUMBER_USED` when another payment at the same office level has that receipt number. A request
+  whose fee was refunded cannot be released.
+- Payment instructions name the Treasurer's Office, which records the payment, instead of the office of the document.
+
 ## Unreleased: a refunded counter payment can be taken again (25 Dec 2026)
 
 `POST /staff/payments/{id}/refund` in full, for money taken at the counter on a request that is still open, now opens a new

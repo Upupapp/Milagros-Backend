@@ -152,6 +152,7 @@ describe('Dashboards: service analytics (DB-20, DB-21)', () => {
       assert.equal(stage('Under Verification').days_in_stage.n, 2);
       assert.equal(stage('Under Verification').oldest.since, Z('2026-10-02'));
       assert.equal(stage('Submitted').oldest.days_waiting, 1);
+      assert.equal(stage('Submitted').oldest.hours_waiting, 25);
       const svc = d.services.find((s: { service_key: string }) => s.service_key === tpl.service_key);
       assert.deepEqual(
         [svc.open, svc.released_in_range, svc.median_working_days, svc.target_working_days, svc.overdue_open],

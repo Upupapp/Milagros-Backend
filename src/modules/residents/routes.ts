@@ -14,6 +14,7 @@ import { InfoRequest, ProfileMobile, ResidentRecord } from './schemas.ts';
 import { completeness, emergencyDto, ensureIndividual, photoState, toMobileHousehold } from './profile.ts';
 import {
   citizenProfile,
+  closedAtRequest,
   findResident,
   patchCitizenProfile,
   portalStatus,
@@ -258,6 +259,9 @@ const ResidentDetail = ResidentRecord.extend({
     .string()
     .nullable()
     .meta({ description: 'v1.1.2: the open pair (else the latest settled one); open it with GET /staff/duplicates/{id}' }),
+  closed_at_request: z.string().nullable().optional().meta({
+    description: 'When the account was closed because the resident asked for deletion (a completed privacy request); null otherwise',
+  }),
   completenessSections: Completeness,
   emergency: z.object({ name: z.string(), relationship: z.string(), phone: z.string() }),
   household: MobileHousehold.extend({ familyName: z.string() }),
@@ -582,6 +586,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
         info_request: f.info_request,
         duplicate_status: f.duplicate_status,
         duplicate_id: f.duplicate_id,
+        closed_at_request: await closedAtRequest(store, a),
       };
     },
   );

@@ -2,7 +2,7 @@ import { C, type ProgramWindowRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { VersionConflictError } from '../../ports/repository.ts';
-import { closedReason, type ServiceDefinition } from '../catalog/portal/service-def.ts';
+import { closedReason, slotsFull, type ServiceDefinition } from '../catalog/portal/service-def.ts';
 
 /** Statuses that give a slot back. Everything else (open, approved, released, completed) holds one: slots are beneficiaries. */
 const SLOT_FREE = new Set(['Cancelled', 'Rejected']);
@@ -45,9 +45,15 @@ export function applyOverride(def: ServiceDefinition, row: ProgramWindowRow | nu
   return { ...def, window: row.window_override ?? def.window, eligibility: row.eligibility_override ?? def.eligibility };
 }
 
-/** Why the service takes no filings now ('' when it does): the portal rules plus a staff close. */
-export function windowReason(def: ServiceDefinition, row: ProgramWindowRow | null, today: string, taken: number): string {
-  const base = closedReason(def, today, taken);
+/** Why the service takes no filings now ('' when it does): the portal rules plus a staff close. Worded for staff, or for residents. */
+export function windowReason(
+  def: ServiceDefinition,
+  row: ProgramWindowRow | null,
+  today: string,
+  taken: number,
+  forResident = false,
+): string {
+  const base = closedReason(def, today, taken, forResident);
   if (base) return base;
   // BE-11: a Dokyu service takes requests; Tulong takes applications.
   const what = def.kind === 'dokyu' ? 'Requests' : 'Applications';
@@ -84,7 +90,7 @@ export async function claimSlot(tx: RepositoryFactory, def: ServiceDefinition, a
       updated_by: null,
     }));
   const taken = await slotsTaken(tx, def.key);
-  if (taken >= def.window.slots) throw new AppError(409, 'SERVICE_CLOSED', `All ${def.window.slots} slots are taken.`);
+  if (taken >= def.window.slots) throw new AppError(409, 'SERVICE_CLOSED', slotsFull(def.window.slots));
   try {
     await repo.update(
       row.id,

@@ -73,6 +73,34 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
       sa = bearer(await signIn(app, staff('sa')));
     });
     afterEach(() => app.close());
+
+    it('a document ready for 3 h 45 min has waited 3 hours, on the overview, in its file and on the dashboard', async () => {
+      const repo = app.deps.store.repo(C.requests);
+      for (const r of await repo.find({ where: { kind: 'dokyu', status: 'Mark to Release' } })) await repo.delete(r.id);
+      const r = (await repo.find({ where: { kind: 'dokyu' } }))[0]!;
+      const since = '2026-11-10T22:15:00.000Z';
+      await repo.update(r.id, {
+        status: 'Mark to Release',
+        status_history: [
+          ...r.status_history,
+          { status: 'Mark to Release', at: since, remarks: null, actor: 'Synthetic', by_user_id: null },
+        ],
+        release: null,
+      });
+      const get = async (path: string) => {
+        const res = await call('GET', path, sa);
+        assert.equal(res.statusCode, 200, res.body);
+        return res.json();
+      };
+      const page = await get('/staff/service-analytics?kind=dokyu');
+      const said = '1 document is ready for pickup; it has waited 3 hours.';
+      assert.ok(page.summary.includes(said), page.summary.join('\n'));
+      assert.deepEqual([page.pickup.data.oldest[0].hours_waiting, page.pickup.data.oldest[0].days_waiting], [3, 0.2]);
+      assert.ok((await get('/staff/test-export-parts/dokyu')).summary.includes(said));
+      const board = await get('/staff/dashboard');
+      const card = board.cards.find((c: { tab: string; key: string }) => c.tab === 'dokyu' && c.key === 'mark_to_release');
+      assert.deepEqual([card.oldest_waiting_hours, card.oldest_waiting_days], [3, 0.2]);
+    });
     const audits = (action: string) => app.deps.store.repo(C.auditLog).find({ where: { action } });
     const get = async (path: string, h: H = sa) => {
       const r = await call('GET', path, h);
@@ -195,6 +223,46 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
         f.parts.find((p) => p.name === 'Older app reports')!.rows.find(([k]) => k === 'Total')![1];
       assert.equal(total(all), 1);
       assert.equal(total(await get(`/staff/test-export-parts/sakuna?${range}&type=sos`)), 0);
+    });
+
+    it('dokyu, tulong and payments: names people read, no developer notes, one row per payment not yet paid', async () => {
+      const seeded = (await app.deps.store.repo(C.payments).all({}))[0]!;
+      const { id: _id, version: _v, created_at: _c, updated_at: _u, ...row } = seeded;
+      for (const n of [1, 2])
+        await app.deps.store.repo(C.payments).insert({
+          ...row,
+          ref: `PAY-2026-900${n}`,
+          provider_ref: null,
+          status: 'pending',
+          paid_at: null,
+          or_number: n === 1 ? 'OR 5501' : null,
+        });
+      for (const page of ['dokyu', 'tulong', 'payments'] as const) {
+        const file = async (format: string) => {
+          const r = await call('GET', `/staff/overview-exports/${page}?format=${format}&from=2026-10-13&to=2026-11-11`, sa);
+          assert.equal(r.statusCode, 200, r.body);
+          return r.rawPayload;
+        };
+        const xlsx = await file('xlsx');
+        const word = readZip(await file('docx'))
+          .get('word/document.xml')!
+          .toString('utf8');
+        for (const text of [workbookText(xlsx), pdfTextOf(await file('pdf')), word]) {
+          assert.ok(!/Not stored:|marked to release|Mark to Release/i.test(text), page);
+          assert.ok(!/P90|Bucket|Turnaround|Or number|Request ref|Type name|Reference no|E wallet|Discrepancies/.test(text), page);
+        }
+        if (page !== 'payments') continue;
+        const sheets = [...readZip(xlsx)]
+          .filter(([k]) => k.startsWith('xl/worksheets/'))
+          .map(([, v]) => v.toString('utf8'))
+          .filter((x) => x.includes('Started, not yet paid<'));
+        assert.equal(sheets.length, 1, 'one sheet');
+        const rows = [...sheets[0]!.matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)].map((m) => m[1]!);
+        assert.ok(rows.some((x) => x.includes('Official Receipt no.') && x.includes('Request')));
+        const paying = rows.filter((x) => x.includes('PAY-2026-900'));
+        assert.equal(paying.length, 2);
+        assert.ok(paying.some((x) => x.includes('OR 5501') && x.includes(seeded.request_ref)));
+      }
     });
 
     it('sakuna in all three formats: the spec file name, header, data flag on every page, "Prepared for" printed and audited', async () => {

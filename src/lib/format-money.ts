@@ -19,5 +19,7 @@ export function pesoCell(centavos: number): string {
   const abs = Math.abs(c);
   return `${c < 0 ? '-' : ''}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
+/** Centavos under a heading that says pesos: "4,500.00". */
+export const formatPesoPlain = (centavos: number) => formatPeso(centavos).replace('₱', '');
 /** A count with thousands commas: "12,345". */
 export const formatCount = (n: number) => (Number.isInteger(n) ? `${n < 0 ? '-' : ''}${group(Math.abs(n))}` : n.toLocaleString('en-US'));
