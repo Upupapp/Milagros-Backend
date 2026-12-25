@@ -222,6 +222,50 @@ it('a newer request for another program does not turn a make-up pack still waiti
   }
 });
 
+// 25 Dec 2026: a request opens again when its program was archived, but nothing may be promised from that program.
+it('a make-up pack of a program archived meanwhile can only be refused, and nobody waits for its next pack', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-12-10T02:00:00.000Z') });
+  try {
+    const f = await physicalFixture(app, { rule: ROLLING_1, stock: '20.000' }),
+      root = '/staff/relief-operations/';
+    await collect(f, (await f.approved()).id);
+    const id = await f.intake(),
+      d = await f.reviewed(id);
+    const sent = await f.okay('POST', root + id + '/decision', f.reviewer, {
+      ...f.decisionBody(d),
+      evaluation_binding: d.make_up_evaluation.binding,
+      make_up: { reason_code: 'missed_handout', note: null },
+    });
+    const other = await f.intake(),
+      before = await f.reviewed(other);
+    assert.ok(before.allowance);
+    await secondPerson(f);
+    await f.okay('POST', '/staff/services/' + f.svc.key + '/archive', f.sa);
+
+    const wait = await f.call('POST', root + other + '/waiting-list', f.reviewer, {
+      ...key(DECISION),
+      expected_intake_version: before.intake.version,
+      note: null,
+    });
+    assert.deepEqual([wait.statusCode, wait.json().error?.code], [404, 'RULE_PROGRAM_UNAVAILABLE'], wait.body);
+    const page = await f.okay('GET', root + other + '/decision?contract=' + DECISION, f.reviewer);
+    assert.deepEqual([page.allowance, page.capabilities.decline.allowed], [null, true], 'the page offers no waiting list');
+
+    const version = sent.current.intake.version,
+      approve = await f.call('POST', root + id + '/make-up-approval', f.sa, approval(version, true));
+    assert.deepEqual([approve.statusCode, approve.json().error?.code], [404, 'RULE_PROGRAM_UNAVAILABLE'], approve.body);
+    const refused = await f.okay(
+      'POST',
+      root + id + '/make-up-approval',
+      f.sa,
+      approval(version, false, 'SYNTHETIC: this relief has ended'),
+    );
+    assert.equal(refused.intake.stage, 'declined');
+  } finally {
+    await app.close();
+  }
+});
+
 it('a refused make-up pack declines the request with the reason', async () => {
   const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
     app = await buildDemoApp({}, { clock });

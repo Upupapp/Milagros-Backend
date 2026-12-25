@@ -289,3 +289,54 @@ it('after the family corrects its address, its appeal can be answered: the decli
     await app.close();
   }
 });
+
+// 25 Dec 2026: once the typhoon is over its program is archived. That closed every page of the requests matched to it, so an
+// appeal stayed under review for good, and the family could not send a new request.
+it('after its program is archived, an appeal or a request can be declined or matched to another program, never approved', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-12-01T02:00:00.000Z') });
+  try {
+    const f = await physicalFixture(app, { stock: '20.000' }),
+      root = '/staff/relief-operations/',
+      appealed = await declined(f),
+      open = await f.intake();
+    await f.reviewed(open);
+    const own = await f.okay('GET', '/citizen/relief-intakes/' + appealed + OWN, f.citizen);
+    assert.equal((await appeal(f, appealed, own.version)).statusCode, 200);
+    await f.okay('POST', '/staff/services/' + f.svc.key + '/archive', f.sa);
+
+    for (const [id, stage] of [
+      [appealed, 'appeal_under_review'],
+      [open, 'under_review'],
+    ] as const) {
+      const d = await f.okay('GET', root + id + '/decision?contract=S07-RELIEF-DECISION-1', f.reviewer);
+      assert.deepEqual([d.intake.stage, d.operation.ended, d.evaluation.status], [stage, false, 'needs_configuration']);
+      assert.deepEqual([d.capabilities.approve.allowed, d.capabilities.decline.allowed], [false, true]);
+      const approve = await f.call('POST', root + id + '/decision', f.reviewer, {
+        ...f.decisionBody(d),
+        evaluation_binding: 'SYNTHETIC-earlier-binding',
+      });
+      assert.deepEqual([approve.statusCode, approve.json().error?.code], [409, 'DECISION_CONFIGURATION_CHANGED'], approve.body);
+      // Step 2 opens, to choose another program: the archived one is not offered.
+      const step2 = await f.operation(id);
+      assert.equal(step2.mapping.program.key, f.svc.key);
+      assert.ok(!step2.programs.some((p: { program: { key: string } }) => p.program.key === f.svc.key));
+      const body = {
+        ...f.decisionBody(d),
+        decision: 'decline',
+        evaluation_binding: null,
+        lines: [],
+        citizen_reason: 'SYNTHETIC: this relief has ended; please send a new request',
+      };
+      assert.equal((await f.okay('POST', root + id + '/decision', f.reviewer, body)).current.intake.stage, 'declined');
+      // Its answer got lost: it can still be looked up.
+      const lost = await f.okay(
+        'GET',
+        '/staff/relief-decision-commands/' + body.client_uuid + '?contract=S07-RELIEF-DECISION-1',
+        f.reviewer,
+      );
+      assert.equal(lost.current.intake.stage, 'declined');
+    }
+  } finally {
+    await app.close();
+  }
+});

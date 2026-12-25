@@ -179,7 +179,7 @@ export const coverageRoutes: FastifyPluginAsyncZod = async (app) => {
       if (namespace === S.COVERAGE) {
         const original = S.Original.parse(cmd.original),
           scope = await tx.repo(C.reliefCoverageScopes).require(original.scope_id);
-        await program(req, tx, scope.scope.program.key, true);
+        await program(req, tx, scope.scope.program.key, true, true);
         return S.Outcome.parse({ original, current: context(a) });
       }
       return S.DecisionOutcome.parse({

@@ -25,6 +25,11 @@ payment (which the resident starts again in the app) open nothing.
   work during an appeal, with `intake.stage` `under_review` as the page of step 2 expects. The same two calls and the check of
   past relief work for a waiting request once its next pack date has come. A request declined by refusing its make-up pack can be
   approved on appeal (it answered 409 `DUPLICATE`): its claim is used again.
+- **The same when the program was archived meanwhile.** Every page of a request matched to an archived program was 404
+  `RULE_PROGRAM_UNAVAILABLE`, so an appeal stayed under review for good and the family could not send a new request. The reads
+  now open, the request or appeal can be declined (`capabilities.decline.allowed`), and step 2 lets staff match it to another
+  program. An archived program still gives nothing: an approval is 409 `DECISION_CONFIGURATION_CHANGED`, `allowance` is null,
+  and the waiting list and the second approval of a make-up pack stay 404 (refusing the make-up pack works).
 - **The Super Admin reviews the relief of families in a center.** Reading or deciding such a request was 403
   `COVERAGE_EVAC_OFFICE_SCOPE` for a Super Admin with no evacuation office of their own, though Evacuee monitoring shows them
   every office's families. Other staff still need the office that registered the family.

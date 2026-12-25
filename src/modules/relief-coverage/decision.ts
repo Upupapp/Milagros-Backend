@@ -7,6 +7,7 @@ import { bodyHash } from '../relief-intake/service.ts';
 import { ineligibleReason } from '../catalog/portal/service-def.ts';
 import { applyOverride, slotsTaken, termsVersion, windowReason } from '../tulong/windows.ts';
 import { ageOn } from '../residents/profile.ts';
+import { program } from '../relief-rules/service.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { atoms, sameUnit } from '../relief/quantity.ts';
 import { Evaluation } from '../relief-rules/schemas.ts';
@@ -213,6 +214,7 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
     { allowance, operation_ended },
   );
 }
+const archived = (a: Authority) => a.p.svc.status === 'Archived';
 /**
  * A request can be decided while Under review with no decision yet, and, after the resident appeals a decline (relief
  * plan 4.8, D7), while Appeal under review: "Approve on appeal" runs the normal checks, "Keep the decline" needs a reason.
@@ -221,9 +223,10 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
  * left waiting for good and the family can send a new one.
  * R3 (25 Dec 2026): an appeal can always be answered with "Keep the decline", whatever changed since the decline (the
  * family's address or members, the program): it gives nothing. To approve it, the program is chosen again first.
+ * The same for a program archived meanwhile: it approves nothing, and its requests can be declined or matched to another.
  */
-const declinable = (ev: { status: string; operation_ended: boolean } | null, stage: string) =>
-  ev !== null && (ev.status !== 'needs_configuration' || ev.operation_ended || stage === 'appeal_under_review');
+const declinable = (a: Authority, ev: { status: string; operation_ended: boolean } | null, stage: string) =>
+  ev !== null && (ev.status !== 'needs_configuration' || ev.operation_ended || archived(a) || stage === 'appeal_under_review');
 function decidable(stage: string, saved: { kind: string } | null) {
   return (stage === 'under_review' && !saved) || (stage === 'appeal_under_review' && saved?.kind === 'decline');
 }
@@ -278,7 +281,8 @@ export async function detail(req: FastifyRequest, tx: RepositoryFactory, id: str
     coverage: { scope: a.scope, generation: a.generation, status: a.gaps.length ? 'needs_verification' : 'current', gaps: a.gaps },
     mapping: a.op.mapping,
     evaluation: ev,
-    allowance: ev?.allowance ?? null,
+    // An archived program has no next pack to wait for, so the waiting list isn't offered either.
+    allowance: ev && !archived(a) ? ev.allowance : null,
     make_up_evaluation: makeUp,
     manual_decision: manual,
     appeal: a.d.row.appeal
@@ -286,7 +290,7 @@ export async function detail(req: FastifyRequest, tx: RepositoryFactory, id: str
       : null,
     capabilities: {
       approve: cap(open && ev?.status === 'eligible'),
-      decline: cap(open && declinable(ev, stage)),
+      decline: cap(open && declinable(a, ev, stage)),
       back_to_review: offList,
     },
     stock_effect: 'none',
@@ -320,7 +324,7 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
   if (makeUp?.reason_code === 'other' && !makeUp.note)
     throw new AppError(400, 'VALIDATION_FAILED', 'Say why the family needs a make-up pack', { field: 'make_up.note' });
   const evaluation = await evaluate(req, tx, a, !!makeUp);
-  if (evaluation.status === 'needs_configuration' && !(b.decision === 'decline' && declinable(evaluation, stage)))
+  if (evaluation.status === 'needs_configuration' && !(b.decision === 'decline' && declinable(a, evaluation, stage)))
     throw new AppError(
       409,
       'DECISION_CONFIGURATION_CHANGED',
@@ -464,6 +468,8 @@ export async function waitingList(req: FastifyRequest, tx: RepositoryFactory, id
   )
     throw new AppError(409, 'DECISION_STAGE_REQUIRED', 'Only a request under review can go on the waiting list');
   if (b.expected_intake_version !== a.d.row.version) throw new AppError(409, 'DECISION_CHANGED', 'Refresh the request first');
+  // The family is told a date for its next pack: not from a program that was archived.
+  await program(req, tx, a.op.mapping.program.key, true);
   const ev = await evaluate(req, tx, a),
     next = ev.allowance?.reason_code === 'RELIEF_NOT_YET_ELIGIBLE' ? ev.allowance.next_pack_date : null;
   if (!next)
@@ -567,6 +573,8 @@ export async function makeUpApproval(req: FastifyRequest, tx: RepositoryFactory,
   if (saved.decision.actor.user_id === a.p.actor.user_id)
     throw new AppError(403, 'RELIEF_MAKEUP_SELF_APPROVAL', 'A second person must approve the make-up pack');
   if (!b.approve && !b.reason) throw new AppError(400, 'VALIDATION_FAILED', 'Say why the make-up pack is refused', { field: 'reason' });
+  // A pack of an archived program could never be handed out: it can only be refused.
+  if (b.approve) await program(req, tx, a.op.mapping.program.key, true);
   const at = a.server_time,
     claim = saved.decision.claim ? await tx.repo(C.reliefCoverageClaims).findOne({ intake_id: id }) : null;
   const approval = { actor: a.p.actor, recorded_at: at };

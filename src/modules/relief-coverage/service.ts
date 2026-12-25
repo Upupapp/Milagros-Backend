@@ -93,7 +93,7 @@ export async function assertCommandScope(
   tx: RepositoryFactory,
   authorization: { program_key: string; barangay_id: string; office_id: string; centre_ids: string[] },
 ) {
-  await program(req, tx, authorization.program_key, true);
+  await program(req, tx, authorization.program_key, true, true);
   assertInScope(req.staffCtx!.person, 'sakuna', (await tx.repo(C.barangays).require(authorization.barangay_id)).name);
   const acl = await tx.repo(C.reliefAccess).findOne({ person_id: req.staffCtx!.person.id });
   if (!acl?.office_ids.includes(authorization.office_id))

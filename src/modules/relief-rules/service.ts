@@ -43,10 +43,15 @@ async function staff(req: FastifyRequest, tx: RepositoryFactory) {
   assertCan(ctx.person, 'sakuna', 'Relief & logistics', 'View');
   return { context, ctx, actor: context.actor };
 }
-export async function program(req: FastifyRequest, tx: RepositoryFactory, key: string, write = false) {
+/**
+ * The program, for staff assigned to it. `archived`: also one archived since, for a request already matched to it (25 Dec
+ * 2026). Its page gave 404, so its appeals and requests could be neither declined nor matched to another program. It opens
+ * for that; whatever gives relief checks that the program is published.
+ */
+export async function program(req: FastifyRequest, tx: RepositoryFactory, key: string, write = false, archived = false) {
   const who = await staff(req, tx),
     svc = await tx.repo(C.services).findOne({ kind: 'tulong', key });
-  if (!svc || svc.published_version === null || svc.status === 'Archived')
+  if (!svc || svc.published_version === null || (svc.status === 'Archived' && !archived))
     throw new AppError(404, 'RULE_PROGRAM_UNAVAILABLE', 'Current published program required');
   const def = await liveDefinition(tx, svc);
   if (!def) throw new AppError(503, 'RULE_SOURCE_UNAVAILABLE', 'Published program source unavailable');
@@ -550,7 +555,7 @@ export async function operational(req: FastifyRequest, tx: RepositoryFactory, id
   let detail: Pick<Awaited<ReturnType<typeof staffDetail>>, 'program' | 'applicable_assignment'> & { family: { family_name: string } };
   if (!op) detail = await staffDetail(req, tx, id);
   else {
-    const p = await program(req, tx, op.mapping.program.key, true),
+    const p = await program(req, tx, op.mapping.program.key, true, true),
       intake = await tx.repo(C.reliefIntakes).get(id);
     if (!intake || intake.stage === 'draft') throw new AppError(404, 'NOT_FOUND', 'No visible submitted operation');
     const family = await tx.repo(C.families).require(intake.family_id),
@@ -690,7 +695,7 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
             all.some((svc) => svc.key === p.eligibility.key && svc.status === 'Published'),
         )
       : null;
-  if (m) await program(req, tx, m.program.key, true);
+  if (m) await program(req, tx, m.program.key, true, true);
   const refs = m ? [await tx.repo(C.reliefCycles).get(m.cycle.id), await tx.repo(C.reliefItems).get(m.line.item.id)] : [],
     at = req.server.deps.clock.now().getTime();
   const refsCurrent =
