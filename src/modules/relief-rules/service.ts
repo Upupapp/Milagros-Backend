@@ -7,7 +7,7 @@ import { pageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { assertCan, assertSub, assertInScope } from '../access/service.ts';
 import { can } from '../access/engine.ts';
-import { staffContext, staffDetail, bodyHash, reviewOpen } from '../relief-intake/service.ts';
+import { staffContext, staffDetail, bodyHash, reviewOpen, withWaitingDay } from '../relief-intake/service.ts';
 import { liveDefinition } from '../catalog/service.ts';
 import { approvalsByState, termsVersion } from '../tulong/windows.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
@@ -570,7 +570,7 @@ export async function operational(req: FastifyRequest, tx: RepositoryFactory, id
       applicable_assignment: p.assignment,
     };
   }
-  const row = await tx.repo(C.reliefIntakes).require(id),
+  const row = (await withWaitingDay(tx, [await tx.repo(C.reliefIntakes).require(id)]))[0]!,
     identity = await canonicalFamily(tx, row.family_id);
   if (identity.owner_user_id !== row.owner_user_id || identity.owner_account_id !== row.owner_account_id)
     throw new AppError(409, 'INTAKE_FAMILY_CHANGED', "The intake's owner needs to be checked first. Reload the intake.");

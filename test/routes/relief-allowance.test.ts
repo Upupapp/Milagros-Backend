@@ -6,6 +6,8 @@ import { it } from 'node:test';
 import { buildDemoApp, bearer, signIn, PERLITA } from '../helpers.ts';
 import { physicalFixture } from '../relief-physical-fixtures.ts';
 import { key } from '../relief-rules-fixtures.ts';
+import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
+import { actions } from '../../src/modules/centre-readiness/basis.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { COVERAGE, DECISION } from '../../src/modules/relief-coverage/schemas.ts';
 import { CONTRACT as QR } from '../../src/modules/relief-qr/schemas.ts';
@@ -87,6 +89,124 @@ it('rolling period: collected today, the next pack waits until tomorrow on the w
     assert.equal(again.evaluation.status, 'eligible');
     const approved = await f.okay('POST', root + '/decision', f.reviewer, f.decisionBody(again));
     assert.equal(approved.current.intake.stage, 'approved');
+  } finally {
+    await app.close();
+  }
+});
+
+/** The family's first member leaves the center: the three steps of the departure page. */
+async function leave(normal: Awaited<ReturnType<typeof normalArrivalFixture>>) {
+  const root = '/staff/normal-checkout',
+    contract = 'S06-CHECKOUT-1',
+    send = async (path: string, body: Record<string, unknown>) => {
+      const r = await normal.call('POST', root + path, normal.operator, { ...key(contract), aggregate_id: normal.aggregateId, ...body });
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json().original;
+    };
+  const options = await normal.call(
+    'GET',
+    `${root}/families/${normal.aggregateId}/source-options?contract=${contract}&member_ids=${normal.memberIds[0]}`,
+    normal.operator,
+  );
+  assert.equal(options.statusCode, 200, options.body);
+  const draft = await send('/drafts', {
+    expected_version: options.json().aggregate_version,
+    draft_id: null,
+    expected_draft_version: 0,
+    selection: options.json().selection,
+    departure: {
+      reported_destination: { status: 'not_known_or_not_provided', detail: null },
+      follow_up_note: { status: 'not_known_or_not_provided', detail: null },
+    },
+  });
+  const confirmed = await send('/confirmations', {
+    draft_id: draft.draft_id,
+    expected_draft_version: draft.draft_version,
+    selection_hash: draft.selection_hash,
+    physical_confirmed: true,
+    manual_source: 'SYNTHETIC departure seen by staff',
+  });
+  await send('/checkouts', {
+    expected_version: confirmed.aggregate_version,
+    draft_id: confirmed.draft_id,
+    expected_draft_version: confirmed.draft_version,
+    confirmation_id: confirmed.confirmation_id,
+    selection_hash: confirmed.selection_hash,
+  });
+}
+
+// NS-1 (25 Dec 2026): a pack on 25 Dec and a request waiting until 1 Jan (7 days). The family moved into a center, where a pack
+// comes every 3 days, and its request stayed hidden until 1 Jan.
+it('a request on the waiting list follows the family into an evacuation center and out of it again', async () => {
+  const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const normal = await normalArrivalFixture(app),
+      f = await physicalFixture(app, {
+        rule: { ...ROLLING_7, allowance_days_raw: '2', allowance_evacuation_days_raw: '1' },
+        stock: '20.000',
+      });
+    // One person does the work of both modules here.
+    await f.okay('PUT', '/staff/users/viewer/grants', f.sa, {
+      scope: 'lgu',
+      tabs: {
+        sakuna: {
+          subs: ['relief-and-logistics', 'centre-readiness', 'evacuee-monitoring'],
+          items: {
+            'Relief & logistics': ['View', 'Approve relief', 'Release relief', 'Distribute relief', 'Receive relief'],
+            'Centre readiness': actions,
+            'Evacuee monitoring': ['View', 'Register evacuees', 'Manage evacuation', 'View evacuee needs'],
+          },
+        },
+        tulong: { subs: ['programs', 'applications'], items: { [f.svc.item]: ['View', 'Approve'] } },
+      },
+    });
+    await collect(f, (await f.approved()).id);
+    const second = await f.intake(),
+      root = '/staff/relief-operations/' + second,
+      d = await f.reviewed(second);
+    const waiting = await f.okay('POST', root + '/waiting-list', f.reviewer, {
+      ...key(DECISION),
+      expected_intake_version: d.intake.version,
+      note: null,
+    });
+    assert.equal(waiting.eligible_from, '2026-12-12');
+    /** The day the app shows, on the request and before asking, and the one the staff list shows. */
+    const day = async () => {
+      const own = await f.okay('GET', '/citizen/relief-intakes/' + second + '?contract=S07-OWN-RELIEF-1', f.citizen),
+        before = await f.okay('GET', '/citizen/relief-eligibility?contract=' + ELIGIBILITY, f.citizen),
+        list = await f.okay('GET', '/staff/relief-intakes?contract=S07-ASSESSMENT-1&stage=waiting', f.reviewer);
+      assert.deepEqual([own.stage, before.open_request.stage], ['waiting', 'waiting']);
+      assert.deepEqual(
+        list.items.map((i: { intake: { id: string; eligible_from: string } }) => [i.intake.id, i.intake.eligible_from]),
+        [[second, own.eligible_from]],
+      );
+      assert.equal(before.open_request.eligible_from, own.eligible_from);
+      return own.eligible_from;
+    };
+    assert.equal(await day(), '2026-12-12');
+    await normal.arrive();
+    assert.equal(await day(), '2026-12-11');
+    await leave(normal);
+    assert.equal(await day(), '2026-12-12');
+    await normal.arrive();
+    assert.equal(await day(), '2026-12-11');
+
+    // 11 Dec, 00:05 in Manila, in the center: back in To review, and the pack can be approved.
+    clock.set('2026-12-10T16:05:00.000Z');
+    await fresh(f);
+    const open = await f.okay('GET', '/staff/relief-intakes?contract=S07-ASSESSMENT-1', f.reviewer);
+    assert(open.items.some((i: { intake: { id: string } }) => i.intake.id === second));
+    const due = await f.reviewed(second);
+    assert.equal(due.allowance.in_evacuation_centre, true);
+    assert.equal(due.evaluation.status, 'eligible');
+
+    // It goes home first: out of review until 12 Dec, and nothing can be approved before.
+    Object.assign(normal.operator, f.reviewer);
+    await leave(normal);
+    assert.equal(await day(), '2026-12-12');
+    const refused = await f.call('POST', root + '/decision', f.reviewer, f.decisionBody(due));
+    assert.equal(refused.statusCode, 409, refused.body);
   } finally {
     await app.close();
   }

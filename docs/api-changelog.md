@@ -39,6 +39,11 @@ payment (which the resident starts again in the app) open nothing.
   program's item. It ends `ASSISTANCE_RECONCILIATION_REQUIRED`, so the past relief can be confirmed as `reconciled_records`,
   and counts for nothing. Anything else typed with 0 is still 400 `RELIEF_QUANTITY`. A page that reads the entries must
   accept `0` in a `current` one; the portal before 25 Dec 2026 neither sends nor reads it.
+- **The waiting date follows the family (NS-1).** For a rule with a shorter period in an evacuation center, a waiting
+  request's `eligible_from` (own and staff reads, the queue, `relief-eligibility` and the Sakuna summary) is the day that
+  holds now: the earlier one while a member stays in a center, the later one once the family has left. The request comes
+  back to review on that day; approving still checks the allowance. Requests put on the list by an older server keep
+  their one date until they are taken off the list and put on it again.
 
 ## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
 

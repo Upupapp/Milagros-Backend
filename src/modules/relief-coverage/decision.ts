@@ -449,7 +449,8 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
 /**
  * Relief plan 4.5 (owner's decision D1, 18 Dec 2026): a family that can't get its next pack yet is put on the waiting
  * list instead of being declined. The request reads Waiting until its next pack date, then goes back to review by
- * itself (`effectiveStage`). Only when the allowance says "not yet": a pending pack or a used-up operation is decided.
+ * itself (`effectiveStage`), on the earlier day once the family is in an evacuation center (`withWaitingDay`). Only when
+ * the allowance says "not yet": a pending pack or a used-up operation is decided.
  */
 export async function waitingList(req: FastifyRequest, tx: RepositoryFactory, id: string, b: z.infer<typeof S.WaitingList>) {
   const a = await authority(req, tx, id);
@@ -470,7 +471,9 @@ export async function waitingList(req: FastifyRequest, tx: RepositoryFactory, id
       reason: ev.allowance?.reason_code ?? null,
     });
   const at = a.server_time,
-    row = await tx.repo(C.reliefIntakes).update(id, { stage: 'waiting', eligible_from: next }, a.d.row.version);
+    row = await tx
+      .repo(C.reliefIntakes)
+      .update(id, { stage: 'waiting', eligible_from: next, eligible_days: ev.allowance?.next_pack_days ?? null }, a.d.row.version);
   await tx.repo(C.reliefIntakeHistory).insert({
     intake_id: id,
     intake_version: row.version,
@@ -522,7 +525,7 @@ export async function backToReview(req: FastifyRequest, tx: RepositoryFactory, i
     throw new AppError(409, 'DECISION_STAGE_REQUIRED', 'Only a request on the waiting list can be taken off it');
   if (b.expected_intake_version !== a.d.row.version) throw new AppError(409, 'DECISION_CHANGED', 'Refresh the request first');
   const at = a.server_time,
-    row = await tx.repo(C.reliefIntakes).update(id, { stage: 'under_review', eligible_from: null }, a.d.row.version);
+    row = await tx.repo(C.reliefIntakes).update(id, { stage: 'under_review', eligible_from: null, eligible_days: null }, a.d.row.version);
   await tx.repo(C.reliefIntakeHistory).insert({
     intake_id: id,
     intake_version: row.version,
