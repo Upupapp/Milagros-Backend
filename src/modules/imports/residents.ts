@@ -694,22 +694,40 @@ async function writeMember(c: ImportContext, imp: ImportJobRow, r: PreparedRow):
   };
 }
 
+/** Why an undo leaves a row alone whose family was ever registered at an evacuation center. */
+const EVACUATED = 'The family has an evacuation center record.';
+/**
+ * The rows whose people belong to a family with an evacuation record, inside a center or not: the family they were
+ * imported with or added to, or one a record holder was made a member of since. Such a family stays as a whole, for good:
+ * a center's saved readiness and its history go on naming who was inside, and a family missing there stops every check-in
+ * at that center, which no screen can repair (25 Dec 2026).
+ */
+async function evacuatedRows(tx: RepositoryFactory, rows: ImportRowRow[]): Promise<Set<number>> {
+  const rowOf = new Map(rows.flatMap((r) => r.created.map((x) => [x.id, r.row_no] as const)));
+  const made = (collection: string) => rows.flatMap((r) => r.created.filter((x) => x.collection === collection).map((x) => x.id));
+  const members = await tx.repo(C.familyMembers).project({ in: { id: made('family_members') } }, ['id', 'family_id']);
+  const linked = await tx
+    .repo(C.familyMembers)
+    .project({ in: { linked_account_id: made('resident_accounts') } }, ['linked_account_id', 'family_id']);
+  const belongs = [
+    ...made('families').map((id) => ({ row: rowOf.get(id)!, family: id })),
+    ...members.map((m) => ({ row: rowOf.get(m.id)!, family: m.family_id })),
+    ...linked.map((m) => ({ row: rowOf.get(m.linked_account_id!)!, family: m.family_id })),
+  ];
+  const registered = new Set(
+    (await tx.repo(C.evacuationFamilies).project({ in: { family_id: [...new Set(belongs.map((b) => b.family))] } }, ['family_id'])).map(
+      (f) => f.family_id,
+    ),
+  );
+  return new Set(belongs.filter((b) => registered.has(b.family)).map((b) => b.row));
+}
+
 /** Undo: members first, then record holders that still look exactly as imported and nothing else points to. */
 async function undo(c: ImportContext, _imp: ImportJobRow, rows: ImportRowRow[]): Promise<Array<{ row_no: number; reason: string }>> {
   const kept: Array<{ row_no: number; reason: string }> = [];
   const tx = c.tx;
   const version = (rec: { version: number } | null, ref: { version: number }) => !!rec && rec.version === ref.version;
-  // The store never lets go of someone inside an evacuation center or on the way to one, and its answer names nobody. So
-  // every such family is found first, by its row, and the encoder is told whom to check out (25 Dec 2026).
-  const inside = new Map<string, string>();
-  const remove = async (r: ImportRowRow, familyId: string, name: string, deletes: () => Promise<unknown>) => {
-    try {
-      await deletes();
-    } catch (e) {
-      if (!(e instanceof AppError) || e.code !== 'EVAC_ACTIVE_IDENTITY') throw e;
-      inside.set(familyId, `row ${r.row_no} (family of ${name})`);
-    }
-  };
+  const evacuated = await evacuatedRows(tx, rows);
   // Details filled in on existing records: emptied again while the record is unchanged since.
   for (const r of rows.filter((x) => x.filled?.length)) {
     for (const f of r.filled!) {
@@ -727,11 +745,15 @@ async function undo(c: ImportContext, _imp: ImportJobRow, rows: ImportRowRow[]):
     const ref = r.created[0]!;
     const m = await tx.repo(C.familyMembers).get(ref.id);
     if (!m) continue;
+    if (evacuated.has(r.row_no)) {
+      kept.push({ row_no: r.row_no, reason: EVACUATED });
+      continue;
+    }
     if (!version(m, ref) || m.linked_account_id) {
       kept.push({ row_no: r.row_no, reason: 'The household member was changed after the import.' });
       continue;
     }
-    await remove(r, m.family_id, m.full_name, () => tx.repo(C.familyMembers).delete(m.id));
+    await tx.repo(C.familyMembers).delete(m.id);
   }
   for (const r of rows.filter((x) => x.role === 'holder' && x.outcome !== 'duplicate')) {
     const ref = (name: string) => r.created.find((x) => x.collection === name)!;
@@ -741,7 +763,8 @@ async function undo(c: ImportContext, _imp: ImportJobRow, rows: ImportRowRow[]):
     const household = await tx.repo(C.households).get(ref('households').id);
     const family = await tx.repo(C.families).get(ref('families').id);
     let reason = '';
-    if (
+    if (evacuated.has(r.row_no)) reason = EVACUATED;
+    else if (
       account.user_id ||
       !version(account, ref('resident_accounts')) ||
       !version(ind, ref('individuals')) ||
@@ -763,23 +786,10 @@ async function undo(c: ImportContext, _imp: ImportJobRow, rows: ImportRowRow[]):
       kept.push({ row_no: r.row_no, reason });
       continue;
     }
-    await remove(r, family!.id, fullName(account), async () => {
-      await tx.repo(C.families).delete(family!.id);
-      await tx.repo(C.households).delete(household!.id);
-      await tx.repo(C.individuals).delete(ind!.id);
-      await tx.repo(C.residentAccounts).delete(account.id);
-    });
-  }
-  if (inside.size) {
-    const named = [...inside.values()].slice(0, 5),
-      more = inside.size - named.length;
-    // Refused as a whole: whatever was taken away above is put back.
-    throw new AppError(
-      409,
-      'IMPORT_UNDO_INSIDE',
-      `People on this list are inside an evacuation center, or on the way to one: ${named.join(', ')}${more ? ` and ${more} more` : ''}. ` +
-        'Check them out there first, then undo the list. Nothing was changed.',
-    );
+    await tx.repo(C.families).delete(family!.id);
+    await tx.repo(C.households).delete(household!.id);
+    await tx.repo(C.individuals).delete(ind!.id);
+    await tx.repo(C.residentAccounts).delete(account.id);
   }
   return kept;
 }

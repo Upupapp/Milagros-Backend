@@ -155,10 +155,11 @@ No contract change; only the words, in the notice and in the report's progress.
 No contract change; `POST /staff/imports/{kind}/check` and `/staff/imports/{id}/rows` answer other rows as errors or
 duplicates than before.
 
-- **An undo stopped by people inside a center names them.** `POST /staff/imports/{id}/undo` of a resident list answered 409
-  `EVAC_ACTIVE_IDENTITY` for the first person who is inside an evacuation center or on the way to one, and named nobody. It is
-  now 409 `IMPORT_UNDO_INSIDE`, and its message gives the row and the family of each (the first five, then how many more). As
-  before nothing is removed, and the undo goes through once they are checked out.
+- **An undo keeps every family with an evacuation center record.** `POST /staff/imports/{id}/undo` of a resident list answered
+  409 `EVAC_ACTIVE_IDENTITY` while anyone on it was inside an evacuation center or on the way to one. Once they were checked
+  out it deleted the family, though the center's saved readiness goes on naming it, and nobody could be checked in there any
+  more. Such a family now stays as a whole, inside or not, with its imported members: each row is in `undo_kept` with "The
+  family has an evacuation center record." The rest of the list is undone at once, and nobody has to be checked out first.
 - **Resident lists: two barangays that use the same household numbers are no longer mixed.** Rows were put together by
   household number alone, so when two barangays both started at 1, the second one's spouse and children were saved in the
   first one's family. A row whose barangay isn't the head's is now an error that says what to do: give each household its

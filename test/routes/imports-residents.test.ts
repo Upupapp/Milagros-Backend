@@ -10,7 +10,10 @@ import { readTable } from '../../src/lib/xlsx-read.ts';
 import { xlsxBook, type Cell } from '../../src/lib/xlsx.ts';
 import { readZip } from '../../src/lib/zip.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
+import type { CollectionSpec, Row } from '../../src/ports/repository.ts';
+import { dataOf } from '../evacuation-fixtures.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
+import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 
 /** A census sheet the way a barangay keeps one: a title, Tagalog and English headers, a household number per row. */
@@ -401,7 +404,7 @@ describe('historical imports: citizen registry', () => {
     ]);
   });
 
-  it('25 Dec 2026: an undo stopped by people inside a center names their rows, and goes through once they are out', async () => {
+  it('25 Dec 2026: an undo keeps every family with an evacuation center record, inside or not, and takes back the rest', async () => {
     const line = (household: string, last: string, first: string, relation: string, born: string): Cell[] => [
       household,
       last,
@@ -420,49 +423,87 @@ describe('historical imports: citizen registry', () => {
     const file = xlsxFile([
       line('IN-1', 'Insideson', 'Ramona', 'Head', '1965-01-01'),
       line('IN-1', 'Insideson', 'Rosita', 'Daughter', '1994-01-01'),
-      line('IN-2', 'Homeson', 'Hilda', 'Head', '1975-01-01'),
-      line('IN-3', 'Wayson', 'Wilma', 'Head', '1978-01-01'),
+      line('IN-2', 'Leftson', 'Wilma', 'Head', '1978-01-01'),
+      line('IN-2', 'Leftson', 'Wena', 'Daughter', '1999-01-01'),
+      line('IN-3', 'Homeson', 'Hilda', 'Head', '1975-01-01'),
+      line('IN-3', 'Homeson', 'Hana', 'Daughter', '1998-01-01'),
+      line('IN-4', 'Linkson', 'Lina', 'Head', '1970-01-01'),
     ]);
     parsed = (await call('POST', '/staff/imports/residents/parse', sa, { filename: 'inside.xlsx', content_base64: b64(file) })).json();
     const imp = await start();
     const sent = await send(imp.id, rowsOf());
     assert.deepEqual(
-      sent.json().items.map((i: { outcome: string }) => i.outcome),
-      ['created', 'created', 'created', 'created'],
+      sent.json().items.map((i: { row_no: number; outcome: string }) => [i.row_no, i.outcome]),
+      [5, 6, 7, 8, 9, 10, 11].map((row) => [row, 'created']),
       sent.body,
     );
     const { store } = app.deps,
-      rows = (await store.repo(C.importRows).find({ where: { import_id: imp.id } })).sort((a, b) => a.row_no - b.row_no),
-      made = (row: number, collection: string) => rows.find((r) => r.row_no === row)!.created.find((x) => x.collection === collection)!.id;
-    // As a center records them: the daughter of the first family is inside, the last family's head is on the way to one.
-    const stay = (member_id: string, identity_key: string, family_id: string, state: 'present' | 'in_transit') =>
-      store
-        .repo(C.evacuationMembers)
-        .insert({ member_id, identity_key, family_id, state, aggregate_id: randomUUID(), centre_id: randomUUID(), room_id: null });
-    const daughter = made(6, 'family_members'),
-      stays = [
-        await stay(daughter, `member:${daughter}`, made(5, 'families'), 'present'),
-        await stay(made(8, 'individuals'), `account:${made(8, 'resident_accounts')}`, made(8, 'families'), 'in_transit'),
-      ];
+      rows = await store.repo(C.importRows).find({ where: { import_id: imp.id } }),
+      created = (row: number) => rows.find((r) => r.row_no === row)!.created,
+      made = (row: number, collection: string) => created(row).find((x) => x.collection === collection)!.id,
+      office = (await store.repo(C.offices).find({ limit: 1 }))[0]!;
+    /** As a center records them: the family's evacuation record, and one line per person who was ever inside. */
+    const stayed = async (row: number, member_id: string, identity_key: string, state: 'present' | 'departed') => {
+      const family = await store.repo(C.families).require(made(row, 'families')),
+        placement = state === 'present' ? { centre_id: randomUUID(), room_id: randomUUID() } : null;
+      const { id } = await store.repo(C.evacuationFamilies).insert({
+        family_id: family.id,
+        household_id: family.household_id,
+        owner_account_id: family.owner_account_id,
+        owner_user_id: null,
+        barangay_id: family.barangay_id,
+        office_id: office.id,
+        state: { stays: [{ member_id, family_id: family.id, placement, state }], transfers: [] },
+      });
+      await store.repo(C.evacuationMembers).insert({
+        member_id,
+        identity_key,
+        family_id: family.id,
+        state,
+        aggregate_id: id,
+        centre_id: placement?.centre_id ?? null,
+        room_id: placement?.room_id ?? null,
+      });
+    };
+    const daughter = made(6, 'family_members');
+    await stayed(5, daughter, `member:${daughter}`, 'present');
+    await stayed(7, made(7, 'individuals'), `account:${made(7, 'resident_accounts')}`, 'departed');
+    // Lina lived alone on the list; staff have since made her a member of the family that was checked out.
+    const wena = await store.repo(C.familyMembers).require(made(8, 'family_members'));
+    await store.repo(C.familyMembers).insert({
+      ...dataOf(wena),
+      full_name: 'Lina Linkson',
+      position: wena.position + 1,
+      linked_account_id: made(11, 'resident_accounts'),
+    });
 
-    const undo = () => call('POST', `/staff/imports/${imp.id}/undo`, sa, { reason: 'Imported the wrong sheet' });
-    const refused = await undo();
-    assert.deepEqual([refused.statusCode, refused.json().error?.code], [409, 'IMPORT_UNDO_INSIDE'], refused.body);
-    assert.equal(
-      refused.json().error.message,
-      'People on this list are inside an evacuation center, or on the way to one: row 5 (family of Ramona Insideson), ' +
-        'row 8 (family of Wilma Wayson). Check them out there first, then undo the list. Nothing was changed.',
-    );
-    // Nothing was: the family that stayed at home is still there too.
-    assert.ok(await store.repo(C.familyMembers).get(daughter));
-    for (const row of [5, 7, 8]) assert.ok(await store.repo(C.residentAccounts).get(made(row, 'resident_accounts')), `row ${row}`);
-    assert.notEqual((await call('GET', `/staff/imports/${imp.id}`, sa)).json().status, 'undone');
-
-    for (const s of stays) await store.repo(C.evacuationMembers).update(s.id, { state: 'departed' });
-    const undone = await undo();
+    const undone = await call('POST', `/staff/imports/${imp.id}/undo`, sa, { reason: 'Imported the wrong sheet' });
     assert.equal(undone.statusCode, 200, undone.body);
-    assert.deepEqual([undone.json().status, undone.json().undo_kept], ['undone', []]);
-    for (const row of [5, 7, 8]) assert.equal(await store.repo(C.residentAccounts).get(made(row, 'resident_accounts')), null, `row ${row}`);
+    assert.equal(undone.json().status, 'undone');
+    const byRow = (a: { row_no: number }, b: { row_no: number }) => a.row_no - b.row_no;
+    assert.deepEqual(
+      [...undone.json().undo_kept].sort(byRow),
+      [5, 6, 7, 8, 11].map((row_no) => ({ row_no, reason: 'The family has an evacuation center record.' })),
+    );
+    // Whole or gone: the account, the person, the household and the family of a holder, and every member.
+    const spec = (name: string) => Object.values(C).find((c) => c.name === name) as unknown as CollectionSpec<Row>;
+    const left = async (row: number) =>
+      (await Promise.all(created(row).map((x) => store.repo(spec(x.collection)).get(x.id)))).filter((x) => x !== null).length;
+    for (const [row, records] of [
+      [5, 4],
+      [6, 1],
+      [7, 4],
+      [8, 1],
+      [9, 0],
+      [10, 0],
+      [11, 4],
+    ] as const)
+      assert.equal(await left(row), records, `row ${row}`);
+    const shown = (await call('GET', `/staff/imports/${imp.id}/rows`, sa)).json().items as Array<{ row_no: number; undone: boolean }>;
+    assert.deepEqual(
+      shown.filter((r) => r.undone).map((r) => r.row_no),
+      [9, 10],
+    );
   });
 
   it('25 Dec 2026: two barangays that number their households alike are not made one family', async () => {
@@ -558,4 +599,50 @@ describe('historical imports: citizen registry', () => {
     ]);
     assert.equal((await call('GET', '/staff/imports', mswdo2)).json().error.code, 'NO_ACCESS');
   });
+});
+
+it('25 Dec 2026: a list undone after its family was inside a center leaves that center working for everybody else', async () => {
+  const clock = new ManualClock('2026-10-18T00:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await normalArrivalFixture(app),
+      { store } = app.deps,
+      room = f.inventory.rooms[0]!.id;
+    const imp = await f.call('POST', '/staff/imports', f.sa, {
+      client_uuid: randomUUID(),
+      kind: 'residents',
+      filename: 'census-sample.xlsx',
+      columns: ['Last name', 'First name', 'Sex', 'Date of birth', 'Barangay'],
+      mapping: { fields: { last_name: 0, first_name: 1, sex: 2, birthdate: 3, barangay: 4 }, values: {} },
+    });
+    assert.equal(imp.statusCode, 201, imp.body);
+    const sent = await f.call('POST', `/staff/imports/${imp.json().id}/rows`, f.sa, {
+      rows: [{ row_no: 2, values: ['Wrongson', 'Wilma', 'Female', '1978-01-01', 'Matanglad'] }],
+    });
+    assert.equal(sent.json().items?.[0]?.outcome, 'created', sent.body);
+    const family = (await store.repo(C.families).findOne({ owner_account_id: sent.json().items[0].record_id }))!;
+
+    // The imported family is inside while the center's readiness is saved, sent and approved again, and then goes home.
+    const imported = await normalArrivalFixture(app, false, undefined, undefined, family.id);
+    await f.grantOps();
+    await imported.arrive([imported.memberIds[0]!], f.id, room);
+    // The approver reads who is inside, so they hold the office the families are registered with.
+    await store.repo(C.evacuationAccess).insert({ person_id: 'mswdo2', office_ids: [f.office.id], receiving_centre_ids: [] });
+    await f.save({ ...f.material, opening: { ...f.material.opening, intent: 'preserve' } });
+    await f.submit();
+    await f.decide();
+    await imported.checkOut([imported.memberIds[0]!]);
+
+    const undone = await f.call('POST', `/staff/imports/${imp.json().id}/undo`, f.sa, { reason: 'Imported the wrong sheet' });
+    assert.equal(undone.statusCode, 200, undone.body);
+    const rooms = await f.call('GET', f.root + '/aggregates/' + f.aggregateId + '/options?member_ids=' + f.memberIds[0], f.operator);
+    assert.equal(rooms.statusCode, 200, 'the rooms list answers: ' + rooms.body);
+    const here = rooms.json().items.find((c: { centre_id: string }) => c.centre_id === f.id);
+    assert.deepEqual([here.available, here.reasons], [true, []], rooms.body);
+    await f.arrive([f.memberIds[0]!], f.id, room);
+    assert.equal((await f.read()).counter!.counts.present, 1, 'another family is checked in there');
+    assert.deepEqual(undone.json().undo_kept, [{ row_no: 2, reason: 'The family has an evacuation center record.' }]);
+  } finally {
+    await app.close();
+  }
 });

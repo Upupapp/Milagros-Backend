@@ -7,7 +7,14 @@ import { actions } from '../src/modules/centre-readiness/basis.ts';
 import { PERLITA } from './helpers.ts';
 import { CONTRACT, Outcome, Options } from '../src/modules/normal-arrival/schemas.ts';
 import { CONTRACT as CHECKOUT, Options as CheckoutOptions, Outcome as CheckoutOutcome } from '../src/modules/normal-checkout/schemas.ts';
-export async function normalArrivalFixture(app: FastifyInstance, twoRooms = false, subjectEmail = PERLITA, subjectPassword = 'demo') {
+/** `subjectFamily`: a family without an app sign-in (an imported one) to check in, instead of the signed-in resident's own. */
+export async function normalArrivalFixture(
+  app: FastifyInstance,
+  twoRooms = false,
+  subjectEmail = PERLITA,
+  subjectPassword = 'demo',
+  subjectFamily?: string,
+) {
   const f = await readinessFixture(app);
   let room2: string | undefined;
   if (twoRooms) {
@@ -44,7 +51,7 @@ export async function normalArrivalFixture(app: FastifyInstance, twoRooms = fals
   const citizen = await login(subjectEmail, subjectPassword),
     household = await f.call('GET', '/citizen/household', citizen);
   assert.equal(household.statusCode, 200, household.body);
-  const familyId = household.json().family.familyId as string;
+  const familyId = subjectFamily ?? (household.json().family.familyId as string);
   let r = await f.call('GET', '/staff/families/' + familyId + '/vulnerability', f.sa);
   assert.equal(r.statusCode, 200, r.body);
   const needs = r.json().state;
