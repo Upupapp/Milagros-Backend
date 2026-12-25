@@ -27,8 +27,12 @@ export async function canonicalFamily(tx: RepositoryFactory, familyId: string) {
  * sign-in (added by staff at a desk, or imported) can still be registered and served as evacuees. Such a family
  * has owner_user_id null and app_sign_in false; staff confirm who they are in person, and no app notice goes out.
  * A blocked account, a turned-off sign-in and an inconsistent household are still refused.
+ *
+ * `closedAccount` is for counting who is at a center, and nothing else: whoever is inside stays inside when their account
+ * is blocked or turned off meanwhile (a pair settled as the same person, a deletion request), so the family is read like
+ * any other there. One such family must not stop the center for everyone (25 Dec 2026).
  */
-export async function evacuationFamily(tx: RepositoryFactory, familyId: string) {
+export async function evacuationFamily(tx: RepositoryFactory, familyId: string, opts: { closedAccount?: boolean } = {}) {
   z.uuid().parse(familyId);
   const family = await tx.repo(C.families).require(familyId);
   const [household, head, account, members] = await Promise.all([
@@ -51,9 +55,9 @@ export async function evacuationFamily(tx: RepositoryFactory, familyId: string) 
       'The household and its members need to be corrected first. Fix the household record, then try again.',
     );
   }
-  if (account.blocked) throw new AppError(403, 'EVAC_ACCOUNT_BLOCKED', 'Current account is blocked');
+  if (account.blocked && !opts.closedAccount) throw new AppError(403, 'EVAC_ACCOUNT_BLOCKED', 'Current account is blocked');
   const user = account.user_id ? await tx.repo(C.users).require(account.user_id) : null;
-  if (user && (user.kind !== 'citizen' || user.disabled_at))
+  if (user && (user.kind !== 'citizen' || (user.disabled_at && !opts.closedAccount)))
     throw new AppError(403, 'EVAC_ACCOUNT_BLOCKED', 'Current resident identity is unavailable');
   const ids = [head.id, ...members.sort((a, b) => a.id.localeCompare(b.id)).map((m) => m.id)];
   if (new Set(ids).size !== ids.length)

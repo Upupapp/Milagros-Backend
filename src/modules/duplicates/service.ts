@@ -40,6 +40,25 @@ async function markSame(tx: RepositoryFactory, b: ResidentAccountRow, at: string
 }
 
 /**
+ * Settling a pair as the same person blocks the second account, and a blocked account's family can't be checked out of a
+ * center. So the pair waits while any of them is inside or on the way to one (25 Dec 2026). The resident's own "Yes, this
+ * is me" is not held back: the center counts them all the same, and Reopen lifts the block.
+ */
+async function refuseWhileInside(tx: RepositoryFactory, b: ResidentAccountRow) {
+  const family = await tx.repo(C.families).findOne({ owner_account_id: b.id });
+  if (!family) return;
+  const inside = await tx
+    .repo(C.evacuationMembers)
+    .find({ where: { family_id: family.id }, in: { state: ['present', 'in_transit'] }, limit: 1 });
+  if (inside.length)
+    throw new AppError(
+      409,
+      'DUPLICATE_STILL_INSIDE',
+      "The second account's family is inside an evacuation center, or on the way to one. They have to be checked out first, then this pair can be settled. Nothing was changed.",
+    );
+}
+
+/**
  * Moves the second account's requests onto the kept account (one unit of work with the decision). By account, so an
  * imported registry record (no sign-in) hands its imported past records to the resident's own account too.
  */
@@ -397,6 +416,8 @@ export async function settleDuplicate(
     let merged: string[] = [];
     let joined: string[] = [];
     if (body.decision === 'same') {
+      // An account that is blocked already changes nothing for the center.
+      if (!b.blocked) await refuseWhileInside(tx, b);
       b = await markSame(tx, b, at, { id: ctx.user.id, name: ctx.actor.name });
       if (body.merge_requests) merged = await mergeRequests(tx, a, b, at);
       joined = await mergeRegistryRecord(tx, a, b);

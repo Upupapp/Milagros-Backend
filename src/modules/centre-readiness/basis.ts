@@ -222,7 +222,8 @@ async function build(
       if (!ctx.person.superAdmin && !acl?.office_ids.includes(agg.office_id))
         throw new AppError(403, 'READINESS_MEMBER_SCOPE', 'Current family office scope required');
     }
-    const identity = await evacuationFamily(tx, agg.family_id);
+    // Whoever is inside is counted, whatever became of their account since: only counting, it gives the family nothing.
+    const identity = await evacuationFamily(tx, agg.family_id, { closedAccount: true });
     if (
       identity.owner_user_id !== agg.owner_user_id ||
       identity.owner_account_id !== agg.owner_account_id ||

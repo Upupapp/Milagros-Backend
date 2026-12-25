@@ -387,6 +387,32 @@ describe('normal checkout exact scoped exit', () => {
     assert.equal(c.counts.rooms.find((r) => r.room_id === f.inventory.rooms[0]!.id)!.present_families, 1);
     assert.equal((await app.deps.store.repo(C.evacuationFamilies).require(other.aggregateId)).state.stays[0]!.state, 'present');
   });
+  it('a family inside whose account was closed meanwhile is counted as before and stops nobody else at the center', async () => {
+    const who = await verifiedCitizen(app, { first: 'Closed', last: 'SyntheticCheckout', mobile: '09178887778', barangay: 'Matanglad' }),
+      other = await normalArrivalFixture(app, false, who.email, 'Sample-Pass1');
+    await f.grantOps();
+    await other.arrive([other.memberIds[0]!], f.id, f.inventory.rooms[0]!.id);
+    const before = await f.read();
+    assert.equal(before.counter!.counts.present, 4);
+    // A pair settled as the same person, or the resident's own "Yes, this is me"; a deletion request turns the sign-in off too.
+    await app.deps.store.repo(C.residentAccounts).update(who.accountId, { blocked: true });
+    await app.deps.store.repo(C.users).update(who.userId, { disabled_at: clock.now().toISOString() });
+    const after = await f.read();
+    assert.deepEqual(after.basis?.counts, before.basis!.counts);
+    assert.deepEqual(after.applicability, before.applicability);
+    const e = await exit();
+    assert.equal(e.result.original.counter_results.find((c) => c.centre_id === f.id)!.counts.present, 3);
+    await f.arrive([f.memberIds[0]!]);
+    assert.equal((await f.read()).counter!.counts.present, 4);
+    // Nothing is given to the family itself: its own steps wait until the account is put right.
+    for (const path of [
+      f.root + '/aggregates/' + other.aggregateId + '/options?member_ids=' + other.memberIds[0],
+      root + '/families/' + other.aggregateId + '?contract=S06-CHECKOUT-1',
+    ]) {
+      const r = await f.call('GET', path, f.operator);
+      assert.deepEqual([r.statusCode, r.json().error?.code], [403, 'EVAC_ACCOUNT_BLOCKED'], path);
+    }
+  });
   it('two competing UUIDs for one exact confirmed selection yield one checkout without double decrement', async () => {
     const c = await confirmed(),
       responses = await Promise.all([

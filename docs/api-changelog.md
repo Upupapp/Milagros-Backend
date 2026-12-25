@@ -35,6 +35,13 @@ Nothing is removed, renamed or newly required; today's portal and app read every
   still inside or on the way who isn't in the family is refused as before.
 - **One family no longer closes a center's receiving list.** `GET /staff/normal-transfer/receiving-inbox` reads only the
   families on their way there. One whose household record can't be read is counted in `restricted_incoming`.
+- **A family inside whose account was closed no longer stops its center.** Whoever is inside is counted whatever became of
+  their account (a pair settled as the same person, the resident's own "Yes, this is me", a completed deletion request), so
+  the center's readiness, the other families' check-ins, check-outs and moves, and the lists of centers at every desk keep
+  working. That family's own steps are refused as before (403 `EVAC_ACCOUNT_BLOCKED`).
+- **Same person waits until the second account's family has left.** `POST /staff/duplicates/{id}/resolve` with `same`
+  answers 409 `DUPLICATE_STILL_INSIDE` while anyone of that family is inside a center or on the way to one; nothing is
+  changed. The resident's own answer in the app and `reopen` are not held back.
 
 ## Unreleased: server items from the live tests (25 Dec 2026)
 
