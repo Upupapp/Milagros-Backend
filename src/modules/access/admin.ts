@@ -3,19 +3,23 @@ import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
 import { C, type RoleContacts, type RoleOffices, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { foldText } from '../../lib/fold-text.ts';
 import { AuthError } from '../../ports/auth.ts';
-import { VersionConflictError, type RepositoryFactory } from '../../ports/repository.ts';
+import { VersionConflictError, type DataStore, type RepositoryFactory } from '../../ports/repository.ts';
 import { DEMO_PASSWORD } from '../../ports/auth.ts';
 import { DEMO_STAFF } from '../../seed/demo-staff.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange, saveChange } from '../audit/no-change.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { noticeAccessChanged, type NoticeActor } from '../staff-notices/service.ts';
-import { can, canOpenSub, type Person, type TabGrant } from './engine.ts';
-import { accessDiff, applyRoleTo, normaliseGrantTree } from './grants.ts';
-import { assignRoleRulingOffices } from './role-rulings.ts';
+import { can, canOpenSub, tabByKey, TABS, type Person, type TabGrant } from './engine.ts';
+import { accessDiff, applyRoleTo, normaliseGrantTree, withoutGone } from './grants.ts';
+import { handBackWork } from './less-access.ts';
+import { madeItems } from './made-items.ts';
+import { assignRoleRulingOffices, systemAudit } from './role-rulings.ts';
 import { withCurrentSubs } from './retired-subs.ts';
-import { itemLabel } from './section-permissions.ts';
+import { itemLabel, SUB_DISPLAY, tabLabel } from './section-permissions.ts';
+import { shippedRole } from './shipped-roles.ts';
 import { subSlug } from './portal/nav.ts';
 import { assertSub, denyMissingAction, loadPerson, requireStaff, type StaffContext } from './service.ts';
 import type { Scope } from './portal/types.ts';
@@ -57,14 +61,38 @@ export function assertEditable(ctx: StaffContext, t: Target) {
 
 /** Who changed someone's access, as their staff notice names them (the signed-in person, by role). */
 const changedBy = (ctx: StaffContext): NoticeActor => ({ user_id: ctx.user.id, role: ctx.actor.role });
+const sameScope = (scope: Scope) => (scope === 'lgu' ? scope : [...scope].sort());
 const scopeWords = (scope: Scope) => (scope === 'lgu' ? 'the whole LGU' : scope.length ? scope.join(', ') : 'none');
-/** "Permissions: 2 added, 1 removed. Barangays: Tawad, Bacolod." for a grants change. */
+/** "A", "A and B", "A, B and C", and past three "A, B, C and 4 more". */
+function some(names: readonly string[]): string {
+  const first = names.slice(0, 3),
+    last = names.length > 3 ? `${names.length - 3} more` : first.pop();
+  return [first.join(', '), last].filter(Boolean).join(' and ');
+}
+/**
+ * What a grants change means for the person, by the names in the menu and in its order (26 Dec 2026; before, it only
+ * counted): "You can now open Payments › Transactions. What you can do changed on Relief & logistics. Barangays: Tawad."
+ */
 function grantsSentence(diff: { added: string[]; removed: string[] }, scope: Scope): string {
-  const perms = (xs: string[]) => xs.filter((x) => !x.startsWith('scope:')).length;
-  const scoped = [...diff.added, ...diff.removed].some((x) => x.startsWith('scope:'));
-  const added = perms(diff.added),
-    removed = perms(diff.removed);
-  return [added || removed ? `Permissions: ${added} added, ${removed} removed.` : '', scoped ? `Barangays: ${scopeWords(scope)}.` : '']
+  const all = [...diff.added, ...diff.removed],
+    opened: string[] = [],
+    closed: string[] = [],
+    changed: string[] = [];
+  for (const { key, subs } of TABS) {
+    const pages = subs.filter((s) => all.includes(`sub:${key}:${s.slug}`));
+    for (const s of pages)
+      (diff.added.includes(`sub:${key}:${s.slug}`) ? opened : closed).push(`${tabLabel(key)} › ${SUB_DISPLAY[s.slug] ?? s.label}`);
+    // What they can do on a page or in a section that is new or gone goes without saying.
+    if (all.includes(`tab:${key}`)) continue;
+    const acts = all.filter((x) => x.startsWith(`act:${key}:`)).map((x) => x.slice(`act:${key}:`.length, x.lastIndexOf(':')));
+    for (const item of new Set(acts)) if (!pages.some((s) => s.slug === subSlug(item))) changed.push(itemLabel(item));
+  }
+  return [
+    opened.length ? `You can now open ${some(opened)}.` : '',
+    closed.length ? `You can no longer open ${some(closed)}.` : '',
+    changed.length ? `What you can do changed on ${some(changed.sort())}.` : '',
+    all.some((x) => x.startsWith('scope:')) ? `Barangays: ${scopeWords(scope)}.` : '',
+  ]
     .filter(Boolean)
     .join(' ');
 }
@@ -140,11 +168,25 @@ export async function setGrants(
   return req.server.deps.store.run(async (tx) => {
     const t = await findTarget(tx, id);
     assertEditable(ctx, t);
-    const next: Person = { ...t.person, scope: await normaliseScope(tx, body.scope, t.person.scope), tabs: normaliseGrantTree(body.tabs) };
-    const diff = assertMayChange(ctx, t.person, next);
+    // Somebody else changed them meanwhile: said first, whatever else is wrong with what was sent.
+    assertVersion(C.staffProfiles.name, t.profile, body.expected_version);
+    // What they still hold of something that no longer exists comes off with this save, sent back or not. It is nobody's
+    // decision, so it isn't counted as taken away (it needs no Revoke).
+    const more = await madeItems(tx),
+      held = withoutGone(t.person.tabs, more),
+      leftovers = !isDeepStrictEqual(held, t.person.tabs);
+    const next: Person = {
+      ...t.person,
+      scope: await normaliseScope(tx, body.scope, t.person.scope),
+      tabs: normaliseGrantTree(withoutGone(body.tabs, more, t.person.tabs), more),
+    };
+    const diff = assertMayChange(ctx, { scope: t.person.scope, tabs: held }, next);
     // v1.1.2: the same scope and grants again → no-op (no version bump, no audit row).
-    if (isDeepStrictEqual(next.scope, t.person.scope) && isDeepStrictEqual(next.tabs, normaliseGrantTree(t.person.tabs))) {
-      assertVersion(C.staffProfiles.name, t.profile, body.expected_version);
+    if (
+      isDeepStrictEqual(next.scope, t.person.scope) &&
+      isDeepStrictEqual(next.tabs, normaliseGrantTree(held, more)) &&
+      !(leftovers && (canGrant(ctx.person) || canRevoke(ctx.person)))
+    ) {
       markNoChange(req);
       return { profile: t.profile, person: t.person };
     }
@@ -156,13 +198,16 @@ export async function setGrants(
       before: t.person,
       after: { ...next, diff },
     });
+    if (diff.removed.length) await handBackWork(tx, req, t.user.id, next);
     // Staff notices (owner, 27 Nov 2026): the person whose access someone else changed hears what changed and by whom.
-    await noticeAccessChanged(tx, {
-      user_id: t.user.id,
-      by: changedBy(ctx),
-      what: grantsSentence(diff, next.scope) || 'Permissions changed.',
-      key: `grants:${profile.id}:${profile.version}`,
-    });
+    // Not when only something that no longer exists came off: nothing they can do changed.
+    if (diff.added.length || diff.removed.length)
+      await noticeAccessChanged(tx, {
+        user_id: t.user.id,
+        by: changedBy(ctx),
+        what: grantsSentence(diff, next.scope),
+        key: `grants:${profile.id}:${profile.version}`,
+      });
     return { profile, person: next };
   });
 }
@@ -183,14 +228,16 @@ export async function giveView(
     missing = wanted.filter((w) => !can(t.person, w.tab, w.item, 'View') || !canOpenSub(t.person, w.tab, subSlug(w.item)));
   if (!missing.length) return null;
   assertEditable(ctx, t);
-  const tabs = structuredClone(t.person.tabs);
+  const more = await madeItems(tx),
+    held = withoutGone(t.person.tabs, more),
+    tabs = structuredClone(held);
   for (const { tab, item } of missing) {
     const g = (tabs[tab] ??= { subs: [], items: {} });
     g.subs = [...new Set([...g.subs, subSlug(item)])];
     g.items[item] = [...new Set([...(g.items[item] ?? []), 'View'])];
   }
-  const next: Person = { ...t.person, tabs: normaliseGrantTree(tabs) },
-    diff = assertMayChange(ctx, t.person, next),
+  const next: Person = { ...t.person, tabs: normaliseGrantTree(tabs, more) },
+    diff = assertMayChange(ctx, { scope: t.person.scope, tabs: held }, next),
     profile = await writePerson(tx, t, next);
   await noticeAccessChanged(tx, {
     user_id: t.user.id,
@@ -199,6 +246,30 @@ export async function giveView(
     key: `grants:${profile.id}:${profile.version}`,
   });
   return { person_id: t.profile.person_id, added: diff.added };
+}
+
+/**
+ * Whoever publishes a new program or document goes on working on it: `View` and `Approve` on it, inside the publishing
+ * save. It is the one thing a person gives themselves: they wrote the service and could already approve in that section,
+ * and it adds nothing else. Everyone else is given it under Access control. Nothing for the Super Admin, who has
+ * everything, also while viewing as someone. Returns their access now and what was added; null when there was nothing to give.
+ */
+export async function giveOwnService(
+  tx: RepositoryFactory,
+  ctx: StaffContext,
+  tab: string,
+  item: string,
+): Promise<{ person: Person; added: string[] } | null> {
+  if (ctx.viewingAs || ctx.profile.super_admin) return null;
+  const t = await findTarget(tx, ctx.profile.person_id),
+    missing = ['View', 'Approve'].filter((a) => !can(t.person, tab, item, a));
+  if (!missing.length) return null;
+  const tabs = structuredClone(t.person.tabs),
+    g = (tabs[tab] ??= { subs: [], items: {} }),
+    had = g.items[item] ?? [];
+  g.items[item] = (tabByKey(tab)?.actions ?? ['View', 'Approve']).filter((a) => had.includes(a) || missing.includes(a));
+  await writePerson(tx, t, { ...t.person, tabs });
+  return { person: { ...t.person, tabs }, added: missing.map((a) => `act:${tab}:${item}:${a}`) };
 }
 
 /**
@@ -219,13 +290,26 @@ export async function applyRole(req: FastifyRequest, id: string, roleKey: string
     if (!role || role.deleted_at) throw new AppError(404, 'NOT_FOUND', `No role "${roleKey}"`);
     if (barangays && role.scope === 'lgu') throw barangaysInvalid(`${role.title} covers the whole LGU, so it takes no barangays.`);
     const next = applyRoleTo(t.person, role, barangays && (await roleBarangays(tx, barangays)));
-    next.tabs = normaliseGrantTree(next.tabs);
-    const profile = await writePerson(tx, t, next, expectedVersion);
+    // A role that still names something that no longer exists can be given all the same, without it.
+    const more = await madeItems(tx);
+    next.tabs = normaliseGrantTree(withoutGone(next.tabs, more), more);
+    assertVersion(C.staffProfiles.name, t.profile, expectedVersion);
+    // They have exactly this role already (a second try after one that stopped halfway): nothing to save, nobody to tell.
+    const same =
+      t.profile.role_key === role.key &&
+      t.profile.role_title === next.role &&
+      isDeepStrictEqual(sameScope(next.scope), sameScope(t.person.scope)) &&
+      isDeepStrictEqual(next.tabs, t.person.tabs);
     // BE-14 (approved by the owner, 19 Nov 2026): a role a ruling gives its own office (the MDRRMO's) assigns that office
     // for advisories and Command & response too, so the queue and the advisory list are not empty (and, owner 21 Nov 2026,
     // damage assessments for the head and a whole-LGU Coordination directory scope unless one is set). Additive; recorded
     // in the one audit row of this write (`office_access`: kind, row before and after).
-    const offices = await assignRoleRulingOffices(tx, profile);
+    const offices = await assignRoleRulingOffices(tx, { ...t.profile, role_key: role.key });
+    if (same && !offices.length) {
+      markNoChange(req);
+      return { profile: t.profile, person: t.person };
+    }
+    const profile = await writePerson(tx, t, next, expectedVersion);
     await appendAudit(tx, req, {
       action: 'staff_user.role.apply',
       entity: 'staff_user',
@@ -233,10 +317,17 @@ export async function applyRole(req: FastifyRequest, id: string, roleKey: string
       before: t.person,
       after: offices.length ? { ...next, office_access: offices } : next,
     });
+    await handBackWork(tx, req, t.user.id, next);
     await noticeAccessChanged(tx, {
       user_id: t.user.id,
       by: changedBy(ctx),
-      what: `Role set to ${role.title}; its permissions replace the ones you had.${barangays ? ` Barangays: ${scopeWords(next.scope)}.` : ''}`,
+      // Somebody whose account was just made had nothing before.
+      what: [
+        t.person.roleKey || Object.keys(t.person.tabs).length
+          ? `Your role is now ${role.title}. It replaces what you could do before.`
+          : `Your role is ${role.title}.`,
+        ...(barangays ? [`Barangays: ${scopeWords(next.scope)}.`] : []),
+      ].join(' '),
       key: `role:${profile.id}:${profile.version}`,
     });
     return { profile, person: next };
@@ -355,12 +446,13 @@ export async function patchStaffUser(
     }
     const after = { name: profile.display_name, role: profile.role_title, disabled_at: user.disabled_at };
     await appendAudit(tx, req, { action: 'staff_user.update', entity: 'staff_user', entity_id: t.profile.person_id, before, after });
+    if (after.disabled_at && !before.disabled_at) await handBackWork(tx, req, user.id, null);
     // A new role title is a role change; a new name or turning the account off or on is not an access notice.
     if (retitles)
       await noticeAccessChanged(tx, {
         user_id: t.user.id,
         by: changedBy(ctx),
-        what: `Role title set to ${profile.role_title}.`,
+        what: `Your role is now called ${profile.role_title}.`,
         key: `title:${profile.id}:${profile.version}`,
       });
     return { profile, user, person: await loadPerson(tx, profile) };
@@ -387,6 +479,7 @@ export async function removeStaffUser(req: FastifyRequest, id: string, expectedV
       before: t.person,
       after: null,
     });
+    await handBackWork(tx, req, t.user.id, null);
   });
 }
 
@@ -403,6 +496,7 @@ export async function resetSampleAccess(req: FastifyRequest) {
       if (isDeepStrictEqual(t.person, p)) continue;
       const saved = await writePerson(tx, t, structuredClone(p));
       reset.push(p.id);
+      await handBackWork(tx, req, t.user.id, p);
       await noticeAccessChanged(tx, {
         user_id: t.user.id,
         by: changedBy(ctx),
@@ -473,6 +567,66 @@ async function roleByKey(tx: RepositoryFactory, key: string): Promise<RoleRow> {
   return role;
 }
 
+const roleNamed = (r: RoleRow) => ({ key: r.key, title: r.title, deleted: !!r.deleted_at });
+
+/**
+ * A role is chosen by its title everywhere, so no two show the same one (capitals, accents and double spaces don't make
+ * another title). A deleted role doesn't count.
+ */
+async function assertTitleFree(tx: RepositoryFactory, title: string, exceptKey?: string) {
+  const want = foldText(title);
+  const clash = (await tx.repo(C.roles).all()).find((r) => r.key !== exceptKey && !r.deleted_at && foldText(r.title) === want);
+  if (clash) throw new AppError(409, 'DUPLICATE', `The role "${clash.title}" already exists`, { field: 'title', role: roleNamed(clash) });
+}
+
+/** A new role's key: the one sent, or the first letters of its title, numbered when another role has them already. */
+async function newRoleKey(tx: RepositoryFactory, title: string, sent: string | undefined): Promise<string> {
+  const wanted = slug(sent ?? title);
+  if (!wanted) throw new AppError(400, 'VALIDATION_FAILED', 'The role needs a key or a title with letters or digits', { field: 'key' });
+  const roles = await tx.repo(C.roles).all(),
+    same = roles.find((r) => r.key === wanted);
+  if (!same) return wanted;
+  const again = !!same.deleted_at && foldText(same.title) === foldText(title);
+  if (sent !== undefined || again)
+    throw new AppError(
+      409,
+      'DUPLICATE',
+      same.deleted_at
+        ? `A removed built-in role uses "${wanted}"; restore it, or choose another name`
+        : `A role with key "${wanted}" already exists`,
+      { field: sent === undefined ? 'title' : 'key', role: roleNamed(same) },
+    );
+  const taken = new Set(roles.map((r) => r.key));
+  let n = 2;
+  while (taken.has(`${wanted.slice(0, 56)}-${n}`)) n++;
+  return `${wanted.slice(0, 56)}-${n}`;
+}
+
+/** What a role is called is not access: its new name shows at once for the people who hold it, who keep everything else. */
+async function retitleHolders(tx: RepositoryFactory, key: string, title: string) {
+  for (const p of await tx.repo(C.staffProfiles).all({ role_key: key }))
+    if (p.role_title !== title) await tx.repo(C.staffProfiles).update(p.id, { role_title: title });
+}
+
+/**
+ * At start: people whose role got another name without them (renamed before 26 Dec 2026, or a built-in title that an update
+ * of the server changed). The sample people keep the titles they came with. Idempotent. Returns who it changed.
+ */
+export async function followRoleTitles(store: DataStore): Promise<string[]> {
+  return store.run(async (tx) => {
+    const titles = new Map((await tx.repo(C.roles).all()).filter((r) => !r.deleted_at).map((r) => [r.key, r.title]));
+    const changed: string[] = [];
+    for (const p of await tx.repo(C.staffProfiles).all()) {
+      const title = titles.get(p.role_key ?? '');
+      if (!title || title === p.role_title || (await tx.repo(C.users).get(p.user_id))?.demo) continue;
+      await tx.repo(C.staffProfiles).update(p.id, { role_title: title });
+      await systemAudit(tx, 'staff_user.update', 'staff_user', p.person_id, { role: p.role_title }, { role: title });
+      changed.push(p.person_id);
+    }
+    return changed;
+  });
+}
+
 /** A new role (a reusable access preset). Needs Grant. Applying it to people is a separate step (apply-role). */
 export async function createRole(
   req: FastifyRequest,
@@ -481,18 +635,8 @@ export async function createRole(
   const ctx = await requireStaff(req);
   needGrant(ctx);
   return req.server.deps.store.run(async (tx) => {
-    const key = slug(body.key ?? body.title);
-    if (!key) throw new AppError(400, 'VALIDATION_FAILED', 'The role needs a key or a title with letters or digits', { field: 'key' });
-    const same = await tx.repo(C.roles).findOne({ key });
-    if (same)
-      throw new AppError(
-        409,
-        'DUPLICATE',
-        same.deleted_at
-          ? `A removed built-in role uses "${key}"; restore it, or choose another name`
-          : `A role with key "${key}" already exists`,
-        { field: 'key' },
-      );
+    await assertTitleFree(tx, body.title);
+    const key = await newRoleKey(tx, body.title, body.key);
     const row = await tx.repo(C.roles).insert({
       key,
       title: body.title.trim(),
@@ -503,7 +647,7 @@ export async function createRole(
       listed: body.listed ?? true,
       scope: body.scope,
       note: body.note ?? null,
-      grant: normaliseGrantTree(body.grant),
+      grant: normaliseGrantTree(body.grant, await madeItems(tx)),
       contacts: await roleContacts(tx, body.contacts ?? null),
       offices: await roleOffices(tx, body.offices ?? null),
       built_in: false,
@@ -524,8 +668,10 @@ export async function updateRole(req: FastifyRequest, key: string, body: RoleInp
     const role = await roleByKey(tx, key);
     // A retired sub function still stored on the role reads as the page it merged into (retired-subs.ts), here too.
     const current = withCurrentSubs(role.grant);
-    const grant = body.grant ? normaliseGrantTree(body.grant) : current;
-    if (body.grant) assertMayChange(ctx, { scope: 'lgu', tabs: current }, { scope: 'lgu', tabs: grant });
+    const more = body.grant ? await madeItems(tx) : {};
+    const grant = body.grant ? normaliseGrantTree(withoutGone(body.grant, more, current), more) : current;
+    // What the role still names of something that no longer exists comes off with the save; it isn't counted as taken away.
+    if (body.grant) assertMayChange(ctx, { scope: 'lgu', tabs: withoutGone(current, more) }, { scope: 'lgu', tabs: grant });
     const metaChanged = (['title', 'office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const).some(
       (k) => body[k] !== undefined && body[k] !== role[k],
     );
@@ -543,11 +689,14 @@ export async function updateRole(req: FastifyRequest, key: string, body: RoleInp
     for (const k of ['office', 'group', 'level', 'basis', 'listed', 'scope', 'note'] as const)
       if (body[k] !== undefined) (patch as Record<string, unknown>)[k] = body[k];
     if (body.title !== undefined) patch.title = body.title.trim();
+    // A double from before 26 Dec 2026 can still be changed, as long as its title stays.
+    if (body.title !== undefined && foldText(body.title) !== foldText(role.title)) await assertTitleFree(tx, body.title, key);
     const { saved } = await saveChange(tx, req, tx.repo(C.roles), role, patch, {
       expectedVersion: body.expected_version,
       meta: { customized_at: req.server.deps.clock.now().toISOString() },
       audit: (saved) => ({ action: 'role.update', entity: 'role', entity_id: key, before: role, after: saved }),
     });
+    if (saved.title !== role.title) await retitleHolders(tx, key, saved.title);
     return saved;
   });
 }
@@ -568,8 +717,7 @@ export async function deleteRole(req: FastifyRequest, key: string, expectedVersi
     if (expectedVersion !== undefined && expectedVersion !== role.version)
       throw new VersionConflictError(C.roles.name, role.id, expectedVersion, role.version);
     if (role.built_in !== false) {
-      const at = req.server.deps.clock.now().toISOString();
-      const after = await tx.repo(C.roles).update(role.id, { deleted_at: at, customized_at: role.customized_at ?? at }, role.version);
+      const after = await tx.repo(C.roles).update(role.id, { deleted_at: req.server.deps.clock.now().toISOString() }, role.version);
       await appendAudit(tx, req, { action: 'role.delete', entity: 'role', entity_id: key, before: role, after });
       return;
     }
@@ -585,8 +733,36 @@ export async function restoreRole(req: FastifyRequest, key: string) {
   return req.server.deps.store.run(async (tx) => {
     const role = await tx.repo(C.roles).findOne({ key });
     if (!role || !role.deleted_at) throw new AppError(404, 'NOT_FOUND', `No removed role "${key}"`);
-    const after = await tx.repo(C.roles).update(role.id, { deleted_at: null }, role.version);
+    await assertTitleFree(tx, role.title, key);
+    // Until 26 Dec 2026 deleting a role marked it as changed, though nobody had changed it: that mark comes off again.
+    const unchanged = role.customized_at === role.deleted_at;
+    const after = await tx.repo(C.roles).update(role.id, { deleted_at: null, ...(unchanged ? { customized_at: null } : {}) }, role.version);
     await appendAudit(tx, req, { action: 'role.restore', entity: 'role', entity_id: key, before: role, after });
+    return after;
+  });
+}
+
+/**
+ * A built-in role that was changed here goes back to how it came, and later updates of the server reach it again. The people
+ * who hold it keep the access they have, as with every change of a role. Needs Grant, and Revoke when it takes something off.
+ */
+export async function resetRole(req: FastifyRequest, key: string, expectedVersion?: number) {
+  const ctx = await requireStaff(req);
+  needGrant(ctx);
+  return req.server.deps.store.run(async (tx) => {
+    const role = await roleByKey(tx, key);
+    const shipped = role.built_in === false ? null : shippedRole(key);
+    if (!shipped) throw new AppError(404, 'NOT_FOUND', `"${key}" is no built-in role`);
+    assertVersion('record', role, expectedVersion);
+    assertMayChange(ctx, { scope: 'lgu', tabs: withoutGone(role.grant, await madeItems(tx)) }, { scope: 'lgu', tabs: shipped.grant });
+    if (!role.customized_at) {
+      markNoChange(req);
+      return role;
+    }
+    if (foldText(shipped.title) !== foldText(role.title)) await assertTitleFree(tx, shipped.title, key);
+    const after = await tx.repo(C.roles).update(role.id, { ...shipped, contacts: null, offices: null, customized_at: null }, role.version);
+    await retitleHolders(tx, key, after.title);
+    await appendAudit(tx, req, { action: 'role.reset', entity: 'role', entity_id: key, before: role, after });
     return after;
   });
 }

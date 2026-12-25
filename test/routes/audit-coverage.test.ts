@@ -2539,6 +2539,12 @@ const CASES: Record<string, Case> = {
     );
     return { method: 'POST', url: '/staff/roles/audit-role-restore/restore' };
   },
+  'POST /staff/roles/{key}/reset': async ({ app }) => {
+    const roles = app.deps.store.repo(C.roles);
+    const role = (await roles.findOne({ key: 'auditor' }))!;
+    await roles.update(role.id, { note: 'Changed here', customized_at: '2026-12-26T00:00:00.000Z' });
+    return { method: 'POST', url: '/staff/roles/auditor/reset', payload: {} };
+  },
   'DELETE /staff/roles/{key}': async ({ app }) => {
     await app.deps.store.run((tx) =>
       tx.repo(C.roles).insert({

@@ -9,8 +9,11 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { roleByKey } from '../access/portal/roles.ts';
 import { can, canOpenSub, tabByKey, visibleBarangays, type Person } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
+import { handBackWork } from '../access/less-access.ts';
 import { currentSubs } from '../access/retired-subs.ts';
-import { assertSub, requireStaff, type StaffContext } from '../access/service.ts';
+import { assertSub, loadPerson, requireStaff, type StaffContext } from '../access/service.ts';
+import { giveOwnService } from '../access/admin.ts';
+import { dropMadeItem } from '../access/made-items.ts';
 import { blankService, publishIssues, toKey, type ServiceDefinition } from './portal/service-def.ts';
 import { schemaIssues } from './schema.ts';
 import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from './keys.ts';
@@ -572,7 +575,12 @@ export async function saveDraft(
 }
 
 /** Makes the service's grants match the staff step: given to those listed, taken back from those dropped (portal ServiceStore.grant). */
-async function syncGrants(tx: RepositoryFactory, svc: ServiceRow, staff: ServiceDefinition['staff']): Promise<string[]> {
+async function syncGrants(
+  tx: RepositoryFactory,
+  req: FastifyRequest,
+  svc: ServiceRow,
+  staff: ServiceDefinition['staff'],
+): Promise<string[]> {
   const now = staff.filter((g) => g.actions.length);
   const subs = [subSlug(KIND_SUBS[svc.kind as Kind].queue), subSlug(KIND_SUBS[svc.kind as Kind].home)];
   const ids = new Set([...svc.granted, ...now.map((g) => g.personId)]);
@@ -589,6 +597,9 @@ async function syncGrants(tx: RepositoryFactory, svc: ServiceRow, staff: Service
     const nextSubs = grant ? Array.from(new Set([...held, ...subs])) : held;
     if (row) await tx.repo(C.staffGrants).update(row.id, { items, subs: nextSubs });
     else if (grant) await tx.repo(C.staffGrants).insert({ staff_id: profile.id, tab: svc.kind, subs: nextSubs, items });
+    // Somebody who no longer works on it: what they had started goes back to the others.
+    if (row?.items[svc.item]?.includes('Process') && !items[svc.item]?.includes('Process'))
+      await handBackWork(tx, req, profile.user_id, await loadPerson(tx, profile));
   }
   return now.map((g) => g.personId);
 }
@@ -647,7 +658,7 @@ export async function publishService(req: FastifyRequest, key: string, expectedV
       published_at: clock.now().toISOString(),
       published_by: ctx.actor.name,
     });
-    const granted = mayGrant ? await syncGrants(tx, svc, def.staff) : svc.granted;
+    const granted = mayGrant ? await syncGrants(tx, req, svc, def.staff) : svc.granted;
     // QA6-03: a published version carries its own fee and time again (no longer the restore's sample marks).
     const fresh = await tx.repo(C.services).update(svc.id, {
       status: 'Published',
@@ -656,13 +667,21 @@ export async function publishService(req: FastifyRequest, key: string, expectedV
       granted,
       ...(svc.sample_values ? { sample_values: false } : {}),
     });
+    // A new service: whoever publishes it goes on working on it (View and Approve on it). Before, its maker lost it here.
+    const own = svc.published_version === null ? await giveOwnService(tx, ctx, svc.kind, svc.item) : null;
     await events.emit(
       tx,
       { type: 'service.published', entity: 'service', entity_id: key, payload: { key, version } },
       { actor_user_id: ctx.user.id, request_id: req.id },
     );
-    await appendAudit(tx, req, { action: 'service.publish', entity: 'service', entity_id: key, before: live, after: def });
-    return staffServiceDto(tx, fresh, ctx.person);
+    await appendAudit(tx, req, {
+      action: 'service.publish',
+      entity: 'service',
+      entity_id: key,
+      before: live,
+      after: own ? { ...def, access_given: [{ person_id: ctx.actor.id, added: own.added }] } : def,
+    });
+    return staffServiceDto(tx, fresh, own?.person ?? ctx.person);
   });
 }
 
@@ -773,14 +792,15 @@ export async function deleteService(req: FastifyRequest, key: string, expectedVe
     if (svc.status !== 'Draft' && svc.status !== 'Archived')
       throw new AppError(409, 'INVALID_SERVICE_STATUS', 'Only a draft or an archived service can be deleted');
     if (await hasRequests(tx, key)) throw new AppError(409, 'HAS_REQUESTS', 'A service with requests cannot be deleted, only archived');
-    await syncGrants(tx, { ...svc, granted: [...svc.granted] }, []);
+    await syncGrants(tx, req, { ...svc, granted: [...svc.granted] }, []);
+    const held = await dropMadeItem(tx, svc.kind, svc.item);
     for (const v of await tx.repo(C.serviceVersions).all({ service_key: key })) await tx.repo(C.serviceVersions).delete(v.id);
     await tx.repo(C.services).delete(svc.id);
     await appendAudit(tx, req, {
       action: 'service.delete',
       entity: 'service',
       entity_id: key,
-      before: { status: svc.status, item: svc.item },
+      before: { status: svc.status, item: svc.item, ...(held.people.length || held.roles.length ? { access: held } : {}) },
       after: null,
     });
   });
