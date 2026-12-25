@@ -11,6 +11,7 @@ import { FAQ_CORRECTIONS } from '../../src/modules/support/faq-seed.ts';
 import { seedFaq } from '../../src/modules/support/service.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { alertFixture } from '../alert-fixtures.ts';
+import { commandFixture, commandReviewer } from '../command-fixtures.ts';
 import { NICANOR, PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, uploadAs, verifiedCitizen, type H } from '../request-helpers.ts';
 
@@ -20,6 +21,7 @@ interface Item {
   ref: string;
   title: string;
   who: string | null;
+  barangay: string | null;
   since: string;
   action: string;
   link: string;
@@ -170,6 +172,7 @@ describe('Support, work queue, search and directory (full test, 25 Dec 2026)', (
     assert.equal(reviewed.statusCode, 200, reviewed.body);
     const item = (await find(head))!;
     assert.equal(item.link, `/sakuna/advisories-and-alerts/review/${f.bundle.advisory.id}`);
+    assert.equal(item.barangay, null, 'chosen communities, not everyone');
     assert.match(item.title, /^Advisory to approve: /);
     assert.equal(await find(writer), undefined, 'staff who wrote it and cannot approve');
     const approved = await call('POST', `${f.path}/approve`, head, {
@@ -192,6 +195,19 @@ describe('Support, work queue, search and directory (full test, 25 Dec 2026)', (
       const mine = (await call('GET', `/staff/search?q=${q}`, mio)).json().items as { link: string }[];
       assert.ok(!mine.some((i) => i.link.startsWith('/payments')), 'not for someone without Payments');
     }
+  });
+
+  it('an advisory for everyone waiting for approval says Whole LGU as its place', async () => {
+    const head = bearer(await signIn(app, staff('mdrrmo-head')));
+    const f = await alertFixture(app, sa, 'Draft', true);
+    const reviewed = await call('POST', `${f.path}/review`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: f.bundle.advisory.version,
+      checks: { audience: true, action: true, equivalence: true },
+      source: 'Sample check',
+    });
+    assert.equal(reviewed.statusCode, 200, reviewed.body);
+    assert.equal((await queue(head)).items.find((i) => i.id === f.bundle.advisory.id)!.barangay, 'Whole LGU');
   });
 
   it('dash-15: someone who cannot see app incident reports gets no "0 active incidents"', async () => {
@@ -349,6 +365,13 @@ describe('Support, work queue, search and directory (full test, 25 Dec 2026)', (
     assert.deepEqual([closed.status, closed.rejection?.reason], ['Rejected', 'The account was closed at the resident’s request.']);
     assert.equal(await inQueue(b.id), false);
     assert.equal(await pending(), n);
+    // desk-X04: the resident's record says the account was closed at their request; one only blocked does not.
+    const record = async (id: string) => (await call('GET', `/staff/residents/${id}`, sa)).json();
+    const request = (await store.repo(C.privacyRequests).get(del.json().id))!;
+    assert.equal((await record(closed.account_id)).closed_at_request, request.completed_at);
+    assert.ok(request.completed_at);
+    const blocked = await record(sub.account_id);
+    assert.deepEqual([blocked.blocked, blocked.closed_at_request], [true, null]);
     // desk-X04: the request itself says what was removed and what was kept, and why.
     const { erasure } = (await call('GET', `/staff/privacy-requests/${del.json().id}`, sa)).json();
     assert.ok(erasure.kept.length > 0);
@@ -404,5 +427,46 @@ describe('Support, work queue, search and directory (full test, 25 Dec 2026)', (
     assert.equal(await label(['Monday', 'Wednesday', 'Thursday', 'Friday']), 'Mon, Wed–Fri');
     assert.equal(await label(['Monday', 'Tuesday', 'Wednesday', 'Thursday']), 'Mon–Thu');
     assert.equal(await label([]), 'No office hours');
+  });
+
+  it('dash-07: an incident is found by its number, title and type, only by people who can open it', async () => {
+    const f = await commandFixture(app, sa, 'received', { type: 'landslide', title: 'Sample slope below the chapel' });
+    const { id, ref, office_id } = f.bundle.incident as { id: string; ref: string; office_id: string };
+    const link = `/sakuna/command-and-response/incident/${id}`;
+    const found = async (h: H, q: string, to: string) => {
+      const r = await call('GET', `/staff/search?limit=100&q=${encodeURIComponent(q)}`, h);
+      assert.equal(r.statusCode, 200, r.body);
+      return (r.json().items as { link: string; subtitle: string; open: string | null }[]).find((i) => i.link === to);
+    };
+    for (const q of [ref, 'slope chapel', 'landslide']) assert.ok(await found(sa, q, link), q);
+    const hit = (await found(sa, ref, link))!;
+    assert.ok(hit.subtitle.endsWith(ref));
+    assert.equal(hit.open, null);
+    assert.equal(await found(mio, ref, link), undefined, 'not without Command & response');
+
+    // An older-app report opens its own page under Incident reports.
+    const sent = await call('POST', '/citizen/incidents', nicanor, {
+      client_uuid: randomUUID(),
+      type: 'flood',
+      title: 'Sample water on the road',
+      description: 'Sample report from an older app.',
+    });
+    assert.equal(sent.statusCode, 201, sent.body);
+    const old = sent.json() as { id: string; ref: string };
+    assert.ok(await found(sa, old.ref, `/sakuna/incident-reports/${old.id}`));
+    assert.equal(await found(mio, old.ref, `/sakuna/incident-reports/${old.id}`), undefined);
+
+    // Only the offices a person is assigned to, and at once when that changes.
+    const person = await commandReviewer(app, sa, office_id);
+    assert.ok(await found(person, ref, link));
+    const acl = (await app.deps.store.repo(C.commandAccess).findOne({ person_id: 'viewer' }))!;
+    await app.deps.store.repo(C.commandAccess).update(acl.id, { office_ids: [] });
+    assert.equal(await found(person, ref, link), undefined, 'not another office’s incident');
+    await app.deps.store.repo(C.commandAccess).update(acl.id, { office_ids: [office_id] });
+    const barangay = (await app.deps.store.repo(C.commandCases).get(id))!.barangay;
+    const other = (await app.deps.store.repo(C.barangays).all()).map((b) => b.name).find((n) => n !== barangay)!;
+    const viewerRow = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!;
+    await app.deps.store.repo(C.staffProfiles).update(viewerRow.id, { scope: [other] });
+    assert.equal(await found(person, ref, link), undefined, 'not another barangay’s incident');
   });
 });

@@ -4899,6 +4899,13 @@
               "null"
             ]
           },
+          "closed_at_request": {
+            "description": "When the account was closed because the resident asked for deletion (a completed privacy request); null otherwise",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "completenessSections": {
             "$ref": "#/components/schemas/ProfileCompleteness"
           },
@@ -12134,7 +12141,8 @@
             "type": "string"
           },
           "ref": {
-            "type": "string"
+            "type": "string",
+            "description": "The number staff read; for a payment, its payment number"
           },
           "title": {
             "type": "string"
@@ -12146,6 +12154,7 @@
             ]
           },
           "barangay": {
+            "description": "The place to show: a barangay, or `Whole LGU` for an advisory for the whole municipality",
             "type": [
               "string",
               "null"
@@ -377721,11 +377730,11 @@
     "/api/v1/staff/search": {
       "get": {
         "operationId": "staffSearch",
-        "summary": "Search pages, residents, requests, payments, services and posts I can open",
+        "summary": "Search pages, residents, requests, payments, incidents, services and posts I can open",
         "tags": [
           "reports"
         ],
-        "description": "Same matching as the portal (every word must match; Filipino/English synonyms; one or two typos forgiven in longer words). Payments are found by payment, Official Receipt or request number. Records outside my scope or items are never returned.",
+        "description": "Same matching as the portal (every word must match; Filipino/English synonyms; one or two typos forgiven in longer words). Payments are found by payment, Official Receipt or request number; incidents by number, title or type, with `link` as the incident’s own page and `open` null. Records outside my scope or items are never returned.",
         "parameters": [
           {
             "schema": {

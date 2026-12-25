@@ -11,7 +11,14 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
   the older-app incident cards are left out at 0 for someone who can't view app incident reports.
 - **Who has it.** The Municipal Information Officer, the Content editor and the Data Protection Officer get My work queue
   (ruling `support_work_queue`, once per environment). Whoever sent a barangay update gets a staff notice of the decision.
-- **`GET /staff/search`** also finds payments, by payment, Official Receipt or request number.
+- **`GET /staff/search`** also finds payments, by payment, Official Receipt or request number, and incidents, by number,
+  title or type. An incident's `link` is its own page (`/sakuna/command-and-response/incident/{id}`, or
+  `/sakuna/incident-reports/{id}` for a report from an older app) and its `open` is null.
+- **Work queue place.** `barangay` of an `advisory_approval` item is "Whole LGU" when the advisory is for the whole
+  municipality. The `ref` of a `payment` item is its payment number, as before.
+- **Resident record.** `GET /staff/residents/{id}` has `closed_at_request`: when a completed deletion request closed the
+  account, else null.
+- **Balita summary PDF.** The numbers beside a post have words: "2 comments · 1 like · 5 views".
 - **Problem reports.** New `POST /citizen/problem-reports/{id}/messages` `{message}`: the resident writes back on a replied
   or closed report, which is New again; 409 `REPORT_WAITING` while it already waits. Reports have `messages[]` (from: you or
   office) and `can_write_back`; `replies[]` stays the staff replies only. Staff reports have `version`, and a reply takes

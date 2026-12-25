@@ -3,6 +3,7 @@ import type { FastifyRequest } from 'fastify';
 import {
   C,
   type BarangayUpdateRow,
+  type CommandCaseRow,
   type DuplicateCandidateRow,
   type ExportDataset,
   type IncidentRow,
@@ -28,7 +29,9 @@ import { notifyStaff } from '../staff-notices/service.ts';
 import { visibleAdvisories } from '../alerts/access.ts';
 import { wroteIt } from '../alerts/service.ts';
 import { SUB as BARANGAY_UPDATES, canDecideKind } from '../barangay-updates/access.ts';
+import { viewableFilters } from '../command/access.ts';
 import { commandCounts, commandWorkItems } from '../command/work.ts';
+import { INCIDENT_TYPES } from '../sakuna/service.ts';
 import { DAY_MS, manilaDate, manilaDays, manilaMonth } from '../../lib/time.ts';
 import { fullName, sortedName } from '../../lib/format-name.ts';
 import { OPEN_REQUEST_STATUSES, isOpenRequest } from '../requests/dto.ts';
@@ -460,7 +463,8 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
         ref: '',
         title: `Advisory to approve: ${a.content.title}`,
         who: null,
-        barangay: null,
+        // The queue's card shows this field as the place; an advisory for everyone says so (Fix 2, 25 Dec 2026).
+        barangay: a.content.audience === 'municipality_public' ? 'Whole LGU' : null,
         status: 'In review',
         since: a.review.recorded_at,
         action: 'Approve',
@@ -516,7 +520,7 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
 }
 
 // ================================================================ search (openable records only)
-/** Builds the search index from what this person may open: pages, residents, requests, payments, services and posts. */
+/** Builds the search index from what this person may open: pages, residents, requests, payments, incidents, services and posts. */
 async function entriesFor(deps: Deps, p: Person): Promise<Entry[]> {
   const { store } = deps;
   const out: Entry[] = [];
@@ -588,6 +592,39 @@ async function entriesFor(deps: Deps, p: Person): Promise<Entry[]> {
       });
     }
   }
+  // dash-07: an incident by its number, title or type. The link is the incident's own page, so there is nothing to `open`.
+  const addIncident = (page: string, link: string, i: { ref: string; title: string; type: string; barangay: string }) =>
+    out.push({
+      type: 'record',
+      title: i.title,
+      subtitle: `${tabLabel('sakuna')} › ${page} · ${i.ref}`,
+      text: `${i.type} ${INCIDENT_TYPES[i.type] ?? ''} ${i.barangay}`,
+      icon: 'alert',
+      link: [link],
+    });
+  const cases = await viewableFilters(p, store);
+  if (cases)
+    for (const c of await store
+      .repo(C.commandCases)
+      .project({ in: cases as FindQuery<CommandCaseRow>['in'] }, ['id', 'ref', 'assessment', 'barangay']))
+      addIncident('Command & response', `/sakuna/command-and-response/incident/${c.id}`, {
+        ref: c.ref,
+        title: c.assessment.title,
+        type: c.assessment.type,
+        barangay: c.barangay,
+      });
+  // Reports from an older app stay under Incident reports until Command & response takes them over.
+  if (canOpenSub(p, 'sakuna', subSlug('Incident reports')))
+    for (const i of await store
+      .repo(C.incidents)
+      .project({ in: { ...scopeIn<IncidentRow>(p, 'sakuna'), command_managed: [false, undefined] } }, [
+        'id',
+        'ref',
+        'title',
+        'type_key',
+        'barangay',
+      ]))
+      addIncident('Incident reports', `/sakuna/incident-reports/${i.id}`, { ...i, type: i.type_key });
   for (const kind of kinds) {
     const sub = kind === 'dokyu' ? 'Services catalogue' : 'Programs';
     if (!canOpenSub(p, kind, subSlug(sub))) continue;
@@ -625,7 +662,16 @@ async function entriesFor(deps: Deps, p: Person): Promise<Entry[]> {
  * collection. Any committed write to a source collection changes the key, so a hit is never stale. Adapters without
  * revisions (null) skip the cache. Small LRU: one entry per recently active staff member.
  */
-const SEARCH_SOURCES = [C.residentAccounts, C.requests, C.payments, C.services, C.posts];
+const SEARCH_SOURCES = [
+  C.residentAccounts,
+  C.requests,
+  C.payments,
+  C.services,
+  C.posts,
+  C.incidents,
+  C.commandCases,
+  C.commandAccess, // the offices and disasters a person's incidents come from
+];
 const SEARCH_CACHE_SIZE = 32;
 const searchCache = new WeakMap<object, Map<string, ReturnType<typeof index>>>();
 async function searchIndexFor(deps: Deps, p: Person) {

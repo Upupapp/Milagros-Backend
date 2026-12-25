@@ -6,6 +6,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { readZip } from '../../src/lib/zip.ts';
 import { balitaNotice, publishDuePosts } from '../../src/modules/content/service.ts';
+import { pdfTextOf } from '../file-text.ts';
 import { PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 
@@ -181,6 +182,15 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
       assert.equal(r.statusCode, 200, r.body.slice(0, 200));
       assert.match(String(r.headers['content-disposition']), /filename="milagros-balita-summary-2026-11-11\.(pdf|xlsx|docx)"/);
     }
+    const post = (await app.deps.store.repo(C.posts).all({ status: 'Published' })).sort((a, b) =>
+      b.published_at!.localeCompare(a.published_at!),
+    )[0]!;
+    clock.advance(1000);
+    const paper = await call('POST', '/staff/balita/export', editor, { format: 'pdf', include: ['published'] });
+    const words = pdfTextOf(paper.rawPayload).replace(/\s+/g, ' ');
+    assert.ok(words.includes(post.title.split(' ')[0]!));
+    assert.match(words, /\d+ comments? · \d+ likes? · \d+ views?/, 'each number has its word');
+    assert.doesNotMatch(words, /\b1 (comments|likes|views)\b/);
     clock.advance(1000);
     const x = await call('POST', '/staff/balita/export', editor, { format: 'xlsx', include: ['summary'] });
     const zip = readZip(x.rawPayload);
@@ -196,7 +206,7 @@ describe('Balita BL-23, BL-25, BL-33, BL-34, BL-30', () => {
     assert.ok(!text.includes('Synthetic comment to be hidden'), 'no hidden text');
     assert.ok(!text.includes('Perlita'), 'no resident names');
     const audits = (await app.deps.store.repo(C.auditLog).all()).filter((a) => a.action === 'balita.export');
-    assert.equal(audits.length, 5);
+    assert.equal(audits.length, 6);
     const recent = (await call('GET', '/staff/balita/exports', editor)).json();
     assert.equal(recent.items.length, 3);
     assert.equal(recent.items[0].format, 'xlsx');

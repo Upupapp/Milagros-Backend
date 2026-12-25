@@ -393,6 +393,13 @@ export async function findResident(tx: RepositoryFactory, id: string): Promise<R
   return a;
 }
 
+/** desk-X04: when a completed deletion request closed this account (the erasure ran), or null. */
+export async function closedAtRequest(tx: RepositoryFactory, a: ResidentAccountRow): Promise<string | null> {
+  if (!a.blocked || !a.user_id) return null;
+  const asked = await tx.repo(C.privacyRequests).all({ user_id: a.user_id, account_id: a.id, type: 'delete', status: 'Released' });
+  return asked.find((r) => r.erasure)?.completed_at ?? null;
+}
+
 interface StaffResidentPatch {
   rsbsa_no?: string | null;
   fishr_no?: string | null;
