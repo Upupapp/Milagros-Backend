@@ -20,7 +20,7 @@ import { preview } from './preview.ts';
 import * as S from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 import { displayName } from '../../lib/format-name.ts';
-import { operationOpen, programHolds, publicationHolds } from './holds.ts';
+import { operationEnded, operationOpen, programHolds, publicationHolds } from './holds.ts';
 import { familyPacks, type FamilyPack } from '../relief-coverage/allowance.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
 import { pendingDraft } from './pending.ts';
@@ -778,13 +778,19 @@ export async function map(req: FastifyRequest, tx: RepositoryFactory, id: string
     line = material.items[0];
   if (!cycle || !item || cycle.office.id !== item.office.id || cycle.id !== material.cycle_id || item.id !== line.item_id)
     throw new AppError(422, 'MAPPING_REFERENCE_REQUIRED', 'Use the publication cycle/item and current scoped references');
-  provenance(req, (await tx.repo(C.reliefCycles).require(cycle.id)).provenance);
-  provenance(req, (await tx.repo(C.reliefItems).require(item.id)).provenance);
+  // 26 Dec 2026: past its closing time an operation gives nothing any more, but a request that nobody had matched before can
+  // only be declined once it is matched. So it still goes into it: its dates and later changes to the program don't matter.
+  const cycleRow = await tx.repo(C.reliefCycles).require(cycle.id),
+    ended = operationEnded(cycleRow, now(req));
+  if (!ended) {
+    provenance(req, cycleRow.provenance);
+    provenance(req, (await tx.repo(C.reliefItems).require(item.id)).provenance);
+  }
   conflict(
     cycle.version === b.expected_cycle_version &&
       bodyHash(item.unit) === bodyHash(b.line.unit) &&
       sameUnit(line.unit, item.unit) &&
-      programHolds(material, p.svc, p.window),
+      (ended || programHolds(material, p.svc, p.window)),
   );
   const quantity = positive(atoms(b.line.quantity, item.unit.precision)),
     maximum = atoms(line.quantity_rule.amount, item.unit.precision);

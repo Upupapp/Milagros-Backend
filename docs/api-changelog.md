@@ -7,6 +7,15 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 - **`Access-Control-Expose-Headers`** also names `Date`, on every answer. The portal goes by it for the day a disaster starts
   or ends, so a computer whose clock is wrong no longer offers a day the server refuses.
 
+## Unreleased: step 2 of a relief request can name an allowance that has to be published again (26 Dec 2026)
+
+- **`GET /staff/relief-operations/{id}`:** each entry of `programs` also gives `eligibility`, the program as it is now.
+  When its `service_version` or `window_version` differs from the publication's (`publication.material.eligibility`), the
+  program changed after its allowance was published, and `POST …/mapping` answers 409 until the allowance is published again.
+- **`POST /staff/relief-operations/{id}/mapping`** also takes a relief operation that is past its closing time and that nobody
+  has closed yet, whatever its "check again by" day: only then can a request that was left over be declined. Nothing can be
+  approved from it.
+
 ## Unreleased: a relief program archived or paused meanwhile is named (26 Dec 2026)
 
 Codes only; what is allowed stays the same.

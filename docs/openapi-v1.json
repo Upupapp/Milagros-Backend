@@ -279518,6 +279518,42 @@
                               "additionalProperties": false
                             }
                           },
+                          "eligibility": {
+                            "type": "object",
+                            "properties": {
+                              "key": {
+                                "type": "string"
+                              },
+                              "label": {
+                                "type": "string"
+                              },
+                              "program_key": {
+                                "type": "string"
+                              },
+                              "service_version": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "window_version": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "source_hash": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "key",
+                              "label",
+                              "program_key",
+                              "service_version",
+                              "window_version",
+                              "source_hash"
+                            ],
+                            "additionalProperties": false
+                          },
                           "operations": {
                             "type": "array",
                             "items": {
@@ -280231,6 +280267,7 @@
                           "publication",
                           "cycle",
                           "items",
+                          "eligibility",
                           "operations",
                           "family_last_pack"
                         ],
@@ -282118,6 +282155,42 @@
                                   "additionalProperties": false
                                 }
                               },
+                              "eligibility": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "program_key": {
+                                    "type": "string"
+                                  },
+                                  "service_version": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "window_version": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "source_hash": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "label",
+                                  "program_key",
+                                  "service_version",
+                                  "window_version",
+                                  "source_hash"
+                                ],
+                                "additionalProperties": false
+                              },
                               "operations": {
                                 "type": "array",
                                 "items": {
@@ -282831,6 +282904,7 @@
                               "publication",
                               "cycle",
                               "items",
+                              "eligibility",
                               "operations",
                               "family_last_pack"
                             ],
@@ -284865,6 +284939,42 @@
                                   "additionalProperties": false
                                 }
                               },
+                              "eligibility": {
+                                "type": "object",
+                                "properties": {
+                                  "key": {
+                                    "type": "string"
+                                  },
+                                  "label": {
+                                    "type": "string"
+                                  },
+                                  "program_key": {
+                                    "type": "string"
+                                  },
+                                  "service_version": {
+                                    "type": "integer",
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "window_version": {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "source_hash": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "key",
+                                  "label",
+                                  "program_key",
+                                  "service_version",
+                                  "window_version",
+                                  "source_hash"
+                                ],
+                                "additionalProperties": false
+                              },
                               "operations": {
                                 "type": "array",
                                 "items": {
@@ -285578,6 +285688,7 @@
                               "publication",
                               "cycle",
                               "items",
+                              "eligibility",
                               "operations",
                               "family_last_pack"
                             ],

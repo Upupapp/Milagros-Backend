@@ -288,6 +288,11 @@ export const OperationContext = z.object({
       publication: Publication,
       cycle: Cycle,
       items: z.array(Item),
+      /**
+       * The program as it is now (26 Dec 2026). When its versions differ from the publication's (`material.eligibility`),
+       * the program changed after its allowance was published: mapping is refused until the allowance is published again.
+       */
+      eligibility: Eligibility,
       operations: z.array(
         z.object({
           publication: Publication,

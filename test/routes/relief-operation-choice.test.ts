@@ -6,6 +6,7 @@ import { it } from 'node:test';
 import { buildDemoApp } from '../helpers.ts';
 import { physicalFixture } from '../relief-physical-fixtures.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
+import { C } from '../../src/data/collections.ts';
 
 type Op = {
   publication: { id: string; revision: number; material_hash: string };
@@ -118,6 +119,54 @@ it('step 2 lists the open operations newest first, with the family last pack in 
       expected_intake_version: after.intake.version,
     });
     assert.equal(newest.current.mapping.cycle.id, next.id);
+  } finally {
+    await app.close();
+  }
+});
+
+it('step 2 can tell that a program changed after its allowance was published (26 Dec 2026)', async () => {
+  const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { stock: '20.000' }),
+      id = await f.intake(),
+      root = '/staff/relief-operations/' + id;
+    const read = async () => {
+      const c = await f.operation(id),
+        p = c.programs.find((x: { program: { key: string } }) => x.program.key === f.svc.key),
+        versions = (e: { service_version: number; window_version: number }) => [e.service_version, e.window_version];
+      return { c, now: versions(p.eligibility), published: versions(p.publication.material.eligibility) };
+    };
+    const before = await read();
+    assert.deepEqual(before.now, before.published);
+
+    // The program is published with other details; its allowance is still the one made for the version before.
+    const { store } = app.deps,
+      svc = (await store.repo(C.services).findOne({ key: f.svc.key }))!,
+      old = (await store.repo(C.serviceVersions).findOne({ service_key: svc.key, number: svc.published_version! }))!,
+      number = old.number + 1;
+    await store.repo(C.serviceVersions).insert({
+      service_key: svc.key,
+      number,
+      definition: { ...old.definition, description: 'SYNTHETIC: other details' },
+      published_at: clock.now().toISOString(),
+      published_by: 'Staff',
+      optional_requirements: [],
+    });
+    await store.repo(C.services).update(svc.id, { published_version: number });
+    const changed = await read();
+    assert.equal(changed.now[0], number);
+    assert.deepEqual(changed.published, before.published, 'still offered, with the allowance of the version before');
+    const refused = await f.call('POST', root + '/mapping', f.reviewer, f.mapBody(changed.c));
+    assert.equal(refused.statusCode, 409);
+    assert.equal(refused.json().error.code, 'RULE_VERSION_CONFLICT');
+
+    // Published again, the allowance is for the program as it is now, and the request takes it.
+    await f.save(f.form);
+    await f.publish();
+    const again = await read();
+    assert.deepEqual(again.published, again.now);
+    await f.okay('POST', root + '/mapping', f.reviewer, f.mapBody(again.c));
   } finally {
     await app.close();
   }

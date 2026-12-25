@@ -222,6 +222,35 @@ it('live test G2.8 (24 Dec 2026): once the operation has ended, an appeal is sti
   }
 });
 
+it('a request nobody had matched before its operation ended still goes into it, to be declined (26 Dec 2026)', async () => {
+  const clock = new ManualClock('2026-12-01T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { stock: '20.000' }),
+      id = await f.intake(),
+      root = '/staff/relief-operations/' + id;
+    // The operation closes a day after it opened, and its dates were checked until then (the fixture): two days on.
+    clock.advance(2 * 86400000);
+    await fresh(f);
+    const matched = await f.okay('POST', root + '/mapping', f.reviewer, f.mapBody(await f.operation(id)));
+    assert.equal(matched.current.mapping.cycle.id, f.cycle.id);
+    const d = await f.okay('GET', root + '/decision?contract=S07-RELIEF-DECISION-1', f.reviewer);
+    assert.equal(d.operation.ended, true);
+    assert.equal(d.capabilities.approve.allowed, false, 'nothing can be given from it');
+    const declined = await f.call('POST', root + '/decision', f.reviewer, {
+      ...f.decisionBody(d),
+      decision: 'decline',
+      evaluation_binding: null,
+      lines: [],
+      citizen_reason: 'SYNTHETIC: this relief operation has ended; send a new request for the next one',
+    });
+    assert.equal(declined.statusCode, 200, declined.body);
+    assert.equal(declined.json().current.intake.stage, 'declined');
+  } finally {
+    await app.close();
+  }
+});
+
 // R3 (25 Dec 2026): a change in the family's record since the decline asks for the program to be chosen again (step 2), which
 // was closed during an appeal: staff could neither approve the appeal nor keep the decline, for good.
 it('after the family corrects its address, its appeal can be answered: the decline kept, or the program chosen again', async () => {
