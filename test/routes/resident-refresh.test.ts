@@ -5,9 +5,10 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import type { Firestore } from 'firebase-admin/firestore';
-import type { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
+import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
+import { randomIdGen } from '../../src/ports/idgen.ts';
 import { CitizenOnboarding } from '../../src/wiring/citizen-onboarding.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, verifiedCitizen, type H } from '../request-helpers.ts';
@@ -17,7 +18,9 @@ describe('GET /staff/residents/:id reads only that resident from the sign-up ser
   let call: ReturnType<typeof caller>;
   let sa: H, tawad: H;
   let ana: Awaited<ReturnType<typeof verifiedCitizen>>, ben: Awaited<ReturnType<typeof verifiedCitizen>>;
-  const clock = new ManualClock('2026-12-25T02:00:00.000Z');
+  const clock = new ManualClock('2026-12-25T02:00:00.000Z'),
+    // The sign-up service writes to the engine itself; app.deps.store wraps it.
+    engine = new MemoryEngine(clock, randomIdGen);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const cloud = new Map<string, any>();
   let reads: string[] = [];
@@ -101,7 +104,7 @@ describe('GET /staff/residents/:id reads only that resident from the sign-up ser
   };
 
   before(async () => {
-    app = await buildDemoApp({}, { clock });
+    app = await buildDemoApp({}, { clock, store: engine });
     call = caller(app);
     sa = bearer(await signIn(app, staff('sa')));
     tawad = bearer(await signIn(app, staff('tawad1')));
@@ -110,14 +113,17 @@ describe('GET /staff/residents/:id reads only that resident from the sign-up ser
     await putInCloud(ana.accountId);
     await putInCloud(ben.accountId);
     (app.deps as { onboarding?: unknown }).onboarding = new CitizenOnboarding(
-      app.deps.store as unknown as MemoryEngine,
+      engine,
       'local-test',
       'unused',
       'any',
       db as unknown as Firestore,
     );
   });
-  after(() => app.close());
+  after(async () => {
+    await app.close();
+    await engine.close();
+  });
 
   it('the first opening after a start reads the barangays once; after that only the resident opened', async () => {
     const barangays = await app.deps.store.repo(C.barangays).count();

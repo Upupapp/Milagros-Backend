@@ -111,6 +111,7 @@ describe('BE-S07 independent reference and durable-draft contracts; no operation
   });
   it('batch metadata retains existing inactive/past-expiry and server-current unit semantics without creating stock', async () => {
     await app.deps.store.repo(C.reliefItems).update(f.i.id, { active: false, unit_code: 'generated_new_unit', precision: 2 }, f.i.version);
+    const commands = await app.deps.store.repo(C.reliefCommands).count();
     const body = {
         client_uuid: randomUUID(),
         data: { ...f.lotData, lot_code: randomUUID(), expiry_kind: 'known', expires_on: '2020-01-01' },
@@ -121,7 +122,7 @@ describe('BE-S07 independent reference and durable-draft contracts; no operation
     assert.equal(r.json().precision, 2);
     assert.equal(r.json().expires_on, '2020-01-01');
     assert.equal(await app.deps.store.repo(C.reliefStockMovements).count(), 0);
-    assert.equal(await app.deps.store.repo(C.reliefCommands).count(), 0);
+    assert.equal(await app.deps.store.repo(C.reliefCommands).count(), commands, 'making a batch is no stock command');
     const invalid = await f.call('POST', '/staff/relief-lots', f.sa, {
       ...body,
       client_uuid: randomUUID(),
