@@ -26,6 +26,7 @@ type Active = {
     type: string;
     barangay: string;
     phase: string;
+    decision: string | null;
     lat: number | null;
     lng: number | null;
     updated_at: string;
@@ -100,6 +101,7 @@ describe('Sakuna dashboard additions (owner, 30 Nov 2026)', () => {
         type: 'sos',
         barangay: sos.bundle.incident.barangay,
         phase: 'validated',
+        decision: 'validate',
         lat: 12.21,
         lng: 123.51,
         updated_at: 'string',
@@ -107,7 +109,7 @@ describe('Sakuna dashboard additions (owner, 30 Nov 2026)', () => {
       },
     );
     const p = active.items.find((i) => i.id === plain.own.id)!;
-    assert.deepEqual([p.phase, p.lat, p.lng, p.sos], ['received', null, null, false]);
+    assert.deepEqual([p.phase, p.decision, p.lat, p.lng, p.sos], ['received', null, null, null, false]);
     assert.ok(ids.indexOf(plain.own.id) < ids.indexOf(sos.own.id), 'newest update first');
     for (let i = 1; i < active.items.length; i++) assert.ok(active.items[i - 1]!.updated_at >= active.items[i]!.updated_at);
     // event_id limits the list as it limits every figure; "none" is the cases with no disaster.
