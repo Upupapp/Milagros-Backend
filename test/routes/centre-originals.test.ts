@@ -14,6 +14,7 @@ import { setTimeout as pause } from 'node:timers/promises';
 import { claim, publish } from '../../src/modules/centre-originals/service.ts';
 import type { FastifyRequest } from 'fastify';
 import type { RepositoryFactory } from '../../src/ports/repository.ts';
+import type { ManualClock } from '../../src/ports/clock.ts';
 import { AppError } from '../../src/lib/errors.ts';
 import { signFileUrl } from '../../src/modules/files/signing.ts';
 describe('S05-OE private original bytes and fenced intent protocol', () => {
@@ -160,6 +161,68 @@ describe('S05-OE private original bytes and fenced intent protocol', () => {
         .statusCode,
       409,
     );
+  });
+  it('an upload cut off by a lost line is closed by that person’s next start; a young one and other people’s stay', async () => {
+    const minutes = (n: number) => (app.deps.clock as ManualClock).advance(n * 60_000),
+      start = (headers: Record<string, string>, uuid: string) =>
+        f.call('POST', f.root + '/intents', headers, { ...f.body, client_uuid: uuid }),
+      state = async (uuid: string, headers?: Record<string, string>) =>
+        (await get(f.root + '/intents/' + uuid, headers)).json().state as string;
+    await f.call('PUT', '/staff/users/viewer/grants', f.sa, {
+      scope: 'lgu',
+      tabs: { sakuna: { subs: ['centre-configuration'], items: { 'Centre configuration': actions } } },
+    });
+    const viewer = bearer(await signIn(app, 'viewer@milagros-admin.test')),
+      theirs = randomUUID(),
+      next = randomUUID();
+    assert.equal((await start(viewer, theirs)).statusCode, 200);
+    // What arrived isn't the whole file, so the upload stays "receiving", as it does when the line drops.
+    await f.reserve();
+    assert.equal((await f.transfer(f.bytes.subarray(0, 40))).statusCode, 422);
+    assert.equal(await state(f.uuid), 'receiving');
+
+    minutes(4);
+    const early = await start(f.sa, next);
+    assert.equal(early.statusCode, 409, early.body);
+    assert.equal(early.json().error.code, 'ORIGINAL_CONFLICT');
+    assert.equal(await state(f.uuid), 'receiving');
+
+    minutes(2);
+    const started = await start(f.sa, next);
+    assert.equal(started.statusCode, 200, started.body);
+    assert.equal(started.json().state, 'reserved');
+    assert.equal(await state(f.uuid), 'closed_without_commit');
+    assert.equal(await state(theirs, viewer), 'reserved');
+    const intents = app.deps.store.repo(C.centreOriginalIntents),
+      old = (await intents.findOne({ client_uuid: f.uuid }))!,
+      row = (await intents.findOne({ client_uuid: next }))!,
+      audited = await app.deps.store.repo(C.auditLog).find({ where: { entity_id: row.id } });
+    assert.ok(old.closed_at);
+    assert.deepEqual(
+      audited.map((r) => [r.action, r.after]),
+      [['centre_original.reserve', { closed_unfinished_uploads: [old.id] }]],
+    );
+
+    // The one that was cut off can't come back, and the new one goes through.
+    assert.equal((await f.transfer()).statusCode, 409);
+    const mp = multipart({}, { data: f.bytes, filename: 'Synthetic original.png', contentType: 'image/png' }),
+      saved = await app.inject({
+        method: 'POST',
+        url: '/api/v1' + f.root + '/intents/' + next + '/transfer',
+        headers: { ...f.sa, ...mp.headers },
+        payload: mp.payload,
+      });
+    assert.equal(saved.statusCode, 200, saved.body);
+    assert.equal(saved.json().state, 'committed');
+  });
+  it('an upload that was started but never sent is closed the same way, five minutes later', async () => {
+    await f.reserve();
+    const start = () => f.call('POST', f.root + '/intents', f.sa, { ...f.body, client_uuid: randomUUID() });
+    (app.deps.clock as ManualClock).advance(5 * 60_000 - 1);
+    assert.equal((await start()).statusCode, 409);
+    (app.deps.clock as ManualClock).advance(1);
+    assert.equal((await start()).statusCode, 200);
+    assert.equal((await get(f.root + '/intents/' + f.uuid)).json().state, 'closed_without_commit');
   });
   it('ordinary dedicated current grants control private metadata/history/download/recovery before uploader fallback', async () => {
     const grant = async (list: string[]) =>

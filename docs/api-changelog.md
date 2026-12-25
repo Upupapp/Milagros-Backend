@@ -57,6 +57,14 @@ Nothing is removed, renamed or newly required; today's portal and app read every
   answers 409 `DUPLICATE_STILL_INSIDE` while anyone of that family is inside a center or on the way to one; nothing is
   changed. The resident's own answer in the app and `reopen` are not held back.
 
+## Unreleased: an evidence file whose upload was cut off (25 Dec 2026)
+
+- **A lost line during an evidence upload no longer blocks that person for good.** An upload that was cut off stayed open,
+  and `POST /staff/centre-configurations/{id}/evidence/{evidence_id}/originals/intents` refused that person every new one,
+  at every center (409 `ORIGINAL_CONFLICT`). The next start now closes that person's own older upload once nothing has
+  touched it for 5 minutes (a transfer is stopped after 60 seconds); a late one still can't be published. A younger one is
+  refused as before, and nobody else's upload is touched.
+
 ## Unreleased: server items from the live tests (25 Dec 2026)
 
 **Deploy order: this server goes live only after the new portal.** `GET /staff/relief-intakes?stage=approved` now also
