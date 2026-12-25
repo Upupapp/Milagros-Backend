@@ -71,7 +71,7 @@ const StaffPayment = Payment.extend({
   version: z.number().int(),
   refund_due: z.boolean().meta({
     description:
-      'BE-11: true while the payment is paid (not fully refunded) and its request closed undelivered (Cancelled or Rejected, final or not): a cashier refunds it with POST /staff/payments/{id}/refund. The request history carries a note saying so.',
+      'BE-11: true while the payment is paid (not fully refunded) and its request closed undelivered (Cancelled or Rejected, final or not), or another payment already paid the request: a cashier refunds it with POST /staff/payments/{id}/refund. The request history carries a note saying so.',
   }),
   request_status: z
     .string()
@@ -185,6 +185,10 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
           method: z.enum(['GCash', 'Maya', 'Onsite']).optional(),
           date: Day.optional(),
           request: z.string().optional(),
+          refund_due: z.stringbool().optional().meta({ description: 'true: only payments owed back to the resident' }),
+          q: z.string().max(100).optional().meta({
+            description: 'Words found in the payment, request or Official Receipt number, the resident or the service (all of them)',
+          }),
           barangay: z.string().optional().meta({ description: 'v1.1.2: one barangay by name; 403 OUT_OF_SCOPE outside your barangays' }),
           barangay_id: z.uuid().optional().meta({ description: 'v1.1.2: one barangay by id (same rules as `barangay`)' }),
           cursor: z.string().optional(),
@@ -200,6 +204,7 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
           200: z.object({
             items: z.array(StaffPayment),
             total: z.number().int().meta({ description: 'v1.1.2: the full filtered count' }),
+            paid_centavos: z.number().int().meta({ description: 'Paid, less refunds, over the full filtered list (not only this page)' }),
             next_cursor: z.string().nullable().meta({ description: 'v1.1.2: null on the last page (always null without paging)' }),
           }),
           ...errorResponses(400, 401, 403),

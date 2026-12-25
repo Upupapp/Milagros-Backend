@@ -12453,7 +12453,7 @@
           },
           "refund_due": {
             "type": "boolean",
-            "description": "BE-11: true while the payment is paid (not fully refunded) and its request closed undelivered (Cancelled or Rejected, final or not): a cashier refunds it with POST /staff/payments/{id}/refund. The request history carries a note saying so."
+            "description": "BE-11: true while the payment is paid (not fully refunded) and its request closed undelivered (Cancelled or Rejected, final or not), or another payment already paid the request: a cashier refunds it with POST /staff/payments/{id}/refund. The request history carries a note saying so."
           },
           "request_status": {
             "description": "BE-11: the paid request's current status (null only if the request no longer exists)",
@@ -14158,6 +14158,58 @@
               }
             ]
           },
+          "refund": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "due",
+                      "partial",
+                      "refunded"
+                    ]
+                  },
+                  "amount_centavos": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "amount": {
+                    "type": "string"
+                  },
+                  "reference": {
+                    "type": "string",
+                    "description": "The payment (PAY-…)"
+                  },
+                  "office": {
+                    "type": "string",
+                    "description": "Where the money is given back"
+                  },
+                  "at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "state",
+                  "amount_centavos",
+                  "amount",
+                  "reference",
+                  "office",
+                  "at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Money going back to the resident. due: paid, and the request then closed undelivered; partial or refunded: what a cashier gave back (the receipt may still be there when it was refunded after release). Null otherwise, and again null once paid anew"
+          },
           "appeal": {
             "anyOf": [
               {
@@ -14359,6 +14411,7 @@
           "fee",
           "paymentMethod",
           "receipt",
+          "refund",
           "appeal",
           "service_key",
           "service_version",
@@ -344638,6 +344691,58 @@
                         }
                       ]
                     },
+                    "refund": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "state": {
+                              "type": "string",
+                              "enum": [
+                                "due",
+                                "partial",
+                                "refunded"
+                              ]
+                            },
+                            "amount_centavos": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "amount": {
+                              "type": "string"
+                            },
+                            "reference": {
+                              "type": "string",
+                              "description": "The payment (PAY-…)"
+                            },
+                            "office": {
+                              "type": "string",
+                              "description": "Where the money is given back"
+                            },
+                            "at": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "state",
+                            "amount_centavos",
+                            "amount",
+                            "reference",
+                            "office",
+                            "at"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Money going back to the resident. due: paid, and the request then closed undelivered; partial or refunded: what a cashier gave back (the receipt may still be there when it was refunded after release). Null otherwise, and again null once paid anew"
+                    },
                     "appeal": {
                       "anyOf": [
                         {
@@ -344852,6 +344957,7 @@
                     "fee",
                     "paymentMethod",
                     "receipt",
+                    "refund",
                     "appeal",
                     "service_key",
                     "service_version",
@@ -345820,9 +345926,10 @@
                 "type": "object",
                 "properties": {
                   "amount": {
-                    "type": "integer",
+                    "type": "number",
                     "minimum": 1,
-                    "maximum": 1000000
+                    "maximum": 1000000,
+                    "description": "Pesos, with centavos when needed (120.5 is ₱120.50). Can be corrected until the fee is paid"
                   }
                 },
                 "required": [
@@ -346387,6 +346494,12 @@
                       "Maya",
                       "Onsite"
                     ]
+                  },
+                  "or_number": {
+                    "description": "With `pay_now`: the paper Official Receipt number",
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 40
                   },
                   "remarks": {
                     "type": "string",
@@ -349757,6 +349870,25 @@
               "type": "string"
             },
             "in": "query",
+            "name": "refund_due",
+            "required": false,
+            "description": "true: only payments owed back to the resident"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "description": "Words found in the payment, request or Official Receipt number, the resident or the service (all of them)"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "in": "query",
             "name": "barangay",
             "required": false,
             "description": "v1.1.2: one barangay by name; 403 OUT_OF_SCOPE outside your barangays"
@@ -349817,6 +349949,12 @@
                       "maximum": 9007199254740991,
                       "description": "v1.1.2: the full filtered count"
                     },
+                    "paid_centavos": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Paid, less refunds, over the full filtered list (not only this page)"
+                    },
                     "next_cursor": {
                       "description": "v1.1.2: null on the last page (always null without paging)",
                       "type": [
@@ -349828,6 +349966,7 @@
                   "required": [
                     "items",
                     "total",
+                    "paid_centavos",
                     "next_cursor"
                   ],
                   "additionalProperties": false

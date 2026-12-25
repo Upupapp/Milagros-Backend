@@ -60,6 +60,39 @@ export function attachmentFrom(
   };
 }
 
+/** Where a counter fee is paid and refunded: only the Treasurer's offices take money (payments/cashier.ts). */
+export const cashierOffice = (r: Pick<RequestRow, 'handled_by' | 'barangay'>) =>
+  r.handled_by === 'barangay' ? `Barangay ${r.barangay} Treasurer's Office` : "Municipal Treasurer's Office";
+
+/**
+ * E2E 25 Dec 2026: money going back to the resident. `due`: they paid and the request then closed undelivered;
+ * `partial` and `refunded`: what a cashier gave back. Null when there is nothing to say.
+ */
+export function refundView(r: Pick<RequestRow, 'status' | 'receipt' | 'payment_refund' | 'handled_by' | 'barangay'>) {
+  const done = r.payment_refund ?? null;
+  const paid = r.receipt ? Math.round((parseFee(r.receipt.amount).amount ?? 0) * 100) : 0;
+  const back = done && done.ref === r.receipt?.reference_number ? done.refunded_centavos : 0;
+  const owed = r.status === 'Rejected' || r.status === 'Cancelled' ? paid - back : 0;
+  const state =
+    owed > 0
+      ? ('due' as const)
+      : !done
+        ? null
+        : done.refunded_centavos < done.amount_centavos
+          ? ('partial' as const)
+          : ('refunded' as const);
+  if (!state) return null;
+  const centavos = state === 'due' ? owed : done!.refunded_centavos;
+  return {
+    state,
+    amount_centavos: centavos,
+    amount: formatPeso(centavos),
+    reference: state === 'due' ? r.receipt!.reference_number : done!.ref,
+    office: cashierOffice(r),
+    at: state === 'due' ? null : done!.at,
+  };
+}
+
 /**
  * v1.1.5: what the resident owes. `fee_centavos` is the fee as it stands (the office's assessed amount once set; null
  * while a fee "Assessed by the office" is not set yet, and for free requests). `amount_due_centavos` is what is still
@@ -79,8 +112,8 @@ function feeView(r: RequestRow) {
     payment_instructions:
       r.requires_payment && !r.receipt && !closed && r.payment_method === 'Onsite'
         ? feeCentavos === null
-          ? `The ${r.office} will set the fee. You will be notified; then pay it at the office counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
-          : `Pay ${formatPeso(feeCentavos)} at the ${r.office} counter and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
+          ? `The ${r.office} will set the fee. You will be notified; then pay it at the ${cashierOffice(r)} and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
+          : `Pay ${formatPeso(feeCentavos)} at the ${cashierOffice(r)} and show reference ${r.reference_no}. Your receipt is issued when staff record the payment.`
         : null,
     fee_status: !r.requires_payment
       ? ('free' as const)
@@ -173,6 +206,7 @@ export function toMobileRequest(r: RequestRow) {
         }
       : null,
     // server extras
+    refund: refundView(r),
     service_key: r.service_key,
     service_version: r.service_version,
     item: r.item,

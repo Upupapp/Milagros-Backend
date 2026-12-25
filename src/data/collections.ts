@@ -2225,6 +2225,8 @@ export interface RequestRow extends Row {
   fee: string;
   payment_method: string | null;
   receipt: RequestReceipt | null;
+  /** The last refund of this request's own payment; cleared when it is paid again (E2E 25 Dec 2026). */
+  payment_refund?: { ref: string; amount_centavos: number; refunded_centavos: number; at: string } | null;
   appeal: RequestAppealRow | null;
   release: RequestRelease | null;
   submitted_at: string;

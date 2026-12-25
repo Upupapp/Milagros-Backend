@@ -2,6 +2,21 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: refunds, counter payments and receipts (25 Dec 2026)
+
+Additive only.
+
+- **Requests say when money is due back.** Requests return `refund` (null, or `state` due, partial or refunded, with
+  `amount_centavos`, `amount`, `reference`, `office` and `at`). A second payment of the same request is due back too.
+- **`GET /staff/payments`** takes `q` and `refund_due`, and returns `paid_centavos`, the total of the whole filtered list.
+  Payments due back are in the cashier's work queue with the action Refund.
+- **One pending counter payment, at the current fee.** It is made at filing, when the fee is set or corrected, for an
+  unpaid walk-in, after a refund and when an appeal reopens a request. The one with an old amount expires.
+- **The fee may have centavos** (up to 2 decimals), and a walk-in paid in cash takes optional `or_number`.
+- **New refusals.** 409 `OR_NUMBER_USED` when another payment at the same office level has that receipt number. A request
+  whose fee was refunded cannot be released.
+- Payment instructions name the Treasurer's Office, which records the payment, instead of the office of the document.
+
 ## Unreleased: a refunded counter payment can be taken again (25 Dec 2026)
 
 `POST /staff/payments/{id}/refund` in full, for money taken at the counter on a request that is still open, now opens a new

@@ -29,13 +29,14 @@ import { DAY_MS, manilaDate, manilaDays, manilaMonth } from '../../lib/time.ts';
 import { fullName, sortedName } from '../../lib/format-name.ts';
 import { OPEN_REQUEST_STATUSES, isOpenRequest } from '../requests/dto.ts';
 import { isCashier } from '../payments/cashier.ts';
+import { refundDue } from '../payments/rows.ts';
 import { nextSteps } from '../requests/portal/workflow.ts';
 import { wrongLevel } from '../requests/staff.ts';
 import { didYouMean, highlight, index, search, type Entry } from './search-text.ts';
 import { dashboardExtras } from '../overview/dashboard.ts';
 import { testData } from '../overview/envelope.ts';
 import { cellDateTime } from '../../lib/format-date.ts';
-import { formatCount, pesoCell } from '../../lib/format-money.ts';
+import { formatCount, formatPeso, pesoCell } from '../../lib/format-money.ts';
 import { READY_FOR_PICKUP } from '../../lib/status-labels.ts';
 import { exportFileName } from '../../lib/file-names.ts';
 
@@ -326,6 +327,26 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
         status: 'Pending',
         since: p.created_at,
         action: 'Mark paid',
+        link: `/payments/transactions?open=${p.ref}`,
+      });
+    }
+    // E2E 25 Dec 2026: so is money owed back (the request closed after it was paid, or it was paid twice).
+    const paid = await store.repo(C.payments).find({ in: { status: ['paid'], ...scopeIn<PaymentRow>(person, 'payments') } });
+    const ids = [...new Set(paid.map((p) => p.request_id))];
+    const of = new Map((ids.length ? await store.repo(C.requests).find({ in: { id: ids } }) : []).map((r) => [r.id, r]));
+    for (const p of paid) {
+      const r = of.get(p.request_id);
+      if (!r || !refundDue(p, r) || wrongLevel(person, r)) continue;
+      items.push({
+        kind: 'payment',
+        id: p.id,
+        ref: p.ref,
+        title: `${r.type_name}: refund ${formatPeso(p.amount_centavos - p.refunded_centavos)}`,
+        who: r.applicant_name,
+        barangay: p.barangay,
+        status: 'Paid',
+        since: r.closed_at ?? p.paid_at ?? p.created_at,
+        action: 'Refund',
         link: `/payments/transactions?open=${p.ref}`,
       });
     }

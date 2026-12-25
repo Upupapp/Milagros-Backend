@@ -14,10 +14,10 @@ import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { definitionAt } from '../catalog/service.ts';
 import { manilaDate } from '../../lib/time.ts';
-import { isOpenRequest } from '../requests/dto.ts';
+import { cashierOffice, isOpenRequest } from '../requests/dto.ts';
 import { receiptFor } from '../requests/service.ts';
 import { assertCashierFor } from './cashier.ts';
-import { feeCentavos, insertPayment, refundDue } from './rows.ts';
+import { assertOrNumberFree, ensureCounterPayment, expirePayment, feeCentavos, insertPayment, refundDue } from './rows.ts';
 import { formatPeso } from '../../lib/format-money.ts';
 import { formatDate } from '../../lib/format-date.ts';
 import { recordNoun } from '../../lib/display-words.ts';
@@ -50,7 +50,7 @@ function paymentDto(p: PaymentRow, req?: FastifyRequest) {
 }
 
 /** The paid request's level and status (null when the request is gone). */
-type RequestOf = Pick<RequestRow, 'handled_by' | 'status'> | null;
+type RequestOf = Pick<RequestRow, 'handled_by' | 'status' | 'receipt'> | null;
 
 /**
  * `handled_by` is the paid request's level (`barangay` or `lgu`), the value the cashier rule (`cashier.ts`) checks, so
@@ -63,8 +63,8 @@ function staffPaymentDto(p: PaymentRow, r: RequestOf, req?: FastifyRequest) {
     barangay: p.barangay,
     handled_by: r?.handled_by ?? null,
     item: p.item,
-    // BE-11: paid for a request that then closed undelivered (Cancelled or Rejected): refund it (POST …/refund).
-    refund_due: refundDue(p, r?.status),
+    // BE-11: paid for a request that then closed undelivered, or paid twice: refund it (POST …/refund).
+    refund_due: refundDue(p, r),
     request_status: r?.status ?? null,
     provider_ref: p.provider_ref,
     recorded_by_user_id: p.recorded_by_user_id,
@@ -88,6 +88,8 @@ async function settle(
   providerEventId: string | null,
   orNumber: string | null = null,
 ) {
+  const r = await tx.repo(C.requests).require(p.request_id);
+  await assertOrNumberFree(tx, r, orNumber);
   const paid = await tx.repo(C.payments).update(
     p.id,
     {
@@ -99,15 +101,33 @@ async function settle(
     },
     p.version,
   );
-  const r = await tx.repo(C.requests).require(p.request_id);
-  if (!r.receipt) {
+  // The fee is paid: nothing else may still be waiting for it (an open checkout page, or the counter payment).
+  for (const other of await tx.repo(C.payments).all({ request_id: r.id })) {
+    if (other.id !== p.id && other.status === 'pending') await expirePayment(tx, other, 'superseded', at);
+  }
+  const back = `It is to be refunded at the ${cashierOffice(r)}.`;
+  if (r.receipt) {
+    // Paid twice (cash at the counter while a checkout was open): the first receipt stands and this one is owed back.
+    const note = `Payment ${p.ref} received (${p.method}), but payment ${r.receipt.reference_number} already paid this ${recordNoun(r.kind)}. ${back}`;
+    await tx.repo(C.requests).update(
+      r.id,
+      {
+        status_history: [
+          ...r.status_history,
+          { status: r.status, at, remarks: note, actor: by.actor, by_user_id: by.user_id ?? r.applicant_user_id, kind: 'note' },
+        ],
+      },
+      r.version,
+    );
+  } else {
     const note = isOpenRequest(r)
       ? `Payment ${p.ref} received (${p.method}).`
-      : `Payment ${p.ref} received after the request closed (${r.status}): refund it.`;
+      : `Payment ${p.ref} received after the ${recordNoun(r.kind)} closed (${r.status}). ${back}`;
     await tx.repo(C.requests).update(
       r.id,
       {
         payment_method: p.method,
+        payment_refund: null,
         receipt: isOpenRequest(r) ? { ...receiptFor(r, p.method, p.ref, at), official_receipt_number: orNumber } : null,
         status_history: [
           ...r.status_history,
@@ -330,6 +350,8 @@ export async function staffPayments(
     method?: string | undefined;
     date?: string | undefined;
     request?: string | undefined;
+    refund_due?: boolean | undefined;
+    q?: string | undefined;
     barangay?: string | undefined;
     cursor?: string | undefined;
     limit?: number | undefined;
@@ -349,17 +371,36 @@ export async function staffPayments(
   if (q.method) rows = rows.filter((p) => p.method === q.method);
   if (q.date) rows = rows.filter((p) => manilaDate(new Date(p.paid_at ?? p.created_at)) === q.date);
   if (q.request) rows = rows.filter((p) => p.request_id === q.request || p.request_ref === q.request);
+  const requestsOf = async (list: PaymentRow[]) => {
+    const ids = [...new Set(list.map((p) => p.request_id))];
+    const found = ids.length
+      ? await req.server.deps.store
+          .repo(C.requests)
+          .project({ in: { id: ids } }, ['id', 'handled_by', 'status', 'receipt', 'applicant_name', 'type_name'])
+      : [];
+    return new Map(found.map((r) => [r.id, r]));
+  };
+  if (q.refund_due) {
+    rows = rows.filter((p) => p.status === 'paid');
+    const of = await requestsOf(rows);
+    rows = rows.filter((p) => refundDue(p, of.get(p.request_id)));
+  }
+  const words = (q.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length) {
+    const of = await requestsOf(rows);
+    rows = rows.filter((p) => {
+      const r = of.get(p.request_id);
+      const text = [p.ref, p.or_number, p.request_ref, r?.applicant_name, r?.type_name].filter(Boolean).join(' ').toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+  }
   rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
   const page = optionalPageAfterId(rows, q.cursor, q.limit);
-  const ids = [...new Set(page.items.map((p) => p.request_id))];
-  const requests = new Map(
-    (ids.length ? await req.server.deps.store.repo(C.requests).project({ in: { id: ids } }, ['id', 'handled_by', 'status']) : []).map(
-      (r) => [r.id, r],
-    ),
-  );
+  const requests = await requestsOf(page.items);
   return {
     items: page.items.map((p) => staffPaymentDto(p, requests.get(p.request_id) ?? null, req)),
     total: rows.length,
+    paid_centavos: rows.filter((p) => p.status === 'paid').reduce((n, p) => n + p.amount_centavos - p.refunded_centavos, 0),
     next_cursor: page.next_cursor,
   };
 }
@@ -466,11 +507,29 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
       },
       p.version,
     );
+    const own = r.receipt?.reference_number === p.ref || (!r.receipt && !isOpenRequest(r));
     const takeBack = full && r.receipt?.reference_number === p.ref && r.status !== 'Released';
-    await tx.repo(C.requests).update(
+    // Paid twice: refunding the payment the receipt names leaves the other one, so the receipt moves to it.
+    const other = takeBack
+      ? (await tx.repo(C.payments).all({ request_id: r.id })).find(
+          (x) => x.id !== p.id && x.status === 'paid' && x.refunded_centavos < x.amount_centavos,
+        )
+      : undefined;
+    const after = await tx.repo(C.requests).update(
       r.id,
       {
-        ...(takeBack ? { receipt: null } : {}),
+        ...(other
+          ? {
+              payment_method: other.method,
+              receipt: {
+                ...receiptFor(r, other.method, other.ref, other.paid_at ?? at),
+                official_receipt_number: other.or_number ?? null,
+              },
+            }
+          : takeBack
+            ? { receipt: null }
+            : {}),
+        ...(own && !other ? { payment_refund: { ref: p.ref, amount_centavos: p.amount_centavos, refunded_centavos: refunded, at } } : {}),
         status_history: [
           ...r.status_history,
           {
@@ -485,9 +544,7 @@ export async function refund(req: FastifyRequest, id: string, body: { reason: st
       },
       r.version,
     );
-    if (takeBack && p.provider === 'counter' && isOpenRequest(r)) {
-      await insertPayment(tx, r, { ref: await deps.refs.next('PAY'), method: p.method, provider: 'counter', status: 'pending' }, at);
-    }
+    if (takeBack && p.provider === 'counter') await ensureCounterPayment(tx, deps.refs, { ...after, payment_method: 'Onsite' }, at);
     await appendAudit(tx, req, {
       action: 'payment.refund',
       entity: 'payment',

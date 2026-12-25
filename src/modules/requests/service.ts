@@ -22,11 +22,13 @@ import { residentStatusLabel } from '../../lib/status-labels.ts';
 import { ageOn, ensureIndividual } from '../residents/profile.ts';
 import { attachmentFrom, toMobileRequest } from './dto.ts';
 import type { ReferenceSequences } from '../reference/sequences.ts';
+import type { Deps } from '../../container.ts';
+import { formatPeso } from '../../lib/format-money.ts';
 import { validateAnswers } from './form.ts';
 import { parseFee } from '../catalog/seed.ts';
 import { canonicalServiceKey } from '../catalog/keys.ts';
 import { assertDokyuOffered } from '../catalog/dokyu-offer.ts';
-import { closeRequestPayments, insertPayment } from '../payments/rows.ts';
+import { assertOrNumberFree, closeRequestPayments, ensureCounterPayment, insertPayment } from '../payments/rows.ts';
 import { claimSlot, slotsTaken, windowReason, windowRowFor } from '../tulong/windows.ts';
 import { aRecord, recordNoun } from '../../lib/display-words.ts';
 
@@ -263,6 +265,8 @@ interface NewRequest {
   payNow: boolean;
   /** Payment row provider when settled at filing: 'instant' (app mock payment) or 'counter' (cash at a walk-in). */
   payProvider?: 'instant' | 'counter';
+  /** The paper Official Receipt number of cash taken while filing a walk-in. */
+  orNumber?: string | null;
   source: RequestRow['source'];
   encodedBy: string | null;
   history: { actor: string; remarks: string; by_user_id: string };
@@ -332,7 +336,8 @@ export async function createRequest(tx: RepositoryFactory, refs: Pick<ReferenceS
   // Every Dokyu request settled now gets a receipt, free or paid (mock payment: settled at once, as in the app).
   const settle = def.kind === 'dokyu' && (!requiresPayment || (n.payNow && n.method !== null));
   const payRef = settle ? await refs.next('PAY') : null;
-  const receipt = payRef ? receiptFor(base, n.method, payRef, at) : null;
+  if (payRef) await assertOrNumberFree(tx, base, n.orNumber ?? null);
+  const receipt = payRef ? { ...receiptFor(base, n.method, payRef, at), official_receipt_number: n.orNumber ?? null } : null;
   const saved = await tx
     .repo(C.requests)
     .update(row.id, { attachments, receipt, received_requirements: def.requirements.filter((r) => received.includes(r)) });
@@ -348,13 +353,34 @@ export async function createRequest(tx: RepositoryFactory, refs: Pick<ReferenceS
         status: 'paid',
         paid_at: at,
         recorded_by_user_id: n.encodedBy,
+        or_number: n.orNumber ?? null,
       },
       at,
     );
-  } else if (requiresPayment && !payRef && n.method === 'Onsite' && !isAssessedFee(saved.fee)) {
-    await insertPayment(tx, saved, { ref: await refs.next('PAY'), method: 'Onsite', provider: 'counter', status: 'pending' }, at);
-  }
+  } else await ensureCounterPayment(tx, refs, saved, at);
   return saved;
+}
+
+/** A fee paid while filing sends the same "payment received" notice as one paid later. */
+export async function announcePaidAtFiling(
+  tx: RepositoryFactory,
+  events: Deps['events'],
+  r: RequestRow,
+  meta: { actor_user_id: string | null; request_id: string | null },
+) {
+  if (!r.requires_payment || !r.receipt) return;
+  const p = await tx.repo(C.payments).findOne({ ref: r.receipt.reference_number });
+  if (!p) return;
+  await events.emit(
+    tx,
+    {
+      type: 'payment.paid',
+      entity: 'payment',
+      entity_id: p.id,
+      payload: { user_id: p.user_id, ref: p.ref, request_ref: p.request_ref, amount: formatPeso(p.amount_centavos), method: p.method },
+    },
+    meta,
+  );
 }
 
 export async function submitRequest(
@@ -421,6 +447,7 @@ export async function submitRequest(
       },
       { actor_user_id: user.id, request_id: req.id },
     );
+    await announcePaidAtFiling(tx, events, row, { actor_user_id: user.id, request_id: req.id });
     return { replay: false, request: toMobileRequest(row) };
   });
 }

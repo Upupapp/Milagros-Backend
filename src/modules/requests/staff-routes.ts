@@ -329,7 +329,14 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'Set the fee the office assesses for this request',
         security: bearer,
         params: IdParams,
-        body: z.object({ amount: z.number().int().min(1).max(1_000_000) }),
+        body: z.object({
+          amount: z
+            .number()
+            .min(1)
+            .max(1_000_000)
+            .refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, 'Use at most two decimals, such as 120.50')
+            .meta({ description: 'Pesos, with centavos when needed (120.5 is ₱120.50). Can be corrected until the fee is paid' }),
+        }),
         response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
       },
     },
@@ -430,6 +437,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
             .optional(),
           received: z.array(z.string()).max(50).optional(),
           pay_now: z.enum(['GCash', 'Maya', 'Onsite']).optional(),
+          or_number: OrNumber.optional().meta({ description: 'With `pay_now`: the paper Official Receipt number' }),
           remarks: z.string().max(500).optional(),
         }),
         response: { 201: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },

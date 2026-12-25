@@ -17,11 +17,11 @@ import { hasCapability } from '../identity/access-level.ts';
 import { findResident } from '../residents/service.ts';
 import { recordCounterPayment } from '../payments/service.ts';
 import { assertCashierFor } from '../payments/cashier.ts';
-import { closeRequestPayments, refundDue } from '../payments/rows.ts';
-import { UNDELIVERED_STATUSES, historyWithKinds, isOpenRequest, liveClaimCode, toMobileRequest } from './dto.ts';
+import { closeRequestPayments, ensureCounterPayment, refundDue } from '../payments/rows.ts';
+import { historyWithKinds, isOpenRequest, liveClaimCode, toMobileRequest } from './dto.ts';
 import { CASE_EVENTS } from '../notifications/case-notices.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
-import { checkFiling, createRequest, isAssessedFee, liveServiceFor, type AttachmentInput } from './service.ts';
+import { announcePaidAtFiling, checkFiling, createRequest, isAssessedFee, liveServiceFor, type AttachmentInput } from './service.ts';
 import { formatPesoAmount } from '../../lib/format-money.ts';
 import { aRecord, recordNoun } from '../../lib/display-words.ts';
 
@@ -61,6 +61,8 @@ function blockedReason(r: RequestRow, def: ServiceDefinition, s: Step, optional:
     return 'Tick every mandatory requirement as received first.';
   if (s.to === 'Mark to Release' && !isPaid(r))
     return needsFee(r) ? 'Set the fee and record the payment first.' : 'Record the payment first.';
+  // Its fee was refunded while it waited for pickup: nothing leaves the office unpaid.
+  if (s.to === 'Released' && r.requires_payment && !isPaid(r)) return 'The payment was refunded. Record the payment before releasing it.';
   if (s.to === 'Under Review' && !def.requirements.some((q) => !openFlags(r).some((f) => f.requirement_label === q))) {
     return def.requirements.length ? 'Every requirement is already flagged.' : 'This service has no requirements to flag.';
   }
@@ -227,11 +229,8 @@ export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r
   const optional = await optionalAt(tx, r.service_key, r.service_version);
   const svc = await tx.repo(C.services).findOne({ key: r.service_key });
   const steps = stepsFor(ctx.person, r, def, { actor: actorName(ctx), actorUserId: ctx.user.id, now }, optional);
-  // BE-11: a payment made for a request that then closed undelivered is owed back until a cashier refunds it.
-  const owed =
-    r.requires_payment && UNDELIVERED_STATUSES.has(r.status)
-      ? (await tx.repo(C.payments).all({ request_id: r.id })).filter((p) => refundDue(p, r.status))
-      : [];
+  // BE-11: a payment made for a request that then closed undelivered, or a second payment, is owed back until refunded.
+  const owed = r.requires_payment ? (await tx.repo(C.payments).all({ request_id: r.id })).filter((p) => refundDue(p, r)) : [];
   return {
     ...queueRow(ctx.person, r, !!svc && switchedOff(svc)),
     // Staff never see the claim code: the resident shows it at pickup.
@@ -451,6 +450,8 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
       },
       r.version,
     );
+    // An appeal reopened it: the fee waits at the counter again.
+    if (!isOpenRequest(r) && isOpenRequest(updated)) await ensureCounterPayment(tx, req.server.deps.refs, updated, at);
     // A release names who handed it over and how the claimant was checked (never the claim code itself).
     const release =
       updated.status === 'Released' && updated.release
@@ -540,7 +541,7 @@ export async function tickRequirement(req: FastifyRequest, id: string, body: { r
   });
 }
 
-/** Sets the fee for a service whose fee the office assesses per request: whole pesos, 1 to 1,000,000, not once paid. */
+/** Sets the fee for a service whose fee the office assesses per request: ₱1 to ₱1,000,000, centavos allowed, not once paid. */
 export async function assessFee(req: FastifyRequest, id: string, amount: number) {
   const ctx = await requireStaff(req);
   const { store, clock } = req.server.deps;
@@ -561,6 +562,7 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
       },
       r.version,
     );
+    await ensureCounterPayment(tx, req.server.deps.refs, updated, at);
     await appendAudit(tx, req, { action: 'request.fee', entity: 'request', entity_id: r.id, before: { fee: r.fee }, after: { fee } });
     // E2E2-07: tell the resident there is a fee to pay. The notice is a case notice, on by owner ruling of 18 Nov 2026
     // (case-notice-rulings.ts `fee_and_relief_notices`). Walk-in requests have no resident account to notify.
@@ -656,6 +658,7 @@ interface WalkInInput {
   attachments?: AttachmentInput[] | undefined;
   received?: string[] | undefined;
   pay_now?: 'GCash' | 'Maya' | 'Onsite' | undefined;
+  or_number?: string | undefined;
   remarks?: string | undefined;
 }
 
@@ -686,6 +689,8 @@ export async function fileWalkIn(req: FastifyRequest, body: WalkInInput) {
       });
     // v1.1.6: taking the money now is the cashier's; anyone else files without `pay_now` and the Treasurer records it.
     if (pay) assertCashierFor(ctx.person, { handled_by: def.handledBy, barangay: account.barangay });
+    // Not paid now: the fee waits at the counter, where the Treasurer records it.
+    const later = requiresPayment && def.payment.methods.includes('Onsite') ? 'Onsite' : null;
     const row = await createRequest(tx, refs, {
       svc,
       def,
@@ -696,7 +701,8 @@ export async function fileWalkIn(req: FastifyRequest, body: WalkInInput) {
       citizen_remarks: null,
       attachments: body.attachments ?? [],
       attachOwner: ctx.user.id,
-      method: pay,
+      method: pay ?? later,
+      orNumber: pay ? (body.or_number ?? null) : null,
       payNow: !requiresPayment || pay !== null,
       payProvider: 'counter',
       source: 'Barangay Encoder',
@@ -732,6 +738,7 @@ export async function fileWalkIn(req: FastifyRequest, body: WalkInInput) {
       },
       { actor_user_id: ctx.user.id, request_id: req.id },
     );
+    await announcePaidAtFiling(tx, events, row, { actor_user_id: ctx.user.id, request_id: req.id });
     return staffDetailDto(tx, ctx, row, now);
   });
 }

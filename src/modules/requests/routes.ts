@@ -85,6 +85,20 @@ export const MobileServiceRequest = z
           .meta({ description: 'The paper Official Receipt number, when the cashier recorded one' }),
       })
       .nullable(),
+    refund: z
+      .object({
+        state: z.enum(['due', 'partial', 'refunded']),
+        amount_centavos: z.number().int(),
+        amount: z.string(),
+        reference: z.string().meta({ description: 'The payment (PAY-…)' }),
+        office: z.string().meta({ description: 'Where the money is given back' }),
+        at: z.string().nullable(),
+      })
+      .nullable()
+      .meta({
+        description:
+          'Money going back to the resident. due: paid, and the request then closed undelivered; partial or refunded: what a cashier gave back (the receipt may still be there when it was refunded after release). Null otherwise, and again null once paid anew',
+      }),
     appeal: z
       .object({
         grounds: z.string(),
