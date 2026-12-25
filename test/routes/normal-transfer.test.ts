@@ -202,6 +202,20 @@ describe('normal transfer bounded usable workflow', () => {
     ])
       assert.equal((await f.call('GET', path, f.citizen)).statusCode, 426);
   });
+  it('a room added to the center they are in does not stop a move out of it', async () => {
+    const counters = app.deps.store.repo(C.readinessCounters),
+      before = (await counters.findOne({ centre_id: f.id }))!;
+    await f.addRoom();
+    const id = (await reserve()).body.transfer_id;
+    await physical('depart', id);
+    await physical('receive', id);
+    const after = await counters.require(before.id);
+    assert.equal(after.counts.present, before.counts.present - 1);
+    assert.deepEqual(
+      after.counts.rooms.map((r) => r.room_id),
+      before.counts.rooms.map((r) => r.room_id),
+    );
+  });
   it('receiver assignment is mandatory including super admin; labels/inbox work empty and never reveal private staff fields', async () => {
     await assign([]);
     let r = await f.call('GET', root + '/receiving-inbox?contract=S06-TRANSFER-1&centre_id=' + target.id, f.operator);

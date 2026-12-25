@@ -234,6 +234,21 @@ describe('normal checkout exact scoped exit', () => {
     assert.equal(s.selection!.source.inventory_status, 'archived');
     await exit();
   });
+  it('a room added while people are inside holds nobody there: check-outs go on, check-ins wait for the new approval', async () => {
+    const rooms = async () => (await f.read()).counter!.counts.rooms.map((r) => r.room_id),
+      counted = await rooms();
+    await f.addRoom();
+    assert.ok((await select()).selection);
+    const e = await exit();
+    assert.equal(e.result.original.counter_results[0]!.counts.present, 2);
+    assert.equal((await current()).counters_complete, true);
+    // The room joins the count with the next approval, not by itself.
+    assert.deepEqual(await rooms(), counted);
+    const r = await f.call('GET', f.root + '/aggregates/' + f.aggregateId + '/options?member_ids=' + f.memberIds[0], f.operator);
+    assert.equal(r.statusCode, 200, r.body);
+    const here = r.json().items.find((c: { centre_id: string }) => c.centre_id === f.id);
+    assert.deepEqual([here.available, here.reasons], [false, ['ARRIVAL_SOURCE_CHANGED']]);
+  });
   it('mixed room, missing population counter and corrupted index cannot invent a writable selection or zero count', async () => {
     const mixed = await select([f.memberIds[0]!, f.memberIds[2]!]);
     assert.equal(mixed.selection, null);

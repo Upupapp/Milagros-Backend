@@ -198,6 +198,18 @@ export async function normalArrivalFixture(app: FastifyInstance, twoRooms = fals
     assert.equal(out.statusCode, 200, out.body);
     return CheckoutOutcome.parse(out.json());
   }
+  /** Saves one more room in the center's setup, as staff do when a second building is opened. */
+  async function addRoom() {
+    const cfg = (await app.deps.store.repo(C.centreConfigurations).findOne({ centre_id: f.id }))!,
+      room = { ...cfg.inventory.rooms[0]!, id: randomUUID(), name: 'SYNTHETIC added room' };
+    const out = await f.call('POST', f.configPath + '/inventory', f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: cfg.version,
+      profile_revision: cfg.profile_revision,
+      inventory: { ...cfg.inventory, rooms: [...cfg.inventory.rooms, room] },
+    });
+    assert.equal(out.statusCode, 200, out.body);
+  }
   /** Takes a member off the household, as staff do on the household page. */
   async function removeMember(id: string) {
     const out = await f.call('DELETE', '/staff/households/' + registered.current.aggregate.household_id + '/members/' + id, f.sa);
@@ -224,6 +236,7 @@ export async function normalArrivalFixture(app: FastifyInstance, twoRooms = fals
     arrivalBody,
     arrive,
     checkOut,
+    addRoom,
     removeMember,
   };
 }

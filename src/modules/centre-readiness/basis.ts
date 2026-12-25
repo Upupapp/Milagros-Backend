@@ -184,11 +184,13 @@ async function build(
   const refs = await tx.repo(C.evacuationCentreRefs).find({ where: { centre_id: centreId }, limit: 501 });
   bounded(refs.length);
   const established = exit ? await tx.repo(C.readinessCounters).findOne({ centre_id: centreId }) : null;
+  // On the way out the rooms are the ones the saved count has, archived since or not: nobody can be in any other. A room
+  // added to the setup meanwhile isn't in that count until the next approval, and must not hold people inside till then.
   const rooms = cfg.inventory.rooms
-    .filter(
-      (r) =>
-        (!r.archived && cfg.inventory.zones.some((z) => z.id === r.zone_id && !z.archived)) ||
-        (exit && established?.counts.rooms.some((c) => c.room_id === r.id)),
+    .filter((r) =>
+      established
+        ? established.counts.rooms.some((c) => c.room_id === r.id)
+        : !r.archived && cfg.inventory.zones.some((z) => z.id === r.zone_id && !z.archived),
     )
     .map((r) => ({ room_id: r.id, zone_id: r.zone_id, name: r.name }))
     .sort((a, b) => a.room_id.localeCompare(b.room_id));

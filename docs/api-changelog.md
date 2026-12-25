@@ -39,6 +39,10 @@ Nothing is removed, renamed or newly required; today's portal and app read every
   their account (a pair settled as the same person, the resident's own "Yes, this is me", a completed deletion request), so
   the center's readiness, the other families' check-ins, check-outs and moves, and the lists of centers at every desk keep
   working. That family's own steps are refused as before (403 `EVAC_ACCOUNT_BLOCKED`).
+- **A room added to a center in use no longer holds people inside.** Saving another active room in the setup made the
+  center's saved count differ from a fresh one, so every check-out and move out of it was refused
+  (`POPULATION_RECONCILIATION_REQUIRED`) until the next approval. On the way out the count now uses the rooms of the saved
+  count. Check-ins still wait for the approval (`ARRIVAL_SOURCE_CHANGED`), which adds the room to the count.
 - **Same person waits until the second account's family has left.** `POST /staff/duplicates/{id}/resolve` with `same`
   answers 409 `DUPLICATE_STILL_INSIDE` while anyone of that family is inside a center or on the way to one; nothing is
   changed. The resident's own answer in the app and `reopen` are not held back.
