@@ -284,13 +284,17 @@ async function households(tx: RepositoryFactory, s: Scope) {
 
 async function verification(req: FastifyRequest, tx: RepositoryFactory, s: Scope, range: Range) {
   const k = await sectorIn(s);
-  const open = await tx
+  const pending = await tx
     .repo(C.verificationSubmissions)
     .project({ in: { status: [...PENDING], ...within(s), ...k.account_id } as never, limit: ANALYTICS_LIMIT + 1 }, [
       'id',
+      'account_id',
       'status',
       'submitted_at',
     ]);
+  // A blocked or closed account is not waiting, as in the queue and the dashboard card (desk-X05, 25 Dec 2026).
+  const blocked = new Set((await tx.repo(C.residentAccounts).project({ where: { blocked: true } }, ['id'])).map((a) => a.id));
+  const open = pending.filter((x) => !blocked.has(x.account_id));
   const decided = await tx.repo(C.verificationSubmissions).project(
     {
       in: { status: ['Approved', 'Rejected', 'Revoked'], ...within(s), ...k.account_id } as never,
@@ -299,7 +303,7 @@ async function verification(req: FastifyRequest, tx: RepositoryFactory, s: Scope
     },
     ['status', 'submitted_at', 'decided_at'],
   );
-  if (open.length > ANALYTICS_LIMIT || decided.length > ANALYTICS_LIMIT) throw tooMany('verification submissions');
+  if (pending.length > ANALYTICS_LIMIT || decided.length > ANALYTICS_LIMIT) throw tooMany('verification submissions');
   const now = req.server.deps.clock.now().getTime();
   const waiting = open.map((x) => (now - Date.parse(x.submitted_at)) / DAY_MS);
   const band = (lo: number, hi: number) => waiting.filter((w) => w >= lo && w < hi).length;

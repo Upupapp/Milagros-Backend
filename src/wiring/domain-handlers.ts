@@ -11,6 +11,7 @@ import { expireStale } from '../modules/payments/service.ts';
 import { autoCloseWindows } from '../modules/tulong/service.ts';
 import {
   fanOut,
+  notifyInterested,
   remindEvents,
   runFanOutChunk,
   sendBroadcast,
@@ -19,7 +20,7 @@ import {
 } from '../modules/notifications/service.ts';
 import type { NewNotification } from '../modules/notifications/notifier.ts';
 import type { RepositoryFactory } from '../ports/repository.ts';
-import { balitaNotice, publishDuePosts } from '../modules/content/service.ts';
+import { balitaNotice, noticeNewComment, publishDuePosts } from '../modules/content/service.ts';
 import { CASE_EVENTS, caseNotice, enabledCaseNotices } from '../modules/notifications/case-notices.ts';
 import { buildExport, eraseResident } from '../modules/support/service.ts';
 import { CHAT_EVENT } from '../modules/request-chat/service.ts';
@@ -542,12 +543,24 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
       category: 'events',
       kind: 'event.published',
       title: 'New event',
-      body: String(e.payload['title']),
+      body: [e.payload['title'], e.payload['when']].filter(Boolean).join(', '),
       deep_link: `milagros://events/${e.entity_id}`,
       barangay: typeof e.payload['barangay'] === 'string' ? e.payload['barangay'] : null,
       event_id: e.id,
       data: { event_id: String(e.entity_id) },
     });
+  });
+  for (const type of ['event.changed', 'event.removed'] as const)
+    events.on(type, `notify-${type}`, async (e) => {
+      await notifyInterested(deps, String(e.entity_id), {
+        kind: type,
+        title: String(e.payload['title']),
+        body: String(e.payload['body']),
+        event_id: e.id,
+      });
+    });
+  events.on('post.commented', 'staff-notice-comments', async (e) => {
+    await noticeNewComment(store, String(e.entity_id), String(e.payload['comment_id']));
   });
   // BL-25: scheduled Balita drafts publish on time (each one fans out then).
   jobs.register('posts.publish_due', async () => {

@@ -86,6 +86,7 @@ describe('command cases in the staff dashboard and work queue', () => {
         since: f.bundle.incident.updated_at,
         action: 'Verify',
         link: `/sakuna/command-and-response/incident/${f.own.id}`,
+        waiting_for: 'staff',
       },
     ]);
     assert.equal(q.counts['command_incident'], q.items.filter((i) => i.kind === 'command_incident').length);

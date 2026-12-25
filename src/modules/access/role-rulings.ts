@@ -339,6 +339,16 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     removes: Object.fromEntries(['mswdo', 'mswdo-staff'].map((k) => [k, { dokyu: CIVIL_DOCS_FOR_MSWDO }])),
     officeToolsStay: false,
   },
+  {
+    id: 'support_work_queue',
+    decided: '2026-12-25',
+    decision:
+      "Full test, 25 Dec 2026 (dash-03, SUP-02), decided on the owner's behalf: the people who answer problem reports and privacy " +
+      'requests were not told of new ones. Portal roles.ts: the Municipal Information Officer, the Content editor and the Data ' +
+      'Protection Officer get View on Dashboard > My work queue, which also fills their bell. Nothing else in those roles changes. Additive.',
+    adds: Object.fromEntries(['information', 'information-staff', 'dpo'].map((k) => [k, subPart(k, 'dashboard', 'My work queue')])),
+    officeToolsStay: false,
+  },
 ];
 
 /** `g` without the named items on each tab (a ruling's `removes`). */

@@ -35,9 +35,12 @@ const WorkItem = z
     who: z.string().nullable(),
     barangay: z.string().nullable(),
     status: z.string(),
-    since: z.string(),
+    since: z.string().meta({ description: 'When the present step started' }),
     action: z.string(),
     link: z.string(),
+    waiting_for: z
+      .enum(['staff', 'resident'])
+      .meta({ description: '`resident`: listed so staff can follow it, but the resident acts next (a flagged request); not staff work' }),
   })
   .meta({ id: 'WorkItem' });
 
@@ -145,8 +148,13 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
         tags,
         operationId: 'getWorkQueue',
         summary: 'Records waiting on an action I hold, oldest first (My work queue)',
+        description:
+          '`total` and `counts` are of every record, whatever the `limit`. `sort=newest` puts the latest step first. Kinds include `barangay_update` and `advisory_approval`, only for people who may decide them.',
         security: bearer,
-        querystring: z.object({ limit: z.coerce.number().int().min(1).max(500).optional() }),
+        querystring: z.object({
+          limit: z.coerce.number().int().min(1).max(500).optional(),
+          sort: z.enum(['oldest', 'newest']).optional().meta({ description: 'By `since`; oldest first when left out' }),
+        }),
         response: {
           200: z.object({ total: z.number().int(), counts: z.record(z.string(), z.number()), items: z.array(WorkItem) }),
           ...errorResponses(400, 401, 403),
@@ -161,10 +169,10 @@ export const reportRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'staffSearch',
-        summary: 'Search pages, residents, requests, services and posts I can open',
+        summary: 'Search pages, residents, requests, payments, services and posts I can open',
         security: bearer,
         description:
-          'Same matching as the portal (every word must match; Filipino/English synonyms; one or two typos forgiven in longer words). Records outside my scope or items are never returned.',
+          'Same matching as the portal (every word must match; Filipino/English synonyms; one or two typos forgiven in longer words). Payments are found by payment, Official Receipt or request number. Records outside my scope or items are never returned.',
         querystring: z.object({ q: z.string().trim().min(1).max(100), limit: z.coerce.number().int().min(1).max(100).optional() }),
         response: {
           200: z.object({

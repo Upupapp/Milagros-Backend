@@ -10986,6 +10986,30 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "placeholders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The codes this message knows, without braces: title and body, and reference where there is one"
+          },
+          "example": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "body": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "body"
+            ],
+            "additionalProperties": false,
+            "description": "The standard wording, with sample values"
           }
         },
         "required": [
@@ -10997,7 +11021,9 @@
           "status",
           "edited_by",
           "updated_at",
-          "version"
+          "version",
+          "placeholders",
+          "example"
         ],
         "additionalProperties": false
       },
@@ -11355,6 +11381,38 @@
               "additionalProperties": false
             }
           },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "you",
+                    "office"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "text",
+                "at"
+              ],
+              "additionalProperties": false
+            },
+            "description": "SUP-09: everything written after the report itself, oldest first: `office` staff, `you` the resident who sent the report"
+          },
+          "can_write_back": {
+            "type": "boolean",
+            "description": "The resident may write back now (a replied or closed report)"
+          },
           "created_at": {
             "type": "string"
           },
@@ -11381,6 +11439,8 @@
           "status",
           "status_label",
           "replies",
+          "messages",
+          "can_write_back",
           "created_at",
           "closed_at",
           "closing_note"
@@ -11454,6 +11514,38 @@
               "additionalProperties": false
             }
           },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "enum": [
+                    "you",
+                    "office"
+                  ]
+                },
+                "text": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "text",
+                "at"
+              ],
+              "additionalProperties": false
+            },
+            "description": "SUP-09: everything written after the report itself, oldest first: `office` staff, `you` the resident who sent the report"
+          },
+          "can_write_back": {
+            "type": "boolean",
+            "description": "The resident may write back now (a replied or closed report)"
+          },
           "created_at": {
             "type": "string"
           },
@@ -11491,6 +11583,12 @@
               "string",
               "null"
             ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Send it back as `expected_version` when replying"
           }
         },
         "required": [
@@ -11502,6 +11600,8 @@
           "status",
           "status_label",
           "replies",
+          "messages",
+          "can_write_back",
           "created_at",
           "closed_at",
           "closing_note",
@@ -11509,7 +11609,8 @@
           "name",
           "barangay",
           "about",
-          "app_version"
+          "app_version",
+          "version"
         ],
         "additionalProperties": false
       },
@@ -12054,13 +12155,22 @@
             "type": "string"
           },
           "since": {
-            "type": "string"
+            "type": "string",
+            "description": "When the present step started"
           },
           "action": {
             "type": "string"
           },
           "link": {
             "type": "string"
+          },
+          "waiting_for": {
+            "type": "string",
+            "enum": [
+              "staff",
+              "resident"
+            ],
+            "description": "`resident`: listed so staff can follow it, but the resident acts next (a flagged request); not staff work"
           }
         },
         "required": [
@@ -12073,7 +12183,8 @@
           "status",
           "since",
           "action",
-          "link"
+          "link",
+          "waiting_for"
         ],
         "additionalProperties": false
       },
@@ -366785,6 +366896,16 @@
           },
           {
             "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "description": "Words in the title or the venue"
+          },
+          {
+            "schema": {
               "type": "string"
             },
             "in": "query",
@@ -367048,6 +367169,7 @@
                     ]
                   },
                   "date_label": {
+                    "description": "Ignored: the date in words is always made from starts_on and ends_on",
                     "type": "string",
                     "maxLength": 60
                   },
@@ -367434,6 +367556,7 @@
                     ]
                   },
                   "date_label": {
+                    "description": "Ignored: the date in words is always made from starts_on and ends_on",
                     "type": "string",
                     "maxLength": 60
                   },
@@ -368176,6 +368299,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }
@@ -368401,7 +368534,8 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 300
+                        "maxLength": 300,
+                        "description": "What tapping the banner opens: an https address, or an app screen (milagros://home, tulong, dokyu, balita, events, advisories or support; balita and events also with an id). Empty or null: nothing"
                       },
                       {
                         "type": "null"
@@ -368681,7 +368815,8 @@
                     "anyOf": [
                       {
                         "type": "string",
-                        "maxLength": 300
+                        "maxLength": 300,
+                        "description": "What tapping the banner opens: an https address, or an app screen (milagros://home, tulong, dokyu, balita, events, advisories or support; balita and events also with an id). Empty or null: nothing"
                       },
                       {
                         "type": "null"
@@ -371204,6 +371339,7 @@
                 "type": "object",
                 "properties": {
                   "key": {
+                    "description": "Made from the name when left out",
                     "type": "string",
                     "pattern": "^[a-z0-9-]{2,40}$"
                   },
@@ -371309,7 +371445,6 @@
                   }
                 },
                 "required": [
-                  "key",
                   "name"
                 ]
               }
@@ -374065,6 +374200,7 @@
         "tags": [
           "notifications"
         ],
+        "description": "A code in braces the message does not know is 400 UNKNOWN_PLACEHOLDER, naming it and the allowed ones. Paused: no phone alert; the message still shows in the app.",
         "requestBody": {
           "required": true,
           "content": {
@@ -374498,7 +374634,7 @@
         "tags": [
           "notifications"
         ],
-        "description": "Newest first. v1.1.6: cursor paging: pass `next_cursor` back as `cursor` for the next `limit` rows (default 100, max 500, unchanged); `next_cursor` is null on the last page. `summary` counts every matching row, not just the page.",
+        "description": "Newest first. `person` and `reference` (the request number) are null unless the caller may open the resident registry; `q` needs that too (403 otherwise). v1.1.6: cursor paging: pass `next_cursor` back as `cursor` for the next `limit` rows (default 100, max 500, unchanged); `next_cursor` is null on the last page. `summary` counts every matching row, not just the page.",
         "parameters": [
           {
             "schema": {
@@ -374522,6 +374658,16 @@
             "in": "query",
             "name": "status",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "description": "A resident name, or a whole request number"
           },
           {
             "schema": {
@@ -374566,6 +374712,12 @@
                         "type": "number"
                       }
                     },
+                    "total": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Every matching row, not just the page"
+                    },
                     "next_cursor": {
                       "description": "v1.1.6: null on the last page",
                       "type": [
@@ -374586,6 +374738,7 @@
                   },
                   "required": [
                     "summary",
+                    "total",
                     "next_cursor",
                     "items"
                   ],
@@ -375244,6 +375397,114 @@
         }
       }
     },
+    "/api/v1/citizen/problem-reports/{id}/messages": {
+      "post": {
+        "operationId": "writeBackOnProblemReport",
+        "summary": "Write back on my report after a reply or after it was closed; it goes back to the office",
+        "tags": [
+          "support"
+        ],
+        "description": "The report is New (Sent) again and staff get it back in their queue. 409 REPORT_WAITING while it already waits for an answer; the same message sent again answers with the report as it is.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "minLength": 10,
+                    "maxLength": 2000
+                  }
+                },
+                "required": [
+                  "message"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/faq": {
       "get": {
         "operationId": "getFaq",
@@ -375742,6 +376003,7 @@
         "tags": [
           "support"
         ],
+        "description": "409 VERSION_CONFLICT when `expected_version` is given and someone else answered since; 409 REPORT_CLOSED on a closed report. Nothing is sent then.",
         "requestBody": {
           "required": true,
           "content": {
@@ -375753,6 +376015,12 @@
                     "type": "string",
                     "minLength": 10,
                     "maxLength": 2000
+                  },
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "required": [
@@ -376028,6 +376296,7 @@
         "tags": [
           "support"
         ],
+        "description": "409 DUPLICATE_QUESTION when the question already exists (also on edit). A section that differs only in capitals joins the existing one.",
         "requestBody": {
           "required": true,
           "content": {
@@ -376109,6 +376378,16 @@
             }
           },
           "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -376734,7 +377013,7 @@
     "/api/v1/staff/privacy-requests/{id}/decline": {
       "post": {
         "operationId": "declinePrivacyRequest",
-        "summary": "Decline with a reason the resident reads (Close)",
+        "summary": "Decline with a reason the resident reads (Close): from Pending Review or Under Verification",
         "tags": [
           "support"
         ],
@@ -377336,6 +377615,7 @@
         "tags": [
           "reports"
         ],
+        "description": "`total` and `counts` are of every record, whatever the `limit`. `sort=newest` puts the latest step first. Kinds include `barangay_update` and `advisory_approval`, only for people who may decide them.",
         "parameters": [
           {
             "schema": {
@@ -377346,6 +377626,19 @@
             "in": "query",
             "name": "limit",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "oldest",
+                "newest"
+              ]
+            },
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "description": "By `since`; oldest first when left out"
           }
         ],
         "security": [
@@ -377428,11 +377721,11 @@
     "/api/v1/staff/search": {
       "get": {
         "operationId": "staffSearch",
-        "summary": "Search pages, residents, requests, services and posts I can open",
+        "summary": "Search pages, residents, requests, payments, services and posts I can open",
         "tags": [
           "reports"
         ],
-        "description": "Same matching as the portal (every word must match; Filipino/English synonyms; one or two typos forgiven in longer words). Records outside my scope or items are never returned.",
+        "description": "Same matching as the portal (every word must match; Filipino/English synonyms; one or two typos forgiven in longer words). Payments are found by payment, Official Receipt or request number. Records outside my scope or items are never returned.",
         "parameters": [
           {
             "schema": {

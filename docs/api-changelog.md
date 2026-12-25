@@ -2,6 +2,47 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: fixes from the test of the other modules (25 Dec 2026)
+
+- **My work queue.** `GET /staff/work-queue` takes `sort=newest`. Items have `waiting_for`: staff, or resident for a
+  flagged request. New kinds, only for people who may decide them: `barangay_update` and `advisory_approval`. Blocked and
+  closed accounts are left out (also of the verification queue's open list, its dashboard count and the Residents overview). `since` of a privacy
+  request is its present step. The dashboard card "Waiting on staff" no longer counts requests waiting for the resident, and
+  the older-app incident cards are left out at 0 for someone who can't view app incident reports.
+- **Who has it.** The Municipal Information Officer, the Content editor and the Data Protection Officer get My work queue
+  (ruling `support_work_queue`, once per environment). Whoever sent a barangay update gets a staff notice of the decision.
+- **`GET /staff/search`** also finds payments, by payment, Official Receipt or request number.
+- **Problem reports.** New `POST /citizen/problem-reports/{id}/messages` `{message}`: the resident writes back on a replied
+  or closed report, which is New again; 409 `REPORT_WAITING` while it already waits. Reports have `messages[]` (from: you or
+  office) and `can_write_back`; `replies[]` stays the staff replies only. Staff reports have `version`, and a reply takes
+  `expected_version` (409 `VERSION_CONFLICT` when someone else answered first).
+- **Privacy requests.** Decline also from Pending Review. The note on how identity was checked no longer goes to the resident,
+  nor into their data copy. `counts` has one number per status. What a deletion kept has plain labels and reasons, and a
+  verification still waiting is closed with the account.
+- **FAQ.** 409 `DUPLICATE_QUESTION` for a question that already exists. A section that differs only in capitals joins the
+  existing one. `counts` has Published and Draft. The two answers about files say JPG, PNG or PDF; staff edits are kept.
+- **Directory.** `key` is optional when adding an office: it is made from the name. The hours text lists only the open days,
+  as in "Mon, Tue, Thu · 7:00 AM – 6:00 PM".
+- **Events.** `date_label` (staff) and `date` (app) are always made from `starts_on` and `ends_on`, also for stored events; a
+  `date_label` sent is ignored. `GET /staff/events` takes `q` (title or venue). Residents marked Interested get one alert
+  per save when a published, not finished event changes date, time or venue (`event.changed`) or is archived
+  (`event.removed`), both linked `milagros://events/<id>`. The "New event" alert also says when and where.
+- **Comments.** The active staff who can hide comments get a staff notice "New comments on <post title>", linked to the post,
+  at most one unread per post.
+- **Balita posts.** `sort=created` orders by the date each row shows: published date, else last change.
+- **Categories.** Renaming to a name in use is 409 `DUPLICATE`, as adding is.
+- **Refusals that name the field.** A wrong end date, a changed poster tab or welcome screen number, and a category name with
+  no letters or numbers have `details: [{ path, message }]`, as other validation errors do.
+- **Home banners.** `link` is an https address or an app screen: `milagros://` home, tulong, dokyu, balita, events,
+  advisories or support (balita and events also with `/<id>`). Empty or null: nothing. Anything else is 400.
+- **Audit log.** App content lines have `name` before and after, and an edit's `before` holds the words it started from.
+  Publishing, scheduling and archiving a post or event has `title`; hiding a comment has `post_title`.
+- **Message templates.** Each has `placeholders` (codes without braces) and `example` (the standard wording with sample
+  values). Saving an unknown code is 400 `UNKNOWN_PLACEHOLDER`, naming it and the allowed ones.
+- **Delivery log.** `total` counts every matching row. Items have `person` and `reference` (the request number), null
+  unless the caller may open the resident registry; `q` finds a name or a whole request number, for the same staff (403
+  otherwise), among the residents of their own barangays. Reading it leaves an audit row.
+
 ## Unreleased: last round of the full test (25 Dec 2026)
 
 - **`other_refund`** in the request JSON (resident and staff), same fields as `refund`: the fee is paid, and another payment

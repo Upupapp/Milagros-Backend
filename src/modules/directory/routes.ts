@@ -55,7 +55,11 @@ const Office = z
   })
   .meta({ id: 'StaffDirectoryOffice' });
 const OfficeBody = z.object({
-  key: z.string().regex(/^[a-z0-9-]{2,40}$/, 'kebab-case key'),
+  key: z
+    .string()
+    .regex(/^[a-z0-9-]{2,40}$/, 'kebab-case key')
+    .optional()
+    .meta({ description: 'Made from the name when left out' }),
   name: z.string().trim().min(2).max(120),
   subtitle: z.string().trim().max(200).default(''),
   head_name: z.string().max(120).nullable().default(null),

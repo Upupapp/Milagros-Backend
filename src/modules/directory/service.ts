@@ -48,10 +48,32 @@ export async function getRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>,
   if (!r) throw new AppError(404, 'NOT_FOUND', `No ${c.label} "${id}"`);
   return r;
 }
-export async function createRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, data: Record<string, unknown>) {
+/**
+ * DIR-01 (25 Dec 2026): the portal asks for no key, so it is made from the name. An office the app knows by its key (the
+ * seeded ones), deleted and added back under its name, gets that key again. A key already taken gets -2, -3, …
+ */
+function officeKey(name: string, taken: ReadonlySet<string>): string {
+  const known = OFFICE_DIRECTORY_SEED.find((o) => o.name.toLowerCase() === name.trim().toLowerCase())?.key;
+  if (known && !taken.has(known)) return known;
+  const slug = name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f'’]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, 36)
+    .replace(/^-+|-+$/g, '');
+  const base = slug.length >= 2 ? slug : 'office';
+  let key = base;
+  for (let n = 2; taken.has(key); n++) key = `${base}-${n}`;
+  return key;
+}
+export async function createRow<T extends Row>(req: FastifyRequest, c: CrudSpec<T>, input: Record<string, unknown>) {
   await staffFor(req, DIR_TAB, c.sub, 'Edit');
   return req.server.deps.store.run(async (tx) => {
     const repo = tx.repo(c.spec);
+    const data = { ...input };
+    if (c.unique && !data[c.unique])
+      data[c.unique] = officeKey(String(data['name']), new Set((await repo.all()).map((r) => String(r[c.unique!]))));
     if (c.unique && (await repo.findOne({ [c.unique]: data[c.unique] } as Partial<T>)))
       throw new AppError(409, 'DUPLICATE', `A ${c.label} with that ${c.unique} exists`);
     const row = await repo.insert(definedOnly(data) as NewRow<T>);
@@ -125,13 +147,23 @@ const hoursDto = (r: OfficeHoursRow) => ({
   closed: r.open === null,
   label: r.open && r.close ? `${fmt(r.open)} – ${fmt(r.close)}` : 'No office hours',
 });
+/** The open days: three or more in a row as a range, others one by one ("Mon–Fri", "Mon, Tue, Thu"; DIR-02, 25 Dec 2026). */
+function openDays(open: OfficeHoursRow[]): string {
+  const runs: OfficeHoursRow[][] = [];
+  for (const r of open) {
+    const run = runs.at(-1);
+    if (run && r.sort === run.at(-1)!.sort + 1) run.push(r);
+    else runs.push([r]);
+  }
+  const short = (r: OfficeHoursRow) => r.day.slice(0, 3);
+  return runs.map((run) => (run.length > 2 ? `${short(run[0]!)}–${short(run.at(-1)!)}` : run.map(short).join(', '))).join(', ');
+}
 function summary(rows: OfficeHoursRow[]): string {
   const open = rows.filter((r) => r.open).sort((a, b) => a.sort - b.sort);
   if (!open.length) return 'No office hours';
   const same = open.every((r) => r.open === open[0]!.open && r.close === open[0]!.close);
-  const span = `${open[0]!.day.slice(0, 3)}–${open.at(-1)!.day.slice(0, 3)}`;
   return same
-    ? `${span} · ${fmt(open[0]!.open!)} – ${fmt(open[0]!.close!)}`
+    ? `${openDays(open)} · ${fmt(open[0]!.open!)} – ${fmt(open[0]!.close!)}`
     : open.map((r) => `${r.day.slice(0, 3)} ${fmt(r.open!)}–${fmt(r.close!)}`).join(', ');
 }
 /**

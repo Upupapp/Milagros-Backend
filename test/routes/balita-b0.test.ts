@@ -11,6 +11,8 @@ import { caller, staff, type H } from '../request-helpers.ts';
 type Post = {
   id: string;
   status: string;
+  published_at: string | null;
+  updated_at: string;
   kind: string;
   barangay: string | null;
   category: string | null;
@@ -100,8 +102,10 @@ describe('Balita B0: filters, counts, summary, comments, audience', () => {
       assert.equal(p.scheduled_at, null);
     }
     assert.ok(every.some((p) => p.comment_count === 2 && p.like_count === 1));
-    const created = (await get('/staff/posts?limit=50&sort=created')).items.map((p: Post) => p.created_at);
-    assert.deepEqual(created, [...created].sort().reverse(), 'sort=created is newest first by creation');
+    const created = (await get('/staff/posts?limit=50&sort=created')).items.map((p: Post) =>
+      p.status === 'Published' ? p.published_at : p.updated_at,
+    );
+    assert.deepEqual(created, [...created].sort().reverse(), 'sort=created is newest first by the date each row shows');
     assert.equal((await call('GET', '/staff/posts?barangay=Atlantis', editor)).statusCode, 400);
     assert.equal((await call('GET', '/staff/posts?category=nope', editor)).statusCode, 400);
   });

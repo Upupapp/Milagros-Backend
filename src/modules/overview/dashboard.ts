@@ -241,17 +241,20 @@ export async function dashboardExtras(tx: RepositoryFactory, p: Person, now: Dat
       );
       if (rows.length > ANALYTICS_LIMIT) throw tooMany();
       // The reference is the resident number staff search by, not the submission id (QA1-21).
-      const numbers = new Map(
+      const accounts = new Map(
         (rows.length
-          ? await tx.repo(C.residentAccounts).project({ in: { id: [...new Set(rows.map((r) => r.account_id))] } }, ['id', 'resident_no'])
+          ? await tx
+              .repo(C.residentAccounts)
+              .project({ in: { id: [...new Set(rows.map((r) => r.account_id))] } }, ['id', 'resident_no', 'blocked'])
           : []
-        ).map((a) => [a.id, a.resident_no]),
+        ).map((a) => [a.id, a]),
       );
       const items = rows
+        .filter((r) => !accounts.get(r.account_id)?.blocked)
         .map((r): Item => ({
           kind: 'verification',
           id: r.id,
-          ref: numbers.get(r.account_id) ?? r.id,
+          ref: accounts.get(r.account_id)?.resident_no ?? r.id,
           title: 'Verify a resident',
           barangay: r.barangay,
           status: r.status,

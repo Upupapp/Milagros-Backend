@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import {
   C,
+  type BarangayUpdateRow,
   type DuplicateCandidateRow,
   type ExportDataset,
   type IncidentRow,
@@ -24,6 +25,9 @@ import { SUB_DISPLAY, tabLabel } from '../access/section-permissions.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { storeThenRecord } from '../files/service.ts';
 import { notifyStaff } from '../staff-notices/service.ts';
+import { visibleAdvisories } from '../alerts/access.ts';
+import { wroteIt } from '../alerts/service.ts';
+import { SUB as BARANGAY_UPDATES, canDecideKind } from '../barangay-updates/access.ts';
 import { commandCounts, commandWorkItems } from '../command/work.ts';
 import { DAY_MS, manilaDate, manilaDays, manilaMonth } from '../../lib/time.ts';
 import { fullName, sortedName } from '../../lib/format-name.ts';
@@ -44,6 +48,7 @@ import { exportFileName } from '../../lib/file-names.ts';
 const TAB = 'dashboard';
 const PENDING_VERIFICATION: VerificationStatus[] = ['Pending Review', 'Resubmitted'];
 const kinds = ['dokyu', 'tulong'] as const;
+const ADVISORIES = 'Advisories & alerts';
 
 const canQueue = (p: Person, kind: 'dokyu' | 'tulong') => canOpenSub(p, kind, subSlug(kind === 'dokyu' ? 'Request queue' : 'Applications'));
 const total = (counts: Record<string, number>) => Object.values(counts).reduce((s, n) => s + n, 0);
@@ -73,6 +78,9 @@ const myStep = (p: Person, userId: string, r: RequestView): { action: string } |
       ? { action: 'Approve' }
       : undefined
     : nextSteps(r.kind, r.status).find((s) => can(p, r.kind, r.item, s.action));
+
+/** A flagged request waits for the resident's correction; with an open appeal it waits for an approver (dash-16, 25 Dec 2026). */
+const waitsForResident = (r: RequestView) => r.status === 'Under Review' && r.appeal?.state !== 'open';
 
 /** Requests of one kind the person may open (scope and items pushed down to the repository, then the View check). */
 async function requestsFor(
@@ -135,10 +143,17 @@ export async function dashboard(req: FastifyRequest) {
     const pending = await store
       .repo(C.verificationSubmissions)
       .countBy('status', { in: { status: PENDING_VERIFICATION, ...scopeIn<VerificationSubmissionRow>(person, 'residents') } });
+    // A closed or blocked account can no longer be reviewed, so it is not waiting (desk-X05, 25 Dec 2026).
+    const blocked = await store.repo(C.residentAccounts).project({ where: { blocked: true }, in: scope }, ['id']);
+    const stuck = blocked.length
+      ? await store
+          .repo(C.verificationSubmissions)
+          .countBy('status', { in: { status: PENDING_VERIFICATION, account_id: blocked.map((a) => a.id) } })
+      : {};
     const dups = await store.repo(C.duplicateCandidates).count({ status: 'open' });
     card('residents', 'registered', 'Registered residents', total(byStatus));
     card('residents', 'verified', 'Verified', byStatus['Approved'] ?? 0);
-    card('residents', 'pending_verification', 'Waiting for verification', total(pending), extra.verification.oldest_waiting);
+    card('residents', 'pending_verification', 'Waiting for verification', total(pending) - total(stuck), extra.verification.oldest_waiting);
     card(
       'residents',
       'open_duplicates',
@@ -165,7 +180,12 @@ export async function dashboard(req: FastifyRequest) {
         marked,
         extra.requests[kind]?.oldest_mark_to_release,
       );
-    card(kind, 'needs_attention', 'Waiting on staff', open.filter((r) => myStep(person, user.id, r) && !wrongLevel(person, r)).length);
+    card(
+      kind,
+      'needs_attention',
+      'Waiting on staff',
+      open.filter((r) => !waitsForResident(r) && myStep(person, user.id, r) && !wrongLevel(person, r)).length,
+    );
     card(
       kind,
       'submitted_today',
@@ -188,10 +208,13 @@ export async function dashboard(req: FastifyRequest) {
     const inc = await store
       .repo(C.incidents)
       .countBy('status', { in: { ...scopeIn<IncidentRow>(person, 'sakuna'), command_managed: [false, undefined] } });
-    card('sakuna', 'new_incidents', 'New incident reports', inc['New'] ?? 0);
-    card('sakuna', 'open_incidents', 'Open incident reports', total(inc) - (inc['Closed'] ?? 0));
     // App-submitted reports are command cases (Command & response), counted only for people who may view them.
     const command = await commandCounts(person, store);
+    // dash-15 (25 Dec 2026): someone who can't view those has no true count of incidents, so "0 open" is left out.
+    if (command || total(inc)) {
+      card('sakuna', 'new_incidents', 'New incident reports', inc['New'] ?? 0);
+      card('sakuna', 'open_incidents', 'Open incident reports', total(inc) - (inc['Closed'] ?? 0));
+    }
     if (command) {
       card('sakuna', 'command_received', 'New command reports', command.received);
       card('sakuna', 'command_active', 'Active command incidents', command.active);
@@ -255,18 +278,27 @@ interface WorkItem {
   since: string;
   action: string;
   link: string;
+  /** 'resident': listed so staff can follow it, but the resident acts next (a flagged request). Everything else is staff's. */
+  waiting_for?: 'resident';
 }
-/** Records waiting on an action this person holds, oldest first. Reads only open records (indexed by status). */
-export async function workQueue(req: FastifyRequest, q: { limit?: number | undefined }) {
+const UPDATE_TITLE: Record<BarangayUpdateRow['kind'], string> = {
+  born: 'Birth to approve',
+  died: 'Death to approve',
+  moved_in: 'Move into the barangay to approve',
+  moved_out: 'Move out of the barangay to approve',
+};
+/** Records waiting on an action this person holds, oldest first (or newest). Reads only open records (indexed by status). */
+export async function workQueue(req: FastifyRequest, q: { limit?: number | undefined; sort?: 'oldest' | 'newest' | undefined }) {
   const { person, user } = await requireStaff(req);
   assertSub(person, TAB, 'My work queue');
-  const { store } = req.server.deps;
+  const { store, clock } = req.server.deps;
   const items: WorkItem[] = [];
   if (canOpenSub(person, 'residents', subSlug('Verification queue')) && can(person, 'residents', 'Verification queue', 'Verify')) {
     for (const s of await store
       .repo(C.verificationSubmissions)
       .find({ in: { status: PENDING_VERIFICATION, ...scopeIn<VerificationSubmissionRow>(person, 'residents') } })) {
       const a = await store.repo(C.residentAccounts).get(s.account_id);
+      if (a?.blocked) continue; // closed or blocked: nobody can review it (desk-X05)
       items.push({
         kind: 'verification',
         id: s.id,
@@ -299,6 +331,26 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
       });
     }
   }
+  // dash-04 (25 Dec 2026): births, deaths and moves the barangays sent, for whoever decides that kind and did not send it.
+  if (canOpenSub(person, 'residents', subSlug(BARANGAY_UPDATES)) && can(person, 'residents', BARANGAY_UPDATES, 'View')) {
+    for (const u of await store
+      .repo(C.barangayUpdates)
+      .find({ where: { status: 'Pending Review' }, in: scopeIn<BarangayUpdateRow>(person, 'residents') })) {
+      if (u.actor_user_id === user.id || !canDecideKind(person, u.kind)) continue;
+      items.push({
+        kind: 'barangay_update',
+        id: u.id,
+        ref: '',
+        title: UPDATE_TITLE[u.kind],
+        who: u.person?.name ?? u.child?.full_name ?? u.arrival?.head_name ?? null,
+        barangay: u.barangay,
+        status: u.status,
+        since: u.created_at,
+        action: 'Approve',
+        link: `/residents/barangay-updates/${u.id}`,
+      });
+    }
+  }
   for (const kind of kinds) {
     if (!canQueue(person, kind)) continue;
     for (const r of await openRequests(store, person, kind)) {
@@ -320,6 +372,7 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
         since: sinceOf(r),
         action: r.appeal?.state === 'open' ? 'Decide the appeal' : step.action,
         link: `/${kind}/${subSlug(kind === 'dokyu' ? 'Request queue' : 'Applications')}?open=${r.reference_no}`,
+        ...(waitsForResident(r) ? { waiting_for: 'resident' as const } : {}),
       });
     }
   }
@@ -390,6 +443,31 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
     }
   }
   items.push(...(await commandWorkItems(person, store)));
+  // dash-05 (25 Dec 2026): reviewed advisories waiting for approval, for an approver of their office who did not write them.
+  if (
+    canOpenSub(person, 'sakuna', subSlug(ADVISORIES)) &&
+    can(person, 'sakuna', ADVISORIES, 'View') &&
+    can(person, 'sakuna', ADVISORIES, 'Approve advisory')
+  ) {
+    const at = clock.now().toISOString();
+    for (const a of await visibleAdvisories(req, store, { state: 'In_review' })) {
+      // Approving is refused outside the advisory's own time, and to whoever wrote it.
+      if (!a.review || a.content.issued_at > at || a.content.expires_at <= at) continue;
+      if (await wroteIt(store, a, { person, user })) continue;
+      items.push({
+        kind: 'advisory_approval',
+        id: a.id,
+        ref: '',
+        title: `Advisory to approve: ${a.content.title}`,
+        who: null,
+        barangay: null,
+        status: 'In review',
+        since: a.review.recorded_at,
+        action: 'Approve',
+        link: `/sakuna/advisories-and-alerts/review/${a.id}`,
+      });
+    }
+  }
   if (canOpenSub(person, 'support', subSlug('Problem reports')) && can(person, 'support', 'Problem reports', 'Reply')) {
     for (const r of await store
       .repo(C.problemReports)
@@ -402,7 +480,8 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
         who: r.name,
         barangay: r.barangay,
         status: r.status,
-        since: r.created_at,
+        // A report the resident wrote back on waits from that message (SUP-09).
+        since: r.reopened_at ?? r.created_at,
         action: 'Reply',
         link: `/support/problem-reports?open=${r.ref}`,
       });
@@ -422,20 +501,22 @@ export async function workQueue(req: FastifyRequest, q: { limit?: number | undef
         who: r.name,
         barangay: r.barangay,
         status: r.status,
-        since: r.created_at,
+        since: r.history.at(-1)?.at ?? r.created_at,
         action,
         link: `/support/privacy-requests?open=${r.ref}`,
       });
     }
   }
   items.sort((a, b) => a.since.localeCompare(b.since) || a.ref.localeCompare(b.ref));
+  if (q.sort === 'newest') items.reverse();
   const counts: Record<string, number> = {};
   for (const i of items) counts[i.kind] = (counts[i.kind] ?? 0) + 1;
-  return { total: items.length, counts, items: items.slice(0, q.limit ?? 100) };
+  const page = items.slice(0, q.limit ?? 100).map((i) => ({ ...i, waiting_for: i.waiting_for ?? ('staff' as const) }));
+  return { total: items.length, counts, items: page };
 }
 
 // ================================================================ search (openable records only)
-/** Builds the search index from what this person may open: pages, residents, requests, services and posts. */
+/** Builds the search index from what this person may open: pages, residents, requests, payments, services and posts. */
 async function entriesFor(deps: Deps, p: Person): Promise<Entry[]> {
   const { store } = deps;
   const out: Entry[] = [];
@@ -491,6 +572,22 @@ async function entriesFor(deps: Deps, p: Person): Promise<Entry[]> {
       });
     }
   }
+  // dash-07 (25 Dec 2026): a payment by its number, its Official Receipt number or its request's number.
+  if (canOpenSub(p, 'payments', subSlug('Transactions'))) {
+    for (const pay of await store
+      .repo(C.payments)
+      .project({ in: scopeIn<PaymentRow>(p, 'payments') }, ['ref', 'or_number', 'request_ref', 'barangay', 'item'])) {
+      out.push({
+        type: 'record',
+        title: `Payment ${pay.ref}`,
+        subtitle: 'Payments › Transactions',
+        text: `${pay.or_number ?? ''} ${pay.request_ref} ${pay.item} ${pay.barangay}`,
+        icon: 'card',
+        link: ['/payments/transactions'],
+        params: { open: pay.ref },
+      });
+    }
+  }
   for (const kind of kinds) {
     const sub = kind === 'dokyu' ? 'Services catalogue' : 'Programs';
     if (!canOpenSub(p, kind, subSlug(sub))) continue;
@@ -528,7 +625,7 @@ async function entriesFor(deps: Deps, p: Person): Promise<Entry[]> {
  * collection. Any committed write to a source collection changes the key, so a hit is never stale. Adapters without
  * revisions (null) skip the cache. Small LRU: one entry per recently active staff member.
  */
-const SEARCH_SOURCES = [C.residentAccounts, C.requests, C.services, C.posts];
+const SEARCH_SOURCES = [C.residentAccounts, C.requests, C.payments, C.services, C.posts];
 const SEARCH_CACHE_SIZE = 32;
 const searchCache = new WeakMap<object, Map<string, ReturnType<typeof index>>>();
 async function searchIndexFor(deps: Deps, p: Person) {

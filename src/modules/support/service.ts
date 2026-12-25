@@ -27,7 +27,8 @@ import { safeReliefExport } from '../relief/service.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../directory/service.ts';
 import { fullName } from '../../lib/format-name.ts';
-import { FAQ_SEED } from './faq-seed.ts';
+import { isOpen } from '../verification/service.ts';
+import { FAQ_CORRECTIONS, FAQ_SEED } from './faq-seed.ts';
 import { deleteRequestChat } from '../request-chat/service.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
 import { PRIVACY_STATUS_RESIDENT } from '../../lib/status-labels.ts';
@@ -48,7 +49,11 @@ async function staff(req: FastifyRequest, sub: string, action: 'View' | 'Reply' 
 // ================================================================ problem reports
 /** BE-18: a closed report reads Completed to the resident, the app's existing label ("closed with nothing left to do"). */
 const REPORT_LABEL: Record<ProblemReportRow['status'], string> = { New: 'Sent', Replied: 'Replied', Closed: 'Completed' };
-const replyDto = (r: ProblemReplyRow) => ({ id: r.id, by: r.by, text: r.text, at: r.created_at });
+const saidAt = (r: ProblemReplyRow) => r.said_at ?? r.created_at;
+const replyDto = (r: ProblemReplyRow) => ({ id: r.id, by: r.by, text: r.text, at: saidAt(r) });
+/** Everything written after the report itself, oldest first. */
+const thread = (replies: ProblemReplyRow[]) =>
+  [...replies].sort((a, b) => saidAt(a).localeCompare(saidAt(b)) || a.created_at.localeCompare(b.created_at));
 const reportDto = (r: ProblemReportRow, replies: ProblemReplyRow[]) => ({
   id: r.id,
   ref: r.ref,
@@ -57,7 +62,16 @@ const reportDto = (r: ProblemReportRow, replies: ProblemReplyRow[]) => ({
   text: r.text,
   status: r.status,
   status_label: REPORT_LABEL[r.status],
-  replies: replies.sort((a, b) => a.created_at.localeCompare(b.created_at)).map(replyDto),
+  // The staff replies only, as before: an app without `messages` never shows the resident's own words as the office's.
+  replies: thread(replies)
+    .filter((x) => !x.from_resident)
+    .map(replyDto),
+  messages: thread(replies).map((x) => ({
+    from: x.from_resident ? ('you' as const) : ('office' as const),
+    text: x.text,
+    at: saidAt(x),
+  })),
+  can_write_back: r.status !== 'New',
   created_at: r.created_at,
   closed_at: r.closed_at,
   closing_note: r.closing_note ?? null,
@@ -69,6 +83,7 @@ const staffReportDto = (r: ProblemReportRow, replies: ProblemReplyRow[]) => ({
   barangay: r.barangay,
   about: r.screen ? `${r.category} · ${r.screen}` : r.category,
   app_version: r.app_version,
+  version: r.version,
 });
 const repliesFor = async (tx: RepositoryFactory, id: string) => tx.repo(C.problemReplies).all({ report_id: id });
 
@@ -120,6 +135,44 @@ export async function myProblems(req: FastifyRequest) {
   return { items: await Promise.all(rows.map(async (r) => reportDto(r, await repliesFor(store, r.id)))) };
 }
 
+/**
+ * SUP-09 (25 Dec 2026): the resident writes back on a report staff replied to or closed. The words join the thread and the
+ * report is New again, so it returns to the staff queue. A closing note moves into the thread, where it stays readable.
+ */
+export async function writeBack(req: FastifyRequest, id: string, message: string) {
+  const { user } = await requireCitizen(req);
+  const { store, clock } = req.server.deps;
+  const text = message.trim();
+  return store.run(async (tx) => {
+    const r = await tx.repo(C.problemReports).get(id);
+    if (!r || r.user_id !== user.id) throw new AppError(404, 'NOT_FOUND', 'This report can’t be found');
+    const replies = thread(await repliesFor(tx, r.id));
+    if (r.status === 'New') {
+      // The same words sent again after a lost answer are already saved.
+      const last = replies.at(-1);
+      if (last?.from_resident && last.text === text) return reportDto(r, replies);
+      throw new AppError(409, 'REPORT_WAITING', 'Your report is already waiting for an answer from the office.');
+    }
+    if (r.closing_note)
+      await tx.repo(C.problemReplies).insert({
+        report_id: r.id,
+        by: r.closed_by ?? 'Milagros LGU',
+        by_user_id: null,
+        text: r.closing_note,
+        said_at: r.closed_at ?? r.updated_at,
+      });
+    await tx.repo(C.problemReplies).insert({ report_id: r.id, by: r.name, by_user_id: user.id, text, from_resident: true });
+    const saved = await tx
+      .repo(C.problemReports)
+      .update(
+        r.id,
+        { status: 'New', closed_at: null, closing_note: null, closed_by: null, reopened_at: clock.now().toISOString() },
+        r.version,
+      );
+    return reportDto(saved, await repliesFor(tx, r.id));
+  });
+}
+
 export async function staffProblems(
   req: FastifyRequest,
   q: { status?: ProblemReportRow['status'] | undefined; barangay?: string | undefined },
@@ -152,14 +205,17 @@ export async function staffProblem(req: FastifyRequest, id: string) {
   const r = await reportFor(store, ctx, id);
   return staffReportDto(r, await repliesFor(store, r.id));
 }
-export async function replyProblem(req: FastifyRequest, id: string, text: string) {
+export async function replyProblem(req: FastifyRequest, id: string, text: string, expectedVersion?: number | undefined) {
   const ctx = await staff(req, 'Problem reports', 'Reply');
   const { store, notifier } = req.server.deps;
   return store.run(async (tx) => {
     const r = await reportFor(tx, ctx, id);
-    if (r.status === 'Closed') throw new AppError(409, 'REPORT_CLOSED', 'This report is closed');
+    if (r.status === 'Closed') throw new AppError(409, 'REPORT_CLOSED', 'This report is already closed. Your reply was not sent.');
+    // SUP-05 (25 Dec 2026): someone else answered since this person read it.
+    assertVersion('problem_report', r, expectedVersion);
     await tx.repo(C.problemReplies).insert({ report_id: r.id, by: ctx.actor.name, by_user_id: ctx.user.id, text: text.trim() });
-    const saved = r.status === 'Replied' ? r : await tx.repo(C.problemReports).update(r.id, { status: 'Replied' }, r.version);
+    // Written on every reply, so the version moves and a second answer from an old page is noticed.
+    const saved = await tx.repo(C.problemReports).update(r.id, { status: 'Replied' }, r.version);
     // "A reply appears in their Alerts inbox" (portal Problem reports page).
     await notifier.notify(tx, {
       user_id: r.user_id,
@@ -198,13 +254,18 @@ export async function closeProblem(req: FastifyRequest, id: string, note: string
       throw new AppError(409, 'INVALID_TRANSITION', 'This report is already closed', { from: r.status, to: 'Closed' });
     const text = note?.trim() || null;
     if (r.status === 'New' && !text) {
-      throw new AppError(400, 'VALIDATION_FAILED', 'Write a closing note for the resident: nobody has replied, so it is their answer', [
-        {
-          path: '/note',
-          field: 'note',
-          message: 'Write a closing note (5 to 500 characters); nobody has replied, so it is the answer the resident reads',
-        },
-      ]);
+      throw new AppError(
+        400,
+        'VALIDATION_FAILED',
+        'Write a closing note for the resident: their message has no reply yet, so the note is their answer',
+        [
+          {
+            path: '/note',
+            field: 'note',
+            message: 'Write a closing note (5 to 500 characters); it is the answer the resident reads',
+          },
+        ],
+      );
     }
     const saved = await tx
       .repo(C.problemReports)
@@ -218,7 +279,8 @@ export async function closeProblem(req: FastifyRequest, id: string, note: string
       body: text ? `${r.ref}: ${text.slice(0, 200)}` : `${r.ref} is closed.`,
       deep_link: `milagros://support/reports/${r.id}`,
       data: { report_id: r.id, ref: r.ref },
-      dedupe_key: `support-closed:${r.id}`,
+      // One per closing: a report the resident wrote back on can be closed again.
+      dedupe_key: `support-closed:${r.id}:${r.version}`,
     });
     await appendAudit(tx, req, {
       action: 'problem_report.close',
@@ -264,10 +326,27 @@ export async function staffFaq(req: FastifyRequest) {
     counts: {
       published: rows.filter((f) => f.status === 'Published').length,
       drafts: rows.filter((f) => f.status === 'Draft').length,
+      // IMP-02 (25 Dec 2026): one count per tab, under the tab's own status.
+      Published: rows.filter((f) => f.status === 'Published').length,
+      Draft: rows.filter((f) => f.status === 'Draft').length,
       sections: new Set(rows.map((f) => f.section)).size,
     },
     items: rows.map(faqDto),
   };
+}
+/** IMP-03 (25 Dec 2026): "dokyu" joins the section "Dokyu" instead of making one of its own. */
+const sectionLike = (rows: FaqRow[], section: string) =>
+  rows.find((f) => f.section.toLowerCase() === section.trim().toLowerCase())?.section ?? section.trim();
+/** IMP-03: the same question twice would show residents two answers. */
+function assertNewQuestion(rows: FaqRow[], question: string, ownId?: string) {
+  const asked = question.trim().toLowerCase();
+  const same = rows.find((f) => f.id !== ownId && f.question.trim().toLowerCase() === asked);
+  if (same)
+    throw new AppError(409, 'DUPLICATE_QUESTION', `This question is already under ${same.section}. Edit that one instead.`, {
+      field: 'question',
+      id: same.id,
+      section: same.section,
+    });
 }
 /** FAQ edits use the tab's Reply action (the portal has View / Reply / Close on Support). */
 export async function createFaq(
@@ -277,9 +356,11 @@ export async function createFaq(
   const ctx = await staff(req, 'Help & FAQ', 'Reply');
   const { store } = req.server.deps;
   return store.run(async (tx) => {
-    const max = Math.max(0, ...(await tx.repo(C.faq).all()).map((f) => f.sort));
+    const all = await tx.repo(C.faq).all();
+    assertNewQuestion(all, body.question);
+    const max = Math.max(0, ...all.map((f) => f.sort));
     const row = await tx.repo(C.faq).insert({
-      section: body.section.trim(),
+      section: sectionLike(all, body.section),
       question: body.question.trim(),
       answer: body.answer.trim(),
       status: body.status ?? 'Draft',
@@ -306,6 +387,9 @@ export async function updateFaq(
         .filter(([, v]) => v !== undefined)
         .map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v]),
     ) as Partial<FaqRow>;
+    const others = (await tx.repo(C.faq).all()).filter((x) => x.id !== f.id);
+    if (clean.question !== undefined && clean.question !== f.question) assertNewQuestion(others, clean.question);
+    if (clean.section !== undefined && clean.section !== f.section) clean.section = sectionLike(others, clean.section);
     const { saved } = await saveChange(tx, req, tx.repo(C.faq), f, clean, {
       expectedVersion: expected_version,
       meta: { edited_by: ctx.actor.name },
@@ -328,7 +412,14 @@ export async function deleteFaq(req: FastifyRequest, id: string, expectedVersion
 }
 export async function seedFaq(store: Deps['store']) {
   return store.run(async (tx) => {
-    if ((await tx.repo(C.faq).count()) > 0) return { inserted: 0 };
+    if ((await tx.repo(C.faq).count()) > 0) {
+      // SUP-10 (25 Dec 2026): file answers that still read as first seeded get the right file types and button names.
+      for (const [question, answer, fixed] of FAQ_CORRECTIONS) {
+        const f = await tx.repo(C.faq).findOne({ question });
+        if (f && f.answer === answer) await tx.repo(C.faq).update(f.id, fixed, f.version);
+      }
+      return { inserted: 0 };
+    }
     let sort = 0;
     for (const [section, question, answer] of FAQ_SEED)
       await tx.repo(C.faq).insert({ section, question, answer, status: 'Published', sort: (sort += 10), edited_by: null });
@@ -359,6 +450,9 @@ const privacyDto = (r: PrivacyRequestRow) => ({
   created_at: r.created_at,
   completed_at: r.completed_at,
 });
+/** desk-X03 (25 Dec 2026): how staff checked the identity is an internal remark; the resident never gets it. */
+const residentHistory = (r: PrivacyRequestRow) => r.history.map((h) => (h.status === 'Under Verification' ? { ...h, note: null } : h));
+const residentPrivacyDto = (r: PrivacyRequestRow) => ({ ...privacyDto(r), history: residentHistory(r) });
 const staffPrivacyDto = (r: PrivacyRequestRow, now: Date) => ({
   ...privacyDto(r),
   name: r.name,
@@ -412,13 +506,13 @@ export async function createPrivacyRequest(req: FastifyRequest, body: { type: Pr
       data: { privacy_request_id: row.id, ref },
       dedupe_key: `privacy:${row.id}:received`,
     });
-    return privacyDto(row);
+    return residentPrivacyDto(row);
   });
 }
 export async function myPrivacyRequests(req: FastifyRequest) {
   const { user } = await requireCitizen(req);
   const rows = await req.server.deps.store.repo(C.privacyRequests).all({ user_id: user.id });
-  return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(privacyDto) };
+  return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(residentPrivacyDto) };
 }
 
 export async function staffPrivacyRequests(req: FastifyRequest, q: { status?: PrivacyStatus | undefined }) {
@@ -433,6 +527,13 @@ export async function staffPrivacyRequests(req: FastifyRequest, q: { status?: Pr
       completed: all.filter((r) => r.status === 'Released').length,
       access: all.filter((r) => r.type === 'access').length,
       delete: all.filter((r) => r.type === 'delete').length,
+      // IMP-02 (25 Dec 2026): one count per tab, under the tab's own status.
+      ...Object.fromEntries(
+        (['Pending Review', 'Under Verification', 'Released', 'Rejected'] as const).map((s) => [
+          s,
+          all.filter((r) => r.status === s).length,
+        ]),
+      ),
     },
     items: rows.map((r) => staffPrivacyDto(r, clock.now())),
   };
@@ -448,19 +549,20 @@ export async function staffPrivacyRequest(req: FastifyRequest, id: string) {
   return staffPrivacyDto(await privacyFor(req.server.deps.store, ctx, id), req.server.deps.clock.now());
 }
 
-const PRIVACY_NEXT: Record<'verify' | 'complete' | 'decline', { from: PrivacyStatus; to: PrivacyStatus; action: 'Reply' | 'Close' }> = {
-  verify: { from: 'Pending Review', to: 'Under Verification', action: 'Reply' },
-  complete: { from: 'Under Verification', to: 'Released', action: 'Close' },
-  decline: { from: 'Under Verification', to: 'Rejected', action: 'Close' },
+const PRIVACY_NEXT: Record<'verify' | 'complete' | 'decline', { from: PrivacyStatus[]; to: PrivacyStatus; action: 'Reply' | 'Close' }> = {
+  verify: { from: ['Pending Review'], to: 'Under Verification', action: 'Reply' },
+  complete: { from: ['Under Verification'], to: 'Released', action: 'Close' },
+  // SUP-07 (25 Dec 2026): also before the identity is confirmed, for someone it can't be confirmed for.
+  decline: { from: ['Pending Review', 'Under Verification'], to: 'Rejected', action: 'Close' },
 };
-/** Pending Review → (identity confirmed) Under Verification → Released (done) | Rejected (declined, with a reason). */
+/** Pending Review → (identity confirmed) Under Verification → Released (done); Rejected (declined, with a reason) from either. */
 export async function movePrivacyRequest(req: FastifyRequest, id: string, step: keyof typeof PRIVACY_NEXT, note: string) {
   const t = PRIVACY_NEXT[step];
   const ctx = await staff(req, 'Privacy requests', t.action);
   const { store, clock, jobs, notifier } = req.server.deps;
   return store.run(async (tx) => {
     const r = await privacyFor(tx, ctx, id);
-    if (r.status !== t.from)
+    if (!t.from.includes(r.status))
       throw new AppError(409, 'INVALID_TRANSITION', `A ${r.status} request cannot be moved to ${t.to}`, { from: r.status, to: t.to });
     const at = clock.now().toISOString();
     const done = t.to === 'Released' || t.to === 'Rejected';
@@ -590,7 +692,9 @@ async function collectResidentData(tx: RepositoryFactory, userId: string, accoun
     'support.json': {
       problem_reports: reports.map(clean),
       replies: replies.map(clean),
-      privacy_requests: (await tx.repo(C.privacyRequests).all({ user_id: userId })).map(clean),
+      privacy_requests: (await tx.repo(C.privacyRequests).all({ user_id: userId })).map((r) =>
+        clean({ ...r, history: residentHistory(r) }),
+      ),
     },
     'files.json': files.map(clean),
   };
@@ -667,6 +771,13 @@ export function retentionDecision(rule: RetentionRule | undefined, createdAt: st
   return { erase: true };
 }
 
+/** Records kept after a deletion that the retention settings do not list, in words staff read on the request (desk-X04). */
+const KEPT_LABELS: Record<string, string> = {
+  ...RETENTION_RECORDS,
+  advisory_accountability: 'Advisories sent to the resident',
+  evacuation_accountability: 'Evacuation records',
+  relief_accountability: 'Relief requests',
+};
 /**
  * Closes the account and erases what the resident gave by consent (devices, inbox, preferences, community activity,
  * wallet, signature, master file). Records under a retention rule (requests, payments, verification, incident
@@ -688,7 +799,7 @@ export async function eraseResident(deps: Deps, id: string) {
     };
     const keep = (record: string, reason: string, n = 1) => {
       const k = `${record}|${reason}`;
-      const cur = kept.get(k) ?? { record, label: RETENTION_RECORDS[record] ?? record, count: 0, reason };
+      const cur = kept.get(k) ?? { record, label: KEPT_LABELS[record] ?? record, count: 0, reason };
       cur.count += n;
       kept.set(k, cur);
     };
@@ -752,11 +863,7 @@ export async function eraseResident(deps: Deps, id: string) {
       (await tx.repo(C.alertDeliveries).count({ user_id: u })) +
       (await tx.repo(C.alertRecipients).count({ user_id: u }));
     if (advisoryRecords) {
-      keep(
-        'advisory_accountability',
-        'Canonical membership/delivery history requires a coordinated retention policy; no complete erasure is claimed',
-        advisoryRecords,
-      );
+      keep('advisory_accountability', 'Shows who was warned and when. Kept: the LGU has no deletion rule for it yet', advisoryRecords);
       anyKept = true;
     }
     const evacuationRecords =
@@ -766,7 +873,7 @@ export async function eraseResident(deps: Deps, id: string) {
     if (evacuationRecords) {
       keep(
         'evacuation_accountability',
-        'Member placement, assistance, reservations and history require a coordinated retention policy; no complete erasure is claimed',
+        'Shows who stayed at a center and what help they got. Kept: the LGU has no deletion rule for it yet',
         evacuationRecords,
       );
       anyKept = true;
@@ -775,7 +882,7 @@ export async function eraseResident(deps: Deps, id: string) {
     if (reliefRecords) {
       keep(
         'relief_accountability',
-        'Relief drafts and history require an approved retention policy; no complete erasure is claimed',
+        'Shows what relief the family asked for and got. Kept: the LGU has no deletion rule for it yet',
         reliefRecords,
       );
       anyKept = true;
@@ -784,7 +891,7 @@ export async function eraseResident(deps: Deps, id: string) {
       const del: typeof rows = [];
       for (const row of rows) {
         if (record === 'incident_reports' && (row as { command_managed?: boolean }).command_managed) {
-          keep(record, 'Command assignments/history/originals require a coordinated erasure policy');
+          keep(record, 'Part of the emergency response record. Kept: the LGU has no deletion rule for it yet');
           anyKept = true;
           continue;
         }
@@ -800,6 +907,16 @@ export async function eraseResident(deps: Deps, id: string) {
         for (const row of del) bump('request_chat_messages', await deleteRequestChat(tx, row.id, now.toISOString()));
       await wipe(coll, del, record, files);
     }
+    // desk-X05 (25 Dec 2026): a verification still waiting is closed with the account; nobody can review it any more.
+    for (const s of await tx.repo(C.verificationSubmissions).all({ account_id: a }))
+      if (isOpen(s))
+        await tx.repo(C.verificationSubmissions).update(s.id, {
+          status: 'Rejected',
+          rejection: { reason: 'The account was closed at the resident’s request.', fixes: '' },
+          decided_at: now.toISOString(),
+          decided_by_user_id: r.handled_by_user_id,
+          decided_by_name: r.handled_by,
+        });
     // The profile stays while anything else is kept (those records name the resident).
     const account = (await tx.repo(C.residentAccounts).get(a))!;
     const pd = retentionDecision(rules['resident_profiles'], account.created_at, now);
@@ -843,7 +960,10 @@ export async function eraseResident(deps: Deps, id: string) {
     // Sign-in is closed in every case.
     const user = await tx.repo(C.users).get(u);
     if (user) await revokeAllSessions(tx, user, { disabled_at: now.toISOString() });
-    await tx.repo(C.residentAccounts).update(a, { blocked: true });
+    await tx.repo(C.residentAccounts).update(a, {
+      blocked: true,
+      ...(['Pending Review', 'Resubmitted'].includes(account.status) ? { status: 'Rejected' } : {}),
+    });
     const erasure: PrivacyErasure = { erased, kept: [...kept.values()], profile_anonymised: anonymised };
     await tx.repo(C.privacyRequests).update(r.id, { erasure });
   });

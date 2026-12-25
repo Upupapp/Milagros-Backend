@@ -575,6 +575,8 @@ export const OFFICES: OfficeSpec[] = [
       ['directory', ['Offices & heads', 'Elected officials', 'Office hours', 'Barangay halls'], '*', ['View', 'Edit']],
       ['support', ['Problem reports'], '*', ['View', 'Reply', 'Close']],
       ['support', ['Help & FAQ'], '*', ['View', 'Reply']],
+      // E2E 25 Dec 2026 (dash-03): problem reports reach their queue and bell.
+      ['dashboard', ['My work queue'], '*', ['View']],
     ],
     // Owner, 18 Nov 2026 (FE-26): the MIO, head and staff, closes a problem report it handles, with a note the resident sees.
     staffKeeps: ['Close'],
@@ -602,6 +604,7 @@ export const OFFICES: OfficeSpec[] = [
       ['support', ['Privacy requests'], '*', ['View', 'Reply', 'Close']],
       ['settings', ['Data retention'], '*', ['View', 'Edit']],
       ['access', ['Audit log'], '*', ['View']],
+      ['dashboard', ['My work queue'], '*', ['View']],
     ],
   },
 

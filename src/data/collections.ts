@@ -2421,12 +2421,19 @@ export interface ProblemReportRow extends Row {
   /** BE-18: the note the closing staff member left for the resident, and their name (absent on reports closed before). */
   closing_note?: string | null;
   closed_by?: string | null;
+  /** SUP-09 (25 Dec 2026): when the resident last wrote back, which put the report back to New. */
+  reopened_at?: string | null;
 }
 export interface ProblemReplyRow extends Row {
   report_id: string;
   by: string;
-  by_user_id: string;
+  /** Null on a closing note kept in the thread when the resident wrote back (who closed it is stored by name only). */
+  by_user_id: string | null;
   text: string;
+  /** SUP-09: written by the resident; absent on staff replies. */
+  from_resident?: boolean;
+  /** SUP-09: when it was said, on a closing note put in the thread later; else created_at. */
+  said_at?: string;
 }
 export interface FaqRow extends Row {
   section: string;

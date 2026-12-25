@@ -17,9 +17,10 @@ import { manilaDate } from '../../lib/time.ts';
 import { attachFile } from '../files/service.ts';
 import { publicFilePath } from '../appcontent/service.ts';
 import { fullName } from '../../lib/format-name.ts';
+import { activeStaff, notifyStaff } from '../staff-notices/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { matches, postCounts, resolveFilters, type PostFilters } from './balita-overview.ts';
-import { formatDate, formatDateRange } from '../../lib/format-date.ts';
+import { formatDateRange } from '../../lib/format-date.ts';
 
 const TAB = 'balita';
 const SUB = { posts: 'Balita posts', events: 'Events', categories: 'Categories & tags' } as const;
@@ -91,19 +92,32 @@ export async function staffCategories(req: FastifyRequest) {
       })),
   };
 }
+const categorySlug = (name: string) =>
+  name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+/** The key for a category name; refuses a name with no letters or digits, or one another category already has (add and rename). */
+async function freeCategoryKey(tx: RepositoryFactory, name: string, exceptId?: string): Promise<string> {
+  const key = categorySlug(name);
+  if (!key) {
+    const message = 'Use letters or numbers in the name.';
+    throw new AppError(400, 'VALIDATION_FAILED', message, [{ path: '/name', message }]);
+  }
+  const taken = (await tx.repo(C.postCategories).all()).some(
+    (c) => c.id !== exceptId && ((!exceptId && c.key === key) || categorySlug(c.name) === key),
+  );
+  if (taken) throw new AppError(409, 'DUPLICATE', `Category "${name.trim()}" exists`, { field: 'name' });
+  return key;
+}
 export async function createCategory(
   req: FastifyRequest,
   input: { name: string; used_for?: string | undefined; sort?: number | undefined },
 ) {
   await staffFor(req, SUB.categories, 'Write');
   return req.server.deps.store.run(async (tx) => {
-    const key = input.name
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
-    if (!key) throw new AppError(400, 'VALIDATION_FAILED', 'Name needs letters or digits', { field: 'name' });
-    if (await tx.repo(C.postCategories).findOne({ key })) throw new AppError(409, 'DUPLICATE', `Category "${input.name}" exists`);
+    const key = await freeCategoryKey(tx, input.name);
     const saved = await tx
       .repo(C.postCategories)
       .insert({ key, name: input.name.trim(), used_for: input.used_for?.trim() ?? '', status: 'Active', sort: input.sort ?? 100 });
@@ -126,6 +140,7 @@ export async function updateCategory(
   return req.server.deps.store.run(async (tx) => {
     const c = (await tx.repo(C.postCategories).get(id)) ?? (await tx.repo(C.postCategories).findOne({ key: id }));
     if (!c) throw new AppError(404, 'NOT_FOUND', `No category "${id}"`);
+    if (input.name !== undefined && input.name !== c.name) await freeCategoryKey(tx, input.name, c.id);
     const patch = definedOnly(input) as Partial<PostCategoryRow>;
     const { saved } = await saveChange(tx, req, tx.repo(C.postCategories), c, patch, {
       audit: (saved) => ({
@@ -367,6 +382,34 @@ export async function addComment(req: FastifyRequest, id: string, body: string) 
     return { ...commentDto(c), mine: true };
   });
 }
+/**
+ * Staff notice for a new comment (handler of post.commented), to the active staff who can hide comments. One unread
+ * notice per post: nothing new for a person who has not read the last one yet.
+ */
+export async function noticeNewComment(store: DataStore, postId: string, commentId: string) {
+  await store.run(async (tx) => {
+    const p = await tx.repo(C.posts).get(postId);
+    if (!p || p.status !== 'Published') return;
+    const staff = await activeStaff(tx, (x) => canOpenSub(x, TAB, subSlug(SUB.posts)) && can(x, TAB, SUB.posts, 'Publish'));
+    if (!staff.length) return;
+    const link = `/balita/balita-posts/${p.id}`;
+    const unread = await tx.repo(C.staffNotices).find({ where: { link, read_at: null }, in: { user_id: staff.map((m) => m.user_id) } });
+    const waiting = new Set(unread.map((n) => n.user_id));
+    await notifyStaff(
+      tx,
+      staff.map((m) => m.user_id).filter((id) => !waiting.has(id)),
+      {
+        category: 'system',
+        level: 'info',
+        title: `New comments on ${p.title}`,
+        detail: 'Open the post to read them. You can hide a comment there.',
+        link,
+        link_label: 'Open the post',
+        key: `comments:${p.id}:${commentId}`,
+      },
+    );
+  });
+}
 export async function deleteMyComment(req: FastifyRequest, id: string, commentId: string) {
   const { user } = await requireCitizen(req);
   return req.server.deps.store.run(async (tx) => {
@@ -415,8 +458,8 @@ async function staffPostOut(tx: RepositoryFactory, p: PostRow) {
 type Page = { limit?: number | undefined; cursor?: string | undefined };
 /**
  * BL-01: barangay (a name or whole_lgu), kind and category (a key or none) filter the list and the status counts alike;
- * so does the search. `counts` is by status under every other filter (the tabs). `sort=created` orders by creation
- * (the redesign), the default stays the last change (v1.1).
+ * so does the search. `counts` is by status under every other filter (the tabs). `sort=created` (the redesign) orders by
+ * the date each row shows: when a post was published, else its last change. The default stays the last change (v1.1).
  */
 export async function staffPosts(
   req: FastifyRequest,
@@ -433,7 +476,10 @@ export async function staffPosts(
   const counts = { Draft: 0, Published: 0, Archived: 0 };
   for (const r of rows) counts[r.status]++;
   if (q.status) rows = rows.filter((r) => r.status === q.status);
-  const by = q.sort === 'created' ? (r: PostRow) => r.created_at : (r: PostRow) => r.updated_at;
+  const by =
+    q.sort === 'created'
+      ? (r: PostRow) => (r.status === 'Published' ? (r.published_at ?? r.created_at) : r.updated_at)
+      : (r: PostRow) => r.updated_at;
   const page = optionalPageAfterId(
     rows.sort((a, b) => by(b).localeCompare(by(a)) || b.id.localeCompare(a.id)),
     q.cursor,
@@ -569,8 +615,8 @@ export async function setPostStatus(req: FastifyRequest, id: string, to: 'Publis
       action: to === 'Published' ? 'post.publish' : 'post.archive',
       entity: 'post',
       entity_id: p.id,
-      before: { status: p.status },
-      after: { status: to },
+      before: { title: p.title, status: p.status },
+      after: { title: p.title, status: to },
     });
     if (to === 'Published')
       await events.emit(
@@ -624,8 +670,8 @@ export async function schedulePost(req: FastifyRequest, id: string, at: string, 
       action: 'post.schedule',
       entity: 'post',
       entity_id: p.id,
-      before: { scheduled_at: p.scheduled_at ?? null },
-      after: { scheduled_at: iso, scheduled_by: ctx.actor.name },
+      before: { title: p.title, scheduled_at: p.scheduled_at ?? null },
+      after: { title: p.title, scheduled_at: iso, scheduled_by: ctx.actor.name },
     });
     return staffPostOut(tx, saved);
   });
@@ -641,8 +687,8 @@ export async function unschedulePost(req: FastifyRequest, id: string, expectedVe
       action: 'post.unschedule',
       entity: 'post',
       entity_id: p.id,
-      before: { scheduled_at: p.scheduled_at },
-      after: { scheduled_at: null },
+      before: { title: p.title, scheduled_at: p.scheduled_at },
+      after: { title: p.title, scheduled_at: null },
     });
     return staffPostOut(tx, saved);
   });
@@ -681,8 +727,8 @@ export async function publishDuePosts(deps: Pick<FastifyRequest['server']['deps'
         action: 'post.publish_scheduled',
         entity: 'post',
         entity_id: p.id,
-        before: { status: 'Draft', scheduled_at: p.scheduled_at },
-        after: { status: 'Published', published_at: saved.published_at, published_by: saved.published_by },
+        before: { title: p.title, status: 'Draft', scheduled_at: p.scheduled_at },
+        after: { title: p.title, status: 'Published', published_at: saved.published_at, published_by: saved.published_by },
         request_id: null,
         ip: null,
       });
@@ -773,15 +819,15 @@ export async function moderateComment(req: FastifyRequest, id: string, body: { a
         { status: to, moderated_by: ctx.actor.name, moderated_at: clock.now().toISOString(), moderation_reason: reason },
         c.version,
       );
+    const post_title = (await tx.repo(C.posts).get(c.post_id))?.title ?? '';
     await appendAudit(tx, req, {
       action: `comment.${body.action}`,
       entity: 'post_comment',
       entity_id: c.id,
-      before: { status: c.status },
-      after: { status: to, reason },
+      before: { post_title, status: c.status },
+      after: { post_title, status: to, reason },
     });
-    const post = await tx.repo(C.posts).get(c.post_id);
-    return staffCommentDto(saved, post?.title ?? '');
+    return staffCommentDto(saved, post_title);
   });
 }
 
@@ -789,12 +835,20 @@ export async function moderateComment(req: FastifyRequest, id: string, body: { a
 function eventPhase(e: EventRow, today: string) {
   return (e.ends_on ?? e.starts_on) >= today;
 }
+/** The event's date in words, always from its dates ("24–26 Dec 2026"); a stored `date_label` may be older than them. */
+const eventDate = (e: Pick<EventRow, 'starts_on' | 'ends_on'>) => formatDateRange(e.starts_on, e.ends_on);
+/** "24–26 Dec 2026, 8:00 AM, Municipal gym": when and where, for alerts; empty parts are left out. */
+const eventWhen = (e: Pick<EventRow, 'starts_on' | 'ends_on' | 'time_label' | 'venue'>) =>
+  [eventDate(e), e.time_label, e.venue]
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .join(', ');
 /** The app's `EventItem` keys (models/announcement.dart), plus interest state. */
 function publicEventDto(req: FastifyRequest, e: EventRow, today: string, interested: number, mine: boolean) {
   return {
     id: e.id,
     title: e.title,
-    date: e.date_label,
+    date: eventDate(e),
     time: e.time_label,
     venue: e.venue,
     imagePath: e.image_file_id ? mediaUrl(req, e.image_file_id) : null,
@@ -896,7 +950,7 @@ const staffEventDto = (e: EventRow) => ({
   title: e.title,
   starts_on: e.starts_on,
   ends_on: e.ends_on,
-  date_label: e.date_label,
+  date_label: eventDate(e),
   time_label: e.time_label,
   venue: e.venue,
   where_note: e.where_note,
@@ -920,7 +974,6 @@ interface EventInput {
   title?: string | undefined;
   starts_on?: string | undefined;
   ends_on?: string | null | undefined;
-  date_label?: string | undefined;
   time_label?: string | undefined;
   venue?: string | undefined;
   where_note?: string | null | undefined;
@@ -933,14 +986,19 @@ interface EventInput {
   ended_detail?: string | null | undefined;
 }
 function checkDates(e: Pick<EventRow, 'starts_on' | 'ends_on'>) {
-  if (e.ends_on && e.ends_on < e.starts_on)
-    throw new AppError(400, 'VALIDATION_FAILED', 'The end date is before the start date. Check the dates.', { field: 'ends_on' });
+  if (e.ends_on && e.ends_on < e.starts_on) {
+    const message = 'The end date is before the start date. Check the dates.';
+    throw new AppError(400, 'VALIDATION_FAILED', message, [{ path: '/ends_on', message }]);
+  }
 }
-export async function staffEvents(req: FastifyRequest, q: { status?: ContentStatus | undefined } & Page) {
+/** `q` finds words in the title or the venue. */
+export async function staffEvents(req: FastifyRequest, q: { status?: ContentStatus | undefined; q?: string | undefined } & Page) {
   await staffFor(req, SUB.events, 'View');
   const { store } = req.server.deps;
   let rows = await store.repo(C.calendarEvents).all();
   if (q.status) rows = rows.filter((e) => e.status === q.status);
+  const text = q.q?.trim().toLowerCase();
+  if (text) rows = rows.filter((e) => `${e.title}\n${e.venue}`.toLowerCase().includes(text));
   const { counts } = await eventCounts(store, null);
   const page = optionalPageAfterId(
     rows.sort((a, b) => b.starts_on.localeCompare(a.starts_on) || b.id.localeCompare(a.id)),
@@ -964,7 +1022,7 @@ export async function createEvent(req: FastifyRequest, input: EventInput & { tit
       title: input.title.trim(),
       starts_on: input.starts_on,
       ends_on: input.ends_on ?? null,
-      date_label: input.date_label?.trim() || formatDate(input.starts_on), // "8 Dec 2026" (standards batch 1)
+      date_label: eventDate({ starts_on: input.starts_on, ends_on: input.ends_on ?? null }),
       time_label: input.time_label?.trim() || 'Whole day',
       venue: input.venue.trim(),
       where_note: input.where_note ?? null,
@@ -1001,9 +1059,12 @@ async function staffEvent(tx: RepositoryFactory, id: string) {
   if (!e) throw new AppError(404, 'NOT_FOUND', `No event "${id}"`);
   return e;
 }
+/** Date, time or place: what an Interested resident is told about (contract content-11). */
+const movedEvent = (a: EventRow, b: EventRow) => eventWhen(a) !== eventWhen(b);
 export async function updateEvent(req: FastifyRequest, id: string, input: EventInput & { expected_version?: number | undefined }) {
   const ctx = await staffFor(req, SUB.events, 'Write');
-  return req.server.deps.store.run(async (tx) => {
+  const { store, clock, events } = req.server.deps;
+  return store.run(async (tx) => {
     const e = await staffEvent(tx, id);
     assertVersion('event', e, input.expected_version);
     if (e.status === 'Archived') throw new AppError(409, 'ARCHIVED', 'An archived event cannot be edited');
@@ -1013,7 +1074,6 @@ export async function updateEvent(req: FastifyRequest, id: string, input: EventI
       'title',
       'starts_on',
       'ends_on',
-      'date_label',
       'time_label',
       'venue',
       'where_note',
@@ -1036,9 +1096,10 @@ export async function updateEvent(req: FastifyRequest, id: string, input: EventI
         );
       patch.image_file_id = input.image_file_id;
     }
-    checkDates({ ...e, ...patch });
-    const { saved } = await saveChange(tx, req, tx.repo(C.calendarEvents), e, patch, {
-      meta: e.is_sample ? { is_sample: false } : undefined,
+    const next = { ...e, ...patch };
+    checkDates(next);
+    const { saved, changed } = await saveChange(tx, req, tx.repo(C.calendarEvents), e, patch, {
+      meta: { date_label: eventDate(next), ...(e.is_sample ? { is_sample: false } : {}) },
       audit: (saved) => ({
         action: 'event.update',
         entity: 'event',
@@ -1047,6 +1108,17 @@ export async function updateEvent(req: FastifyRequest, id: string, input: EventI
         after: staffEventDto(saved),
       }),
     });
+    if (changed && saved.status === 'Published' && eventPhase(saved, manilaDate(clock.now())) && movedEvent(e, saved))
+      await events.emit(
+        tx,
+        {
+          type: 'event.changed',
+          entity: 'event',
+          entity_id: e.id,
+          payload: { title: 'Event changed', body: `${saved.title} is now on ${eventWhen(saved)}.` },
+        },
+        { actor_user_id: ctx.user.id, request_id: req.id },
+      );
     return staffEventDto(saved);
   });
 }
@@ -1065,8 +1137,8 @@ export async function setEventStatus(req: FastifyRequest, id: string, to: 'Publi
       action: to === 'Published' ? 'event.publish' : 'event.archive',
       entity: 'event',
       entity_id: e.id,
-      before: { status: e.status },
-      after: { status: to },
+      before: { title: e.title, status: e.status },
+      after: { title: e.title, status: to },
     });
     if (to === 'Published')
       await events.emit(
@@ -1075,7 +1147,18 @@ export async function setEventStatus(req: FastifyRequest, id: string, to: 'Publi
           type: 'event.published',
           entity: 'event',
           entity_id: e.id,
-          payload: { title: e.title, starts_on: e.starts_on, barangay: e.barangay },
+          payload: { title: e.title, starts_on: e.starts_on, barangay: e.barangay, when: eventWhen(e) },
+        },
+        { actor_user_id: ctx.user.id, request_id: req.id },
+      );
+    else if (e.status === 'Published' && eventPhase(e, manilaDate(clock.now())))
+      await events.emit(
+        tx,
+        {
+          type: 'event.removed',
+          entity: 'event',
+          entity_id: e.id,
+          payload: { title: 'Event removed', body: `${e.title} is no longer in Events. Please check with the office before you go.` },
         },
         { actor_user_id: ctx.user.id, request_id: req.id },
       );

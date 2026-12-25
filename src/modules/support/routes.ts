@@ -20,6 +20,7 @@ import {
   staffProblems,
   submitProblem,
   updateFaq,
+  writeBack,
 } from './service.ts';
 
 const bearer = [{ bearerAuth: [] }];
@@ -36,6 +37,11 @@ const Report = z
     status: z.enum(['New', 'Replied', 'Closed']),
     status_label: z.string(),
     replies: z.array(Reply),
+    messages: z.array(z.object({ from: z.enum(['you', 'office']), text: z.string(), at: z.string() })).meta({
+      description:
+        'SUP-09: everything written after the report itself, oldest first: `office` staff, `you` the resident who sent the report',
+    }),
+    can_write_back: z.boolean().meta({ description: 'The resident may write back now (a replied or closed report)' }),
     created_at: z.string(),
     closed_at: z.string().nullable(),
     closing_note: z.string().nullable().meta({
@@ -50,6 +56,7 @@ const StaffReport = Report.extend({
   barangay: z.string(),
   about: z.string(),
   app_version: z.string().nullable(),
+  version: z.number().int().meta({ description: 'Send it back as `expected_version` when replying' }),
 }).meta({ id: 'StaffProblemReport' });
 const Faq = z
   .object({
@@ -131,6 +138,23 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => myProblems(req),
+  );
+  app.post(
+    '/citizen/problem-reports/:id/messages',
+    {
+      schema: {
+        tags,
+        operationId: 'writeBackOnProblemReport',
+        summary: 'Write back on my report after a reply or after it was closed; it goes back to the office',
+        description:
+          'The report is New (Sent) again and staff get it back in their queue. 409 REPORT_WAITING while it already waits for an answer; the same message sent again answers with the report as it is.',
+        security: bearer,
+        params: Params,
+        body: z.object({ message: z.string().trim().min(10).max(2000) }),
+        response: { 200: Report, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req) => writeBack(req, req.params.id, req.body.message),
   );
   app.get(
     '/faq',
@@ -240,11 +264,13 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'Reply to the resident (Reply); it lands in their inbox',
         security: bearer,
         params: Params,
-        body: z.object({ text: z.string().trim().min(10).max(2000) }),
+        description:
+          '409 VERSION_CONFLICT when `expected_version` is given and someone else answered since; 409 REPORT_CLOSED on a closed report. Nothing is sent then.',
+        body: z.object({ text: z.string().trim().min(10).max(2000), expected_version: ExpectedVersion }),
         response: { 200: StaffReport, ...errorResponses(400, 401, 403, 404, 409) },
       },
     },
-    async (req) => replyProblem(req, req.params.id, req.body.text),
+    async (req) => replyProblem(req, req.params.id, req.body.text, req.body.expected_version),
   );
   app.post(
     '/staff/problem-reports/:id/close',
@@ -299,8 +325,10 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'createFaq',
         summary: 'Add a question (Reply)',
         security: bearer,
+        description:
+          '409 DUPLICATE_QUESTION when the question already exists (also on edit). A section that differs only in capitals joins the existing one.',
         body: FaqBody,
-        response: { 201: Faq, ...errorResponses(400, 401, 403) },
+        response: { 201: Faq, ...errorResponses(400, 401, 403, 409) },
       },
     },
     async (req, reply) => reply.code(201).send(await createFaq(req, req.body)),
@@ -405,7 +433,7 @@ export const supportRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'declinePrivacyRequest',
-        summary: 'Decline with a reason the resident reads (Close)',
+        summary: 'Decline with a reason the resident reads (Close): from Pending Review or Under Verification',
         security: bearer,
         params: Params,
         body: Note(10, 'Give the reason'),
