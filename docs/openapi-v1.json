@@ -33691,13 +33691,18 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "server_time": {
+                      "type": "string",
+                      "description": "The time now, as the server has it. A new report starts from it: a time later than this is refused, and a computer’s clock can run fast (25 Dec 2026)"
                     }
                   },
                   "required": [
                     "person_id",
                     "office_ids",
                     "offices",
-                    "barangays"
+                    "barangays",
+                    "server_time"
                   ],
                   "additionalProperties": false
                 }
@@ -45965,6 +45970,10 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "server_time": {
+                      "type": "string",
+                      "description": "The time now, as the server has it. A report’s period ends by it: a time later than this is refused, and a computer’s clock can run fast (25 Dec 2026)"
                     }
                   },
                   "required": [
@@ -45972,7 +45981,8 @@
                     "offices",
                     "barangays",
                     "roles",
-                    "events"
+                    "events",
+                    "server_time"
                   ],
                   "additionalProperties": false
                 }

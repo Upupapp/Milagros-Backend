@@ -202,6 +202,10 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
             office_ids: z.array(z.uuid()),
             offices: z.array(z.object({ id: z.uuid(), name: z.string() })),
             barangays: z.array(z.object({ id: z.uuid(), name: z.string() })),
+            server_time: z.string().meta({
+              description:
+                'The time now, as the server has it. A new report starts from it: a time later than this is refused, and a computer’s clock can run fast (25 Dec 2026)',
+            }),
           }),
           ...errors,
         },
@@ -216,6 +220,7 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
         office_ids: offices.map((o) => o.id),
         offices: offices.map((o) => ({ id: o.id, name: o.name })),
         barangays: barangays.map((b) => ({ id: b.id, name: b.name })),
+        server_time: clock.now().toISOString(),
       };
     },
   );
