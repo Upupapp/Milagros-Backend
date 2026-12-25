@@ -207,7 +207,7 @@ describe('the current executive report past 500 records of a kind', () => {
     });
     const r = await x.report('evacuation', [f.identity.barangay_id], sa, [f.office.id]);
     const metric = (key: string) =>
-      r.manifest.metrics.find((m) => m.metric === key && m.dimensions?.item_id === f.i.id && m.dimensions.warehouse_id === f.w.id)!.value;
+      r.manifest.metrics.find((m) => m.metric === key && m.dimensions?.item_id === f.i.id && m.dimensions?.warehouse_id === f.w.id)!.value;
     assert.equal(metric('known_opening_lots'), String(MORE));
     assert.equal(metric('unknown_opening_lots'), '1');
     assert.equal(metric('on_hand'), String(3.125 * MORE));

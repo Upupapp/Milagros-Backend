@@ -304,7 +304,7 @@ describe('relief stock: receipt reference, set aside and transfer', () => {
     const stale = await move(lot, other.id, '1', 2);
     assert.equal(stale.statusCode, 409, stale.body);
     assert.equal(stale.json().error.code, 'VERSION_CONFLICT');
-    assert.deepEqual(stale.json().error.details, { expected: 2, actual: 3, record: { type: 'stock_batch', id: lot.id } });
+    assert.deepEqual(stale.json().error.details, { expected: 2, actual: 3, record: { type: 'stock_batch', id: lot } });
     assert.deepEqual(await counts(), settled, 'no movement, command, audit row or batch');
     const again = await move(lot, other.id, '1', 3);
     assert.equal(again.statusCode, 200, again.body);
