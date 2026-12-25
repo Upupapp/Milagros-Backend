@@ -2,6 +2,11 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: the server's day on the portal (26 Dec 2026)
+
+- **`Access-Control-Expose-Headers`** also names `Date`, on every answer. The portal goes by it for the day a disaster starts
+  or ends, so a computer whose clock is wrong no longer offers a day the server refuses.
+
 ## Unreleased: help asked in the app by a family in a center (25 Dec 2026)
 
 One new route; nothing else changes, and nothing in the app.

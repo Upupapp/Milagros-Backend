@@ -214,12 +214,14 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
 
   registerErrorHandling(app, { maxUploadBytes: MAX_UPLOAD_BYTES });
   // v1.1: the portal sends X-View-As (view-as) and reads the rate-limit and retry headers; Sakuna v2 exports add X-Export-*.
+  // `date` (26 Dec 2026): the portal offers today by this clock where a computer's own clock is wrong.
   await app.register(cors, {
     origin: config.CORS_ORIGINS,
     methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     credentials: false,
     allowedHeaders: ['authorization', 'content-type', 'if-none-match', 'x-view-as', 'x-request-id'],
     exposedHeaders: [
+      'date',
       'etag',
       'retry-after',
       'ratelimit-limit',

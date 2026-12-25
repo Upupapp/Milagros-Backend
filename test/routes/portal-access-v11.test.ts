@@ -110,6 +110,7 @@ describe('v1.1 portal access APIs', () => {
     const get = await app.inject({ method: 'GET', url: '/api/v1/health/live', headers: { origin: 'http://localhost:4200' } });
     assert.match(String(get.headers['access-control-expose-headers']), /retry-after/i);
     assert.match(String(get.headers['access-control-expose-headers']), /x-request-id/i);
+    assert.match(String(get.headers['access-control-expose-headers']), /(^|, )date(,|$)/i);
   });
 
   it('roles keep which emergency contacts they give (owner, 18 Dec 2026): set, read back, change, clear, checked', async () => {
