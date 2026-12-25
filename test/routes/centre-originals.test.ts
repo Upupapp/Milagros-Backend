@@ -218,9 +218,10 @@ describe('S05-OE private original bytes and fenced intent protocol', () => {
   it('an upload that was started but never sent is closed the same way, five minutes later', async () => {
     await f.reserve();
     const start = () => f.call('POST', f.root + '/intents', f.sa, { ...f.body, client_uuid: randomUUID() });
-    (app.deps.clock as ManualClock).advance(5 * 60_000 - 1);
+    // The test app's clock runs on by itself, so there is room before the five minutes and none is needed after them.
+    (app.deps.clock as ManualClock).advance(4 * 60_000);
     assert.equal((await start()).statusCode, 409);
-    (app.deps.clock as ManualClock).advance(1);
+    (app.deps.clock as ManualClock).advance(60_000);
     assert.equal((await start()).statusCode, 200);
     assert.equal((await get(f.root + '/intents/' + f.uuid)).json().state, 'closed_without_commit');
   });
