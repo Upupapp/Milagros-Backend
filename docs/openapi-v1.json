@@ -29860,7 +29860,7 @@
         "tags": [
           "imports"
         ],
-        "description": "Rows found to be duplicates created nothing and are left alone. A registry record is kept once someone changed it, added to its household, linked a record to it, or it is in a duplicate pair; a past Tulong record once it was changed or linked. 409 ALREADY_UNDONE. 409 IMPORT_UNDO_INSIDE while someone on a resident list is inside an evacuation center or on the way to one: the message names the row and the family, nothing is removed, and the list can be undone once they are checked out. Audited (import.undo).",
+        "description": "Rows found to be duplicates created nothing and are left alone. A registry record is kept once someone changed it, added to its household, linked a record to it, or it is in a duplicate pair; a past Tulong record once it was changed or linked. A family with an evacuation center record is kept as a whole, its imported members too, whether it is inside a center or not; the rest of the list is undone. 409 ALREADY_UNDONE. Audited (import.undo).",
         "requestBody": {
           "required": true,
           "content": {
@@ -116090,7 +116090,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "A request leaves this list once assistance was recorded for its family after it was sent (`POST /staff/evacuation-families/{id}/assistance`). A page holds `limit` requests unless the list ends. One call reads at most 2000 requests, the answered ones too, so a page can hold fewer, or none, with `next_cursor` set: follow it to go on.",
+        "description": "A request leaves this list once help was given to its family (`occurred_at` of `POST /staff/evacuation-families/{id}/assistance`) in or after the minute it was sent. It also leaves 3 days after the last check-out of a family that went home after asking, and is back when the family returns; nothing is closed. A page holds `limit` requests unless the list ends. One call reads at most 2000 requests, the answered ones too, so a page can hold fewer, or none, with `next_cursor` set: follow it to go on.",
         "parameters": [
           {
             "schema": {

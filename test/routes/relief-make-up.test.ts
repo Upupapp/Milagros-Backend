@@ -253,7 +253,11 @@ it('a make-up pack of a program archived meanwhile can only be refused, and nobo
 
     const version = sent.current.intake.version,
       approve = await f.call('POST', root + id + '/make-up-approval', f.sa, approval(version, true));
-    assert.deepEqual([approve.statusCode, approve.json().error?.code], [404, 'RULE_PROGRAM_UNAVAILABLE'], approve.body);
+    assert.deepEqual([approve.statusCode, approve.json().error?.code], [409, 'RELIEF_PROGRAM_ARCHIVED'], approve.body);
+    assert.equal(
+      approve.json().error.message,
+      "This program was archived, so the pack can't be handed out. Refuse it with a reason, or restore the program first.",
+    );
     const refused = await f.okay(
       'POST',
       root + id + '/make-up-approval',

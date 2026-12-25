@@ -17,7 +17,8 @@ interface Item {
   created_at: string;
 }
 const LIST = '/staff/evacuation-assistance-requests';
-const MINUTE = 60_000;
+const MINUTE = 60_000,
+  DAY = 1440 * MINUTE;
 
 /** C10 (25 Dec 2026): help a family asked for in the app showed only on that one family's page, so no one was told. */
 describe('Help asked in the app and not answered yet, for the staff who can open the family', () => {
@@ -26,7 +27,8 @@ describe('Help asked in the app and not answered yet, for the staff who can open
   let f: Awaited<ReturnType<typeof evacuationFixture>>;
   beforeEach(async () => {
     clock = new ManualClock('2026-10-16T00:00:00.000Z');
-    app = await buildDemoApp({}, { clock, evacuationAuthority: new SyntheticEvacuationAuthority(clock) });
+    // Signed in for the days one of these tests waits.
+    app = await buildDemoApp({ AUTH_TOKEN_TTL_S: '864000' }, { clock, evacuationAuthority: new SyntheticEvacuationAuthority(clock) });
     f = await evacuationFixture(app);
   });
   afterEach(() => app.close());
@@ -44,8 +46,8 @@ describe('Help asked in the app and not answered yet, for the staff who can open
     assert.equal(r.statusCode, 200, r.body);
     return r.json() as Item;
   };
-  /** Staff record assistance for the family, a minute after whatever happened last. */
-  const give = async () => {
+  /** Staff record assistance for the family, a minute after whatever happened last; given just then, or at `occurred_at`. */
+  const give = async (occurred_at?: string) => {
     clock.advance(MINUTE);
     const r = await f.call('POST', f.path + '/assistance', f.sa, {
       client_uuid: randomUUID(),
@@ -53,7 +55,7 @@ describe('Help asked in the app and not answered yet, for the staff who can open
       fields: {
         kind: 'Synthetic drinking water',
         provider: 'MSWDO Staff 2',
-        occurred_at: clock.now().toISOString(),
+        occurred_at: occurred_at ?? clock.now().toISOString(),
         follow_up: 'Synthetic follow-up',
         citizen_summary: '',
         private_note: '',
@@ -118,6 +120,62 @@ describe('Help asked in the app and not answered yet, for the staff who can open
     const third = await ask('Synthetic: a blanket');
     assert.deepEqual(await ids(), [second.id, third.id]);
     await give();
+    assert.deepEqual(await ids(), []);
+  });
+
+  it('counts help by when it was given, not by when it was typed in (25 Dec 2026)', async () => {
+    clock.advance(20_000);
+    const { id } = await ask('Synthetic: insulin'); // 8:01:20 AM in Milagros
+    await give('2026-10-16T07:30:00+08:00');
+    assert.deepEqual(await ids(), [id], 'help given before it was asked is no answer, though typed in after');
+    await give('2026-10-16T08:00:00+08:00');
+    assert.deepEqual(await ids(), [id], 'nor is help of the minute before');
+    await give('2026-10-16T08:01:00+08:00');
+    assert.deepEqual(await ids(), [], 'the form gives whole minutes, so help of the same minute is');
+  });
+
+  it('lets go of a family that went home more than 3 days ago, until it is back (25 Dec 2026)', async () => {
+    const checkOut = async () => {
+      clock.advance(MINUTE);
+      const leave = await f.draft('departure', f.identity.member_ids, null);
+      const r = await f.call('POST', f.path + '/checkout', f.sa, {
+        client_uuid: randomUUID(),
+        expected_version: (await f.current()).version,
+        draft_id: leave.id,
+        centre_versions: await f.versions(),
+      });
+      assert.equal(r.statusCode, 200, r.body);
+    };
+    await f.arriveAll();
+    const asked = await ask('Synthetic: milk for the baby');
+    await checkOut();
+    assert.deepEqual(
+      (await list()).items.map((i) => [i.id, i.centre_names]),
+      [[asked.id, []]],
+      'just checked out: somebody can still call them',
+    );
+    clock.advance(3 * DAY);
+    assert.deepEqual(await ids(), [asked.id], 'not yet more than 3 days');
+    clock.advance(DAY);
+    assert.deepEqual(await ids(), [], '4 days');
+    // Nothing was closed: the family's own page and the app still show it.
+    for (const [path, headers] of [
+      [f.path + '/assistance-requests', f.sa],
+      ['/citizen/own-evacuation/assistance-requests', f.citizen],
+    ] as const) {
+      const r = await f.call('GET', path, headers);
+      assert.deepEqual([r.statusCode, r.json().items?.map((i: Item) => i.id)], [200, [asked.id]], path);
+    }
+
+    const fromHome = await ask('Synthetic: rice for the house');
+    assert.deepEqual(await ids(), [fromHome.id], 'asked after it left, so that check-out says nothing about it');
+    const expires_at = new Date(clock.now().getTime() + 60 * MINUTE).toISOString();
+    await app.deps.store.repo(syntheticCentres).update(f.a.id, { expires_at });
+    await f.arriveAll();
+    assert.deepEqual(await ids(), [asked.id, fromHome.id], 'back in a center');
+    await checkOut();
+    assert.deepEqual(await ids(), [asked.id, fromHome.id], 'the 3 days count from the last check-out');
+    clock.advance(4 * DAY);
     assert.deepEqual(await ids(), []);
   });
 

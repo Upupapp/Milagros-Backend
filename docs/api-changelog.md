@@ -10,8 +10,12 @@ One new route; nothing else changes, and nothing in the app.
   (`POST /citizen/own-evacuation/assistance-requests`) showed only on that one family's page, so no one was told. This
   lists the requests that are still open, oldest first: `id`, `aggregate_id` (the family's evacuation record),
   `family_name`, `centre_names` (where its members are checked in now; empty when nobody is), `request` and `created_at`.
-- **Open** means that no assistance was recorded for the family since it asked. No field is stored for it: recording
-  assistance (`POST /staff/evacuation-families/{id}/assistance`) answers every request the family sent before it.
+- **Open** means that the family was given no help in or after the minute it asked. No field is stored for it: recording
+  assistance (`POST /staff/evacuation-families/{id}/assistance`) answers every request sent up to the time the help was
+  given (`occurred_at`). Help given before a request is no answer to it, however late it is typed in.
+- **A family that went home** stays listed for 3 days after its last check-out, so somebody can still call it. After that,
+  what it asked before that check-out is no longer listed, until someone of the family is inside a center or on the way to
+  one again. Nothing is closed or changed: the family's page and the app go on showing its requests.
 - **Who sees what:** whoever can open the family's page (View on Evacuee monitoring, its barangays, office and centers).
   A family whose page is refused, also because its household record has to be corrected first, is not listed.
 - **Paging** as in the family list: `limit` 1 to 50 (default 25) and `cursor`. One call reads at most 2,000 requests, the
@@ -50,7 +54,8 @@ it, so a computer whose clock runs fast no longer has its new damage reports and
   `RULE_PROGRAM_UNAVAILABLE`, so an appeal stayed under review for good and the family could not send a new request. The reads
   now open, the request or appeal can be declined (`capabilities.decline.allowed`), and step 2 lets staff match it to another
   program. An archived program still gives nothing: an approval is 409 `DECISION_CONFIGURATION_CHANGED`, `allowance` is null,
-  and the waiting list and the second approval of a make-up pack stay 404 (refusing the make-up pack works).
+  and the waiting list stays 404. The second approval of a make-up pack is the new 409 `RELIEF_PROGRAM_ARCHIVED`; its message
+  says to refuse the pack with a reason, which works, or to restore the program first.
 - **The Super Admin reviews the relief of families in a center.** Reading or deciding such a request was 403
   `COVERAGE_EVAC_OFFICE_SCOPE` for a Super Admin with no evacuation office of their own, though Evacuee monitoring shows them
   every office's families. Other staff still need the office that registered the family.
@@ -155,10 +160,11 @@ No contract change; only the words, in the notice and in the report's progress.
 No contract change; `POST /staff/imports/{kind}/check` and `/staff/imports/{id}/rows` answer other rows as errors or
 duplicates than before.
 
-- **An undo stopped by people inside a center names them.** `POST /staff/imports/{id}/undo` of a resident list answered 409
-  `EVAC_ACTIVE_IDENTITY` for the first person who is inside an evacuation center or on the way to one, and named nobody. It is
-  now 409 `IMPORT_UNDO_INSIDE`, and its message gives the row and the family of each (the first five, then how many more). As
-  before nothing is removed, and the undo goes through once they are checked out.
+- **An undo keeps every family with an evacuation center record.** `POST /staff/imports/{id}/undo` of a resident list answered
+  409 `EVAC_ACTIVE_IDENTITY` while anyone on it was inside an evacuation center or on the way to one. Once they were checked
+  out it deleted the family, though the center's saved readiness goes on naming it, and nobody could be checked in there any
+  more. Such a family now stays as a whole, inside or not, with its imported members: each row is in `undo_kept` with "The
+  family has an evacuation center record." The rest of the list is undone at once, and nobody has to be checked out first.
 - **Resident lists: two barangays that use the same household numbers are no longer mixed.** Rows were put together by
   household number alone, so when two barangays both started at 1, the second one's spouse and children were saved in the
   first one's family. A row whose barangay isn't the head's is now an error that says what to do: give each household its

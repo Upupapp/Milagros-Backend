@@ -994,9 +994,8 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'Undo an import: remove what it created, unless changed since (those are kept and listed in undo_kept)',
         description:
           'Rows found to be duplicates created nothing and are left alone. A registry record is kept once someone changed it, added to its household, linked a record to it, ' +
-          'or it is in a duplicate pair; a past Tulong record once it was changed or linked. 409 ALREADY_UNDONE. ' +
-          '409 IMPORT_UNDO_INSIDE while someone on a resident list is inside an evacuation center or on the way to one: the message names ' +
-          'the row and the family, nothing is removed, and the list can be undone once they are checked out. Audited (import.undo).',
+          'or it is in a duplicate pair; a past Tulong record once it was changed or linked. A family with an evacuation center record is kept as a whole, ' +
+          'its imported members too, whether it is inside a center or not; the rest of the list is undone. 409 ALREADY_UNDONE. Audited (import.undo).',
         params: IdParams,
         body: z.object({ reason: z.string().trim().min(5).max(500), expected_version: z.number().int().min(1).optional() }).strict(),
         response: { 200: ImportDto, ...errorResponses(400, 401, 403, 404, 409) },
@@ -1045,7 +1044,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
           title: `Import ${saved.ref} was undone`,
           detail: [
             plural(removed, 'record removed', 'records removed'),
-            kept.length && `${kept.length} kept because ${kept.length === 1 ? 'it' : 'they'} changed since`,
+            kept.length && `${kept.length} kept, see why on the import's page`,
             imp.actor_user_id !== ctx.user.id && `Undone by ${ctx.actor.role}`,
           ]
             .filter(Boolean)
