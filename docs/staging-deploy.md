@@ -1,9 +1,9 @@
 # Staging deploy hook (OPS-03)
 
-**Status (25 Dec 2026): the clone on the server reads GitHub with a read-only key, and the deploy script is used by hand.
-The webhook listener, its token and the Caddy route are not installed yet.** Deploying needs the owner's approval
-(AGENTS.md rule 7). There are no GitHub Actions: the hook is called by a person (or a script they run) with one commit
-SHA.
+**Status (25 Dec 2026): installed and working.** The clone on the server reads GitHub with a read-only key, the listener
+runs as `milagros-webhook`, and the Caddy route is live. The usual way to deploy is `npm run release` in the portal
+repository: it puts the portal live first, then calls this hook with the latest `main` (AGENTS.md rule 7 says who may).
+There are no GitHub Actions: the hook is called by a person (or a script they run) with one commit SHA.
 
 What it gives you: `POST https://milagros-api.staging.lguids.com.ph/hooks/deploy-staging` with a secret token and
 `{"commit": "<sha>"}` unpacks that commit of `main` on the VM, swaps the API container, checks that

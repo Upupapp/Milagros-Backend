@@ -20,6 +20,9 @@
 6. **Every route** has zod request/response schemas (they become `/openapi.json`), an `operationId`, a summary, a
    documented 4xx using the error envelope, and tests (happy path, validation, auth/scope).
 7. Pushing, merging and deploying need Paul's approval through the Engineering Lead (Aryhan Milagros).
+   Standing exception (25 Dec 2026), **staging and its portal only**: whoever holds the staging deploy token may release
+   `main` at any time with `npm run release` in the portal repository (its docs/DEPLOY.md). So push to `main` only what
+   may go live, and push the portal first when a change needs both.
 8. **Boundaries.** Modules reach infrastructure only through `src/ports/`; only `src/container.ts`, `src/app.ts` and
    `src/wiring/` import concrete adapters or wire modules together. A module may use another module's services and
    schemas, never its routes. `test/unit/architecture.test.ts` checks this.
