@@ -725,7 +725,7 @@ export interface EvacueeRecordRow extends Row {
   pwd: boolean;
   solo_parent: boolean;
   four_ps: boolean;
-  /** First and last name and birthdate, normalised: one person per disaster. */
+  /** First and last name and birthdate, normalised: one person per disaster (with no birthdate, `suffix` counts too). */
   person_key: string;
   person_link: { kind: 'individual' | 'member'; id: string } | null;
 }

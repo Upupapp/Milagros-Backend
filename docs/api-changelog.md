@@ -88,6 +88,10 @@ duplicates than before.
   first one's family. A row whose barangay isn't the head's is now an error that says what to do: give each household its
   own number, or import one barangay at a time. People who were already saved this way stay as they are; undo that import,
   or correct the families by hand.
+- **Past evacuee lists: a father and his son "Jr." are two people when the list has no birth dates.** Without a birth date
+  the name extension now counts too (Jr., Sr., II, III, …), compared with the one saved with each record, so a list sent
+  again still adds nobody twice; the son who was left out before is added to his family. Two rows with the same name, no
+  birth date and no different extension stay one person, and the message now says how to keep both: add their birth dates.
 
 ## Unreleased: server items from the live tests (25 Dec 2026)
 

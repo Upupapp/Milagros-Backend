@@ -592,6 +592,55 @@ describe('Sakuna history imports: past disasters, incident reports and evacuee l
     );
   });
 
+  it('25 Dec 2026: with no date of birth the name extension tells father and son apart, and a list sent again doubles nobody', async () => {
+    const ctx = { event_id: uno.id };
+    const list = (...rows: string[]) =>
+      ['Evacuation center,Family #,Surname,First name,Name extension,Relationship,Date of birth,Sex', ...rows].join('\r\n');
+    const p = await parse(
+      'evacuees',
+      'evacuees-no-birthdates.csv',
+      list(
+        'Sample Hall R,,Samplename,Jose,Sr.,Head,,MALE',
+        ',,Samplename,Jose,JR,Son,,MALE',
+        ',,Samplename,Nena,N/A,Daughter,,FEMALE',
+        ',,Samplename,Nena,,Daughter,,FEMALE',
+      ),
+    );
+    const by = await check('evacuees', p, ctx);
+    assert.deepEqual(
+      [2, 3, 4, 5].map((n) => by[n]!.outcome),
+      ['ok', 'ok', 'ok', 'duplicate'],
+    );
+    assert.equal(
+      by[5]!.messages[0],
+      'Same name as row 4 and no date of birth on either. If they are two people, add their dates of birth and check again.',
+    );
+    const first = await run('evacuees', p, ctx);
+    assert.deepEqual(
+      [2, 3, 4, 5].map((n) => first.out[n]!.outcome),
+      ['created', 'created', 'created', 'duplicate'],
+    );
+    assert.ok(Object.values(await check('evacuees', p, ctx)).every((r) => r.outcome === 'duplicate'));
+    assert.ok(Object.values((await run('evacuees', p, ctx)).out).every((r) => r.outcome === 'duplicate'));
+
+    // Another Jose Samplename in a later list, told apart by "III": his family is his own, not the first one's.
+    const later = list('Sample Hall S,,Samplename,Jose,III,Head,,MALE', ',,Samplename,Tala,,Daughter,,FEMALE');
+    const out = (await run('evacuees', await parse('evacuees', 'evacuees-namesake.csv', later), ctx)).out;
+    assert.deepEqual(
+      [2, 3].map((n) => out[n]!.outcome),
+      ['created', 'created'],
+    );
+    const saved = (await app.deps.store.repo(C.evacueeRecords).find({ where: { event_id: uno.id } })).filter(
+      (r) => r.last_name === 'Samplename',
+    );
+    const familyOf = (first_name: string, suffix: string | null = null) =>
+      saved.find((r) => r.first_name === first_name && r.suffix === suffix)!.family_key;
+    assert.equal(saved.length, 5);
+    assert.equal(familyOf('Jose', 'JR'), familyOf('Jose', 'Sr.'));
+    assert.equal(familyOf('Tala'), familyOf('Jose', 'III'));
+    assert.notEqual(familyOf('Tala'), familyOf('Jose', 'Sr.'));
+  });
+
   it('an import keeps the file’s row count, so a summary can say how many rows were never sent', async () => {
     const p = await parse('disasters', 'past-disasters-sample.csv', DISASTERS);
     const s = await call('POST', '/staff/imports', sa, {
