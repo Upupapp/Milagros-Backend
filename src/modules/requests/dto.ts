@@ -99,8 +99,14 @@ export function liveClaimCode(r: Pick<RequestRow, 'status' | 'release'>): string
   return r.status === 'Mark to Release' && r.release && !r.release.released_at ? (r.release.claim_code ?? null) : null;
 }
 
+/** Tulong: the approved amount while the approval stands (a later rejection hides it), else null. */
+export function amountApproved(r: Pick<RequestRow, 'status' | 'amount_approved_centavos'>): number | null {
+  return ['Approved', 'Mark to Release', 'Released', 'Completed'].includes(r.status) ? (r.amount_approved_centavos ?? null) : null;
+}
+
 /** The mobile ServiceRequest JSON (ServiceRequest.fromJson keys), plus server fields (snake_case) the app may ignore. */
 export function toMobileRequest(r: RequestRow) {
+  const approved = amountApproved(r);
   return {
     id: r.id,
     referenceNumber: r.reference_no,
@@ -154,6 +160,7 @@ export function toMobileRequest(r: RequestRow) {
           residentName: r.receipt.resident_name,
           serviceName: r.receipt.service_name,
           requestReferenceNumber: r.receipt.request_reference_number,
+          officialReceiptNumber: r.receipt.official_receipt_number ?? null,
         }
       : null,
     appeal: r.appeal
@@ -179,6 +186,8 @@ export function toMobileRequest(r: RequestRow) {
     claim_code_expires_at: liveClaimCode(r) ? r.release!.expires_at : null,
     appeal_until: r.status === 'Rejected' && !r.appeal ? appealDeadline(r) : null,
     ...feeView(r),
+    amount_approved_centavos: approved,
+    amount_approved: approved === null ? null : formatPeso(approved),
     version: r.version,
   };
 }

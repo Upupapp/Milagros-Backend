@@ -45,6 +45,7 @@ function paymentDto(p: PaymentRow, req?: FastifyRequest) {
     paid_at: p.paid_at,
     refunded_centavos: p.refunded_centavos,
     created_at: p.created_at,
+    or_number: p.or_number ?? null,
   };
 }
 
@@ -74,7 +75,10 @@ function staffPaymentDto(p: PaymentRow, r: RequestOf, req?: FastifyRequest) {
   };
 }
 
-/** Marks a payment paid and gives the request its receipt (the receipt's reference is the payment ref). */
+/**
+ * Marks a payment paid and gives the request its receipt (the receipt's reference is the payment ref; `orNumber` is the
+ * paper Official Receipt's, when the cashier typed one).
+ */
 async function settle(
   tx: RepositoryFactory,
   deps: Deps,
@@ -82,6 +86,7 @@ async function settle(
   at: string,
   by: { actor: string; user_id: string | null },
   providerEventId: string | null,
+  orNumber: string | null = null,
 ) {
   const paid = await tx.repo(C.payments).update(
     p.id,
@@ -89,6 +94,7 @@ async function settle(
       status: 'paid',
       paid_at: at,
       recorded_by_user_id: by.user_id,
+      or_number: orNumber,
       events: [...p.events, { type: 'paid', at, provider_event_id: providerEventId }],
     },
     p.version,
@@ -102,7 +108,7 @@ async function settle(
       r.id,
       {
         payment_method: p.method,
-        receipt: isOpenRequest(r) ? receiptFor(r, p.method, p.ref, at) : null,
+        receipt: isOpenRequest(r) ? { ...receiptFor(r, p.method, p.ref, at), official_receipt_number: orNumber } : null,
         status_history: [
           ...r.status_history,
           { status: r.status, at, remarks: note, actor: by.actor, by_user_id: by.user_id ?? r.applicant_user_id, kind: 'note' },
@@ -217,6 +223,7 @@ export async function myReceipt(req: FastifyRequest, id: string) {
     residentName: rc.resident_name,
     serviceName: rc.service_name,
     requestReferenceNumber: rc.request_reference_number,
+    officialReceiptNumber: p.or_number ?? null,
     status: p.status,
     refundedCentavos: p.refunded_centavos,
   };
@@ -374,11 +381,12 @@ export async function recordCounterPayment(
   ctx: StaffContext,
   r: RequestRow,
   method: string,
+  orNumber: string | null = null,
 ): Promise<PaymentRow> {
   const at = deps.clock.now().toISOString();
   const pending = (await tx.repo(C.payments).all({ request_id: r.id })).find((p) => p.status === 'pending' && p.provider === 'counter');
   if (pending && pending.method === method && pending.amount_centavos === feeCentavos(r.fee)) {
-    return settle(tx, deps, pending, at, { actor: actor(ctx), user_id: ctx.user.id }, null);
+    return settle(tx, deps, pending, at, { actor: actor(ctx), user_id: ctx.user.id }, null, orNumber);
   }
   if (pending)
     await tx
@@ -394,11 +402,11 @@ export async function recordCounterPayment(
     { ref: await deps.refs.next('PAY'), method: method as 'Onsite', provider: 'counter', status: 'pending' },
     at,
   );
-  return settle(tx, deps, row, at, { actor: actor(ctx), user_id: ctx.user.id }, null);
+  return settle(tx, deps, row, at, { actor: actor(ctx), user_id: ctx.user.id }, null, orNumber);
 }
 
 /** The cashier marks an Onsite (counter) payment as paid (v1.1.6: Treasurer roles and the Super Admin, see cashier.ts). */
-export async function markPaid(req: FastifyRequest, id: string) {
+export async function markPaid(req: FastifyRequest, id: string, orNumber: string | null = null) {
   const ctx = await requireStaff(req);
   const deps = req.server.deps;
   return deps.store.run(async (tx) => {
@@ -410,13 +418,13 @@ export async function markPaid(req: FastifyRequest, id: string) {
     if (p.status !== 'pending') throw new AppError(409, 'PAYMENT_NOT_PENDING', `Payment ${p.ref} is ${p.status}`);
     if (p.provider !== 'counter') throw new AppError(409, 'ONLINE_PAYMENT', 'Online payments are confirmed by the gateway, not by staff');
     if (r.receipt) throw new AppError(409, 'ALREADY_PAID', `This ${recordNoun(r.kind)} is already paid`);
-    const paid = await settle(tx, deps, p, deps.clock.now().toISOString(), { actor: actor(ctx), user_id: ctx.user.id }, null);
+    const paid = await settle(tx, deps, p, deps.clock.now().toISOString(), { actor: actor(ctx), user_id: ctx.user.id }, null, orNumber);
     await appendAudit(tx, req, {
       action: 'payment.mark_paid',
       entity: 'payment',
       entity_id: p.id,
       before: { status: p.status },
-      after: { status: 'paid', ref: p.ref, request: r.reference_no },
+      after: { status: 'paid', ref: p.ref, request: r.reference_no, or_number: orNumber },
     });
     return staffPaymentDto(paid, r, req);
   });

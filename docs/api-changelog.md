@@ -2,6 +2,18 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: Official Receipt number and approved amount (25 Dec 2026)
+
+Additive only: no field is required, so older portals and apps carry on unchanged.
+
+- **Official Receipt number.** `POST /staff/payments/{id}/mark-paid` and `POST /staff/requests/{id}/payment` take optional
+  `or_number` (3 to 40 characters, trimmed): the number on the paper receipt the cashier hands over. Payments and the
+  staff request's `payment` return `or_number`; the resident's `receipt` and `GET /citizen/receipts/{id}` return
+  `officialReceiptNumber`. Null when none was recorded. It is in the audit log.
+- **Amount approved (Tulong).** `POST /staff/requests/{id}/transition` takes optional `amount_approved_centavos` on the move
+  to Approved; 400 `AMOUNT_NOT_ALLOWED` on any other move and for Dokyu. Requests return `amount_approved_centavos` and
+  `amount_approved` ("₱5,000.00") while the approval stands. What was actually given is still the payout, on the release.
+
 ## Unreleased: server items from the live tests (25 Dec 2026)
 
 **Deploy order: this server goes live only after the new portal.** `GET /staff/relief-intakes?stage=approved` now also

@@ -6,6 +6,7 @@ import { requireStaff } from '../access/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { fileMyAppeal, pickupList, reissueClaimCode } from './appeals.ts';
 import { HistoryKind, MobileServiceRequest } from './routes.ts';
+import { OrNumber } from '../payments/routes.ts';
 import { replaceFlagged, resubmitMine } from './service.ts';
 import { linkResidentByStaff } from '../imports/link.ts';
 import {
@@ -100,6 +101,7 @@ const StaffRequestDetail = StaffQueueRow.extend({
     paid: z.boolean(),
     method: z.string().nullable(),
     reference: z.string().nullable(),
+    or_number: z.string().nullable().meta({ description: 'The paper Official Receipt number, when the cashier recorded one' }),
     refund_due: z.boolean().meta({
       description:
         'BE-11: a payment was made and the request then closed undelivered (Cancelled or Rejected): refund it (POST /staff/payments/{id}/refund). False once refunded in full',
@@ -283,6 +285,10 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
               description:
                 'Tulong only, on the move to Released (QA, 1 Dec 2026): the payout form (the program form when left out) and the amount released in centavos. Ignored for Dokyu.',
             }),
+          amount_approved_centavos: z.number().int().positive().max(100_000_000).optional().meta({
+            description:
+              'Tulong only, on the move to Approved (25 Dec 2026): the amount approved, in centavos; the resident sees it. What was actually given is the payout, on the release. 400 AMOUNT_NOT_ALLOWED on any other move or for Dokyu.',
+          }),
           version: z.number().int().optional().meta({
             description:
               'The request `version` you last read. Mismatch: 409 VERSION_CONFLICT (v1.1.5; was STALE) with `details {expected, actual}`; `details.legacy_code: "STALE"` and `details.version` remain until v1.2.0.',
@@ -342,11 +348,11 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
           'v1.1.6: cashier only: the Treasurer roles (`treasurer`, `treasurer-staff`; `barangay-treasurer` for barangay-handled fees in their barangays) and the Super Admin, for any fee-bearing request in their scope. Anyone else: 403 `CASHIER_ROLE_REQUIRED`; a Barangay Treasurer on a municipal fee: 403 `WRONG_LEVEL`.',
         security: bearer,
         params: IdParams,
-        body: z.object({ method: z.enum(['Onsite', 'GCash', 'Maya']) }),
+        body: z.object({ method: z.enum(['Onsite', 'GCash', 'Maya']), or_number: OrNumber.optional() }),
         response: { 200: StaffRequestDetail, ...errorResponses(400, 401, 403, 404, 409) },
       },
     },
-    async (req) => recordPayment(req, req.params.id, req.body.method),
+    async (req) => recordPayment(req, req.params.id, req.body.method, req.body.or_number ?? null),
   );
 
   app.post(

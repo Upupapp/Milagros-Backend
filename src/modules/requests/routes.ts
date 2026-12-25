@@ -79,6 +79,10 @@ export const MobileServiceRequest = z
         residentName: z.string(),
         serviceName: z.string(),
         requestReferenceNumber: z.string(),
+        officialReceiptNumber: z
+          .string()
+          .nullable()
+          .meta({ description: 'The paper Official Receipt number, when the cashier recorded one' }),
       })
       .nullable(),
     appeal: z
@@ -130,6 +134,10 @@ export const MobileServiceRequest = z
       description:
         'v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalog fee); due; paid (receipt issued). BE-11: closed, the request closed (Cancelled, Rejected…) before it was paid: nothing is due and it can no longer be paid (409 REQUEST_CLOSED)',
     }),
+    amount_approved_centavos: z.number().int().nullable().meta({
+      description: 'Tulong: the amount the office approved, in centavos; null when none was recorded or the approval no longer stands',
+    }),
+    amount_approved: z.string().nullable().meta({ description: '`amount_approved_centavos` formatted (e.g. "₱5,000.00")' }),
     version: z.number().int(),
   })
   .meta({

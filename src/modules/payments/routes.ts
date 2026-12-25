@@ -22,6 +22,10 @@ import {
 
 const bearer = [{ bearerAuth: [] }];
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** The paper Official Receipt's number, typed by the cashier (Kim, 25 Dec 2026). Optional: older portals don't send it. */
+export const OrNumber = z.string().trim().min(3).max(40).meta({
+  description: 'The number on the paper Official Receipt handed to the resident (3 to 40 characters); shown on their receipt in the app',
+});
 const Payment = z
   .object({
     id: z.string(),
@@ -45,6 +49,9 @@ const Payment = z
     paid_at: z.string().nullable(),
     refunded_centavos: z.number().int(),
     created_at: z.string(),
+    or_number: z.string().nullable().meta({
+      description: 'The paper Official Receipt number the cashier recorded; null when none was (and for online payments)',
+    }),
   })
   .meta({ id: 'Payment', description: 'A payment for a request. Amounts are integer centavos; `amount` is the display label.' });
 const StaffPayment = Payment.extend({
@@ -80,6 +87,7 @@ const Receipt = z
     residentName: z.string(),
     serviceName: z.string(),
     requestReferenceNumber: z.string(),
+    officialReceiptNumber: z.string().nullable().meta({ description: 'The paper Official Receipt number, when the cashier recorded one' }),
     status: z.enum(['paid', 'refunded']),
     refundedCentavos: z.number().int(),
   })
@@ -228,13 +236,14 @@ export const paymentRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'markPaymentPaid',
         summary: 'Mark an Onsite payment as paid (cash at the counter)',
         description:
-          'v1.1.6: cashier only: the Treasurer roles (`treasurer`, `treasurer-staff`; `barangay-treasurer` for barangay-handled fees in their barangays) and the Super Admin. Anyone else: 403 `CASHIER_ROLE_REQUIRED`. Online payments are confirmed by the gateway only. BE-11: 409 `REQUEST_CLOSED` (`details.status`) when the request is closed (Cancelled, Rejected, Released…); its pending payment was voided (`expired`, event `voided`) when it closed.',
+          'v1.1.6: cashier only: the Treasurer roles (`treasurer`, `treasurer-staff`; `barangay-treasurer` for barangay-handled fees in their barangays) and the Super Admin. Anyone else: 403 `CASHIER_ROLE_REQUIRED`. Online payments are confirmed by the gateway only. BE-11: 409 `REQUEST_CLOSED` (`details.status`) when the request is closed (Cancelled, Rejected, Released…); its pending payment was voided (`expired`, event `voided`) when it closed. The body is optional.',
         security: bearer,
         params: z.object({ id: z.string().min(1) }),
-        response: { 200: StaffPayment, ...errorResponses(401, 403, 404, 409) },
+        body: z.object({ or_number: OrNumber.optional() }).nullish(),
+        response: { 200: StaffPayment, ...errorResponses(400, 401, 403, 404, 409) },
       },
     },
-    async (req) => markPaid(req, req.params.id),
+    async (req) => markPaid(req, req.params.id, req.body?.or_number ?? null),
   );
 
   app.post(

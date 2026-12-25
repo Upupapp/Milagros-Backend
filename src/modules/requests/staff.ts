@@ -254,6 +254,7 @@ export async function staffDetailDto(tx: RepositoryFactory, ctx: StaffContext, r
       paid: isPaid(r),
       method: r.payment_method,
       reference: r.receipt?.reference_number ?? null,
+      or_number: r.receipt?.official_receipt_number ?? null,
       refund_due: owed.length > 0,
       refund_payment_ids: owed.map((p) => p.id),
     },
@@ -300,6 +301,7 @@ export interface TransitionInput {
   id_type?: ReleaseIdType | undefined;
   last4?: string | undefined;
   grounds?: string | undefined;
+  amount_approved_centavos?: number | undefined;
   version?: number | undefined;
 }
 
@@ -374,6 +376,11 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
     assertWork(ctx.person, r, step.action);
     if (!step.allowed) throw denyMissingAction(r.kind, r.item, step.action);
     if (step.blocked) throw new AppError(409, 'STEP_BLOCKED', step.blocked, { to: body.to });
+    const amountApproved = body.amount_approved_centavos ?? null;
+    if (amountApproved !== null && (r.kind !== 'tulong' || body.to !== 'Approved'))
+      throw new AppError(400, 'AMOUNT_NOT_ALLOWED', 'An approved amount is recorded only when a Tulong application is approved', {
+        field: 'amount_approved_centavos',
+      });
     let patch: Partial<RequestRow> = {};
     let remarks = body.remarks?.trim() || '';
     let custom = null;
@@ -384,6 +391,9 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
     if (custom) {
       patch = custom.patch;
       if (custom.remarks !== undefined) remarks = custom.remarks;
+    } else if (body.to === 'Approved') {
+      // Approved again (after an appeal) keeps only the new decision's amount.
+      if (r.kind === 'tulong') patch = { amount_approved_centavos: amountApproved };
     } else if (body.to === 'Rejected') {
       const reason = body.reason?.trim() ?? '';
       if (reason.length < 10)
@@ -458,7 +468,13 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
       entity: 'request',
       entity_id: r.id,
       before: { status: r.status },
-      after: { status: body.to, remarks: remarks || null, ...(release ? { release } : {}), ...extra },
+      after: {
+        status: body.to,
+        remarks: remarks || null,
+        ...(amountApproved !== null ? { amount_approved_centavos: amountApproved } : {}),
+        ...(release ? { release } : {}),
+        ...extra,
+      },
     });
     await events.emit(
       tx,
@@ -576,7 +592,7 @@ export async function assessFee(req: FastifyRequest, id: string, amount: number)
  * v1.1.6: a cashier function (Treasurer roles and the Super Admin, `payments/cashier.ts`), so the request does not have
  * to be in the cashier's own Dokyu items: the Treasurer takes every fee in their scope.
  */
-export async function recordPayment(req: FastifyRequest, id: string, method: string) {
+export async function recordPayment(req: FastifyRequest, id: string, method: string, orNumber: string | null = null) {
   const ctx = await requireStaff(req);
   const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
@@ -592,13 +608,13 @@ export async function recordPayment(req: FastifyRequest, id: string, method: str
         methods: def.payment.methods,
       });
     // Sprint 17: goes through the payments ledger (settles the pending counter payment or records a paid one).
-    const payment = await recordCounterPayment(tx, req.server.deps, ctx, r, method);
+    const payment = await recordCounterPayment(tx, req.server.deps, ctx, r, method, orNumber);
     await appendAudit(tx, req, {
       action: 'request.payment',
       entity: 'request',
       entity_id: r.id,
       before: { receipt: null },
-      after: { reference: payment.ref, method, payment_id: payment.id },
+      after: { reference: payment.ref, method, payment_id: payment.id, or_number: orNumber },
     });
     return staffDetailDto(tx, ctx, await tx.repo(C.requests).require(r.id), clock.now());
   });

@@ -12235,6 +12235,13 @@
           },
           "created_at": {
             "type": "string"
+          },
+          "or_number": {
+            "description": "The paper Official Receipt number the cashier recorded; null when none was (and for online payments)",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -12252,7 +12259,8 @@
           "expires_at",
           "paid_at",
           "refunded_centavos",
-          "created_at"
+          "created_at",
+          "or_number"
         ],
         "additionalProperties": false,
         "description": "A payment for a request. Amounts are integer centavos; `amount` is the display label."
@@ -12332,6 +12340,13 @@
           },
           "created_at": {
             "type": "string"
+          },
+          "or_number": {
+            "description": "The paper Official Receipt number the cashier recorded; null when none was (and for online payments)",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "barangay": {
             "type": "string"
@@ -12464,6 +12479,7 @@
           "paid_at",
           "refunded_centavos",
           "created_at",
+          "or_number",
           "barangay",
           "handled_by",
           "item",
@@ -12508,6 +12524,13 @@
           "requestReferenceNumber": {
             "type": "string"
           },
+          "officialReceiptNumber": {
+            "description": "The paper Official Receipt number, when the cashier recorded one",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -12529,6 +12552,7 @@
           "residentName",
           "serviceName",
           "requestReferenceNumber",
+          "officialReceiptNumber",
           "status",
           "refundedCentavos"
         ],
@@ -14108,6 +14132,13 @@
                   },
                   "requestReferenceNumber": {
                     "type": "string"
+                  },
+                  "officialReceiptNumber": {
+                    "description": "The paper Official Receipt number, when the cashier recorded one",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -14117,7 +14148,8 @@
                   "dateTime",
                   "residentName",
                   "serviceName",
-                  "requestReferenceNumber"
+                  "requestReferenceNumber",
+                  "officialReceiptNumber"
                 ],
                 "additionalProperties": false
               },
@@ -14278,6 +14310,26 @@
             ],
             "description": "v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalog fee); due; paid (receipt issued). BE-11: closed, the request closed (Cancelled, Rejected…) before it was paid: nothing is due and it can no longer be paid (409 REQUEST_CLOSED)"
           },
+          "amount_approved_centavos": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Tulong: the amount the office approved, in centavos; null when none was recorded or the approval no longer stands"
+          },
+          "amount_approved": {
+            "description": "`amount_approved_centavos` formatted (e.g. \"₱5,000.00\")",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "version": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -14324,6 +14376,8 @@
           "amount_due",
           "payment_instructions",
           "fee_status",
+          "amount_approved_centavos",
+          "amount_approved",
           "version"
         ],
         "additionalProperties": false,
@@ -14838,6 +14892,13 @@
                   "null"
                 ]
               },
+              "or_number": {
+                "description": "The paper Official Receipt number, when the cashier recorded one",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "refund_due": {
                 "type": "boolean",
                 "description": "BE-11: a payment was made and the request then closed undelivered (Cancelled or Rejected): refund it (POST /staff/payments/{id}/refund). False once refunded in full"
@@ -14857,6 +14918,7 @@
               "paid",
               "method",
               "reference",
+              "or_number",
               "refund_due",
               "refund_payment_ids"
             ],
@@ -344550,6 +344612,13 @@
                             },
                             "requestReferenceNumber": {
                               "type": "string"
+                            },
+                            "officialReceiptNumber": {
+                              "description": "The paper Official Receipt number, when the cashier recorded one",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
                             }
                           },
                           "required": [
@@ -344559,7 +344628,8 @@
                             "dateTime",
                             "residentName",
                             "serviceName",
-                            "requestReferenceNumber"
+                            "requestReferenceNumber",
+                            "officialReceiptNumber"
                           ],
                           "additionalProperties": false
                         },
@@ -344720,6 +344790,26 @@
                       ],
                       "description": "v1.1.5: free; awaiting_assessment (the office has not set the fee yet: do not show the catalog fee); due; paid (receipt issued). BE-11: closed, the request closed (Cancelled, Rejected…) before it was paid: nothing is due and it can no longer be paid (409 REQUEST_CLOSED)"
                     },
+                    "amount_approved_centavos": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Tulong: the amount the office approved, in centavos; null when none was recorded or the approval no longer stands"
+                    },
+                    "amount_approved": {
+                      "description": "`amount_approved_centavos` formatted (e.g. \"₱5,000.00\")",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "version": {
                       "type": "integer",
                       "minimum": -9007199254740991,
@@ -344779,6 +344869,8 @@
                     "amount_due",
                     "payment_instructions",
                     "fee_status",
+                    "amount_approved_centavos",
+                    "amount_approved",
                     "version",
                     "form"
                   ],
@@ -345490,6 +345582,12 @@
                       }
                     }
                   },
+                  "amount_approved_centavos": {
+                    "description": "Tulong only, on the move to Approved (25 Dec 2026): the amount approved, in centavos; the resident sees it. What was actually given is the payout, on the release. 400 AMOUNT_NOT_ALLOWED on any other move or for Dokyu.",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 100000000
+                  },
                   "version": {
                     "description": "The request `version` you last read. Mismatch: 409 VERSION_CONFLICT (v1.1.5; was STALE) with `details {expected, actual}`; `details.legacy_code: \"STALE\"` and `details.version` remain until v1.2.0.",
                     "type": "integer",
@@ -345837,6 +345935,12 @@
                       "GCash",
                       "Maya"
                     ]
+                  },
+                  "or_number": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 40,
+                    "description": "The number on the paper Official Receipt handed to the resident (3 to 40 characters); shown on their receipt in the app"
                   }
                 },
                 "required": [
@@ -349838,7 +349942,32 @@
         "tags": [
           "payments"
         ],
-        "description": "v1.1.6: cashier only: the Treasurer roles (`treasurer`, `treasurer-staff`; `barangay-treasurer` for barangay-handled fees in their barangays) and the Super Admin. Anyone else: 403 `CASHIER_ROLE_REQUIRED`. Online payments are confirmed by the gateway only. BE-11: 409 `REQUEST_CLOSED` (`details.status`) when the request is closed (Cancelled, Rejected, Released…); its pending payment was voided (`expired`, event `voided`) when it closed.",
+        "description": "v1.1.6: cashier only: the Treasurer roles (`treasurer`, `treasurer-staff`; `barangay-treasurer` for barangay-handled fees in their barangays) and the Super Admin. Anyone else: 403 `CASHIER_ROLE_REQUIRED`. Online payments are confirmed by the gateway only. BE-11: 409 `REQUEST_CLOSED` (`details.status`) when the request is closed (Cancelled, Rejected, Released…); its pending payment was voided (`expired`, event `voided`) when it closed. The body is optional.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "or_number": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 40,
+                        "description": "The number on the paper Official Receipt handed to the resident (3 to 40 characters); shown on their receipt in the app"
+                      }
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "parameters": [
           {
             "schema": {
@@ -349862,6 +349991,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StaffPayment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
                 }
               }
             }

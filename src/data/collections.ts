@@ -1464,6 +1464,8 @@ export interface PaymentRow extends Row {
   refunds: { refund_ref: string; amount_centavos: number; reason: string; by: string; at: string }[];
   reconciliation_id: string | null;
   events: { type: string; at: string; provider_event_id: string | null }[];
+  /** The number on the paper Official Receipt the cashier handed over (Kim, 25 Dec 2026); absent when none was typed. */
+  or_number?: string | null;
 }
 interface PaymentWebhookEventRow extends Row {
   provider: string;
@@ -2156,6 +2158,8 @@ export interface RequestReceipt {
   resident_name: string;
   service_name: string;
   request_reference_number: string;
+  /** The paper Official Receipt's number, when the cashier recorded one (Kim, 25 Dec 2026). */
+  official_receipt_number?: string | null;
 }
 export interface RequestAppealRow {
   grounds: string;
@@ -2235,6 +2239,8 @@ export interface RequestRow extends Row {
   encoded_by_user_id: string | null;
   /** Set when an office fee was assessed for this request (fee "Assessed by the office"). */
   fee_assessed: boolean;
+  /** Tulong: the amount the office approved, in centavos (Kim, 25 Dec 2026). What was given is on the payout. */
+  amount_approved_centavos?: number | null;
   /**
    * Historical imports (Kim, 20 Nov 2026), only on source 'Imported': the import, the reference number in the file
    * (voucher or control number), what the file said, and, while no resident is linked, the name key that links it later.
