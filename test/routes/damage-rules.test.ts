@@ -50,6 +50,24 @@ describe('Damage reports: a second person decides, and an ended disaster takes n
     assert.equal(reopened.statusCode, 200, reopened.body);
   });
 
+  // 25 Dec 2026: on an office laptop five minutes fast, every new damage report and report was refused as later than now.
+  it('the reads that Damage & needs and Reports & executive open with tell the server’s time; the access read never does', async () => {
+    const clock = app.deps.clock as ManualClock;
+    const read = async (path: string) => {
+      const r = await call('GET', path, sa);
+      assert.equal(r.statusCode, 200, r.body);
+      return r;
+    };
+    const me = (await read('/staff/me')).body;
+    for (const at of ['2026-10-15T00:01:00.000Z', '2026-10-15T00:02:30.000Z']) {
+      clock.set(at);
+      for (const path of ['/staff/damage-context', '/staff/disaster-report-context'])
+        assert.equal((await read(path)).json().server_time, at, path);
+      // The portal compares two of these whole, and starts its open pages over when they differ.
+      assert.equal((await read('/staff/me')).body, me);
+    }
+  });
+
   it('the last send counts: a report the Super Admin returned and someone else sent again is the Super Admin’s to decide', async () => {
     const f = await damageFixture(app, sa, 'draft');
     let r = await act(sa, f.path, 'submit', f.b);

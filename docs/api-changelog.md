@@ -24,6 +24,12 @@ One new route; nothing else changes, and nothing in the app.
 cashier's work queue, and is recorded with `mark-paid`. No field changes. A closed request, a partial refund and an online
 payment (which the resident starts again in the app) open nothing.
 
+## Unreleased: the server's time where a damage report or a report begins (25 Dec 2026)
+
+`GET /staff/damage-context` and `GET /staff/disaster-report-context` also return `server_time`. The portal fills in "now" by
+it, so a computer whose clock runs fast no longer has its new damage reports and reports refused as later than now.
+`GET /staff/me` has no time on purpose: the portal compares two of its answers whole to see whether the access changed.
+
 ## Unreleased: relief, the second round of fixes (25 Dec 2026)
 
 - **An edit of a relief item no longer stops approved packs (R2).** Published rules, step 2, counted records, approvals,

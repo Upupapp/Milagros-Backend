@@ -59,7 +59,7 @@ const delta = z.object({
 });
 
 export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
-  const { store } = app.deps;
+  const { store, clock } = app.deps;
   app.get(
     '/staff/disaster-report-context',
     {
@@ -75,6 +75,10 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
             barangays: z.array(z.object({ id: z.uuid(), name: z.string() })),
             roles: z.array(z.object({ id: z.uuid(), title: z.string(), office: z.string() })),
             events: z.array(z.object({ id: z.uuid(), name: z.string(), started_on: z.string(), ...DisasterStatus.shape })),
+            server_time: z.string().meta({
+              description:
+                'The time now, as the server has it. A report’s period ends by it: a time later than this is refused, and a computer’s clock can run fast (25 Dec 2026)',
+            }),
           }),
           ...responseErrors,
         },
@@ -94,6 +98,7 @@ export const executiveRoutes: FastifyPluginAsyncZod = async (app) => {
         barangays: barangays.map((b) => ({ id: b.id, name: b.name })),
         roles: roles.map((r) => ({ id: r.id, title: r.title, office: r.office })),
         events: events.map((e) => ({ id: e.id, name: e.name, started_on: e.started_on, ...disasterStatus(e) })),
+        server_time: clock.now().toISOString(),
       };
     },
   );

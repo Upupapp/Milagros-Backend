@@ -30,6 +30,10 @@ const SidebarTab = z.object({
   visible_barangays: z.array(z.string()).nullable().meta({ description: 'null = all 27' }),
 });
 
+/**
+ * The portal asks for this again every few minutes and compares the two answers whole: when they differ, the person's access
+ * changed and its open pages start over (a check-in too). So no time or counter goes in here.
+ */
 export const StaffMe = z
   .object({
     person: PersonSchema,
