@@ -50,9 +50,9 @@ describe('requests in the name of somebody who left or lost the access', () => {
     assert.equal(r.statusCode, 200, r.body);
     return r.json().items.map((i: { id: string }) => i.id) as string[];
   };
-  /** The last line of the request's history in the audit log. */
+  /** The last change in the request's history in the audit log. Looking at a request writes a line too, which isn't one. */
   const lastLine = async (id: string) => {
-    const row = (await app.deps.store.repo(C.auditLog).all({ entity_id: id })).at(-1)!;
+    const row = (await app.deps.store.repo(C.auditLog).all({ entity_id: id })).filter((r) => r.action !== 'request.read').at(-1)!;
     return [row.action, row.actor_name, row.before, row.after];
   };
 
@@ -151,11 +151,12 @@ describe('requests in the name of somebody who left or lost the access', () => {
       const out = await call('POST', '/staff/services/tulong_medical/publish', sa);
       assert.equal(out.statusCode, 200, out.body);
     };
-    await publish([{ personId: m.id, actions: ['View', 'Process'] }]);
+    // The step names what they do; looking comes with it.
+    await publish([{ personId: m.id, actions: ['Process'] }]);
     await claim(m.h, medicalTawad);
-    await publish([{ personId: m.id, actions: ['View', 'Process', 'Approve'] }]);
+    await publish([{ personId: m.id, actions: ['Process', 'Approve'] }]);
     assert.equal(await heldBy(medicalTawad), m.name);
-    await publish([{ personId: m.id, actions: ['View'] }]);
+    await publish([{ personId: m.id, actions: ['Approve'] }]);
     assert.equal(await heldBy(medicalTawad), null);
   });
 
