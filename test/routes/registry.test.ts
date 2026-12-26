@@ -10,7 +10,7 @@ import { readTable } from '../../src/lib/xlsx-read.ts';
 import { xlsxBook, type Cell } from '../../src/lib/xlsx.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
-import { caller, staff, type H } from '../request-helpers.ts';
+import { caller, staff, verifiedCitizen, type H } from '../request-helpers.ts';
 
 const HEADERS = [
   'Household no.',
@@ -200,6 +200,24 @@ describe('registry like Esperanza', () => {
     assert.equal(again.statusCode, 409);
     assert.equal(again.json().error.code, 'ALREADY_IN_REGISTRY');
     assert.equal((await call('POST', '/staff/residents', mswdo2, { ...body, firstName: 'Other' })).statusCode, 403);
+  });
+
+  it('somebody whose account was deleted at their request can be added again: their old record is closed for good', async () => {
+    const who = await verifiedCitizen(app, { first: 'Adelaida', last: 'Bumalik', mobile: '09175550466', barangay: 'Tawad' });
+    const body = { firstName: 'Adelaida', lastName: 'Bumalik', birthdate: '1988-03-15', sex: 'Female', barangay: 'Tawad', classes: [] };
+    const add = () => call('POST', '/staff/residents', sa, body);
+    assert.equal((await add()).json().error?.code, 'ALREADY_IN_REGISTRY');
+    const del = await call('DELETE', '/citizen/account', who.h, { reason: 'Synthetic test' });
+    assert.equal(del.statusCode, 202, del.body);
+    for (const step of ['verify', 'complete']) {
+      const done = await call('POST', `/staff/privacy-requests/${del.json().id}/${step}`, sa, { note: 'Resident ID checked at the hall' });
+      assert.equal(done.statusCode, 200, done.body);
+    }
+    await app.deps.background.drain();
+    const again = await add();
+    assert.equal(again.statusCode, 201, again.body);
+    assert.notEqual(again.json().resident_no, who.residentNo);
+    assert.equal((await add()).json().error?.code, 'ALREADY_IN_REGISTRY', 'the new record counts from then on');
   });
 
   it('import: fills in only what an existing record is missing, and undo empties it again', async () => {

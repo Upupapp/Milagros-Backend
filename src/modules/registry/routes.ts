@@ -27,6 +27,7 @@ import { barangayFilter } from '../reference/barangay-ref.ts';
 import { ensureHousehold } from '../residents/households.ts';
 import { CLASS_LABELS, OPTIONS } from '../residents/options.ts';
 import { completeness, individualFromAccount } from '../residents/profile.ts';
+import { erasedPeople } from '../support/erasure.ts';
 import { LatestVerificationStatus, residentFlags } from '../residents/flags.ts';
 import { AGE_GROUPS, SECTORS, byName, filterPeople, loadRegistry, sectorText, type PeopleFilter, type RegistryPerson } from './people.ts';
 import { reportPdf } from './report-pdf.ts';
@@ -601,9 +602,16 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         if (!brgy) throw new AppError(404, 'BARANGAY_NOT_FOUND', 'That barangay is not one of the 27 barangays of Milagros.');
         assertInScope(ctx.person, 'residents', brgy.name);
         const key = accountNameKey({ first_name: b.firstName, last_name: b.lastName });
-        const same = (await tx.repo(C.residentAccounts).find({ where: { birthdate: b.birthdate } })).find(
+        const namesakes = (await tx.repo(C.residentAccounts).find({ where: { birthdate: b.birthdate } })).filter(
           (a) => accountNameKey(a) === key && a.barangay_id === brgy.id,
         );
+        // An account that was deleted at the resident's request can't be used any more, so its record doesn't stand in the way of
+        // a new one: they come back to the counter, or to a center in a storm (26 Dec 2026).
+        const left = await erasedPeople(
+          tx,
+          namesakes.flatMap((a) => (a.blocked && a.user_id ? [a.user_id] : [])),
+        );
+        const same = namesakes.find((a) => !a.user_id || !left.has(a.user_id));
         if (same)
           throw new AppError(409, 'ALREADY_IN_REGISTRY', `Already in the registry as ${same.resident_no}. Open that record instead.`);
         const has = (label: string) => b.classes.includes(label);
