@@ -289,6 +289,10 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
     assert.equal(access.statusCode, 200, access.body);
     const swapped = await put({ expected_revision: access.json().revision, manager_person_id: 'editor1', approver_person_id: 'mswdo2' });
     assert.equal(swapped.json().error.code, 'READINESS_PERSON_ACCESS');
+    assert.match(
+      swapped.json().error.message,
+      /First give them .+ on Center readiness: Access control › Admin users › .+ › What they can do\.$/,
+    );
     const stale = await put({ expected_revision: first.revision, manager_person_id: 'viewer', approver_person_id: 'mswdo2' });
     assert.equal(stale.statusCode, 409, stale.body);
     const body = {
@@ -368,6 +372,79 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
     const again = await put(lacks.revision, 'viewer', 'mswdo2');
     assert.equal(again.statusCode, 200, again.body);
     assert.equal(again.json().approvers[0].has_access, true);
+  });
+  it('an approver whose account was deleted stops neither the sending nor a change of the manager (U6, 26 Dec 2026)', async () => {
+    const url = f.root + '/team',
+      put = (revision: string, manager: string, approver: string) =>
+        f.call('PUT', url, f.sa, {
+          client_uuid: randomUUID(),
+          expected_revision: revision,
+          manager_person_id: manager,
+          approver_person_id: approver,
+        });
+    const waiting = async (h: Record<string, string>) =>
+      (await f.call('GET', '/staff/notices', h))
+        .json()
+        .items.filter((n: { title: string }) => n.title.startsWith('Waiting for your approval')).length;
+    // Two people approve here; one of them leaves and is deleted.
+    assert.equal((await f.call('DELETE', '/staff/users/mswdo2', f.sa)).statusCode, 204);
+    await f.save();
+    await f.submit();
+    assert.equal(await waiting(f.both), 1, 'the other approver hears of it');
+    // The deleted one is the only approver now, and only the manager is changed: the approver is still named.
+    const first = (await f.call('GET', url, f.sa)).json();
+    const row = (await app.deps.store.repo(C.readinessAssignments).findOne({ centre_id: f.id, person_id: 'editor1' }))!;
+    await app.deps.store.repo(C.readinessAssignments).update(row.id, { mdrrmo: false, mdrrmo_office_id: null });
+    const now = (await f.call('GET', url, f.sa)).json();
+    assert.notEqual(now.revision, first.revision);
+    assert.deepEqual(
+      now.approvers.map((a: { person_id: string; name: string }) => [a.person_id, a.name]),
+      [['mswdo2', 'Account turned off']],
+    );
+    const changed = await put(now.revision, 'editor1', 'mswdo2');
+    assert.equal(changed.statusCode, 200, changed.body);
+    assert.deepEqual(
+      changed.json().managers.map((m: { person_id: string }) => m.person_id),
+      ['editor1'],
+    );
+    // Somebody who is gone can still not be chosen anew.
+    const other = await put(changed.json().revision, 'editor1', 'viewer');
+    assert.equal(other.statusCode, 200, other.body);
+    assert.equal((await put(other.json().revision, 'editor1', 'mswdo2')).statusCode, 404);
+  });
+  it('sent, but nobody who was chosen can approve it: the Super Admins hear it, and whoever they choose hears that it waits', async () => {
+    const about = async (h: Record<string, string>, start: string) =>
+      ((await f.call('GET', '/staff/notices', h)).json().items as { title: string; detail: string; link: string }[]).filter((n) =>
+        n.title.startsWith(start),
+      );
+    // One approver is deleted, and the other one is who sends it: nobody approves what they sent.
+    assert.equal((await f.call('DELETE', '/staff/users/mswdo2', f.sa)).statusCode, 204);
+    await f.save(f.material, f.both);
+    await f.submit(f.both);
+    const told = await about(f.sa, 'Nobody can approve');
+    assert.equal(told.length, 1);
+    assert.equal(told[0]!.link, '/sakuna/centre-profiles/profile/' + f.id);
+    assert.equal((await about(f.both, 'Waiting for your approval')).length, 0);
+    // Now the account of the other one is turned off as well, and the manager sends it.
+    assert.equal((await f.call('PATCH', '/staff/users/editor1', f.sa, { disabled: true })).statusCode, 200);
+    await f.save({ ...f.material, source_revision: 'SYNTHETIC-2' });
+    await f.submit();
+    assert.equal((await f.read()).declaration?.state, 'submitted');
+    assert.equal((await about(f.sa, 'Nobody can approve')).length, 2);
+    assert.equal((await about(f.manager, 'Nobody can approve')).length, 0);
+    // Somebody else is chosen, hears that it waits, and approves it.
+    await f.grant('mdrrmo1');
+    const chosen = await f.call('PUT', f.root + '/team', f.sa, {
+      client_uuid: randomUUID(),
+      expected_revision: (await f.call('GET', f.root + '/team', f.sa)).json().revision,
+      manager_person_id: 'viewer',
+      approver_person_id: 'mdrrmo1',
+    });
+    assert.equal(chosen.statusCode, 200, chosen.body);
+    const approver = bearer(await signIn(app, 'mdrrmo1@milagros-admin.test'));
+    assert.match((await about(approver, 'You are now the approver'))[0]!.detail, /^You can approve it now: it was sent already\./);
+    await f.decide('approved', approver);
+    assert.equal((await f.read()).applicability.available, true);
   });
   it('unknown facts and incomplete/nonoverlap opening stay drafts; explicit zero/known facts required', async () => {
     for (const material of [

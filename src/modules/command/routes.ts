@@ -442,7 +442,7 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
         await noticeOfficeAccess(tx, {
           user_id: t.user.id,
           by: { user_id: ctx.user.id, role: ctx.actor.role },
-          area: 'Command & response',
+          area: 'Incident reports',
           before: old?.office_ids ?? [],
           after: ids,
           ...(isDeepStrictEqual(old?.event_ids ?? null, events)

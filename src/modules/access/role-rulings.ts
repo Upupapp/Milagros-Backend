@@ -415,7 +415,14 @@ export function rulingOffices(roleKey: string): RoleOffices | null {
 }
 
 /** A system audit row: there is no HTTP request at boot, so it is written directly with the system as actor. */
-async function systemAudit(tx: RepositoryFactory, action: string, entity: string, entityId: string, before: unknown, after: unknown) {
+export async function systemAudit(
+  tx: RepositoryFactory,
+  action: string,
+  entity: string,
+  entityId: string,
+  before: unknown,
+  after: unknown,
+) {
   await tx.repo(C.auditLog).insert({
     actor_user_id: null,
     actor_person_id: null,

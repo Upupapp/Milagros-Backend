@@ -143,9 +143,24 @@ describe('Firebase backend session boundary (injected gateway; no cloud)', () =>
       await assert.rejects(f.provider.refresh(session.refreshToken!, f.version));
     }
   });
+  it('tells only the person of an account that it is turned off: after the right password and in their own session', async () => {
+    const f = await fixture(),
+      session = await f.login();
+    await f.store.repo(C.users).update(f.user.id, { disabled_at: f.clock.now().toISOString() });
+    const off = { code: 'ACCOUNT_DISABLED' },
+      unknown = { code: 'INVALID_CREDENTIALS' };
+    await assert.rejects(f.login(), off);
+    await assert.rejects(f.provider.verifyToken(session.token), off);
+    await assert.rejects(f.provider.refresh(session.refreshToken!, f.version), off);
+    await assert.rejects(f.provider.signIn(f.user.email!, 'wrong', f.version), unknown);
+    // A sign-in that isn't linked to an account here hears nothing about one.
+    f.remap();
+    await assert.rejects(f.login(), unknown);
+  });
   it('enforces expiry and does not enable OTP or identity creation', async () => {
     const f = await fixture(),
       session = await f.login();
+    assert.equal(f.provider.methods.staffAccounts, false);
     f.clock.advance(61000);
     await assert.rejects(f.provider.verifyToken(session.token), { code: 'TOKEN_EXPIRED' });
     const refreshed = await f.provider.refresh(session.refreshToken!, f.version);

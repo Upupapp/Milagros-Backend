@@ -24,7 +24,7 @@ export function officeAllowed(offices: string[] | null, id: string) {
     throw new AppError(
       403,
       'ALERT_OFFICE_UNASSIGNED',
-      'No advisory office is assigned to you. Ask the person who manages Access control to assign one.',
+      'You have no office in Advisories & alerts yet. Ask the Super Admin to give you one.',
     );
   if (offices && !offices.includes(id))
     throw new AppError(403, 'ALERT_OFFICE_OUT_OF_SCOPE', 'This advisory belongs to an office that is not assigned to you');

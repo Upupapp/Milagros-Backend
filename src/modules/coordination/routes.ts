@@ -50,6 +50,22 @@ const errors = errorResponses(400, 401, 403, 404, 409, 422, 429, 503);
 const params = z.object({ id: z.uuid() });
 const page = z.object({ limit: z.coerce.number().int().min(1).max(50).default(25), cursor: z.string().optional() });
 const Assignment = z.object({ person_id: z.string(), version: z.number().int(), scope: AccessData.nullable() });
+/** Which contacts somebody sees, as the notice to them says it: "the whole LGU", "2 offices, 1 barangay" or "none". */
+function contactsWords(a: z.infer<typeof AccessData>): string {
+  if (a.lgu) return 'the whole LGU';
+  const parts: [number, string, string][] = [
+    [a.office_ids.length, 'office', 'offices'],
+    [a.barangay_ids.length, 'barangay', 'barangays'],
+    [a.event_ids.length, 'disaster', 'disasters'],
+    [a.centre_ids.length, 'evacuation center', 'evacuation centers'],
+  ];
+  return (
+    parts
+      .filter(([n]) => n)
+      .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
+      .join(', ') || 'none'
+  );
+}
 export const coordinationRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store } = app.deps;
   app.addHook('onSend', async (_req, reply, payload) => {
@@ -404,23 +420,19 @@ export const coordinationRoutes: FastifyPluginAsyncZod = async (app) => {
           schema: {
             ...common,
             operationId: 'getCoordinationObjectScope',
-            summary: 'Existing access Permissions View protects explicit contact object assignments; read audited',
+            summary: 'Existing access Permissions View protects explicit contact object assignments',
             response: { 200: Assignment, ...errors },
           },
         },
+        // Which contacts a staff member sees is part of their access, not a resident's data: like the rest of their page,
+        // a look at it leaves no line in the audit log (26 Dec 2026). Changing it does.
         (req) =>
-          store.run(async (tx) => {
+          store.read(async (tx) => {
             const ctx = await coordinationStaff(req, tx);
             assertSub(ctx.person, 'access', 'Permissions');
             assertCan(ctx.person, 'access', 'Permissions', 'View');
             const target = await findTarget(tx, req.params.id);
             const a = await tx.repo(C.directoryAccess).findOne({ person_id: target.person.id });
-            await appendAudit(tx, req, {
-              action: 'coordination.scope_read',
-              entity: 'coordination_access',
-              entity_id: a?.id ?? null,
-              after: { person_id: target.person.id, version: a?.version ?? 0 },
-            });
             return {
               person_id: target.person.id,
               version: a?.version ?? 0,
@@ -493,7 +505,7 @@ export const coordinationRoutes: FastifyPluginAsyncZod = async (app) => {
             await noticeAccessChanged(tx, {
               user_id: target.user.id,
               by: { user_id: ctx.user.id, role: ctx.actor.role },
-              what: normalized.lgu ? 'Coordination directory scope: the whole LGU.' : 'Coordination directory scope changed.',
+              what: `Emergency contacts: ${contactsWords(normalized)}.`,
               key: `coordination-scope:${saved.id}:${saved.version}`,
             });
             return { person_id: target.person.id, version: saved.version, scope: normalized };

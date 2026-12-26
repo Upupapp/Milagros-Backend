@@ -1,7 +1,12 @@
 import { AppError } from '../../lib/errors.ts';
 import { normaliseActions, TAB_ITEMS, TABS, tabByKey, itemsOf, type Person, type TabGrant } from './engine.ts';
+import type { Tab } from './portal/nav.ts';
 import type { Scope } from './portal/types.ts';
 import { withCurrentSubs } from './retired-subs.ts';
+
+/** Names access can be given on beyond the portal's own list, per tab key (made-items.ts). */
+export type MoreItems = Readonly<Record<string, readonly string[]>>;
+const itemNames = (tab: Tab, more: MoreItems) => new Set([...itemsOf(tab), ...(more[tab.key] ?? [])]);
 
 /**
  * Validates and normalises a grants tree sent by the Access editor, applying the portal's editing rules server-side:
@@ -9,15 +14,16 @@ import { withCurrentSubs } from './retired-subs.ts';
  * - on tabs granted per sub function (no item list), opening a sub function and View on it are the same tick;
  * - a tab opens with at least one sub function, so a tab left with none is dropped.
  * - a retired sub function (retired-subs.ts; an older portal tab may still send it) is stored as the page it merged into.
- * Unknown tabs, sub functions, items or actions → 400 INVALID_GRANT.
+ * Unknown tabs, sub functions, items or actions → 400 INVALID_GRANT. `more`: the programs and documents the LGU made
+ * itself (made-items.ts), which count beside the portal's own list.
  */
-export function normaliseGrantTree(tabs: Record<string, TabGrant>): Record<string, TabGrant> {
+export function normaliseGrantTree(tabs: Record<string, TabGrant>, more: MoreItems = {}): Record<string, TabGrant> {
   const out: Record<string, TabGrant> = {};
   for (const [key, g] of Object.entries(withCurrentSubs(tabs))) {
     const tab = tabByKey(key);
     if (!tab) throw invalid(`Unknown tab "${key}"`, { tab: key });
     const slugs = new Set(tab.subs.map((s) => s.slug));
-    const items = new Set(itemsOf(tab));
+    const items = itemNames(tab, more);
     const actions = new Set(tab.actions);
     const subs = new Set<string>();
     for (const s of g.subs) {
@@ -42,6 +48,40 @@ export function normaliseGrantTree(tabs: Record<string, TabGrant>): Record<strin
   }
   // Keep the portal's tab order.
   return Object.fromEntries(TABS.filter((t) => out[t.key]).map((t) => [t.key, out[t.key]!]));
+}
+
+/**
+ * `tabs` without the pages, programs, documents and actions that don't exist any more (removed from the portal, or a
+ * service that was deleted). Only what `stored` names comes off: a tick somebody still holds, or that the screen sends
+ * back with their other ticks, never stops a save, while a name nobody holds is still refused (normaliseGrantTree).
+ */
+export function withoutGone(
+  tabs: Record<string, TabGrant>,
+  more: MoreItems = {},
+  stored: Record<string, TabGrant> = tabs,
+): Record<string, TabGrant> {
+  const out: Record<string, TabGrant> = {};
+  for (const [key, g] of Object.entries(withCurrentSubs(tabs))) {
+    const tab = tabByKey(key);
+    const was = Object.hasOwn(stored, key) ? stored[key] : undefined;
+    if (!tab) {
+      if (!was) out[key] = g;
+      continue;
+    }
+    const slugs = new Set(tab.subs.map((s) => s.slug));
+    const items = itemNames(tab, more);
+    const actions = new Set(tab.actions);
+    const held = (item: string) => (was && Object.hasOwn(was.items, item) ? was.items[item]! : null);
+    out[key] = {
+      subs: g.subs.filter((s) => slugs.has(s) || !was?.subs.includes(s)),
+      items: Object.fromEntries(
+        Object.entries(g.items)
+          .filter(([item]) => items.has(item) || !held(item))
+          .map(([item, acts]) => [item, acts.filter((a) => actions.has(a) || !held(item)?.includes(a))]),
+      ),
+    };
+  }
+  return out;
 }
 
 function invalid(message: string, details: Record<string, unknown>) {

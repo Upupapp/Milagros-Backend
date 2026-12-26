@@ -37,6 +37,10 @@ const AuthMethodsResponse = z
     phone_otp: z.boolean(),
     refresh: z.boolean(),
     password_change: z.boolean().meta({ description: 'W11: staff can change their own password (POST /staff/me/password)' }),
+    staff_accounts: z.boolean().meta({
+      description:
+        'POST /staff/users can make a new staff sign-in on this server. false: the system administrator makes sign-ins outside the portal, and POST /staff/users answers 501 NOT_SUPPORTED',
+    }),
     dev_accounts: z
       .object({ note: z.string(), items: z.array(DevAccount) })
       .optional()
@@ -86,6 +90,7 @@ export const sessionRoutes: FastifyPluginAsyncZod = async (app) => {
         phone_otp: auth.methods.phoneOtp,
         refresh: auth.kind !== 'none',
         password_change: auth.methods.passwordChange,
+        staff_accounts: auth.methods.staffAccounts,
       };
       // v1.1.5: dev sign-in helper. Never in production, and only for the mock provider (whose users are all synthetic).
       if (auth.kind !== 'mock' || app.config.NODE_ENV === 'production') return base;
@@ -156,7 +161,8 @@ export const sessionRoutes: FastifyPluginAsyncZod = async (app) => {
         description:
           'Starts a new session: an access token plus a single-use refresh token. `method: "password"` takes `identifier` (email or PH mobile) and `password`; ' +
           '`method: "otp"` takes the `challenge_id` from POST /auth/otp/start and the 6-digit `code` (first use of a number creates the identity; register next). ' +
-          'Wrong credentials are 401 INVALID_CREDENTIALS (no hint whether the account exists). The /dev/auth/* routes stay for local tooling.',
+          'Wrong credentials are 401 INVALID_CREDENTIALS (no hint whether the account exists). The right password of an account that is turned off is 401 ACCOUNT_DISABLED. ' +
+          'The /dev/auth/* routes stay for local tooling.',
         body: SignInBody,
         response: { 200: SignInResponse, ...errorResponses(400, 401, 429, 501) },
       },

@@ -63,6 +63,25 @@ export async function identity(tx: RepositoryFactory, data: ContentType, baranga
     throw invalid('Complete coverage requires exact family/person counts and the entire selected canonical roster');
   return { fingerprint: hash(fingerprint), keys: keys.sort() };
 }
+/**
+ * Each need names somebody who can follow it up. Asked of whoever writes or sends the report, not when it is decided: the
+ * approver can't change it, so somebody who left since must not hold up the approval.
+ */
+export async function assertNeedOwners(tx: RepositoryFactory, row: DamageRow): Promise<void> {
+  for (const [i, need] of row.data.needs.entries()) {
+    const owner = await tx.repo(C.staffProfiles).findOne({ person_id: need.owner_person_id });
+    const acl = owner ? await tx.repo(C.damageAccess).findOne({ person_id: owner.person_id }) : null;
+    if (
+      !owner ||
+      (!owner.super_admin && !acl?.office_ids.includes(row.office_id)) ||
+      (owner.scope !== 'lgu' && !owner.scope.includes(row.barangay))
+    )
+      throw invalid(
+        `Choose somebody else to follow up “${need.description}”. The person named there has left, or doesn’t work for this office and barangay.`,
+        { field: 'needs', need: i },
+      );
+  }
+}
 export async function validateContent(req: FastifyRequest, tx: RepositoryFactory, row: DamageRow, complete = false) {
   const event = await tx.repo(C.damageEvents).require(row.event_id);
   const d = row.data;
@@ -79,16 +98,6 @@ export async function validateContent(req: FastifyRequest, tx: RepositoryFactory
     throw new AppError(409, 'SUBMISSION_EVIDENCE_REQUIRED', 'Observation, source, method and available original evidence are required');
   for (const c of d.categories)
     if (c.estimate_php !== null && (!c.source || !c.description)) throw invalid('Known category estimates require source and description');
-  for (const need of d.needs) {
-    const owner = await tx.repo(C.staffProfiles).findOne({ person_id: need.owner_person_id });
-    const acl = owner ? await tx.repo(C.damageAccess).findOne({ person_id: owner.person_id }) : null;
-    if (
-      !owner ||
-      (!owner.super_admin && !acl?.office_ids.includes(row.office_id)) ||
-      (owner.scope !== 'lgu' && !owner.scope.includes(row.barangay))
-    )
-      throw invalid('Need owner must be registered staff accountable within this office/barangay');
-  }
   const identified = await identity(tx, d, row.barangay_id);
   for (const id of d.evidence_ids) {
     const file = await tx.repo(C.files).get(id);

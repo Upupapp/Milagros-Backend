@@ -4,12 +4,23 @@ import { randomUUID } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { C, type RequestRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import type { RepositoryFactory } from '../../ports/repository.ts';
-import { appendAudit } from '../audit/audit.ts';
-import { can, canOpenSub, type Person } from '../access/engine.ts';
+import type { DataStore, RepositoryFactory } from '../../ports/repository.ts';
+import { allowAuditRows, appendAudit } from '../audit/audit.ts';
+import { can, canOpenSub, inScope, type Person } from '../access/engine.ts';
+import { addHandBack } from '../access/less-access.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import { roleByKey } from '../access/portal/roles.ts';
-import { assertCan, assertInScope, assertSub, denyMissingAction, requireStaff, scopeList, type StaffContext } from '../access/service.ts';
+import { systemAudit } from '../access/role-rulings.ts';
+import {
+  assertCan,
+  assertInScope,
+  assertSub,
+  denyMissingAction,
+  loadPerson,
+  requireStaff,
+  scopeList,
+  type StaffContext,
+} from '../access/service.ts';
 import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
 import { KIND_SUBS, definitionAt, optionalAt } from '../catalog/service.ts';
 import { switchedOff } from '../catalog/dokyu-offer.ts';
@@ -18,7 +29,7 @@ import { findResident } from '../residents/service.ts';
 import { recordCounterPayment } from '../payments/service.ts';
 import { assertCashierFor } from '../payments/cashier.ts';
 import { closeRequestPayments, ensureCounterPayment, readWithReceipt, refundDue, storeReceipt, withReceipt } from '../payments/rows.ts';
-import { answerOf, historyWithKinds, isOpenRequest, liveClaimCode, payMethodOf } from './dto.ts';
+import { answerOf, historyWithKinds, isOpenRequest, liveClaimCode, OPEN_REQUEST_STATUSES, payMethodOf } from './dto.ts';
 import { CASE_EVENTS } from '../notifications/case-notices.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
 import {
@@ -678,6 +689,59 @@ export async function claimRequest(req: FastifyRequest, id: string, claim: boole
       after: { claimed_by: updated.claimed_by_name },
     });
     return staffDetailDto(tx, ctx, updated, clock.now());
+  });
+}
+
+/** Whether somebody can still work on a request in their name: what `claimRequest` asks of whoever takes one. */
+const canHold = (p: Person, r: RequestRow) =>
+  (canOpenSub(p, r.kind, subSlug(PICKUP_SUBS[r.kind])) || canOpenSub(p, r.kind, subSlug(KIND_SUBS[r.kind].queue))) &&
+  can(p, r.kind, r.item, 'Process') &&
+  inScope(p, r.kind, r.barangay) &&
+  !wrongLevel(p, r);
+
+/**
+ * The open requests in somebody's name that they can't work on any more (`person` null: none at all) go back to their
+ * colleagues. Kept, each stood in nobody's work list and only the Super Admin could take it over. Returns them as they were.
+ */
+async function releaseClaims(tx: RepositoryFactory, userId: string, person: Person | null): Promise<RequestRow[]> {
+  const repo = tx.repo(C.requests);
+  const held = await repo.find({ where: { claimed_by_user_id: userId }, in: { status: OPEN_REQUEST_STATUSES } });
+  const back = held.filter((r) => !person || !canHold(person, r));
+  for (const r of back) await repo.update(r.id, { claimed_by_user_id: null, claimed_by_name: null }, r.version);
+  return back;
+}
+/** The audit log says for each request who had it, and why it went back: the account is off, or their access changed. */
+const releasedAudit = (r: RequestRow, person: Person | null) =>
+  [{ claimed_by: r.claimed_by_name }, { claimed_by: null, because: person ? 'access_changed' : 'account_off' }] as const;
+
+addHandBack(async (tx, req, userId, person) => {
+  const back = await releaseClaims(tx, userId, person);
+  if (!back.length) return;
+  for (const r of back) {
+    const [before, after] = releasedAudit(r, person);
+    await appendAudit(tx, req, { action: 'request.unclaim', entity: 'request', entity_id: r.id, before, after });
+  }
+  allowAuditRows(req, back.length);
+});
+
+/**
+ * At start: a request still in the name of somebody who can't work on it any more goes back to the list as well (they left
+ * or lost the access before 26 Dec 2026, or an owner ruling took it just now). Idempotent. Returns how many.
+ */
+export async function releaseStrandedClaims(store: DataStore): Promise<number> {
+  return store.run(async (tx) => {
+    const open = await tx.repo(C.requests).project({ in: { status: OPEN_REQUEST_STATUSES } }, ['claimed_by_user_id']);
+    let released = 0;
+    for (const userId of new Set(open.map((r) => r.claimed_by_user_id))) {
+      if (!userId) continue;
+      const profile = await tx.repo(C.staffProfiles).findOne({ user_id: userId });
+      const working = !!profile && !(await tx.repo(C.users).get(userId))?.disabled_at;
+      const person = working ? await loadPerson(tx, profile) : null;
+      const back = await releaseClaims(tx, userId, person);
+      for (const r of back) await systemAudit(tx, 'request.unclaim', 'request', r.id, ...releasedAudit(r, person));
+      released += back.length;
+    }
+    return released;
   });
 }
 

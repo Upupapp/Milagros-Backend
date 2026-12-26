@@ -11,7 +11,8 @@ declare module 'fastify' {
     auditCount?: number;
     /**
      * Set by a batch route whose rows are separate audited units (POST /staff/centre-imports/{id}/rows): the audit rows
-     * its units left, each exactly one or none for a replay. The invariant then expects this many instead of one.
+     * its units left, each exactly one or none for a replay. The invariant then expects this many instead of one. Also
+     * raised by `allowAuditRows`.
      */
     auditUnits?: number;
   }
@@ -115,6 +116,17 @@ export async function appendAudit(tx: RepositoryFactory, req: FastifyRequest, en
     req.auditCount = (req.auditCount ?? 1) - 1;
   });
   return saved;
+}
+
+/**
+ * A staff write that rightly changes `n` other records as well, each with an audit row of its own (someone's account is
+ * turned off: the requests in their name go back to the list). The invariant then expects that many more.
+ */
+export function allowAuditRows(req: FastifyRequest, n: number): void {
+  req.auditUnits = (req.auditUnits ?? 1) + n;
+  undoOnRerun(() => {
+    req.auditUnits = (req.auditUnits ?? 1) - n;
+  });
 }
 
 const WRITE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);

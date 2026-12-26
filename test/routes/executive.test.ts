@@ -298,6 +298,35 @@ describe('BE-S09 frozen reports, privacy and accountable plans', () => {
     assert.ok(!exported.body.includes(f.plan.success_measure));
     assert.ok(!exported.body.includes(f.plan.owner_role_id));
   });
+  it('a deleted role isn’t offered or taken as in charge; a plan that has it already can be changed and closed (26 Dec 2026)', async () => {
+    const f = await improvementFixture(app, sa);
+    const path = `/staff/report-improvements/${f.improvement.id}`;
+    const repo = app.deps.store.repo(C.roles);
+    const offered = async () =>
+      (await call('GET', '/staff/disaster-report-context', sa)).json().roles.some((r: { id: string }) => r.id === f.plan.owner_role_id);
+    assert.equal(await offered(), true);
+    await repo.update(f.plan.owner_role_id, { deleted_at: app.deps.clock.now().toISOString() });
+    assert.equal(await offered(), false);
+    const anew = await call('POST', '/staff/report-improvements', sa, { ...f.createBody, client_uuid: randomUUID() });
+    assert.equal(anew.statusCode, 400, anew.body);
+    assert.equal(anew.json().error.code, 'INVALID_ACCOUNTABLE_ROLE');
+    const saved = await call('PATCH', path, sa, {
+      client_uuid: randomUUID(),
+      expected_version: 1,
+      plan: { ...f.plan, success_measure: 'Two exercises recorded' },
+    });
+    assert.equal(saved.statusCode, 200, saved.body);
+    // The row itself is gone (a role made here), or it belongs to another office now: the plan can still be closed.
+    await repo.delete(f.plan.owner_role_id);
+    const closed = await call('POST', `${path}/close`, sa, {
+      client_uuid: randomUUID(),
+      expected_version: saved.json().version,
+      evidence: 'Measured synthetic success',
+      attested: true,
+    });
+    assert.equal(closed.statusCode, 200, closed.body);
+    assert.equal(closed.json().stage, 'completed');
+  });
   it('enforces projection allowlists and whitespace-prefixed CSV formula safety', async () => {
     const f = await reportFixture(app, sa);
     const row = await app.deps.store.repo(C.disasterReports).require(f.report.id);

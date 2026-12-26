@@ -11,6 +11,7 @@ import {
   createRole,
   createStaffUser,
   deleteRole,
+  resetRole,
   restoreRole,
   findTarget,
   patchStaffUser,
@@ -25,6 +26,8 @@ import { ACTION_LABELS, SUB_DISPLAY, itemLabel, tabLabel } from './section-permi
 import { subSlug } from './portal/nav.ts';
 import { withCurrentSubs } from './retired-subs.ts';
 import { rulingOffices } from './role-rulings.ts';
+import { shippedRole } from './shipped-roles.ts';
+import { madeServices, type MadeService } from './made-items.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const tags = ['access'];
@@ -93,6 +96,20 @@ const RoleContactsSchema = z
     description: 'Which emergency contacts people given the role see. The portal copies it to a person who has no contacts area yet.',
   });
 
+const ShippedRole = z
+  .object({
+    title: z.string(),
+    office: z.string(),
+    group: z.string(),
+    level: z.enum(['Head', 'Staff', 'Elected']),
+    basis: z.string(),
+    listed: z.boolean(),
+    scope: z.enum(['lgu', 'barangay']),
+    note: z.string().nullable(),
+    grant: z.record(z.string(), TabGrantSchema),
+  })
+  .meta({ id: 'ShippedRole', description: 'A built-in role as this version of the server brings it' });
+
 const RoleDto = z
   .object({
     key: z.string(),
@@ -117,6 +134,10 @@ const RoleDto = z
       .optional()
       .meta({ description: 'Owner, 19 Dec 2026: when a built-in role was removed (only in the removed list; restore puts it back)' }),
     customized_at: z.string().nullable().optional().meta({ description: 'v1.1: when staff last edited it (null = as shipped)' }),
+    shipped: ShippedRole.nullable().optional().meta({
+      description:
+        '26 Dec 2026: what this built-in role was before staff changed it (null: unchanged, or made here), to show what differs. When it is there, POST /staff/roles/{key}/reset puts it back.',
+    }),
     contacts: RoleContactsSchema.nullable()
       .optional()
       .meta({ description: 'Which emergency contacts people given the role see (null = not set)' }),
@@ -178,12 +199,25 @@ function roleDto(r: RoleRow, holders: string[]) {
     version: r.version,
     built_in: r.built_in !== false,
     customized_at: r.customized_at ?? null,
+    shipped: r.built_in !== false && r.customized_at ? shippedRole(r.key) : null,
     contacts: r.contacts ?? null,
     // A role that sets no offices shows the ones the owner's rulings give its holders (role-rulings.ts rulingOffices).
     offices: r.offices ?? rulingOffices(r.key),
     deleted_at: r.deleted_at ?? null,
   };
 }
+
+/** The portal's own programs and documents, then the ones the LGU made, each in its group (a new group comes last). */
+function itemGroups(tab: string, made: readonly MadeService[]) {
+  const groups = (TAB_ITEMS[tab] ?? []).map((g) => ({ group: g.group, items: [...g.items] }));
+  for (const s of made) {
+    const g = groups.find((x) => x.group === s.group);
+    if (g) g.items.push(s.item);
+    else groups.push({ group: s.group, items: [s.item] });
+  }
+  return groups;
+}
+const madeLabel = (s: MadeService) => (s.archived ? `${s.name} (archived)` : s.name);
 
 const AuditEntry = z
   .object({
@@ -304,7 +338,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getStaffAccessCatalog',
         summary: 'Complete registered grant catalog and current Permissions capabilities',
         description:
-          'Catalog is not an assignment. All barangay references are included up to the explicit local bound of 500; overflow fails closed rather than truncating. Target discovery retains the separate Admin users View guard.',
+          'Catalog is not an assignment. `item_groups` also list the programs and documents the LGU published itself (`item_labels` has the name one has now, and says when it is archived). All barangay references are included up to the explicit local bound of 500; overflow fails closed rather than truncating. Target discovery retains the separate Admin users View guard.',
         security: bearer,
         response: {
           200: z.object({
@@ -355,6 +389,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
             'ACCESS_REFERENCE_LIMIT',
             'The permission list cannot be shown in full right now because there are too many barangay records. Try again later or contact the system administrator.',
           );
+        const made = await madeServices(tx);
         return {
           schema_version: 1 as const,
           server_time: app.deps.clock.now().toISOString(),
@@ -374,10 +409,14 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
             subs: t.subs.map((s) => ({ ...s, display_label: SUB_DISPLAY[s.slug] ?? s.label })),
             actions: [...t.actions],
             action_labels: Object.fromEntries(t.actions.filter((a) => ACTION_LABELS[a]).map((a) => [a, ACTION_LABELS[a]!])),
-            item_groups: (TAB_ITEMS[t.key] ?? []).map((g) => ({ group: g.group, items: [...g.items] })),
-            item_labels: Object.fromEntries(
-              (TAB_ITEMS[t.key] ?? []).flatMap((g) => g.items).flatMap((i) => (itemLabel(i) !== i ? [[i, itemLabel(i)]] : [])),
+            item_groups: itemGroups(
+              t.key,
+              made.filter((s) => s.tab === t.key),
             ),
+            item_labels: Object.fromEntries([
+              ...(TAB_ITEMS[t.key] ?? []).flatMap((g) => g.items).flatMap((i) => (itemLabel(i) !== i ? [[i, itemLabel(i)]] : [])),
+              ...made.filter((s) => s.tab === t.key).flatMap((s) => (madeLabel(s) !== s.item ? [[s.item, madeLabel(s)]] : [])),
+            ]),
           })),
         };
       }),
@@ -443,7 +482,9 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'createStaffUser',
         summary: 'Invite an admin user (needs Grant on Permissions)',
         description:
-          'Creates the user, a staff profile with no access yet, and a mock-auth identity (password `demo` unless given). Names must be unique so the audit log is clear.',
+          'Creates the user, a staff profile with no access yet, and a mock-auth identity (password `demo` unless given). Names must be unique so the audit log is clear (409 NAME_TAKEN; several spaces in a row count as one). ' +
+          'An email that already has an account is 409 DUPLICATE with `details: { field: "email", account }`: `account` is `staff` (also one that is turned off), `deleted` (a staff account that was deleted) or `resident`. ' +
+          'Where the server cannot make sign-ins (`staff_accounts` false in GET /auth/methods) it answers 501 NOT_SUPPORTED.',
         security: bearer,
         body: z.object({
           name: z.string().trim().min(1).max(120).meta({ example: 'New admin 1' }),
@@ -631,11 +672,33 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
         description: 'Owner, 19 Dec 2026. 404 when no removed role has this key. Audited (`role.restore`).',
         security: bearer,
         params: RoleParams,
-        response: { 200: RoleDto, ...errorResponses(401, 403, 404) },
+        response: { 200: RoleDto, ...errorResponses(401, 403, 404, 409) },
       },
     },
     async (req) => {
       const r = await restoreRole(req, req.params.key);
+      return roleDto(r, await holdersOf(r.key));
+    },
+  );
+
+  app.post(
+    '/staff/roles/:key/reset',
+    {
+      preHandler: staffGuard({ tab: 'access', sub: 'Roles' }),
+      schema: {
+        tags,
+        operationId: 'resetRole',
+        summary: 'Put a built-in role that was changed here back to how it came (needs Grant; Revoke too when access comes off it)',
+        description:
+          '26 Dec 2026. Its title, office, note, access, offices and contacts become what `shipped` shows, and later updates of the server reach it again. Holders keep their current access. 404 for a role made here or a removed one; a role that is as it came answers 200 and changes nothing. Audited (`role.reset`).',
+        security: bearer,
+        params: RoleParams,
+        body: z.object({ expected_version: z.number().int().min(1).optional() }),
+        response: { 200: RoleDto, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req) => {
+      const r = await resetRole(req, req.params.key, req.body.expected_version);
       return roleDto(r, await holdersOf(r.key));
     },
   );

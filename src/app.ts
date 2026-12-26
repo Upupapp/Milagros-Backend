@@ -92,11 +92,13 @@ import { catalogRoutes } from './modules/catalog/routes.ts';
 import { seedCatalog } from './modules/catalog/service.ts';
 import { applyDokyuTwoServices, fillAppDescriptions, markTemplateSamples } from './modules/catalog/dokyu-offer.ts';
 import { requestRoutes } from './modules/requests/routes.ts';
+import { releaseStrandedClaims } from './modules/requests/staff.ts';
 import { staffRequestRoutes } from './modules/requests/staff-routes.ts';
 import { requestChatRoutes } from './modules/request-chat/routes.ts';
 import { MAX_UPLOAD_BYTES } from './modules/files/purposes.ts';
 import { registerAuth } from './plugins/auth.ts';
 import { seedDemoUsers } from './seed/demo.ts';
+import { followRoleTitles } from './modules/access/admin.ts';
 import { applyRoleRulings } from './modules/access/role-rulings.ts';
 import { normaliseRetiredSubs } from './modules/access/retired-subs.ts';
 import { applyCaseNoticeRulings } from './modules/notifications/case-notice-rulings.ts';
@@ -166,11 +168,15 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
   // Reference data is idempotent and needed everywhere (barangays, statuses, offices, settings).
   if (!config.RECOVERY_EXISTING_STORE) {
     await seedReference(deps.store);
+    // A role that got another name: the people who hold it are called by it too (system audit when it changes somebody).
+    await followRoleTitles(deps.store);
     // Owner, 7 Dec 2026: stored grants that name a retired sub function (Dokyu's Requirements & forms) are rewritten as
     // the page it merged into (Services catalogue); every read maps them already. Idempotent (system audit when it changes).
     await normaliseRetiredSubs(deps.store);
     // BE-12: once per environment, existing holders of a role an owner ruling extends get its access (system audit).
     await applyRoleRulings(deps.store, deps.clock);
+    // Requests in the name of somebody who left, or can't work on them any more, go back to the list (system audit).
+    await releaseStrandedClaims(deps.store);
     // BE-15: once per environment, the resident case notices an owner ruling turns on (additive; system audit).
     await applyCaseNoticeRulings(deps.store, deps.clock);
     await seedCatalog(deps.store);

@@ -44,7 +44,7 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 export class FirebaseAuthProvider implements AuthProvider {
   readonly kind = 'firebase' as const;
   get methods() {
-    return { password: true, phoneOtp: false, passwordChange: this.gateway.changePassword !== undefined };
+    return { password: true, phoneOtp: false, passwordChange: this.gateway.changePassword !== undefined, staffAccounts: false };
   }
   async enrollmentIdentity(email: string, password: string, create: boolean) {
     if (!this.gateway.enrollmentIdentity) throw new AuthError('NOT_SUPPORTED', 'Registration unavailable');
@@ -62,9 +62,12 @@ export class FirebaseAuthProvider implements AuthProvider {
   private async principal(uid: string, authTime: number) {
     const p = await this.gateway.current(uid, authTime);
     const user = await this.store.repo(C.users).get(p.canonicalUserId);
-    if (p.uid !== uid || !user || user.auth_uid !== uid || user.disabled_at || user.demo) {
+    if (p.uid !== uid || !user || user.auth_uid !== uid || user.demo) {
       throw new AuthError('INVALID_CREDENTIALS', 'Identity is not provisioned for this application');
     }
+    // Only the account's own person gets this far (the right password, or a session of theirs), so they may hear that it
+    // is turned off instead of being told that their password is wrong.
+    if (user.disabled_at) throw new AuthError('ACCOUNT_DISABLED', 'This account is disabled');
     return p;
   }
   async signIn(email: string, password: string, version?: TokenVersionLookup): Promise<IssuedToken> {
