@@ -5,9 +5,9 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { unzip } from '../../src/lib/zip.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
-import { retentionDecision } from '../../src/modules/support/service.ts';
 import { NICANOR, PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, verifiedCitizen, type H } from '../request-helpers.ts';
+import { incidentRow, put, setRules, shift } from '../retention-fixtures.ts';
 
 describe('support and privacy (Sprint 26)', () => {
   let app: FastifyInstance;
@@ -235,22 +235,7 @@ describe('support and privacy (Sprint 26)', () => {
     assert.ok(list.counts.completed >= 1);
   });
 
-  it('decides retention per record: unset keeps, keep keeps, inside the period keeps, expired delete erases', () => {
-    const now = new Date('2026-10-04T00:00:00Z');
-    const base = { record: 'payments', label: 'Payments', basis: 'COA', set_by: 'x', set_at: 'x' };
-    assert.equal(retentionDecision(undefined, '2020-01-01T00:00:00Z', now).erase, false);
-    assert.equal(retentionDecision({ ...base, keep_days: null, action: 'keep', status: 'Set' }, '2020-01-01T00:00:00Z', now).erase, false);
-    assert.equal(
-      retentionDecision({ ...base, keep_days: 3650, action: 'delete', status: 'Set' }, '2020-01-01T00:00:00Z', now).erase,
-      false,
-    );
-    assert.equal(
-      retentionDecision({ ...base, keep_days: 365, action: 'archive', status: 'Set' }, '2020-01-01T00:00:00Z', now).erase,
-      false,
-    );
-    assert.equal(retentionDecision({ ...base, keep_days: 365, action: 'delete', status: 'Set' }, '2020-01-01T00:00:00Z', now).erase, true);
-  });
-
+  // What goes with the account and what stays is decided in src/modules/retention/rules.ts (test/unit/retention-rules.test.ts).
   it('closes the account on deletion, erasing consent data and keeping what retention rules hold', async () => {
     const x = await verifiedCitizen(app, { first: 'Erlinda', last: 'Borrador', mobile: '09175552601', barangay: 'Tawad' });
     await call('POST', '/devices', x.h, { push_token: 'tok-erlinda-0001', platform: 'android' });
@@ -260,16 +245,16 @@ describe('support and privacy (Sprint 26)', () => {
       description: 'Water rising near the creek bank',
     });
     assert.equal(inc.statusCode, 201, inc.body);
-    // Incident reports: delete after 1 day. Verification documents: not set (kept).
-    assert.equal(
-      (await call('PUT', '/staff/settings/retention/incident_reports', sa, { keep_days: 1, action: 'delete', basis: 'Test rule' }))
-        .statusCode,
-      200,
-    );
     const del = await call('DELETE', '/citizen/account', x.h, { reason: 'I moved away' });
     assert.equal(del.statusCode, 202, del.body);
     assert.equal(del.json().type, 'delete');
     clock.advance(2 * 86_400_000);
+    await drain(); // the clean-up of this day is done: what goes from here on goes with the request
+    // Incident reports: deleted a year after they were closed, as this old one was. Verification documents: not set (kept).
+    await setRules(app, { incident_reports: 365 });
+    const now = clock.now().toISOString();
+    const mine = { user_id: x.userId, account_id: x.accountId };
+    const old = await put(app, C.incidents, incidentRow('Closed', shift(now, -500), shift(now, -400), mine));
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
     assert.equal(
@@ -295,10 +280,13 @@ describe('support and privacy (Sprint 26)', () => {
     assert.equal(r.erasure!.erased['devices'], 1);
     assert.equal(r.erasure!.erased['incident_reports'], 1);
     assert.ok(r.erasure!.kept.some((k) => k.record === 'verification_documents' && /not set/.test(k.reason)));
+    assert.ok(r.erasure!.kept.some((k) => k.record === 'incident_reports' && k.count === 1 && /^Still open/.test(k.reason)));
     assert.ok(r.erasure!.kept.some((k) => k.record === 'resident_profiles'));
     assert.ok(r.erasure!.kept.some((k) => k.record === 'audit_log'));
     assert.equal(r.erasure!.profile_anonymised, false);
-    assert.equal((await app.deps.store.repo(C.incidents).all({ user_id: x.userId })).length, 0);
+    const reports = (await app.deps.store.repo(C.incidents).all({ user_id: x.userId })).map((i) => i.id);
+    assert.ok(!reports.includes(old.id));
+    assert.deepEqual(reports, [inc.json().id], 'the open report stays');
     assert.equal((await app.deps.store.repo(C.residentAccounts).get(x.accountId))!.blocked, true);
     const signin = await app.inject({
       method: 'POST',
@@ -311,21 +299,17 @@ describe('support and privacy (Sprint 26)', () => {
 
   it('anonymises the profile when every rule allows it', async () => {
     const y = await verifiedCitizen(app, { first: 'Fely', last: 'Limpyo', mobile: '09175552602', barangay: 'Bacolod' });
-    for (const rec of ['verification_documents', 'resident_profiles'])
-      assert.equal(
-        (await call('PUT', `/staff/settings/retention/${rec}`, sa, { keep_days: 1, action: 'delete', basis: 'Test rule' })).statusCode,
-        200,
-      );
+    await setRules(app, { verification_documents: 30, resident_profiles: 1 });
     const del = await call('DELETE', '/citizen/account', y.h);
     assert.equal(del.statusCode, 202, del.body);
-    clock.advance(2 * 86_400_000);
+    clock.advance(31 * 86_400_000);
     sa = bearer(await signIn(app, staff('sa')));
     await call('POST', `/staff/privacy-requests/${del.json().id}/verify`, sa, { note: 'Resident ID checked' });
     await call('POST', `/staff/privacy-requests/${del.json().id}/complete`, sa, { note: 'Account closed; resident told by phone.' });
     await drain();
     const r = (await app.deps.store.repo(C.privacyRequests).get(del.json().id))!;
     assert.equal(r.erasure!.profile_anonymised, true);
-    // The daily retention sweep (Sprint 28) may already have removed it under the 1-day rule; either way none may remain.
+    // The daily clean-up may already have removed it under the 30-day rule; either way none may remain.
     assert.ok([0, 1].includes(r.erasure!.erased['verification_documents'] ?? 0));
     assert.equal((await app.deps.store.repo(C.verificationSubmissions).all({ account_id: y.accountId })).length, 0);
     const acc = (await app.deps.store.repo(C.residentAccounts).get(y.accountId))!;

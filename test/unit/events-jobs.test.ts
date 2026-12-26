@@ -182,6 +182,35 @@ describe('job queue (in-process)', () => {
     await jobs.runDue();
     assert.equal(n, 2, 'missed slots collapse into one run');
   });
+
+  it('a daily job with atStart runs right after a start that finds its day without a run, and once per Manila day', async () => {
+    const { store, clock } = setup();
+    let n = 0;
+    /** A server that starts now, on the same data. */
+    const start = () => {
+      const q = new InProcessJobQueue(store, clock);
+      q.register('daily', async () => void n++);
+      q.every('daily', 24 * 3600_000, {}, { atStart: true, offsetMs: 8 * 3600_000 });
+      return q;
+    };
+    clock.set('2026-10-04T01:00:00.000Z'); // 9:00 AM in Manila
+    await start().runDue();
+    assert.equal(n, 1, 'right after the start');
+    clock.advance(3600_000);
+    await start().runDue();
+    assert.equal(n, 1, 'started again on the same day');
+    clock.set('2026-10-04T15:59:59.000Z');
+    const last = start();
+    await last.runDue();
+    assert.equal(n, 1);
+    clock.set('2026-10-04T16:00:00.000Z'); // midnight in Manila
+    await last.runDue();
+    await last.runDue();
+    assert.equal(n, 2, 'a new day');
+    clock.set('2026-10-07T03:00:00.000Z');
+    await start().runDue();
+    assert.equal(n, 3, 'off for two days: one run');
+  });
 });
 
 describe('transactional outbox', () => {

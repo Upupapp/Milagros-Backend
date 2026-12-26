@@ -22,7 +22,8 @@ import type { NewNotification } from '../modules/notifications/notifier.ts';
 import type { RepositoryFactory } from '../ports/repository.ts';
 import { balitaNotice, noticeNewComment, publishDuePosts } from '../modules/content/service.ts';
 import { CASE_EVENTS, caseNotice, enabledCaseNotices } from '../modules/notifications/case-notices.ts';
-import { buildExport, eraseResident } from '../modules/support/service.ts';
+import { eraseResident } from '../modules/support/erasure.ts';
+import { buildExport } from '../modules/support/service.ts';
 import { CHAT_EVENT } from '../modules/request-chat/service.ts';
 import { INCIDENT_CHAT_EVENT } from '../modules/request-chat/incident.ts';
 import { runExport } from '../modules/reports/service.ts';
@@ -46,6 +47,7 @@ import {
   type RetirePage,
 } from '../modules/alerts/push.ts';
 import { STATUS, residentStatusLabel } from '../lib/status-labels.ts';
+import { MANILA_OFFSET_MS } from '../lib/time.ts';
 
 /**
  * Composition root for background work: domain event handlers and job registrations, wired to module services.
@@ -585,11 +587,12 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
     await runExport(deps, String(p['export_id']));
   });
 
-  // ---- Retention (Sprint 28): daily sweep under the Settings > Data retention rules
+  // ---- Retention (Sprint 28): the clean-up under the Settings > Data retention rules, once per Manila day: at midnight, or
+  // right after a start when that day's run is missing (26 Dec 2026: a server that restarted every day never ran it).
   jobs.register('retention.sweep', async () => {
     await retentionSweep(deps);
   });
-  jobs.every('retention.sweep', 24 * 3600_000);
+  jobs.every('retention.sweep', 24 * 3600_000, {}, { atStart: true, offsetMs: MANILA_OFFSET_MS });
 
   // ---- Sessions (v1.1.1): prune revocations and refresh tokens that can no longer matter
   jobs.register('auth.sessions.sweep', async () => {

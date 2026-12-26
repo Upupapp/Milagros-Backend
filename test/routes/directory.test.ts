@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
+import { C } from '../../src/data/collections.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, uploadAs, type H } from '../request-helpers.ts';
 
@@ -165,20 +166,70 @@ describe('directory and settings (Sprint 24)', () => {
         .statusCode,
       400,
     );
-    assert.equal(
-      (await call('PUT', '/staff/settings/retention/payments', sa, { keep_days: null, action: 'archive', basis: 'COA rules' })).statusCode,
-      400,
-    );
-    const ok = await call('PUT', '/staff/settings/retention/payments', sa, {
-      keep_days: 3650,
-      action: 'archive',
-      basis: 'COA: 10 years for financial records',
-    });
-    assert.equal(ok.statusCode, 200, ok.body);
-    assert.equal(ok.json().status, 'Set');
+    // Archive never did anything: an older portal can still send it, and it is saved as keep (26 Dec 2026).
+    for (const keep_days of [null, 3650]) {
+      const basis = 'COA: 10 years for financial records';
+      const ok = await call('PUT', '/staff/settings/retention/payments', sa, { keep_days, action: 'archive', basis });
+      assert.equal(ok.statusCode, 200, ok.body);
+      assert.deepEqual([ok.json().status, ok.json().action, ok.json().keep_days], ['Set', 'keep', null]);
+    }
     assert.equal(
       (await call('PUT', '/staff/settings/retention/selfies', sa, { keep_days: 1, action: 'delete', basis: 'whatever' })).statusCode,
       404,
     );
+  });
+
+  it('counts per barangay the staff who can sign in, and apart from them the residents who use the app', async () => {
+    const read = async () => {
+      const page = (await call('GET', '/staff/settings/barangays', sa)).json();
+      const { residents, residents_in_app, scoped_staff, evacuation_centers } = page.items.find(
+        (b: { name: string }) => b.name === 'Tawad',
+      );
+      return { residents, residents_in_app, scoped_staff, evacuation_centers, whole_lgu_staff: page.whole_lgu_staff };
+    };
+    const first = await read();
+    assert.ok(first.scoped_staff >= 1 && first.whole_lgu_staff >= 3, 'the Super Admin, the auditor and the content editor at least');
+
+    // Staff who left don't count, wherever they worked.
+    assert.equal((await call('PATCH', '/staff/users/tawad1', sa, { disabled: true })).statusCode, 200);
+    assert.deepEqual(await read(), { ...first, scoped_staff: first.scoped_staff - 1 });
+    assert.equal((await call('PATCH', '/staff/users/tawad1', sa, { disabled: false })).statusCode, 200);
+    assert.equal((await call('PATCH', '/staff/users/viewer', sa, { disabled: true })).statusCode, 200);
+    assert.deepEqual(await read(), { ...first, whole_lgu_staff: first.whole_lgu_staff - 1 });
+
+    // Three more residents: one uses the app, one was imported from a list, one closed the account.
+    const { store } = app.deps;
+    const { id: _id, ...someone } = (await store.repo(C.residentAccounts).all())[0]!;
+    for (const [user_id, blocked] of [
+      ['synthetic-in-app', false],
+      [null, false],
+      ['synthetic-closed', true],
+    ] as const)
+      await store
+        .repo(C.residentAccounts)
+        .insert({ ...someone, user_id, blocked, barangay: 'Tawad', resident_no: `TST-${user_id ?? 'synthetic-imported'}` });
+    // Two more centers: one of the portal's own list, and one of the app's sample rows.
+    for (const managed_profile of [true, false])
+      await store.repo(C.evacuationCentres).insert({
+        managed_profile,
+        name: `Synthetic center ${managed_profile}`,
+        barangay: 'Tawad',
+        total_capacity: 10,
+        current_occupancy: 0,
+        services: [],
+        amenities: [],
+        contact_number: null,
+        status: 'Standby',
+        lat: null,
+        lng: null,
+        is_sample: true,
+      });
+    assert.deepEqual(await read(), {
+      residents: first.residents + 3,
+      residents_in_app: first.residents_in_app + 1,
+      scoped_staff: first.scoped_staff,
+      evacuation_centers: first.evacuation_centers + 1,
+      whole_lgu_staff: first.whole_lgu_staff - 1,
+    });
   });
 });

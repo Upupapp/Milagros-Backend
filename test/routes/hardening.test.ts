@@ -147,22 +147,22 @@ describe('hardening (Sprint 28)', () => {
       const exp = await call('POST', '/staff/exports', sa, { dataset: 'incidents' });
       await app.deps.background.drain();
       const fileId = (await call('GET', `/staff/exports/${exp.json().id}`, sa)).json().file_id as string;
-      assert.equal(
-        (await call('PUT', '/staff/settings/retention/incident_reports', sa, { keep_days: 1, action: 'delete', basis: 'Test rule' }))
-          .statusCode,
-        200,
-      );
-      // Unset: nothing happens yet (and audit_log rule unset).
+      const rule = { keep_days: 365, action: 'delete', basis: 'Test rule' };
+      assert.equal((await call('PUT', '/staff/settings/retention/incident_reports', sa, rule)).statusCode, 200);
       const first = await retentionSweep(app.deps);
-      assert.equal(first.deleted['incident_reports'], 0, 'inside the period');
+      assert.deepEqual(first.deleted, {}, 'a new Delete rule waits 7 days');
+      assert.ok(first.skipped.includes('incident_reports'));
       clock.advance(8 * 86_400_000);
+      const second = await retentionSweep(app.deps);
+      assert.deepEqual(second.deleted, { incident_reports: 0 }, 'inside the period');
+      assert.ok(second.files_expired >= 1);
+      assert.ok((await app.deps.store.repo(C.files).get(fileId))!.deleted_at, 'export file expired after 7 days');
+      clock.advance(365 * 86_400_000);
       const r = await retentionSweep(app.deps);
-      assert.equal(r.deleted['incident_reports'], 1);
+      assert.deepEqual(r.deleted, { incident_reports: 1 });
       assert.ok(r.skipped.includes('audit_log') && r.skipped.includes('payments') && r.skipped.includes('resident_profiles'));
-      assert.equal(r.files_expired >= 1, true);
       assert.equal(await app.deps.store.repo(C.incidents).get(closed.id), null);
       assert.ok(await app.deps.store.repo(C.incidents).get(open.id), 'open incidents are never swept');
-      assert.ok((await app.deps.store.repo(C.files).get(fileId))!.deleted_at, 'export file expired after 7 days');
       const sa2 = bearer(await signIn(app, staff('sa')));
       assert.equal((await call('GET', '/staff/settings/retention', sa2)).json().last_sweep.deleted.incident_reports, 1);
     } finally {

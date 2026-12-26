@@ -1,5 +1,5 @@
 /** Manila time helpers (UTC+8, no daylight saving). One place for the offset the app and the portal both use. */
-const MANILA_OFFSET_MS = 8 * 3600_000;
+export const MANILA_OFFSET_MS = 8 * 3600_000;
 export const DAY_MS = 86_400_000;
 
 /** The Manila calendar date (YYYY-MM-DD) of an instant. */

@@ -353,26 +353,6 @@ export async function directory(store: DataStore) {
 }
 
 // ---------------------------------------------------------------- settings
-export const RETENTION_RECORDS: Record<string, string> = {
-  resident_profiles: 'Resident profiles',
-  verification_documents: 'Verification documents',
-  document_requests: 'Document requests',
-  assistance_applications: 'Assistance applications',
-  incident_reports: 'Incident reports',
-  payments: 'Payments',
-  audit_log: 'Audit log',
-};
-export interface RetentionRule {
-  record: string;
-  label: string;
-  keep_days: number | null;
-  action: 'archive' | 'delete' | 'keep';
-  basis: string | null;
-  status: 'To be set' | 'Set';
-  set_by: string | null;
-  set_at: string | null;
-  /** v1.1.5 (absent on rules set before it). */ version?: number;
-}
 interface Branding {
   app_name: string;
   brand_line: string;
@@ -392,32 +372,42 @@ async function setting<T>(store: DataStore, key: string, fallback: T): Promise<T
   const r = await store.repo(C.systemSettings).findOne({ key });
   return (r?.value as T | undefined) ?? fallback;
 }
-export const retentionRules = (store: DataStore) => setting<Record<string, RetentionRule>>(store, 'retention', {});
 const branding = (store: DataStore) => setting<Branding>(store, 'branding', DEFAULT_BRANDING);
 
 export async function settingsBarangays(req: FastifyRequest) {
   await staffFor(req, SET_TAB, 'Barangays', 'View');
-  const { store } = req.server.deps;
-  const [brgys, accounts, profiles] = await Promise.all([
-    store.repo(C.barangays).all(),
-    store.repo(C.residentAccounts).all(),
-    store.repo(C.staffProfiles).all(),
-  ]);
-  return {
-    editable: false,
-    note: 'The 27 barangays (PSA 2020) are fixed reference data; names and codes cannot change here.',
-    items: brgys
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((b) => ({
-        id: b.id,
-        code: b.code,
-        name: b.name,
-        alt_name: b.alt_name,
-        population_2020: b.population_2020,
-        residents: accounts.filter((a) => a.barangay === b.name).length,
-        scoped_staff: profiles.filter((p) => Array.isArray(p.scope) && p.scope.includes(b.name)).length,
-      })),
-  };
+  return req.server.deps.store.read(async (tx) => {
+    const accounts = tx.repo(C.residentAccounts);
+    const residents = await accounts.countBy('barangay');
+    // An imported record has no sign-in, and closing or blocking an account blocks it here too.
+    const inApp = await accounts.countBy('barangay', { where: { blocked: false }, range: { field: 'user_id', gte: '' } });
+    // The centers of the portal's own list, without the app's sample rows.
+    const centers = await tx.repo(C.evacuationCentres).countBy('barangay', { where: { managed_profile: true } });
+    const profiles = await tx.repo(C.staffProfiles).project({}, ['user_id', 'super_admin', 'scope']);
+    const signIns = await tx.repo(C.users).project({ where: { disabled_at: null }, in: { id: profiles.map((p) => p.user_id) } }, ['id']);
+    const canSignIn = new Set(signIns.map((u) => u.id));
+    const staff = profiles.filter((p) => canSignIn.has(p.user_id));
+    // A Super Admin works for the whole town, whatever scope is stored.
+    const limitedTo = staff.flatMap((p) => (p.super_admin || p.scope === 'lgu' ? [] : [p.scope]));
+    return {
+      editable: false,
+      note: 'The 27 barangays (PSA 2020) are fixed reference data; names and codes cannot change here.',
+      whole_lgu_staff: staff.length - limitedTo.length,
+      items: (await tx.repo(C.barangays).all())
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((b) => ({
+          id: b.id,
+          code: b.code,
+          name: b.name,
+          alt_name: b.alt_name,
+          population_2020: b.population_2020,
+          residents: residents[b.name] ?? 0,
+          residents_in_app: inApp[b.name] ?? 0,
+          scoped_staff: limitedTo.filter((scope) => scope.includes(b.name)).length,
+          evacuation_centers: centers[b.name] ?? 0,
+        })),
+    };
+  });
 }
 export async function settingsStatusLabels(req: FastifyRequest) {
   await staffFor(req, SET_TAB, 'Status labels', 'View');
@@ -474,79 +464,6 @@ export async function putBranding(
   }
   await putSetting(req, 'branding', next, cur);
   return { ...next, version: await brandingVersion(store) };
-}
-export async function getRetention(req: FastifyRequest) {
-  await staffFor(req, SET_TAB, 'Data retention', 'View');
-  const rules = await retentionRules(req.server.deps.store);
-  return {
-    note: 'These periods are a legal decision for the LGU (RA 10173, NPC and NAP schedules). Nothing is deleted until a period is set.',
-    items: Object.keys(RETENTION_RECORDS).map((k) => ruleOf(rules, k)),
-    last_sweep: await setting<{
-      at: string;
-      files_expired: number;
-      staff_notices_removed?: number;
-      deleted: Record<string, number>;
-      skipped: string[];
-    } | null>(req.server.deps.store, 'retention_sweep', null),
-  };
-}
-type RuleView = RetentionRule & { version: number };
-const blankRule = (k: string): RuleView => ({
-  record: k,
-  label: RETENTION_RECORDS[k]!,
-  keep_days: null,
-  action: 'keep',
-  basis: null,
-  status: 'To be set',
-  set_by: null,
-  set_at: null,
-  version: 0,
-});
-/** v1.1.5: each rule carries a version (0 = never set; a rule set before 1.1.5 reads as 1). */
-const ruleOf = (rules: Record<string, RetentionRule>, k: string): RuleView => {
-  const r = rules[k];
-  return r ? { ...r, version: r.version ?? 1 } : blankRule(k);
-};
-export async function putRetention(
-  req: FastifyRequest,
-  record: string,
-  body: { keep_days: number | null; action: 'archive' | 'delete' | 'keep'; basis: string; expected_version?: number | undefined },
-) {
-  const ctx = await staffFor(req, SET_TAB, 'Data retention', 'Edit');
-  if (!RETENTION_RECORDS[record])
-    throw new AppError(404, 'NOT_FOUND', `Unknown record "${record}"; use one of ${Object.keys(RETENTION_RECORDS).join(', ')}`);
-  if (body.basis.trim().length < 5)
-    throw new AppError(400, 'BASIS_REQUIRED', 'Cite the legal basis or LGU decision (at least 5 characters)', { field: 'basis' });
-  if (body.action !== 'keep' && body.keep_days === null)
-    throw new AppError(400, 'VALIDATION_FAILED', 'Say how many days to keep the records before they are archived or deleted.', {
-      field: 'keep_days',
-    });
-  if (record === 'audit_log' && body.action === 'delete')
-    throw new AppError(400, 'VALIDATION_FAILED', 'Audit entries are never deleted; archive them instead', { field: 'action' });
-  const { store, clock } = req.server.deps;
-  const rules = await retentionRules(store);
-  const cur = ruleOf(rules, record);
-  assertVersion('retention_rule', { id: record, version: cur.version }, body.expected_version);
-  const had = rules[record] ? cur : undefined;
-  const keep = body.action === 'keep' ? null : body.keep_days;
-  // v1.1.2: the rule already reads like this → no-op (set_by/set_at stay as they were).
-  if (had && had.status === 'Set' && had.keep_days === keep && had.action === body.action && had.basis === body.basis.trim()) {
-    markNoChange(req);
-    return had;
-  }
-  const rule: RuleView = {
-    record,
-    label: RETENTION_RECORDS[record]!,
-    keep_days: body.action === 'keep' ? null : body.keep_days,
-    action: body.action,
-    basis: body.basis.trim(),
-    status: 'Set',
-    set_by: ctx.actor.name,
-    set_at: clock.now().toISOString(),
-    version: cur.version + 1,
-  };
-  await putSetting(req, 'retention', { ...rules, [record]: rule }, rules[record] ?? null);
-  return rule;
 }
 
 // ---------------------------------------------------------------- seed (app discovery_catalog.dart + portal Directory pages)

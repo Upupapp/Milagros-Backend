@@ -1,11 +1,9 @@
-import { revokeAllSessions } from '../identity/sessions.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import {
   C,
   type FaqRow,
   type PostCommentReply,
-  type PrivacyErasure,
   type PrivacyRequestRow,
   type PrivacyStatus,
   type PrivacyType,
@@ -29,15 +27,12 @@ import { currentMembership } from '../alerts/audience.ts';
 import { safeEvacuationExport } from '../evacuees/service.ts';
 import { safeReliefExport } from '../relief/service.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
-import { retentionRules, RETENTION_RECORDS, type RetentionRule } from '../directory/service.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { foldText } from '../../lib/fold-text.ts';
 import { maskMobile } from '../../lib/mask-mobile.ts';
 import { officerName } from './privacy-settings.ts';
-import { isOpen } from '../verification/service.ts';
 import { FAQ_CORRECTIONS, FAQ_SEED } from './faq-seed.ts';
-import { deleteRequestChat } from '../request-chat/service.ts';
-import { formatDate, formatDateTime } from '../../lib/format-date.ts';
+import { formatDateTime } from '../../lib/format-date.ts';
 import { PRIVACY_STATUS_RESIDENT } from '../../lib/status-labels.ts';
 import { exportFileName } from '../../lib/file-names.ts';
 
@@ -867,215 +862,4 @@ export async function buildExport(deps: Deps, id: string) {
     return true;
   });
   if (!recorded) await discardUnrecorded(deps, key);
-}
-
-// ---------------------------------------------------------------- erasure (delete), retention-aware
-type Decision = { erase: true } | { erase: false; reason: string };
-export function retentionDecision(rule: RetentionRule | undefined, createdAt: string, now: Date): Decision {
-  if (!rule || rule.status !== 'Set')
-    return { erase: false, reason: 'Retention period not set yet: nothing is deleted until the LGU sets it' };
-  if (rule.action === 'keep' || rule.keep_days === null)
-    return { erase: false, reason: `Kept by the retention rule${rule.basis ? ` (${rule.basis})` : ''}` };
-  const until = new Date(new Date(createdAt).getTime() + rule.keep_days * DAY);
-  if (now.getTime() < until.getTime()) return { erase: false, reason: `Kept until ${formatDate(until)} under the retention rule` };
-  if (rule.action === 'archive') return { erase: false, reason: 'Archived under the retention rule (not deleted)' };
-  return { erase: true };
-}
-
-/** Records kept after a deletion that the retention settings do not list, in words staff read on the request (desk-X04). */
-const KEPT_LABELS: Record<string, string> = {
-  ...RETENTION_RECORDS,
-  advisory_accountability: 'Advisories sent to the resident',
-  evacuation_accountability: 'Evacuation records',
-  relief_accountability: 'Relief requests',
-};
-/**
- * Closes the account and erases what the resident gave by consent (devices, inbox, preferences, community activity,
- * wallet, signature, master file). Records under a retention rule (requests, payments, verification, incident
- * reports, the profile they hang on) are erased only when their period has passed and the rule says delete;
- * otherwise they are kept and the reason is recorded. The audit log is never erased by a privacy request.
- */
-export async function eraseResident(deps: Deps, id: string) {
-  const { store, clock } = deps;
-  const rules = await retentionRules(store);
-  await store.run(async (tx) => {
-    const r = await tx.repo(C.privacyRequests).get(id);
-    if (!r || r.type !== 'delete' || r.status !== 'Released' || r.erasure) return;
-    const now = clock.now();
-    const erased: Record<string, number> = {};
-    const kept = new Map<string, { record: string; label: string; count: number; reason: string }>();
-    const fileIds = new Set<string>();
-    const bump = (k: string, n = 1) => {
-      if (n) erased[k] = (erased[k] ?? 0) + n;
-    };
-    const keep = (record: string, reason: string, n = 1) => {
-      const k = `${record}|${reason}`;
-      const cur = kept.get(k) ?? { record, label: KEPT_LABELS[record] ?? record, count: 0, reason };
-      cur.count += n;
-      kept.set(k, cur);
-    };
-    const wipe = async (coll: typeof C.devices, rows: Array<{ id: string }>, name: string, files: string[] = []) => {
-      for (const row of rows) {
-        for (const f of files) {
-          const v = (row as unknown as Record<string, unknown>)[f];
-          if (typeof v === 'string') fileIds.add(v);
-        }
-        await tx.repo(coll).delete(row.id);
-      }
-      bump(name, rows.length);
-    };
-    const u = r.user_id;
-    const a = r.account_id;
-    // Consent-based data: always erased.
-    await wipe(C.devices, await tx.repo(C.devices).all({ user_id: u }), 'devices');
-    await wipe(
-      C.notificationPreferences as never,
-      await tx.repo(C.notificationPreferences).all({ user_id: u }),
-      'notification_preferences',
-    );
-    await wipe(C.notifications as never, await tx.repo(C.notifications).all({ user_id: u }), 'notifications');
-    await wipe(C.postLikes as never, await tx.repo(C.postLikes).all({ user_id: u }), 'post_likes');
-    await wipe(C.postSaves as never, await tx.repo(C.postSaves).all({ user_id: u }), 'post_saves');
-    await wipe(C.postViewers as never, await tx.repo(C.postViewers).all({ user_id: u }), 'post_viewers');
-    await wipe(C.eventInterests as never, await tx.repo(C.eventInterests).all({ user_id: u }), 'event_interests');
-    await wipe(C.postComments as never, await tx.repo(C.postComments).all({ user_id: u }), 'post_comments');
-    await wipe(C.walletIds as never, await tx.repo(C.walletIds).all({ account_id: a }), 'wallet_ids', ['front_file_id', 'back_file_id']);
-    await wipe(C.signatures as never, await tx.repo(C.signatures).all({ account_id: a }), 'signatures', ['file_id']);
-    await wipe(C.masterFile as never, await tx.repo(C.masterFile).all({ account_id: a }), 'master_file_documents', ['file_id']);
-    await wipe(C.emergencyContacts as never, await tx.repo(C.emergencyContacts).all({ account_id: a }), 'emergency_contacts');
-    // Dashboards (Q-53): when the resident first opened their Digital ID; a usage record about them, erased with the account.
-    await wipe(C.residentIdClaims as never, await tx.repo(C.residentIdClaims).all({ account_id: a }), 'resident_id_claims');
-    // Records under retention rules.
-    const groups: Array<[string, typeof C.devices, Array<{ id: string; created_at: string }>, string[]]> = [
-      [
-        'verification_documents',
-        C.verificationSubmissions as never,
-        await tx.repo(C.verificationSubmissions).all({ account_id: a }),
-        ['id_scan_file_id', 'selfie_file_id'],
-      ],
-      [
-        'document_requests',
-        C.requests as never,
-        (await tx.repo(C.requests).all({ applicant_user_id: u })).filter((x) => x.kind === 'dokyu'),
-        [],
-      ],
-      [
-        'assistance_applications',
-        C.requests as never,
-        (await tx.repo(C.requests).all({ applicant_user_id: u })).filter((x) => x.kind === 'tulong'),
-        [],
-      ],
-      ['payments', C.payments as never, await tx.repo(C.payments).all({ account_id: a }), []],
-      ['incident_reports', C.incidents as never, await tx.repo(C.incidents).all({ user_id: u }), ['photo_file_id']],
-    ];
-    let anyKept = false;
-    const advisoryRecords =
-      (await tx.repo(C.alertMemberships).count({ user_id: u })) +
-      (await tx.repo(C.alertDeliveries).count({ user_id: u })) +
-      (await tx.repo(C.alertRecipients).count({ user_id: u }));
-    if (advisoryRecords) {
-      keep('advisory_accountability', 'Shows who was warned and when. Kept: the LGU has no deletion rule for it yet', advisoryRecords);
-      anyKept = true;
-    }
-    const evacuationRecords =
-      (await tx.repo(C.evacuationFamilies).count({ owner_user_id: u })) +
-      (await tx.repo(C.evacuationRequests).count({ owner_user_id: u })) +
-      (await tx.repo(C.evacuationMembers).count({ identity_key: `account:${a}` }));
-    if (evacuationRecords) {
-      keep(
-        'evacuation_accountability',
-        'Shows who stayed at a center and what help they got. Kept: the LGU has no deletion rule for it yet',
-        evacuationRecords,
-      );
-      anyKept = true;
-    }
-    const reliefRecords = await tx.repo(C.reliefRequests).count({ owner_user_id: u });
-    if (reliefRecords) {
-      keep(
-        'relief_accountability',
-        'Shows what relief the family asked for and got. Kept: the LGU has no deletion rule for it yet',
-        reliefRecords,
-      );
-      anyKept = true;
-    }
-    for (const [record, coll, rows, files] of groups) {
-      const del: typeof rows = [];
-      for (const row of rows) {
-        if (record === 'incident_reports' && (row as { command_managed?: boolean }).command_managed) {
-          keep(record, 'Part of the emergency response record. Kept: the LGU has no deletion rule for it yet');
-          anyKept = true;
-          continue;
-        }
-        const d = retentionDecision(rules[record], row.created_at, now);
-        if (d.erase) del.push(row);
-        else {
-          keep(record, d.reason);
-          anyKept = true;
-        }
-      }
-      // BE-10: a request's chat goes with it (chat messages follow the request's retention).
-      if (record === 'document_requests' || record === 'assistance_applications')
-        for (const row of del) bump('request_chat_messages', await deleteRequestChat(tx, row.id, now.toISOString()));
-      await wipe(coll, del, record, files);
-    }
-    // desk-X05 (25 Dec 2026): a verification still waiting is closed with the account; nobody can review it any more.
-    for (const s of await tx.repo(C.verificationSubmissions).all({ account_id: a }))
-      if (isOpen(s))
-        await tx.repo(C.verificationSubmissions).update(s.id, {
-          status: 'Rejected',
-          rejection: { reason: 'The account was closed at the resident’s request.', fixes: '' },
-          decided_at: now.toISOString(),
-          decided_by_user_id: r.handled_by_user_id,
-          decided_by_name: r.handled_by,
-        });
-    // The profile stays while anything else is kept (those records name the resident).
-    const account = (await tx.repo(C.residentAccounts).get(a))!;
-    const pd = retentionDecision(rules['resident_profiles'], account.created_at, now);
-    let anonymised = false;
-    if (anyKept) keep('resident_profiles', 'Needed while the records above are kept');
-    else if (!pd.erase) keep('resident_profiles', pd.reason);
-    else {
-      await tx.repo(C.residentAccounts).update(a, {
-        first_name: 'Deleted',
-        middle_name: null,
-        last_name: 'Resident',
-        suffix: null,
-        birthdate: null,
-        sex: null,
-        email: null,
-        mobile: null,
-        mobile_source: null,
-        mobile_verified_at: null,
-        purok: null,
-        address: null,
-        civil_status: null,
-        occupation: null,
-      });
-      await wipe(C.individuals as never, await tx.repo(C.individuals).all({ account_id: a }), 'individuals');
-      const user = await tx.repo(C.users).get(u);
-      if (user) {
-        await tx.repo(C.users).update(u, { email: null, mobile: null, display_name: 'Deleted resident' });
-        const ident = await tx.repo(C.mockIdentities).get(user.auth_uid);
-        if (ident) await tx.repo(C.mockIdentities).update(ident.id, { email: null, mobile: null, password_hash: null });
-      }
-      anonymised = true;
-      bump('resident_profiles');
-    }
-    keep('audit_log', 'Accountability record: never erased by a privacy request', 0);
-    // Files of erased records are soft-deleted (the cleanup job removes the bytes).
-    for (const fid of fileIds) {
-      const f = await tx.repo(C.files).get(fid);
-      if (f && !f.deleted_at) await tx.repo(C.files).update(fid, { deleted_at: now.toISOString() });
-    }
-    bump('files', fileIds.size);
-    // Sign-in is closed in every case.
-    const user = await tx.repo(C.users).get(u);
-    if (user) await revokeAllSessions(tx, user, { disabled_at: now.toISOString() });
-    await tx.repo(C.residentAccounts).update(a, {
-      blocked: true,
-      ...(['Pending Review', 'Resubmitted'].includes(account.status) ? { status: 'Rejected' } : {}),
-    });
-    const erasure: PrivacyErasure = { erased, kept: [...kept.values()], profile_anonymised: anonymised };
-    await tx.repo(C.privacyRequests).update(r.id, { erasure });
-  });
 }

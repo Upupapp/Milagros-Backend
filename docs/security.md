@@ -15,11 +15,21 @@
   - Privacy exports and CSV exports can be opened only by their owner.
   - CSV cells are neutralised against formula injection.
   - Responses to requests with a token are `no-store`.
-- **Retention:** the daily `retention.sweep` acts only on rules the LGU has set to delete, and only on finished records. Resident profiles leave only through a deletion request. It reads
-  nothing for a record type without a delete rule, and otherwise only finished rows past the period (indexed), removed in
-  batches of 200, each its own short unit of work, so on Postgres the write lock is never held for long. Staff notices
-  (`GET /staff/notices`) are the one fixed period: older than 90 days, they are removed by the same sweep, in the same
-  batches (owner, 27 Nov 2026), whatever the rules say.
+- **Retention (26 Dec 2026):** the daily `retention.sweep` acts only on rules the LGU has set to delete, from 7 days after they
+  were saved, and only on finished records. A rule saved before this version starts 7 days after its first clean-up, however
+  old the rule is, so the first start of this version deletes no record.
+  - One function decides about every record: `decide` in `src/modules/retention/rules.ts`. A resident's deletion request and
+    the number shown before a rule is saved ask it too, so the three cannot differ. The period runs from the day the record
+    was finished. A record stays while the resident can still appeal, while money is owed back, and while a payment is not
+    matched with the bank or its request is open.
+  - A record's uploads go with it, unless another record or the resident's own documents use them. An upload whose record was
+    gone already is deleted only when it is certain that it had to go too; the others are counted (`papers_without_record`).
+  - Resident profiles leave only through a deletion request. Audit entries are never deleted: a rule for them is refused.
+  - A record type without a delete rule is not read. Otherwise finished rows past the period are read in pages of 200
+    (indexed) without the write lock, and deleted 25 at a time, each time in a short unit of work of its own that reads the
+    rule and those records again, so on Postgres the write lock is never held for long.
+  - Staff notices (`GET /staff/notices`) are the one fixed period: older than 90 days, they are removed by the same sweep
+    (owner, 27 Nov 2026), whatever the rules say.
 - **Load smoke (local, memory adapter):** 1,000 requests at concurrency 20 gave about 1,800 rps with p50 9 ms, p95 20 ms and p99 42 ms (`scripts/load-smoke.mjs`). k6 is not installed on the build box, so `load/k6-smoke.js` is ready but has not been run.
 
 ## v1 review sweep (4 Oct 2026)
@@ -76,11 +86,11 @@
 
 ### Open question for the owner and the Data Protection Officer
 
-Audit rows are never erased by a privacy request (`support/service.ts` records `audit_log` as kept: "accountability
+Audit rows are never erased by a privacy request (`support/erasure.ts` records `audit_log` as kept: "accountability
 record"). Older rows still hold personal values in `before`/`after` (for example a household member's name and
 birthdate in `household.member_update`, or a resident's full record in `resident.update`), so an erased resident's
-details can remain there indefinitely, and the retention sweep removes audit rows only if the LGU sets a delete rule.
+details can remain there indefinitely, and the retention sweep never removes audit rows.
 Not changed here; the DPO should decide: (1) keep audit rows as they are for accountability, (2) redact the personal
 values in older rows of an erased resident (keeping actor, action, record id and time), or (3) set an audit retention
-period. Read-audit rows add volume (one per staff read of personal data), which bears on that period. Until a ruling,
-new rows are minimised and nothing old is touched.
+period (the server refuses one today). Read-audit rows add volume (one per staff read of personal data), which bears on
+that period. Until a ruling, new rows are minimised and nothing old is touched.

@@ -215,7 +215,7 @@ describe('v1.1.5 portal (A5)', () => {
       conflict(
         await call('PUT', '/staff/settings/retention/payments', sa, {
           keep_days: 3650,
-          action: 'archive',
+          action: 'delete',
           basis: 'COA rules, synthetic test',
           expected_version: 1,
         }),
@@ -223,7 +223,7 @@ describe('v1.1.5 portal (A5)', () => {
       );
       const r1 = await call('PUT', '/staff/settings/retention/payments', sa, {
         keep_days: 3650,
-        action: 'archive',
+        action: 'delete',
         basis: 'COA rules, synthetic test',
         expected_version: 0,
       });
@@ -231,7 +231,7 @@ describe('v1.1.5 portal (A5)', () => {
       conflict(
         await call('PUT', '/staff/settings/retention/payments', sa, {
           keep_days: 1825,
-          action: 'archive',
+          action: 'delete',
           basis: 'COA rules, synthetic test',
           expected_version: 0,
         }),
@@ -241,7 +241,7 @@ describe('v1.1.5 portal (A5)', () => {
         (
           await call('PUT', '/staff/settings/retention/payments', sa, {
             keep_days: 1825,
-            action: 'archive',
+            action: 'delete',
             basis: 'COA rules, synthetic test',
             expected_version: 1,
           })
