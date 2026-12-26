@@ -279,21 +279,44 @@ export async function make(req: FastifyRequest, tx: RepositoryFactory, cycleId: 
       left_out_on_another_list: mine.length - add.length,
     },
   });
+  if (add.length) await askForApproval(req, tx, ctx, await tx.repo(C.reliefLists).require(id));
   return one(req, tx, id);
+}
+/** A draft made by somebody who can't approve it: those who can are told, once per list. */
+async function askForApproval(req: FastifyRequest, tx: RepositoryFactory, ctx: Access, list: ReliefListRow) {
+  if (rights(ctx).approve && (ctx.person.superAdmin || ctx.person.scope === 'lgu')) return;
+  const acl = new Map((await tx.repo(C.reliefAccess).find({})).map((a) => [a.person_id, a])),
+    heads = await activeStaff(tx, (p) => !p.superAdmin && p.scope === 'lgu' && can(p, 'sakuna', ITEM, 'Approve relief'));
+  await notifyStaff(
+    tx,
+    heads.filter((s) => acl.get(s.person_id)?.office_ids.includes(list.office_id) && s.user_id !== ctx.user.id).map((s) => s.user_id),
+    {
+      category: 'sakuna',
+      level: 'warning',
+      title: `A relief list waits for approval: ${list.name}`,
+      detail: `${list.program_label} · made by ${ctx.person.name}`,
+      link: `/sakuna/relief-and-logistics/lists/${list.id}`,
+      link_label: 'Open the list',
+      key: `relief-list:${list.id}:to-approve`,
+    },
+  );
 }
 /**
  * The other lists of the same program in an operation, and the families that still wait for their pack on one of them: a family waits
- * on one list only, or two counters would each expect it. Once it got that pack it may stand on the list of the next hand-out day.
+ * on one list only, or two counters would each expect it. Once it got that pack it may stand on the list of the next hand-out day,
+ * and a list that can't give anything any more, because staff stopped or changed its allowance, holds up nobody.
  */
 async function waitingOn(tx: RepositoryFactory, cycle_id: string, program_key: string) {
   const others = (await tx.repo(C.reliefLists).find({ where: { cycle_id, program_key } })).filter((l) => l.status !== 'discarded'),
+    active = (await tx.repo(C.reliefRuleHeads).findOne({ program_key }))?.active,
+    giving = others.filter((l) => publicationHolds(active, l.publication, l.policy)),
     given = new Set(
       others.length
         ? (await tx.repo(C.reliefListHandouts).project({ where: { cycle_id, undone_at: null } }, ['row_id'])).map((h) => h.row_id)
         : [],
     ),
-    rows = others.length
-      ? await tx.repo(C.reliefListFamilies).project({ in: { list_id: others.map((l) => l.id) } }, ['id', 'family_id', 'list_id'])
+    rows = giving.length
+      ? await tx.repo(C.reliefListFamilies).project({ in: { list_id: giving.map((l) => l.id) } }, ['id', 'family_id', 'list_id'])
       : [];
   return { others, waiting: new Map(rows.filter((r) => !given.has(r.id)).map((r) => [r.family_id, r.list_id])) };
 }
@@ -488,6 +511,7 @@ export async function addFamily(req: FastifyRequest, tx: RepositoryFactory, id: 
   if ((await tx.repo(C.reliefListFamilies).count({ list_id: id })) >= MAX)
     throw new AppError(409, 'TOO_MANY_RECORDS', `A list holds up to ${MAX} families. Make a second list.`);
   await insertFamily(tx, id, f, 'hand', b.reason, ctx.person.name, nowOf(req).toISOString());
+  if (list.status === 'draft') await askForApproval(req, tx, ctx, list);
   // The number of families is what the approver sees, so the list is a new version of itself.
   await tx.repo(C.reliefLists).update(id, { name: list.name }, list.version);
   await appendAudit(tx, req, {
