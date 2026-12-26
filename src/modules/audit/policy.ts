@@ -73,6 +73,8 @@ export const AUDITED_READS: Record<string, ReadRule> = {
   'GET /staff/incident-register': list('incident', 'register_list'),
   'GET /staff/command-incidents/:id/chat': read('command_incident', 'chat_read'),
   'GET /staff/disasters/:id/evacuee-records': read('disaster', 'evacuee_records_read'),
+  'GET /staff/disasters/:id/casualties': read('disaster', 'casualties_read'),
+  'GET /staff/casualties/:id/history': read('casualty', 'history_read'),
   'GET /staff/evacuation-family-identities': list('family', 'evacuation_identity_list'),
   'GET /staff/evacuation-family-identities/:id': read('family', 'evacuation_identity_read'),
   'GET /staff/evacuation-families': list('evacuation_family'),
