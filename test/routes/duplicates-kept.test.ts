@@ -34,8 +34,9 @@ describe('duplicate accounts: what goes over to the account that is kept', () =>
   after(() => app.close());
 
   /** A record that staff add by hand: nobody signs in with it. */
-  async function madeByStaff(firstName: string, lastName: string, barangay = 'Tawad') {
-    const r = await call('POST', '/staff/residents', sa, { firstName, lastName, birthdate: BORN, sex: 'Female', barangay, classes: [] });
+  async function madeByStaff(firstName: string, lastName: string, barangay = 'Tawad', mobile: string | null = null) {
+    const who = { firstName, lastName, birthdate: BORN, sex: 'Female', barangay, mobile, classes: [] };
+    const r = await call('POST', '/staff/residents', sa, who);
     assert.equal(r.statusCode, 201, r.body);
     return r.json().id as string;
   }
@@ -92,6 +93,13 @@ describe('duplicate accounts: what goes over to the account that is kept', () =>
   /** Settles it and answers the new line in the pair's history. */
   async function settled(id: string, decision: 'same' | 'different') {
     const r = await settle(id, decision);
+    assert.equal(r.statusCode, 200, r.body);
+    return r.json().history.at(-1).what as string;
+  }
+
+  /** Puts it back on hold and answers the new line in the pair's history. */
+  async function reopened(id: string) {
+    const r = await call('POST', `/staff/duplicates/${id}/reopen`, sa, { reason: 'Checking the two records again' });
     assert.equal(r.statusCode, 200, r.body);
     return r.json().history.at(-1).what as string;
   }
@@ -264,5 +272,54 @@ describe('duplicate accounts: what goes over to the account that is kept', () =>
     assert.deepEqual(medical, required('SYNTHETIC: insulin, kept cool'));
     assert.deepEqual(assisted, required('SYNTHETIC: a wheelchair; SYNTHETIC: not alone at night'));
     assert.equal(needs.validation.state, 'needs_validation', 'somebody had confirmed it before');
+  });
+
+  it('one mobile number beside two neighbors: the wrong button shows nobody the health notes of the other', async () => {
+    const neighbor = await madeByStaff('Kapit', 'Bahay', 'Tawad', '09171240014');
+    await addMember(neighbor, 'Anak Bahay', '2015-01-02');
+    await setNeeds(neighbor, { medical: { status: 'required', help: 'SYNTHETIC: insulin, kept cool' } });
+    const leader = await verifiedWithHousehold('Lider', 'Purok', '09171240014');
+    const pair = await pairOf(leader.accountId, neighbor);
+    assert.equal(pair.match.rule, 'mobile');
+    const no = (await accountOf(neighbor)).resident_no;
+
+    const what = await settled(pair.id, 'same');
+    assert.match(what, new RegExp(`What ${no} says of the family’s care needs was not copied, .* ask the family again\\.$`));
+    const seen = (await call('GET', '/citizen/household/vulnerability', leader.h)).body;
+    assert.equal(seen.includes('insulin'), false, seen);
+    assert.match(
+      await reopened(pair.id),
+      new RegExp(
+        `^Reopened: Checking the two records again\\. Household members, .* went over from ${no} stay .* check both households\\.$`,
+      ),
+    );
+    assert.deepEqual(await namesOf(leader.accountId), ['Anak Bahay'], 'as that line says');
+    assert.equal((await needsOf(neighbor)).members[0]!.medical.status, 'required', 'the neighbor’s own record still has them');
+  });
+
+  it('Same person, Reopen, Same person: the other families of the house and the family itself come over once', async () => {
+    const record = await madeByStaff('Ligaya', 'Bahay');
+    await addMember(record, 'Unica Bahay', '2015-01-02');
+    const house = (await app.deps.store.repo(C.households).findOne({ owner_account_id: record }))!;
+    const other_families = [
+      { family_name: 'Silong', head_name: 'Berto Silong', members: [{ name: 'Berto Silong', relationship: 'Head' }] },
+      { family_name: 'Itaas', head_name: 'Celia Itaas', members: [] },
+    ];
+    const listed = await call('PATCH', `/staff/households/${house.id}`, sa, { other_families });
+    assert.equal(listed.statusCode, 200, listed.body);
+    const ligaya = await verifiedWithHousehold('Ligaya', 'Bahay', '09171240015');
+    // One of the two she typed in herself.
+    const own = [{ family_name: 'silong', head_name: 'Berto  Silong' }];
+    assert.equal((await call('PUT', '/citizen/household', ligaya.h, { other_families: own })).statusCode, 200);
+
+    const pair = await pairOf(ligaya.accountId, record);
+    const othersOf = async () =>
+      (await app.deps.store.repo(C.households).findOne({ owner_account_id: ligaya.accountId }))!.other_families.map((o) => o.family_name);
+    assert.match(await settled(pair.id, 'same'), /1 household member and 1 other family of the house joined/);
+    assert.deepEqual(await othersOf(), ['silong', 'Itaas']);
+    await reopened(pair.id);
+    assert.equal(await settled(pair.id, 'same'), 'Settled as the same person. The second sign-up cannot be verified.');
+    assert.deepEqual(await othersOf(), ['silong', 'Itaas']);
+    assert.deepEqual(await namesOf(ligaya.accountId), ['Unica Bahay']);
   });
 });

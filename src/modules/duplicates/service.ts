@@ -1,5 +1,5 @@
 import type { FastifyRequest } from 'fastify';
-import { C, type DuplicateCandidateRow, type ResidentAccountRow } from '../../data/collections.ts';
+import { C, type DuplicateCandidateRow, type OtherFamilyRef, type ResidentAccountRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
@@ -9,12 +9,13 @@ import { inScope } from '../access/engine.ts';
 import type { Person } from '../access/portal/types.ts';
 import { assertCan, assertInScope, requireStaff, scopeList } from '../access/service.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
+import { foldText } from '../../lib/fold-text.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { maskMobile } from '../../lib/mask-mobile.ts';
 import { STATUS } from '../reference/data.ts';
 import { ensureIndividual } from '../residents/profile.ts';
 import { ensureHousehold } from '../residents/households.ts';
-import { takeOverNeeds } from '../residents/vulnerability.ts';
+import { nothingKnown, takeOverNeeds } from '../residents/vulnerability.ts';
 import { closedAtTheirRequest } from '../support/erasure.ts';
 import { isOpen, VERIFY_REJECTIONS } from '../verification/service.ts';
 import { formatDate } from '../../lib/format-date.ts';
@@ -130,16 +131,16 @@ function missing<T extends Partial<Record<(typeof MARKS)[number], boolean>>>(
  * imported or added by staff) and it is the same person as the one who signed up, the registry record joins the
  * sign-up, as Esperanza confirms a sign-up onto its registry record: its household members move to the kept account's
  * family, and the kept profile takes the details it is missing (sector marks are added, never removed). What is known of their
- * needs goes along. Returns what moved, in words, for the pair's history.
+ * needs goes along. Returns what moved, in words, for the pair's history, and whether their needs stayed behind.
  */
 async function mergeRegistryRecord(
   tx: RepositoryFactory,
   a: ResidentAccountRow,
   b: ResidentAccountRow,
   req: FastifyRequest,
-): Promise<string[]> {
-  if (b.user_id) return [];
+): Promise<{ done: string[]; needsLeft: boolean }> {
   const done: string[] = [];
+  if (b.user_id) return { done, needsLeft: false };
   const ia = await ensureIndividual(tx, a);
   const ib = await tx.repo(C.individuals).findOne({ account_id: b.id });
   if (ib) {
@@ -179,8 +180,7 @@ async function mergeRegistryRecord(
     let moved = 0;
     let filled = 0;
     // The resident may have typed their family in again after signing up: nobody is listed twice (26 Dec 2026).
-    const who = (m: { full_name: string; birthdate: string | null }) =>
-      `${m.full_name.trim().toLowerCase().replace(/\s+/g, ' ')}|${m.birthdate ?? ''}`;
+    const who = (m: { full_name: string; birthdate: string | null }) => `${foldText(m.full_name)}|${m.birthdate ?? ''}`;
     const listed = new Map(theirs.map((m) => [who(m), m]));
     for (const m of members.sort((x, y) => x.position - y.position)) {
       if (m.linked_account_id === a.id) continue; // the kept account itself
@@ -206,19 +206,25 @@ async function mergeRegistryRecord(
         .update(m.id, { family_id: family.id, household_id: household.id, owner_account_id: a.id, position: ++position });
       moved++;
     }
-    if (hb.other_families.length)
-      await tx
-        .repo(C.households)
-        .update(household.id, { other_families: [...household.other_families, ...hb.other_families].slice(0, 10) });
+    // Nor is another family of the house, also when a pair is settled, reopened and settled again.
+    const house = (o: OtherFamilyRef) => foldText(`${o.family_name}|${o.head_name}`);
+    const others = hb.other_families.filter(
+      (o) => !household.other_families.some((k) => k.family_id === o.family_id || house(k) === house(o)),
+    );
+    if (others.length)
+      await tx.repo(C.households).update(household.id, { other_families: [...household.other_families, ...others].slice(0, 10) });
     if (moved) done.push(`${moved} household ${moved === 1 ? 'member' : 'members'}`);
     if (filled) done.push(`the details missing for ${filled} ${filled === 1 ? 'member' : 'members'} listed on both`);
+    if (others.length) done.push(`${others.length} other ${others.length === 1 ? 'family' : 'families'} of the house`);
   }
-  if (fb && needs) {
-    const { family } = await ensureHousehold(tx, a, await ensureIndividual(tx, a));
-    same.set(family.head_individual_id, fb.head_individual_id);
-    if (await takeOverNeeds(tx, needs, family, same, req)) done.push('what was known of their needs');
-  }
-  return done;
+  if (!fb || !needs || nothingKnown(needs)) return { done, needsLeft: false };
+  // Health notes go only to somebody with the same name and birth date. One mobile number can stand beside several neighbors on a
+  // barangay's list, and the wrong button would show one family what the other one needs.
+  if (!['name', 'birthdate'].every((f) => matchOf(a, b)?.fields.includes(f))) return { done, needsLeft: true };
+  const { family } = await ensureHousehold(tx, a, await ensureIndividual(tx, a));
+  same.set(family.head_individual_id, fb.head_individual_id);
+  if (await takeOverNeeds(tx, needs, family, same, req)) done.push('what was known of their needs');
+  return { done, needsLeft: false };
 }
 
 /**
@@ -513,6 +519,7 @@ export async function settleDuplicate(
     const before = await staffDto(tx, d);
     let merged: string[] = [];
     let joined: string[] = [];
+    let needsLeft = false;
     if (body.decision === 'same') {
       // An account that is blocked already changes nothing for the center.
       if (!b.blocked) await refuseWhileInside(tx, b);
@@ -520,7 +527,7 @@ export async function settleDuplicate(
       // What a second sign-up sent itself moves only when asked. Past help on a record that staff made always comes along (26 Dec
       // 2026): left on the closed record, nobody saw it, and the same help could be given again.
       if (body.merge_requests || !b.user_id) merged = await mergeRequests(tx, kept, b, at);
-      joined = await mergeRegistryRecord(tx, kept, b, req);
+      ({ done: joined, needsLeft } = await mergeRegistryRecord(tx, kept, b, req));
       if (!b.user_id && merged.length) joined.unshift(`${merged.length} past Tulong ${merged.length === 1 ? 'record' : 'records'}`);
     } else if (b.blocked && !closed) {
       b = await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
@@ -528,7 +535,7 @@ export async function settleDuplicate(
     const to = kept.id === a.id ? a.resident_no : `${kept.resident_no}, the account that is kept for ${a.resident_no}`;
     const what =
       body.decision === 'same'
-        ? `Settled as the same person. The second sign-up cannot be verified.${merged.length && b.user_id ? ` ${merged.length} request(s) moved to ${to}.` : ''}${joined.length ? ` From the registry record ${b.resident_no}: ${inWords(joined)} joined ${to}.` : ''}`
+        ? `Settled as the same person. The second sign-up cannot be verified.${merged.length && b.user_id ? ` ${merged.length} request(s) moved to ${to}.` : ''}${joined.length ? ` From the registry record ${b.resident_no}: ${inWords(joined)} joined ${to}.` : ''}${needsLeft ? ` What ${b.resident_no} says of the family’s care needs was not copied, because the name or the date of birth is not the same: ask the family again.` : ''}`
         : closed
           ? 'Settled as different people. The second account was deleted at the resident’s request and stays closed.'
           : 'Settled as different people. The second sign-up goes on to verification.';
@@ -573,6 +580,7 @@ export async function reopenDuplicate(req: FastifyRequest, id: string, reason: s
     const { ctx, d } = await loadForStaff(tx, req, id);
     assertCan(ctx.person, 'residents', SUB, 'Verify');
     if (d.status !== 'settled') throw new AppError(409, 'NOT_SETTLED', `${d.ref} is still open`);
+    const a = await tx.repo(C.residentAccounts).require(d.a_account_id);
     const b = await tx.repo(C.residentAccounts).require(d.b_account_id);
     if (accessLevelOf(b.status) === 'Verified')
       throw new AppError(409, 'SECOND_VERIFIED', 'A second sign-up that is already verified stays verified; this pair cannot be reopened');
@@ -582,6 +590,12 @@ export async function reopenDuplicate(req: FastifyRequest, id: string, reason: s
     // resident's request since then stays closed.
     if (d.resolution === 'same' && b.blocked && !(await closedAtTheirRequest(tx, b)))
       await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
+    // What a record made by staff handed over is not taken back, so the history says it. Nothing went over when the resident
+    // settled the pair ("Yes, this is me", before 26 Dec 2026).
+    const stays =
+      d.resolution === 'same' && !b.user_id && d.decided_by_user_id !== a.user_id
+        ? `${/[.!?]$/.test(reason) ? '' : '.'} Household members, care needs and past records that went over from ${b.resident_no} stay with the account that was kept: check both households.`
+        : '';
     const updated = await tx.repo(C.duplicateCandidates).update(
       d.id,
       {
@@ -590,7 +604,7 @@ export async function reopenDuplicate(req: FastifyRequest, id: string, reason: s
         decided_by_user_id: null,
         decided_by: null,
         decided_at: null,
-        history: [...d.history, { what: `Reopened: ${reason}`, by: ctx.actor.name, at }],
+        history: [...d.history, { what: `Reopened: ${reason}${stays}`, by: ctx.actor.name, at }],
       },
       d.version,
     );
