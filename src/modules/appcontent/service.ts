@@ -111,7 +111,7 @@ function contentName(kind: AppContentKind, key: string, data: Record<string, unk
   const [where = '', lang = ''] = key.split(':');
   return `${where.replace(/_/g, ' ')} (${lang})`;
 }
-const nameOf = (r: AppContentRow) => contentName(r.kind, r.key, r.draft ?? r.live);
+export const nameOf = (r: AppContentRow) => contentName(r.kind, r.key, r.draft ?? r.live);
 const rowDto = (r: AppContentRow) => ({
   id: r.id,
   kind: r.kind,

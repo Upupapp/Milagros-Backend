@@ -1,6 +1,7 @@
 /**
  * Reading the audit log for GET /staff/audit-log (26 Dec 2026): one page, newest first, asked of the database with a
- * limit. Before, every page read the whole log. Rows are written by audit.ts; what they may say is in policy.ts.
+ * limit. Before, every page read the whole log. Rows are written by audit.ts; what they may say is in policy.ts, which
+ * record they are about in records.ts.
  */
 import { C, type AuditLogRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -8,6 +9,7 @@ import { anchorCursor, anchorId, listChanged } from '../../lib/pagination.ts';
 import { manilaDays } from '../../lib/time.ts';
 import type { FindQuery, RepositoryFactory } from '../../ports/repository.ts';
 import { isLook } from './policy.ts';
+import { byNumber, findRecord, recordsOf, type RecordRows } from './records.ts';
 
 const FIELDS = ['id', 'created_at', 'action', 'actor_user_id'] as const;
 /** As much of a row as its place in the log and `keep` need. */
@@ -24,7 +26,7 @@ interface Question {
 }
 
 /** What staff can ask of the log. Everything given applies. */
-export interface LogFilter {
+interface LogFilter {
   entity?: string | undefined;
   entity_id?: string | undefined;
   actor_person_id?: string | undefined;
@@ -34,22 +36,22 @@ export interface LogFilter {
   to?: string | undefined;
   kind?: 'changes' | 'looks' | undefined;
   actor?: 'resident' | 'system' | undefined;
+  /** With `entity` and `entity_id`: every row of that record, under whatever kind and id it is filed. */
+  related?: '1' | undefined;
+  /** The same for the record that has this number. */
+  number?: string | undefined;
 }
 
 /** The new questions this server understands, sent with every answer so the portal knows what it may ask. */
-export const LOG_FILTERS = ['from', 'to', 'kind', 'actor', 'entities'] as const;
+export const LOG_FILTERS = ['from', 'to', 'kind', 'actor', 'entities', 'related', 'number'] as const;
 
-const listed = (v: string) => [...new Set(v.split(',').map((s) => s.trim()))].filter(Boolean);
+const listed = (v = '') => [...new Set(v.split(',').map((s) => s.trim()))].filter(Boolean);
 
-export function logQuestion(f: LogFilter): Question {
+function logQuestion(f: LogFilter, record: RecordRows | null): Question {
   if (f.from && f.to && f.to < f.from)
     throw new AppError(400, 'VALIDATION_FAILED', 'The last day is before the first day. Choose a later last day.', { field: 'to' });
-  const kinds = f.entity === undefined ? [] : listed(f.entity);
   const where: Partial<AuditLogRow> = {};
   const ins: NonNullable<Match['in']> = {};
-  if (kinds.length === 1) where.entity = kinds[0]!;
-  if (kinds.length > 1) ins.entity = kinds;
-  if (f.entity_id) where.entity_id = f.entity_id;
   if (f.actor_person_id) where.actor_person_id = f.actor_person_id;
   if (f.action) where.action = f.action;
   // Nobody of the staff signed in: a resident in the app, or the system by itself (then no user either).
@@ -58,8 +60,19 @@ export function logQuestion(f: LogFilter): Question {
   const checks: ((r: Slim) => boolean)[] = [];
   if (f.actor === 'resident') checks.push((r) => r.actor_user_id !== null);
   if (f.kind) checks.push((r) => isLook(r.action) === (f.kind === 'looks'));
+  const any: Match[] = [];
+  if (record) {
+    any.push({ where, in: { ...ins, entity: record.kinds, entity_id: record.ids } });
+    if (record.own) any.push({ where: { ...where, actor_user_id: record.own.user }, in: { ...ins, entity: record.own.kinds } });
+  } else {
+    const kinds = listed(f.entity);
+    if (kinds.length === 1) where.entity = kinds[0]!;
+    if (kinds.length > 1) ins.entity = kinds;
+    if (f.entity_id) where.entity_id = f.entity_id;
+    any.push({ where, in: ins });
+  }
   return {
-    any: [{ where, in: ins }],
+    any,
     time: manilaDays(f.from, f.to),
     keep: checks.length ? (r) => checks.every((c) => c(r)) : undefined,
   };
@@ -98,7 +111,7 @@ const BUDGET = 5_000;
  * without `keep` reads `limit` + 1 rows. With it the page can be short or empty while there is more: only a missing mark
  * is the end.
  */
-export async function logPage(tx: RepositoryFactory, q: Question, limit: number, cursor: string | undefined) {
+async function logPage(tx: RepositoryFactory, q: Question, limit: number, cursor: string | undefined) {
   const repo = tx.repo(C.auditLog);
   const read: Read = (query) => (q.keep ? repo.project({ ...query, order: 'desc' }, FIELDS) : repo.find({ ...query, order: 'desc' }));
   let after: Slim | null = null;
@@ -126,5 +139,33 @@ export async function logPage(tx: RepositoryFactory, q: Question, limit: number,
   return {
     rows: q.keep ? await repo.find({ in: { id: page.map((r) => r.id) }, order: 'desc' }) : (page as AuditLogRow[]),
     next_cursor: mark && anchorCursor(mark, MARK),
+  };
+}
+
+/** One page of the log. `about`: the record that was asked for, by its kind and id or by its number, also without rows. */
+export async function readLog(tx: RepositoryFactory, f: LogFilter, limit: number, cursor: string | undefined) {
+  const kinds = listed(f.entity);
+  const asked =
+    f.number !== undefined
+      ? await byNumber(tx, f.number)
+      : kinds.length === 1 && f.entity_id
+        ? { entity: kinds[0]!, id: f.entity_id }
+        : null;
+  // Without this the answer would be the whole log, as if it were that record's.
+  if (f.related && !asked && f.number === undefined)
+    throw new AppError(400, 'VALIDATION_FAILED', 'Say which record: one kind and its id, or its number.', { field: 'entity_id' });
+  const record = asked && (await findRecord(tx, asked, f.related !== undefined || f.number !== undefined));
+  const unknown = f.number !== undefined && !record;
+  const page: Awaited<ReturnType<typeof logPage>> = unknown
+    ? { rows: [], next_cursor: null }
+    : await logPage(tx, logQuestion(f, record?.rows ?? null), limit, cursor);
+  const about = await recordsOf(tx, page.rows);
+  const rows = page.rows.map((row, i) => ({ row, ...about[i]! }));
+  // A record that is gone is named by its own rows, as in each of them.
+  const named = rows.find((r) => r.record?.label && r.record.entity === record?.about.entity && r.record.id === record.about.id);
+  return {
+    rows,
+    next_cursor: page.next_cursor,
+    about: record && { ...record.about, label: record.about.label ?? named?.record?.label ?? null },
   };
 }

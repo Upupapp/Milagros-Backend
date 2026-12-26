@@ -1,10 +1,9 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
-import { C, type AuditLogRow, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
+import { C, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
-import type { RepositoryFactory } from '../../ports/repository.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { LOG_FILTERS, logPage, logQuestion } from '../audit/log.ts';
+import { LOG_FILTERS, readLog } from '../audit/log.ts';
 import { minimise } from '../audit/policy.ts';
 import { TABS, TAB_ITEMS, can, canOpenSub, type Person } from './engine.ts';
 import {
@@ -192,7 +191,10 @@ const AuditEntry = z
     at: z.string(),
     actor_user_id: z.string().nullable(),
     actor_person_id: z.string().nullable(),
-    actor_name: z.string(),
+    actor_name: z.string().meta({ description: "'Resident' for what a resident did in the app, never their name" }),
+    actor_role: z.string().nullable().meta({
+      description: 'The role the person had then; null for a resident, for the system and on entries from before 8 Dec 2026',
+    }),
     viewing_as_person_id: z.string().nullable(),
     viewing_as_name: z.string().nullable(),
     actor_label: z.string().meta({ description: "Portal style: 'Super Admin (viewing as MSWDO Staff 2)'" }),
@@ -201,8 +203,33 @@ const AuditEntry = z
     entity_id: z.string().nullable(),
     before: z.unknown(),
     after: z.unknown(),
+    changed: z.array(z.string()).nullable().meta({
+      description:
+        'Names of the fields that differ between before and after, or that a resident sent; null when nothing was compared, and on entries from before 26 Dec 2026',
+    }),
+    record: z
+      .object({
+        entity: z.string().meta({
+          description:
+            "The kind of record, one name for kinds that are the same to staff ('damage_event' is 'disaster', a chat is its 'request', a person's access is their 'staff_user')",
+        }),
+        id: z.string().meta({ description: 'Its id; for a service or a role its key, for a staff account the person id' }),
+        label: z
+          .string()
+          .nullable()
+          .meta({ description: "Its number or its public name; null when it has none. Never a resident's name." }),
+        exists: z.boolean().meta({ description: 'False when it was deleted or removed: it has no page to open' }),
+        tab: z.enum(['dokyu', 'tulong']).optional().meta({ description: 'Only for a request: its section' }),
+      })
+      .meta({ id: 'AuditRecord' })
+      .nullable()
+      .meta({ description: 'The record staff would open for this entry; null for a list or a search' }),
+    resident: z
+      .object({ id: z.string().meta({ description: 'Resident account id' }), number: z.string() })
+      .nullable()
+      .meta({ description: 'The resident the record belongs to (the head of a household), by number; null when there is none' }),
     request_id: z.string().nullable(),
-    ip: z.string().nullable(),
+    ip: z.string().nullable().meta({ description: 'Always null since 26 Dec 2026: nobody needs the address to read the log' }),
     entity_deleted: z.boolean().optional().meta({
       description:
         "Only on entries for a role or a staff account (`entity` 'role' or 'staff_user' with an entity_id): true when it no longer exists (a deleted role, a removed built-in role, a removed staff account), so it has no page to link to.",
@@ -211,52 +238,39 @@ const AuditEntry = z
   .meta({ id: 'AuditEntry' });
 
 /**
- * Portal (19 Dec 2026): which roles and staff accounts a page of the audit log names that are gone. One read per kind
- * for the whole page, by the keys on it (people without the Roles page cannot read the role list to find out).
- */
-async function deletedEntities(store: RepositoryFactory, rows: readonly AuditLogRow[]) {
-  const ids = (entity: string) => [...new Set(rows.flatMap((r) => (r.entity === entity && r.entity_id ? [r.entity_id] : [])))];
-  const roleKeys = ids('role'),
-    personIds = ids('staff_user');
-  const liveRoles = new Set(
-    roleKeys.length ? (await store.repo(C.roles).find({ in: { key: roleKeys } })).filter((r) => !r.deleted_at).map((r) => r.key) : [],
-  );
-  const liveStaff = new Set(
-    personIds.length ? (await store.repo(C.staffProfiles).find({ in: { person_id: personIds } })).map((p) => p.person_id) : [],
-  );
-  return (r: AuditLogRow): { entity_deleted?: boolean } => {
-    if (!r.entity_id) return {};
-    if (r.entity === 'role') return { entity_deleted: !liveRoles.has(r.entity_id) };
-    if (r.entity === 'staff_user') return { entity_deleted: !liveStaff.has(r.entity_id) };
-    return {};
-  };
-}
-
-/**
  * Who is sent what staff wrote in their own words about a resident (the reason a mobile number was removed): people who
  * may read every resident's record. The Audit log alone doesn't open those (26 Dec 2026).
  */
 const readsResidents = (p: Person): boolean =>
   p.superAdmin || (p.scope === 'lgu' && canOpenSub(p, 'residents', subSlug('Resident registry')));
 
+type LogRow = Awaited<ReturnType<typeof readLog>>['rows'][number];
+
 /** Private values are withheld again when a row is sent: rows from before a field was named in policy.ts still hold them. */
-function auditDto(r: AuditLogRow, words: boolean) {
+function auditDto({ row: r, record, resident }: LogRow, words: boolean) {
+  // Somebody signed in who is no staff member: a resident.
+  const name = r.actor_person_id === null && r.actor_user_id !== null ? 'Resident' : r.actor_name;
   return {
     id: r.id,
     at: r.created_at,
     actor_user_id: r.actor_user_id,
     actor_person_id: r.actor_person_id,
-    actor_name: r.actor_name,
+    actor_name: name,
+    actor_role: r.actor_role ?? null,
     viewing_as_person_id: r.viewing_as_person_id,
     viewing_as_name: r.viewing_as_name,
-    actor_label: r.viewing_as_name ? `${r.actor_name} (viewing as ${r.viewing_as_name})` : r.actor_name,
+    actor_label: r.viewing_as_name ? `${name} (viewing as ${r.viewing_as_name})` : name,
     action: r.action,
     entity: r.entity,
     entity_id: r.entity_id,
     before: minimise(r.entity, r.before, words),
     after: minimise(r.entity, r.after, words),
+    changed: r.changed ?? null,
+    record,
+    resident,
     request_id: r.request_id,
-    ip: r.ip,
+    ip: null,
+    ...(record && (r.entity === 'role' || r.entity === 'staff_user') ? { entity_deleted: !record.exists } : {}),
   };
 }
 
@@ -741,6 +755,14 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
             .optional()
             .meta({ description: 'One kind of record, or several with commas (at most 40)' }),
           entity_id: z.string().optional(),
+          related: z.enum(['1']).optional().meta({
+            description:
+              'With one `entity` and its `entity_id` (id or number): the whole history of that record, also what is filed under what belongs to it (a resident: household, verifications, IDs, their files; a request: chat, payments, files). 400 without them.',
+          }),
+          number: z.string().trim().min(1).max(80).optional().meta({
+            description:
+              'The whole history of the record with this number, in any case: a resident, request, payment, incident, double account, privacy request, problem report, import or relief lot. No such number: no entries and `about` null. `entity` and `entity_id` are passed over.',
+          }),
           actor_person_id: z.string().optional(),
           action: z.string().optional(),
           from: z.iso.date().optional().meta({ description: 'First day (Manila), included' }),
@@ -758,6 +780,9 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
               description:
                 'The questions this server understands (`entities`: several kinds in `entity`). An older server leaves this out.',
             }),
+            about: AuditEntry.shape.record.meta({
+              description: 'The record that was asked for by one kind and its id, or by its number, also when it has no entries; else null',
+            }),
           }),
           ...errorResponses(400, 401, 403),
         },
@@ -765,14 +790,9 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const { cursor, limit = 50, ...asked } = req.query;
-      const page = await logPage(store, logQuestion(asked), limit, cursor);
-      const deleted = await deletedEntities(store, page.rows);
       const words = readsResidents((await requireStaff(req)).person);
-      return {
-        items: page.rows.map((r) => ({ ...auditDto(r, words), ...deleted(r) })),
-        next_cursor: page.next_cursor,
-        filters: [...LOG_FILTERS],
-      };
+      const { rows, next_cursor, about } = await readLog(store, asked, limit, cursor);
+      return { items: rows.map((r) => auditDto(r, words)), next_cursor, filters: [...LOG_FILTERS], about };
     },
   );
 };
