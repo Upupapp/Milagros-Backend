@@ -1224,12 +1224,12 @@ describe('BE-S03 command and citizen lifecycle', () => {
     const file = await app.deps.store.repo(C.files).require(exported.file_id!);
     assert.ok(!(await app.deps.storage.get(file.key))!.toString().includes(f.own.ref));
     const set = await call('PUT', '/staff/settings/retention/incident_reports', sa, {
-      keep_days: 1,
+      keep_days: 365,
       action: 'delete',
       basis: 'Synthetic scratch retention check',
     });
     assert.equal(set.statusCode, 200, set.body);
-    clock.set('2026-11-15T00:00:00Z');
+    clock.set('2028-01-15T00:00:00Z'); // the rule has started, and the year is over
     await retentionSweep(app.deps);
     assert.ok(await app.deps.store.repo(C.incidents).get(f.own.id));
     assert.ok(await app.deps.store.repo(C.commandCases).get(f.own.id));

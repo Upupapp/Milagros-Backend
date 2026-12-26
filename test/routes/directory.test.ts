@@ -165,17 +165,13 @@ describe('directory and settings (Sprint 24)', () => {
         .statusCode,
       400,
     );
-    assert.equal(
-      (await call('PUT', '/staff/settings/retention/payments', sa, { keep_days: null, action: 'archive', basis: 'COA rules' })).statusCode,
-      400,
-    );
-    const ok = await call('PUT', '/staff/settings/retention/payments', sa, {
-      keep_days: 3650,
-      action: 'archive',
-      basis: 'COA: 10 years for financial records',
-    });
-    assert.equal(ok.statusCode, 200, ok.body);
-    assert.equal(ok.json().status, 'Set');
+    // Archive never did anything: an older portal can still send it, and it is saved as keep (26 Dec 2026).
+    for (const keep_days of [null, 3650]) {
+      const basis = 'COA: 10 years for financial records';
+      const ok = await call('PUT', '/staff/settings/retention/payments', sa, { keep_days, action: 'archive', basis });
+      assert.equal(ok.statusCode, 200, ok.body);
+      assert.deepEqual([ok.json().status, ok.json().action, ok.json().keep_days], ['Set', 'keep', null]);
+    }
     assert.equal(
       (await call('PUT', '/staff/settings/retention/selfies', sa, { keep_days: 1, action: 'delete', basis: 'whatever' })).statusCode,
       404,

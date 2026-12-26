@@ -3009,6 +3009,12 @@ const CASES: Record<string, Case> = {
     url: '/staff/settings/retention/incident_reports',
     payload: { keep_days: 1825, action: 'archive', basis: 'Audit coverage basis' },
   }),
+  'POST /staff/settings/retention/{record}/stop': async (c) => {
+    const url = '/staff/settings/retention/payments';
+    const payload = { keep_days: 3660, action: 'delete', basis: 'Audit coverage basis' };
+    await c.app.inject({ method: 'PUT', url: `/api/v1${url}`, headers: c.sa, payload });
+    return { method: 'POST', url: `${url}/stop`, payload: {} };
+  },
   'PATCH /staff/notification-templates/{key}': async () => ({
     method: 'PATCH',
     url: '/staff/notification-templates/request.released',

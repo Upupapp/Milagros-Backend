@@ -10,7 +10,6 @@ import {
   getBranding,
   getHall,
   getHours,
-  getRetention,
   getRow,
   getWeek,
   listHalls,
@@ -19,12 +18,12 @@ import {
   OFFICIALS,
   putBranding,
   putHours,
-  putRetention,
   settingsBarangays,
   settingsStatusLabels,
   updateHall,
   updateRow,
 } from './service.ts';
+import { getRetention, putRetention, retentionDue, stopRetention } from '../retention/settings.ts';
 
 const bearer = [{ bearerAuth: [] }];
 const Params = z.object({ id: z.string().min(1) });
@@ -158,19 +157,39 @@ const Branding = z
     version: z.number().int().meta({ description: 'v1.1.6: send it back as `expected_version`' }),
   })
   .meta({ id: 'Branding' });
-const Rule = z
-  .object({
-    record: z.string(),
-    label: z.string(),
-    keep_days: z.number().int().nullable(),
-    action: z.enum(['archive', 'delete', 'keep']),
-    basis: z.string().nullable(),
-    status: z.enum(['To be set', 'Set']),
-    set_by: z.string().nullable(),
-    set_at: z.string().nullable(),
-    version: z.number().int().meta({ description: 'v1.1.5: 0 = never set; send it back as `expected_version`' }),
-  })
-  .meta({ id: 'RetentionRule' });
+const RuleText = z.object({
+  keep_days: z.number().int().nullable(),
+  action: z
+    .enum(['archive', 'delete', 'keep'])
+    .meta({ description: '`archive` is not sent since 26 Dec 2026: it never did anything, so it is saved and answered as `keep`' }),
+  basis: z.string().nullable(),
+  status: z.enum(['To be set', 'Set']),
+  set_by: z.string().nullable(),
+  set_at: z.string().nullable(),
+});
+const Rule = RuleText.extend({
+  record: z.string(),
+  label: z.string(),
+  version: z.number().int().meta({ description: 'v1.1.5: 0 = never set; send it back as `expected_version`' }),
+  min_days: z
+    .number()
+    .int()
+    .nullable()
+    .meta({ description: 'The shortest `keep_days` a `delete` rule may have; null when there is none (26 Dec 2026)' }),
+  starts_at: z.string().nullable().meta({
+    description: 'When a new or shorter `delete` rule starts; null once it has started. Until then it can be stopped (26 Dec 2026)',
+  }),
+  previous: RuleText.nullable().meta({
+    description: 'The rule that still counts until `starts_at`; null when nothing waits (26 Dec 2026)',
+  }),
+  total: z.number().int().nullable().optional().meta({
+    description: 'In the list only: how many of these records there are today, finished or not; null = not counted (26 Dec 2026)',
+  }),
+  oldest_at: z.string().nullable().optional().meta({
+    description: 'In the list only: the day the oldest of them was filed; null when there is none (26 Dec 2026)',
+  }),
+}).meta({ id: 'RetentionRule' });
+const RecordParams = z.object({ record: z.string().min(1) });
 
 export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
@@ -537,10 +556,16 @@ export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
         response: {
           200: z.object({
             note: z.string(),
+            safe_delete: z.boolean().meta({
+              description:
+                'This server deletes safely (26 Dec 2026): counted from the day a record was finished, never before its appeal days ' +
+                'are over or its money is settled, with its papers, and 7 days after the rule was saved. Missing: do not offer `delete`.',
+            }),
             items: z.array(Rule),
             last_sweep: z
               .object({
                 at: z.string(),
+                finished: z.boolean().optional().meta({ description: 'false: it is running, or it broke off and the next run goes on' }),
                 files_expired: z.number().int(),
                 staff_notices_removed: z
                   .number()
@@ -549,8 +574,26 @@ export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
                   .meta({ description: 'Staff notices past 90 days that this run removed (absent on runs before 27 Nov 2026)' }),
                 deleted: z.record(z.string(), z.number()),
                 skipped: z.array(z.string()),
+                kept_back: z
+                  .record(z.string(), z.number())
+                  .optional()
+                  .meta({ description: 'Old enough, but staying for a while: an appeal is still possible, or money is not settled' }),
+                papers_deleted: z.number().int().optional().meta({ description: 'Uploads that went with their records' }),
+                papers_without_record: z
+                  .number()
+                  .int()
+                  .optional()
+                  .meta({ description: 'Uploads whose record is gone, left alone because it is not certain that they have to go' }),
+                profiles_cleared: z
+                  .number()
+                  .int()
+                  .optional()
+                  .meta({ description: 'Completed deletion requests whose profile could be cleared in this run' }),
               })
-              .nullable(),
+              .nullable()
+              .meta({
+                description: 'The last daily clean-up: once per day at midnight (Manila), or right after a start when it was missed',
+              }),
           }),
           ...errorResponses(401, 403),
         },
@@ -565,8 +608,12 @@ export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
         tags: st,
         operationId: 'putRetention',
         summary: 'Set a retention period (Edit; `basis` required)',
+        description:
+          'A new or shorter `delete` rule starts 7 days after it is saved (`starts_at`); until then the rule in `previous` ' +
+          'counts, and `POST …/stop` puts it back. Refusals: 400 `RETENTION_PERIOD_TOO_SHORT` (below `min_days`), 400 ' +
+          '`RETENTION_NOT_DELETED` (the audit log), 400 `BASIS_REQUIRED`, 409 `VERSION_CONFLICT`.',
         security: bearer,
-        params: z.object({ record: z.string().min(1) }),
+        params: RecordParams,
         body: z.object({
           keep_days: z.number().int().min(1).max(36500).nullable(),
           action: z.enum(['archive', 'delete', 'keep']),
@@ -577,5 +624,53 @@ export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => putRetention(req, req.params.record, req.body),
+  );
+  app.get(
+    '/staff/settings/retention/:record/due',
+    {
+      schema: {
+        tags: st,
+        operationId: 'getRetentionDue',
+        summary: 'How many records a `delete` rule with this period would take (Edit; changes nothing)',
+        description:
+          'Counted for the day the rule would start (`starts_at`, null = at once), by the same rule as the daily clean-up. ' +
+          '400 `RETENTION_PERIOD_TOO_SHORT` below `min_days`.',
+        security: bearer,
+        params: RecordParams,
+        querystring: z.object({ keep_days: z.coerce.number().int().min(1).max(36500) }),
+        response: {
+          200: z
+            .object({
+              record: z.string(),
+              keep_days: z.number().int(),
+              starts_at: z.string().nullable(),
+              count: z.number().int().meta({ description: 'Records the first clean-up would delete' }),
+              oldest_at: z.string().nullable().meta({ description: 'The day the oldest of them was finished' }),
+              kept_back: z.number().int().meta({
+                description: 'Old enough, but staying for a while: an appeal is still possible, or money is not settled',
+              }),
+            })
+            .meta({ id: 'RetentionDue' }),
+          ...errorResponses(400, 401, 403, 404),
+        },
+      },
+    },
+    async (req) => retentionDue(req, req.params.record, req.query.keep_days),
+  );
+  app.post(
+    '/staff/settings/retention/:record/stop',
+    {
+      schema: {
+        tags: st,
+        operationId: 'stopRetention',
+        summary: 'Stop a `delete` rule that has not started: the rule in `previous` comes back (Edit)',
+        description: '409 `RETENTION_ALREADY_STARTED` when nothing is waiting any more.',
+        security: bearer,
+        params: RecordParams,
+        body: z.object({ expected_version: ExpectedVersion }),
+        response: { 200: Rule, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req) => stopRetention(req, req.params.record, req.body.expected_version),
   );
 };
