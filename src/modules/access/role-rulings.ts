@@ -360,6 +360,21 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     adds: Object.fromEntries(['punong-barangay', 'barangay-secretary'].map((k) => [k, sakunaSubPart(k, 'Damage & needs')])),
     officeToolsStay: false,
   },
+  {
+    id: 'casualty_list',
+    decided: '2026-12-26',
+    decision:
+      "Question S15 of the Sakuna review, decided 26 Dec 2026 on the owner's behalf: the dead, injured and missing people of a disaster. " +
+      'Portal roles.ts, on Reports & executive: the MDRRMO records them and its head approves the list; the Municipal Health Officer ' +
+      'checks the dead and the injured, the MSWDO head certifies the missing. The four see the names; everybody else sees counts. Additive.',
+    adds: {
+      mdrrmo: sakunaSubPart('mdrrmo', 'Reports & executive', ['View', 'Record casualties', 'Approve casualty list', 'View casualty names']),
+      'mdrrmo-staff': sakunaSubPart('mdrrmo-staff', 'Reports & executive', ['View', 'Record casualties', 'View casualty names']),
+      health: sakunaSubPart('health', 'Reports & executive'),
+      mswdo: sakunaSubPart('mswdo', 'Reports & executive'),
+    },
+    officeToolsStay: false,
+  },
 ];
 
 /** `g` without the named items on each tab (a ruling's `removes`). */

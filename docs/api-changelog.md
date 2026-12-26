@@ -2,6 +2,29 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: the dead, injured and missing people of a disaster (27 Dec 2026)
+
+- **New:** `GET` and `POST /staff/disasters/:id/casualties`, `PATCH /staff/casualties/:id`, `POST …/check` (`confirm` or `return` with a
+  reason), `POST …/take-off` (`found_alive` or `mistake`), `GET …/history`, and `POST /staff/disasters/:id/casualty-lists`, which freezes
+  the checked people as a numbered list. The body names the three totals the approver saw (else 409 `CASUALTY_LIST_CHANGED`).
+- **Rights on Reports & executive:** Record casualties, Approve casualty list and View casualty names (MDRRMO; approving is the head's),
+  Check dead and injured (Municipal Health Officer), Certify missing people (MSWDO head). Ruling `casualty_list` gives them to today's
+  holders at the next start. Nobody checks a person they recorded or changed last (403 `CASUALTY_SELF_CHECK`).
+- Everybody who opens a disaster sees the counts; names, ages and what happened only with one of these rights, and barangay staff only
+  their own barangay's people.
+- `figures.casualties` (new, nullable) on a disaster, and `casualties` (new, optional) in a SitRep's content and files: the numbers of the
+  list approved last, and how many entries still wait.
+
+## Unreleased: people a team took may be at several places (27 Dec 2026)
+
+- **`POST /staff/command-incidents/:id/closure`: `closure.arrival_places`** (new, optional; 1 to 20 lines of `place` and `people`) takes the
+  place of `expected_admission_revision` when people were taken in more than one trip, to several places, or to a place that checks nobody
+  in. The closure then needs no center's check-in.
+- **`POST /staff/command-incidents/:id/review`:** approving such a closure needs `arrival_places_attested: true` (else 409
+  `ARRIVAL_PLACES_REVIEW_REQUIRED`) and, as before, another person with an MDRRMO assignment.
+- `by_places` (new) on `GET …/admission` is true from this version on. The resident's own report no longer waits for a check-in once such a
+  closure is approved.
+
 ## Unreleased: the barangay sends the first damage report (27 Dec 2026)
 
 - **Roles:** the Punong Barangay and the Barangay Secretary get View, Edit assessment and Submit assessment on Damage & needs, in their

@@ -24,6 +24,7 @@ import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { Cell as SectorCell, SECTORS, affected, hide } from './affected.ts';
+import { casualtyFigures } from './casualties.ts';
 import { checkedInBetween, insideNow } from './checked-in.ts';
 import { TOTAL_FIELDS, canReadEvacueeRecords, evacueeTotals } from './evacuee-records.ts';
 import { listedCentres } from './listed-centres.ts';
@@ -122,6 +123,10 @@ const SitrepContent = z.object({
         'Check-ins at the evacuation centers (live test S2.51, 25 Dec 2026): people and families inside a center at the cut-off, and those checked in from the day the disaster started (each person once; since_start null past 5000 check-ins). ' +
         'A check-in names no disaster, so both are for the whole municipality; test centers are left out. Null without access (as evacuees_recorded) or on SitReps saved before 25 Dec 2026',
     }),
+  casualties: z.object({ dead: n, injured: n, missing: n, list_number: n.nullable(), waiting: n }).nullable().optional().meta({
+    description:
+      'The dead, injured and missing people on the list the MDRRMO head approved last (S15, 26 Dec 2026), and how many are still to be checked or approved. Null when nobody was recorded; left out on SitReps saved before that',
+  }),
   detail: SitrepDetail.nullable().meta({
     description:
       'Breakdowns by barangay, type and center (sector counts of 1 to 4 as "<5"); a part is null when the person who generated it could not see it; the whole is null on SitReps saved before 20 Nov 2026 (SitRep exports)',
@@ -332,6 +337,7 @@ export const disasterSitrepRoutes: FastifyPluginAsyncZod = async (app) => {
           relief: f.relief,
           evacuees_recorded: f.evacuees_recorded,
           evacuees_checked_in: checkedIn,
+          casualties: await casualtyFigures(tx, d.id),
           detail: {
             affected: aff ? { by_barangay: aff.by_barangay } : null,
             incidents: f.incidents ? { by_barangay: f.incidents.by_barangay, by_type: byType } : null,

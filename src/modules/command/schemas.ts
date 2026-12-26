@@ -104,6 +104,16 @@ const Triage = z
       .max(20, { error: 'List at most 20 capability requirements' }),
   })
   .strict();
+/**
+ * Where the people the team took are now, one line per place (S8, decided 26 Dec 2026): several centers, or a place that checks nobody
+ * in, such as a hospital or a relative's house. The MDRRMO approves it with the closure, in place of one center's check-in.
+ */
+export const ArrivalPlace = z
+  .object({
+    place: required(200),
+    people: z.number({ error: 'Say how many people are there' }).int().min(1, { error: 'At least 1 person at each place' }).max(100_000),
+  })
+  .strict();
 const Closure = z.object({
   outcome: z.enum(['resolved', 'referred', 'unable_to_complete']),
   summary: required(),
@@ -115,6 +125,7 @@ const Closure = z.object({
   followup_owner_person_id: z.string().nullable(),
   followup: text(),
   admission_revision: z.number().int().positive().optional(),
+  arrival_places: z.array(ArrivalPlace).min(1).max(20).optional(),
   response_revision: z.number().int(),
   proposed_by_user_id: z.string(),
   proposed_at: z.string(),
@@ -345,6 +356,7 @@ export const ProposeClosure = Key.extend({
 export const Review = Key.extend({
   expected_admission_revision: z.number().int().positive().optional(),
   admission_review_attested: z.boolean().optional(),
+  arrival_places_attested: z.boolean().optional(),
   decision: z.enum(['approve', 'return', 'reopen']),
   reason: required(1000),
   evidence_attested: z.boolean(),

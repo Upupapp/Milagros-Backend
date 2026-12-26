@@ -43,6 +43,7 @@ function mdrrmoSakuna(head: boolean): TabGrant {
         'Validate assessment',
         'Consolidate assessments',
         'Manage disasters',
+        'Approve casualty list',
         'Close improvements',
         'Decide administrative review',
         'Revoke administrative review',
@@ -128,6 +129,9 @@ function mdrrmoSakuna(head: boolean): TabGrant {
         'Edit improvements',
         'Close improvements',
         'Manage disasters',
+        'Record casualties',
+        'Approve casualty list',
+        'View casualty names',
         'Import records',
       ]),
       'Coordination directory': keep([

@@ -112,6 +112,10 @@ export const AdmissionContext = z.object({
   reason: z.string().nullable(),
   anchors: z.array(Anchor),
   link_revision: n,
+  by_places: z.literal(true).meta({
+    description:
+      'From this version on a closure may name the places people were taken to (`closure.arrival_places`) in place of one center’s check-in (S8, 26 Dec 2026). An older server leaves it out',
+  }),
   incident_event: Event.nullable(),
   link: LinkView.nullable(),
   preview: z

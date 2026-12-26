@@ -28,6 +28,7 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { damageOffices } from '../damage/access.ts';
 import { DisasterState, Event, Hazard, Level } from '../damage/schemas.ts';
 import { EARLIEST_START, hash, startsTooEarly } from '../damage/service.ts';
+import { CasualtyFigures, casualtyFiguresFor } from './casualties.ts';
 import { Sitrep, readSchedule, sitrep } from './sitrep.ts';
 import { canReadEvacueeRecords, evacueesRecorded } from './evacuee-records.ts';
 import type { Person } from '../access/portal/types.ts';
@@ -81,6 +82,10 @@ export const Figures = z.object({
   evacuees_recorded: z.object({ families: Count, people: Count }).nullable().meta({
     description:
       'Evacuees on record (imported lists): families and people on the past evacuee lists imported for this disaster, never the live center counts; null without access (municipal staff who can open Evacuee monitoring, Damage & needs or Reports & executive)',
+  }),
+  casualties: CasualtyFigures.nullable().meta({
+    description:
+      'The dead, injured and missing of the list the MDRRMO head approved last, and what waits for this person; null for barangay staff and while nobody was recorded',
   }),
 });
 const Item = z.object({ disaster: Disaster, figures: Figures, sitrep: Sitrep });
@@ -245,7 +250,7 @@ export async function figures(person: Person, tx: RepositoryFactory, eventId: st
   let relief: z.infer<typeof Figures>['relief'] = null;
   if (opens(person, 'Relief & logistics')) relief = { cycles: await tx.repo(C.reliefCycles).count({ event_id: eventId }) };
   const evacuees = canReadEvacueeRecords(person) ? await evacueesRecorded(tx, eventId) : null;
-  return { incidents, damage, relief, evacuees_recorded: evacuees };
+  return { incidents, damage, relief, evacuees_recorded: evacuees, casualties: await casualtyFiguresFor(tx, person, eventId) };
 }
 
 async function reader(req: FastifyRequest) {

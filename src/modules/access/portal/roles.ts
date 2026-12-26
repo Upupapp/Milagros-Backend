@@ -137,6 +137,11 @@ export const SERVER_ADVISORY_ACTIONS: readonly string[] = [
 export const SERVER_EVACUEE_ACTIONS: readonly string[] = ['View evacuee needs'];
 /** Reports & executive action the backend registers (the same file): start, change or close a disaster (Sakuna step 2). */
 export const SERVER_DISASTER_ACTIONS: readonly string[] = ['Manage disasters'];
+/**
+ * The dead, injured and missing people of a disaster (S15, decided 26 Dec 2026), on Reports & executive (the same file): the
+ * MDRRMO records and its head approves the list; the Health Officer checks the dead and injured, the MSWDO head the missing.
+ */
+export const SERVER_CASUALTY_ACTIONS: readonly string[] = ['Record casualties', 'Approve casualty list', 'View casualty names'];
 /** Evacuee monitoring actions the backend registers for the work on evacuee records (the same file). */
 export const SERVER_EVACUEE_WORK: readonly string[] = [
   'Register evacuees',
@@ -196,7 +201,7 @@ const MDRRMO_SAKUNA: Line[] = [
     'sakuna',
     ['Reports & executive'],
     '*',
-    ['View', 'Generate reports', 'Export reports', 'Edit improvements', 'Close improvements', ...SERVER_DISASTER_ACTIONS, 'Import records'],
+    ['View', 'Generate reports', 'Export reports', 'Edit improvements', 'Close improvements', ...SERVER_DISASTER_ACTIONS, 'Import records', ...SERVER_CASUALTY_ACTIONS],
   ],
   ...Object.entries(SERVER_SAKUNA_SUBS).map(([sub, actions]): Line => ['sakuna', [sub], '*', ['View', ...actions]]),
 ];
@@ -228,6 +233,7 @@ const DECIDING = [
   'Validate assessment',
   'Consolidate assessments',
   'Manage disasters',
+  'Approve casualty list',
   'Close improvements',
   'Decide administrative review',
   'Revoke administrative review',
@@ -464,7 +470,10 @@ export const OFFICES: OfficeSpec[] = [
       ['dashboard', ['My work queue'], '*', ['View']],
     ],
     // Historical imports (Kim, 20 Nov 2026): the head brings in past Tulong records from a file; the staff do not.
-    headLines: [['tulong', ['Applications'], '*', ['View', 'Import past records']]],
+    headLines: [
+      ['tulong', ['Applications'], '*', ['View', 'Import past records']],
+      ['sakuna', ['Reports & executive'], '*', ['View', 'Certify missing people', 'View casualty names']],
+    ],
     staffKeeps: MSWDO_STAFF_KEEPS,
     staffNote: "Does the work and, for now, also approves or rejects (owner, 18 Nov 2026; to become the head's only later).",
   },
@@ -480,6 +489,7 @@ export const OFFICES: OfficeSpec[] = [
       ['balita', ['Balita posts'], '*', ['View', 'Write']],
       ['dashboard', ['My work queue'], '*', ['View']],
     ],
+    headLines: [['sakuna', ['Reports & executive'], '*', ['View', 'Check dead and injured', 'View casualty names']]],
   },
   {
     key: 'menro',

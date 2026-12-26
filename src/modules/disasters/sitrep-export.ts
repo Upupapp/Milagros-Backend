@@ -110,6 +110,14 @@ export function sitrepCsv(r: Sitrep): string {
     ['Affected people (named)', all, 'Families', v(c.affected?.families)],
     ['Affected people (named)', all, 'People', v(c.affected?.people)],
     ...SECTORS.map((s) => ['Affected people (named)', all, SECTOR_LABEL[s], v(c.affected?.sectors[s])]),
+    ...(c.casualties
+      ? [
+          ['Dead, injured and missing', all, 'Dead', c.casualties.dead],
+          ['Dead, injured and missing', all, 'Injured', c.casualties.injured],
+          ['Dead, injured and missing', all, 'Missing', c.casualties.missing],
+          ['Dead, injured and missing', all, 'Still to be checked or approved', c.casualties.waiting],
+        ]
+      : []),
     ['Center teams', all, 'Centers', c.teams.centres],
     ['Center teams', all, 'Centers with a team', c.teams.with_team],
     ['Center teams', all, 'Centers without a team leader', c.teams.without_leader],
@@ -217,6 +225,14 @@ export function sitrepXlsx(r: Sitrep): Buffer {
     ['Affected people (named)', 'Families', v(c.affected?.families)],
     ['Affected people (named)', 'People', v(c.affected?.people)],
     ...SECTORS.map((s): XCell[] => ['Affected people (named)', SECTOR_LABEL[s], v(c.affected?.sectors[s])]),
+    ...(c.casualties
+      ? [
+          ['Dead, injured and missing', 'Dead', c.casualties.dead],
+          ['Dead, injured and missing', 'Injured', c.casualties.injured],
+          ['Dead, injured and missing', 'Missing', c.casualties.missing],
+          ['Dead, injured and missing', 'Still to be checked or approved', c.casualties.waiting],
+        ]
+      : []),
     ['Center teams', 'Centers', c.teams.centres],
     ['Center teams', 'Centers with a team', c.teams.with_team],
     ['Center teams', 'Centers without a team leader', c.teams.without_leader],
@@ -650,6 +666,19 @@ export async function sitrepPdf(r: Sitrep): Promise<Uint8Array> {
     summary.push(
       `They record ${dmg.houses_total !== null ? plural(dmg.houses_total, 'house', 'houses') : 'an unstated number of houses'} totally damaged and ${dmg.houses_partial !== null ? num(dmg.houses_partial) : 'an unstated number'} partly damaged.`,
     );
+  const cas = c.casualties;
+  if (cas) {
+    if (cas.list_number)
+      summary.push(
+        cas.dead + cas.injured + cas.missing
+          ? `The approved list names ${num(cas.dead)} dead, ${num(cas.injured)} injured and ${num(cas.missing)} missing.`
+          : 'The approved list has nobody dead, injured or missing.',
+      );
+    if (cas.waiting)
+      summary.push(
+        `${plural(cas.waiting, 'entry about the dead, injured and missing is', 'entries about the dead, injured and missing are')} ${cas.list_number ? 'new or changed since then and ' : ''}still to be checked or approved.`,
+      );
+  }
   if (!inc) summary.push(notAvailable('Incident figures'));
   else if (!inc.total) summary.push('No incident reports were linked to this disaster at the cut-off.');
   else

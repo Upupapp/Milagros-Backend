@@ -191,6 +191,15 @@ export function registerSectionPermissions(): void {
   // Sakuna step 2 (Kim, 19 Nov 2026): start, change or close a disaster. Given to no role by default; the Super Admin grants it.
   for (const action of ['Generate reports', 'Export reports', 'Edit improvements', 'Close improvements', 'Manage disasters'])
     if (!sakuna.actions.includes(action)) sakuna.actions.push(action);
+  // S15 (26 Dec 2026): the dead, injured and missing people of a disaster (disasters/casualties.ts).
+  for (const action of [
+    'Record casualties',
+    'Check dead and injured',
+    'Certify missing people',
+    'Approve casualty list',
+    'View casualty names',
+  ])
+    if (!sakuna.actions.includes(action)) sakuna.actions.push(action);
   // Sakuna history imports (Kim, 20 Nov 2026; restructure step 8): past disasters, incident reports and evacuee lists from a
   // file, on Reports & executive. Given to no role here (the Super Admin has every action); Access control grants it.
   if (!sakuna.actions.includes('Import records')) sakuna.actions.push('Import records');

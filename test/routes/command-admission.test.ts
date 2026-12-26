@@ -116,6 +116,90 @@ describe('normal transported incident admission evidence', () => {
       },
     };
   }
+  it('S8 (26 Dec 2026): two trips to several places close with the places named, and the MDRRMO reviewer approves them', async () => {
+    // A second trip: until now "exactly one trip" left such an incident open for good.
+    await okay('POST', c.path + '/response', f.sa, {
+      client_uuid: randomUUID(),
+      expected_version: (await okay('GET', c.path, f.sa)).incident.version,
+      action: 'evacuees_transported',
+      occurred_at: clock.now().toISOString(),
+      notes: 'Second trip, to the health center',
+      people: 2,
+      evidence_ids: [],
+    });
+    clock.advance(1000);
+    const x = await context();
+    assert.equal(x.by_places, true);
+    assert.equal(x.state, 'review_needed');
+    const places = [
+      { place: 'Tawad Elementary School', people: 1 },
+      { place: 'Rural Health Unit', people: 2 },
+    ];
+    const { expected_admission_revision: _none, ...plain } = await closeBody();
+    // Neither one center's check-in nor the places: refused, as before.
+    const bare = await call('POST', c.path + '/closure', f.operator, plain);
+    assert.equal(bare.json().error.code, 'CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE');
+    for (const wrong of [[], [{ place: '', people: 1 }], [{ place: 'School', people: 0 }]])
+      assert.equal(
+        (await call('POST', c.path + '/closure', f.operator, { ...plain, closure: { ...plain.closure, arrival_places: wrong } }))
+          .statusCode,
+        400,
+      );
+    const proposal = await okay('POST', c.path + '/closure', f.operator, {
+      ...plain,
+      closure: { ...plain.closure, arrival_places: places },
+    });
+    assert.deepEqual(proposal.incident.closure.arrival_places, places);
+    assert.equal(proposal.incident.closure.admission_revision, undefined);
+
+    const seen = await context(reviewer);
+    assert.ok(seen.authority.review.reasons.includes('MDRRMO_ASSIGNMENT_REQUIRED') || seen.authority.review.allowed);
+    assert.ok(!seen.authority.review.reasons.includes('CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE'));
+    const approve = {
+      client_uuid: randomUUID(),
+      expected_version: proposal.incident.version,
+      decision: 'approve',
+      reason: 'Called the school and the health center',
+      evidence_attested: true,
+      evidence_digest: proposal.evidence_digest,
+    };
+    const unread = await call('POST', c.path + '/review', reviewer, approve);
+    assert.equal(unread.statusCode, 409, unread.body);
+    assert.equal(unread.json().error.code, 'ARRIVAL_PLACES_REVIEW_REQUIRED');
+    // Whoever proposed it can't approve it.
+    const own = await call('POST', c.path + '/review', f.operator, {
+      ...approve,
+      client_uuid: randomUUID(),
+      arrival_places_attested: true,
+    });
+    assert.equal(own.statusCode, 403, own.body);
+    const done = await okay('POST', c.path + '/review', reviewer, { ...approve, client_uuid: randomUUID(), arrival_places_attested: true });
+    assert.equal(done.incident.phase, 'closed');
+    assert.deepEqual(done.incident.closure.arrival_places, places);
+  });
+  it('S8: a reviewer outside the MDRRMO can’t approve the places', async () => {
+    const { expected_admission_revision: _none, ...plain } = await closeBody();
+    const proposal = await okay('POST', c.path + '/closure', f.operator, {
+      ...plain,
+      closure: { ...plain.closure, arrival_places: [{ place: 'Rural Health Unit', people: 1 }] },
+    });
+    const other = (await app.deps.store.repo(C.offices).find({})).find((o) => o.key !== 'mdrrmo')!;
+    const id = c.path.split('/').pop()!,
+      before = await app.deps.store.repo(C.commandCases).require(id);
+    await app.deps.store.repo(C.commandCases).update(id, { office_id: other.id }, before.version);
+    await commandOffice('editor1', [other.id]);
+    const r = await call('POST', c.path + '/review', reviewer, {
+      client_uuid: randomUUID(),
+      expected_version: before.version + 1,
+      decision: 'approve',
+      reason: 'Looked at it',
+      evidence_attested: true,
+      evidence_digest: proposal.evidence_digest,
+      arrival_places_attested: true,
+    });
+    assert.equal(r.statusCode, 403, r.body);
+    assert.equal(r.json().error.code, 'MDRRMO_ASSIGNMENT_REQUIRED');
+  });
   it('previews only own physically completed selected original, confirms without S06 mutations and independently reviews', async () => {
     const before = {
       aggregate: await app.deps.store.repo(C.evacuationFamilies).require(f.aggregateId),

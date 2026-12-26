@@ -392,6 +392,7 @@ export async function admissionContext(req: FastifyRequest, tx: RepositoryFactor
     anchors: a,
     incident_event: await event(tx, row.event_id),
     link_revision: link?.revision ?? 0,
+    by_places: true as const,
     link: link
       ? {
           ...link,
@@ -444,7 +445,10 @@ async function reviewCapability(
     reasons.push('COMMAND_SCOPE_REQUIRED');
   if (row.phase !== 'closure_review' || !row.closure) reasons.push('CLOSURE_PROPOSAL_REQUIRED');
   if (row.closure?.proposed_by_user_id === ctx.user.id) reasons.push('INDEPENDENT_CLOSURE_REVIEW_REQUIRED');
-  if (!link || (row.closure && link.revision !== row.closure.admission_revision)) reasons.push('CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE');
+  // S8 (26 Dec 2026): the closure says place by place where they are, so no center's check-in is needed to approve it.
+  if (row.closure?.arrival_places && !row.closure.admission_revision) link = null;
+  else if (!link || (row.closure && link.revision !== row.closure.admission_revision))
+    reasons.push('CENTRE_ADMISSION_DEPENDENCY_UNAVAILABLE');
   else
     try {
       await applicable(req, tx, row, link);
@@ -790,6 +794,7 @@ export async function ownAdmission(req: FastifyRequest, tx: RepositoryFactory, r
     } catch (e) {
       if (!known(e)) throw e;
     }
+  const byPlaces = row.phase === 'closed' && !!row.closure?.arrival_places && !row.closure.admission_revision;
   const movement: z.infer<typeof OwnAdmission>['movement'] = { availability: 'unavailable', as_of: now, counts: null };
   if (link && valid)
     try {
@@ -841,7 +846,8 @@ export async function ownAdmission(req: FastifyRequest, tx: RepositoryFactory, r
     seen_at,
     admission: OwnAdmission.parse({
       contract: 'S03-OWN-ADMISSION-1',
-      state: link ? (valid ? 'confirmed' : 'review_needed') : row.evacuees_transported ? 'pending' : 'not_linked',
+      // S8: closed with the places they were taken to: no center's check-in is waited for any more.
+      state: byPlaces ? 'not_linked' : link ? (valid ? 'confirmed' : 'review_needed') : row.evacuees_transported ? 'pending' : 'not_linked',
       as_of: now,
       historical:
         link && valid

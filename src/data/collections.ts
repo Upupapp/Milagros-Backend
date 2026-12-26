@@ -609,6 +609,66 @@ export interface DisasterSitrepRow extends Row {
   cutoff_at: string;
   content: Record<string, unknown>;
 }
+/** S15 (26 Dec 2026): one dead, injured or missing person of a disaster (disasters/casualties.ts). */
+export interface CasualtyRow extends Row {
+  event_id: string;
+  kind: 'dead' | 'injured' | 'missing';
+  last_name: string;
+  first_name: string;
+  middle_name: string | null;
+  age: number | null;
+  sex: 'Male' | 'Female' | null;
+  barangay_id: string;
+  barangay: string;
+  /** The day of the death or injury, or the day the person was last seen. */
+  happened_on: string;
+  place: string;
+  what_happened: string;
+  care: string;
+  source: 'responders' | 'hospital' | 'police' | 'barangay' | 'family';
+  /** Papers staff have seen; the originals stay with their office. */
+  papers: ('death_certificate' | 'medical_certificate' | 'police_report' | 'identification')[];
+  status: 'waiting' | 'returned' | 'checked';
+  return_reason: string;
+  /** Who recorded it, or last changed it: somebody else checks it. */
+  recorded_by_user_id: string;
+  recorded_by_person_id: string;
+  recorded_by: string;
+  recorded_at: string;
+  checked_by: string | null;
+  checked_at: string | null;
+  found_alive_at: string | null;
+  removed_at: string | null;
+  removed_reason: string;
+  actor_user_id: string;
+  client_uuid: string;
+  request_hash: string;
+}
+export interface CasualtyHistoryRow extends Row {
+  casualty_id: string;
+  event_id: string;
+  action: string;
+  note: string;
+  by_name: string;
+  actor_user_id: string;
+  at: string;
+  snapshot: CasualtyRow;
+}
+/** The checked people as the MDRRMO head approved them, numbered from 1 within the disaster; it never changes. */
+export interface CasualtyListRow extends Row {
+  event_id: string;
+  number: number;
+  approved_at: string;
+  approved_by: string;
+  actor_user_id: string;
+  client_uuid: string;
+  dead: number;
+  injured: number;
+  missing: number;
+  /** Which people, in which version: tells whether anything changed since. */
+  fingerprint: string;
+  people: CasualtyRow[];
+}
 /** Sakuna step 7 (Kim, 20 Nov 2026): a birth, death or move a barangay sends; the municipality reviews it before the registry changes. */
 export type BarangayUpdateKind = 'born' | 'died' | 'moved_in' | 'moved_out';
 export interface BarangayUpdatePerson {
@@ -2805,6 +2865,16 @@ export const C = {
   centreTeamHistory: defineCollection<CentreTeamHistoryRow>('centre_team_history', [], { indexes: [['team_id'], ['event_id']] }),
   disasterSitreps: defineCollection<DisasterSitrepRow>(
     'disaster_sitreps',
+    [
+      ['event_id', 'number'],
+      ['actor_user_id', 'client_uuid'],
+    ],
+    { indexes: [['event_id']] },
+  ),
+  casualties: defineCollection<CasualtyRow>('casualties', [['actor_user_id', 'client_uuid']], { indexes: [['event_id']] }),
+  casualtyHistory: defineCollection<CasualtyHistoryRow>('casualty_history', [], { indexes: [['casualty_id']] }),
+  casualtyLists: defineCollection<CasualtyListRow>(
+    'casualty_lists',
     [
       ['event_id', 'number'],
       ['actor_user_id', 'client_uuid'],

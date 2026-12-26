@@ -321,7 +321,7 @@ export async function mutate(
     if (
       action === 'review' &&
       (body as z.infer<typeof Review>).decision === 'approve' &&
-      (prior.result as CommandCaseRow).closure?.admission_revision
+      ((prior.result as CommandCaseRow).closure?.admission_revision || (prior.result as CommandCaseRow).closure?.arrival_places)
     )
       await assertCurrentAdmissionReviewer(req, tx, prior.result as CommandCaseRow);
     markNoChange(req);
@@ -457,9 +457,10 @@ export async function mutate(
     if (b.people === null) throw new AppError(400, 'CLOSURE_COUNT_REQUIRED', 'Record assisted people, including explicit zero');
     if ((exceptionPath || (!b.evidence_ids.length && !row.response_evidence_ids.length)) && !b.exception)
       throw new AppError(400, 'CLOSURE_EVIDENCE_REQUIRED', 'Provide response originals or an explicit justified exception');
-    const admissionRevision = row.evacuees_transported
-      ? await requireAdmission(req, tx, row, (body as z.infer<typeof ProposeClosure>).expected_admission_revision)
-      : undefined;
+    const expected = (body as z.infer<typeof ProposeClosure>).expected_admission_revision;
+    // S8 (26 Dec 2026): one center's check-in of everyone, or a line for each place they were taken to.
+    const byPlaces = row.evacuees_transported && !expected && !!b.arrival_places;
+    const admissionRevision = row.evacuees_transported && !byPlaces ? await requireAdmission(req, tx, row, expected) : undefined;
     if (row.receiving_status !== 'not_requested' && !b.handoff_required)
       throw new AppError(
         409,
@@ -481,8 +482,10 @@ export async function mutate(
       if (!owner.super_admin) eventAllowed(acl?.event_ids ?? null, row.event_id);
     }
     next.retained_evidence_ids = await attachStage(req, tx, row, b.evidence_ids, ctx.user.id);
+    const { arrival_places, ...rest } = b;
     next.closure = {
-      ...b,
+      ...rest,
+      ...(byPlaces ? { arrival_places } : {}),
       ...(admissionRevision ? { admission_revision: admissionRevision } : {}),
       response_revision: row.response_revision,
       proposed_by_user_id: ctx.user.id,
@@ -539,7 +542,15 @@ export async function mutate(
         if (row.closure.response_revision !== row.response_revision)
           throw new AppError(409, 'CLOSURE_DEPENDENCY_CHANGED', 'Closure must match current response revision');
         if (row.closure.handoff_required) await validHandoff(tx, row);
-        if (row.evacuees_transported) {
+        if (row.evacuees_transported && row.closure.arrival_places && !row.closure.admission_revision) {
+          if (!b.arrival_places_attested)
+            throw new AppError(
+              409,
+              'ARRIVAL_PLACES_REVIEW_REQUIRED',
+              'Check with the places where the people were taken, and confirm that, before you approve this closure.',
+            );
+          await assertCurrentAdmissionReviewer(req, tx, row);
+        } else if (row.evacuees_transported) {
           if (!b.admission_review_attested || b.expected_admission_revision !== row.closure.admission_revision)
             throw new AppError(409, 'ADMISSION_REVIEW_REQUIRED', 'Attest and review the exact proposed admission revision');
           await requireAdmission(req, tx, row, b.expected_admission_revision, true);
