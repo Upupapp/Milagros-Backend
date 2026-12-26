@@ -46,10 +46,18 @@ describe('Owner rulings of 21 Nov 2026: the MDRRMO head reads damage; the whole 
     // The directory ruling changes no grant (Publish and Revoke stay the head's), only the scope.
     assert.deepEqual(DIRECTORY.adds, { mdrrmo: {}, 'mdrrmo-staff': {} });
     assert.deepEqual(DIRECTORY.offices, { key: 'mdrrmo', kinds: ['directory'] });
-    // Nobody else gains Damage & needs actions from a ruling.
+    // Nobody else gains Damage & needs actions from a ruling, but the barangay hall for its own first report (26 Dec 2026).
     for (const r of ROLE_RULINGS)
       for (const [role, add] of Object.entries(r.adds))
-        if (add['sakuna']?.items['Damage & needs']) assert.ok(['mdrrmo', 'mdrrmo-staff'].includes(role), r.id);
+        if (add['sakuna']?.items['Damage & needs'])
+          assert.ok(
+            [
+              'mdrrmo',
+              'mdrrmo-staff',
+              ...(r.id === 'barangay_first_damage_report' ? ['punong-barangay', 'barangay-secretary'] : []),
+            ].includes(role),
+            r.id,
+          );
   });
 
   it("the demo MDRRMO head reads a disaster's damage figures and Affected people, whichever office filed the assessment; the staff read the figures", async () => {

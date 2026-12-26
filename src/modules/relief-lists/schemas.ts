@@ -4,6 +4,13 @@ import { StockUnit } from '../relief/stock-schemas.ts';
 const id = z.uuid();
 export const Source = z.enum(['centers', 'damage']);
 const Can = z.object({ make: z.boolean(), approve: z.boolean(), hand_out: z.boolean() });
+/** On one list: also why somebody with Approve relief can't approve this one. */
+const CanHere = Can.extend({
+  approve_needs: z.enum(['WHOLE_TOWN', 'ASSIGNMENT']).nullable().meta({
+    description:
+      'Somebody with Approve relief who still can’t approve this list: they cover only some barangays, or are not assigned to the program. Otherwise null',
+  }),
+});
 export const List = z.object({
   id,
   version: z.number().int(),
@@ -55,7 +62,7 @@ export const Handout = z.object({
 });
 export const ListPage = z.object({
   list: List,
-  can: Can,
+  can: CanHere,
   stopped: z.enum(['NOT_APPROVED', 'OPERATION_NOT_OPEN', 'PROGRAM_NOT_PUBLISHED', 'RELIEF_STOPPED']).nullable(),
   batches: z.array(
     z.object({

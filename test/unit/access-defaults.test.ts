@@ -135,9 +135,13 @@ describe('default grants after the P1-PRE-02 re-vendor', () => {
         .sort(),
       [...updates].sort(),
     );
+    // S9 of the Sakuna review (26 Dec 2026): the MSWDO head approves relief, by an explicit role line too.
+    const relief = ['role mswdo', 'sample mswdo-head'];
+    for (const who of relief) assert.deepEqual(vendored[who]!['sakuna']!.items['Relief & logistics'], ['View', 'Approve relief'], who);
     for (const [who, tabs] of Object.entries(vendored).filter(([w]) => !proposed.includes(w))) {
       for (const w of withheld) {
         if (w.label === 'Barangay updates' && updates.includes(who)) continue;
+        if (w.label === 'Relief & logistics' && relief.includes(who)) continue;
         const t = tabs[w.tab];
         if (!t) continue;
         assert.ok(!t.subs.includes(w.slug!), `${who} opens ${w.tab} › ${w.label}`);

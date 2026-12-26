@@ -242,6 +242,22 @@ describe('relief by list', () => {
     );
   });
 
+  it('only who is assigned to the program can approve; somebody else with the right reads what is missing', async () => {
+    await checkIn();
+    const p = await page(await make(), 201);
+    assert.deepEqual([p.can.approve, p.can.approve_needs], [true, null]);
+    const assignments = app.deps.store.repo(C.reliefIntakeAssignments);
+    for (const a of await assignments.find({ where: { person_id: 'viewer', active: true } }))
+      await assignments.update(a.id, { active: false }, a.version);
+    const now = await f.okay('GET', '/staff/relief-lists/' + p.list.id, f.reviewer);
+    assert.deepEqual([now.can.make, now.can.approve, now.can.approve_needs], [true, false, 'ASSIGNMENT']);
+    refused(
+      await send(`/staff/relief-lists/${p.list.id}/approve`, { expected_version: p.list.version, families: 1 }),
+      403,
+      'RULE_ASSIGNMENT_REQUIRED',
+    );
+  });
+
   it('needs an open operation of a disaster that has not ended', async () => {
     await checkIn();
     await setEvent(null);

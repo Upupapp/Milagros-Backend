@@ -130,6 +130,25 @@ const rights = (ctx: Access) => ({
   approve: can(ctx.person, 'sakuna', ITEM, 'Approve relief'),
   hand_out: can(ctx.person, 'sakuna', ITEM, 'Distribute relief'),
 });
+/** Who works on requests of this program: their own assignments, to it or to every relief program. */
+const assignedTo = async (tx: RepositoryFactory, program_key: string) =>
+  new Set(
+    (await tx.repo(C.reliefIntakeAssignments).find({ where: { active: true } }))
+      .filter((a) => a.program_key === null || a.program_key === program_key)
+      .map((a) => a.person_id),
+  );
+/** The buttons of one list. Approving asks for what approving one family's request asks for: the whole town and the program. */
+async function rightsOn(tx: RepositoryFactory, ctx: Access, list: ReliefListRow) {
+  const r = rights(ctx),
+    approve_needs = !r.approve
+      ? null
+      : !ctx.person.superAdmin && ctx.person.scope !== 'lgu'
+        ? ('WHOLE_TOWN' as const)
+        : (await assignedTo(tx, list.program_key)).has(ctx.person.id)
+          ? null
+          : ('ASSIGNMENT' as const);
+  return { ...r, approve: r.approve && !approve_needs, approve_needs };
+}
 function listOut(l: ReliefListRow, families: number, given: number): z.infer<typeof S.List> {
   return {
     id: l.id,
@@ -284,12 +303,15 @@ export async function make(req: FastifyRequest, tx: RepositoryFactory, cycleId: 
 }
 /** A draft made by somebody who can't approve it: those who can are told, once per list. */
 async function askForApproval(req: FastifyRequest, tx: RepositoryFactory, ctx: Access, list: ReliefListRow) {
-  if (rights(ctx).approve && (ctx.person.superAdmin || ctx.person.scope === 'lgu')) return;
+  if ((await rightsOn(tx, ctx, list)).approve) return;
   const acl = new Map((await tx.repo(C.reliefAccess).find({})).map((a) => [a.person_id, a])),
+    assigned = await assignedTo(tx, list.program_key),
     heads = await activeStaff(tx, (p) => !p.superAdmin && p.scope === 'lgu' && can(p, 'sakuna', ITEM, 'Approve relief'));
   await notifyStaff(
     tx,
-    heads.filter((s) => acl.get(s.person.id)?.office_ids.includes(list.office_id) && s.user_id !== ctx.user.id).map((s) => s.user_id),
+    heads
+      .filter((s) => assigned.has(s.person.id) && acl.get(s.person.id)?.office_ids.includes(list.office_id) && s.user_id !== ctx.user.id)
+      .map((s) => s.user_id),
     {
       category: 'sakuna',
       level: 'warning',
@@ -388,7 +410,7 @@ export async function one(req: FastifyRequest, tx: RepositoryFactory, id: string
     op = await operation(req, tx, ctx, list.cycle_id);
   return {
     list: listOut(list, all.length, given.size),
-    can: rights(ctx),
+    can: await rightsOn(tx, ctx, list),
     /** Why nothing can be handed out from it now, or null. */
     stopped: await stopped(req, tx, list, op.cycle),
     batches: await batches(req, tx, ctx, list),

@@ -302,7 +302,8 @@ describe('v1.1 portal access APIs', () => {
       relief: { mode: 'own', office_ids: [] },
     });
     assert.deepEqual(of('mdrrmo-staff'), of('mdrrmo'), 'what apply-role gives MDRRMO staff (ruling mdrrmo_full_sakuna)');
-    assert.equal(of('mswdo'), null, 'a role no ruling gives offices to sets none');
+    assert.deepEqual(of('mswdo'), { relief: { mode: 'own', office_ids: [] } }, 'its own relief operations (26 Dec 2026)');
+    assert.equal(of('mswdo-staff'), null, 'a role no ruling gives offices to sets none');
     assert.deepEqual((await call('GET', '/staff/roles/mdrrmo', sa)).json().offices, of('mdrrmo'));
   });
 

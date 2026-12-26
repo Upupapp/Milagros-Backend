@@ -419,7 +419,7 @@ describe('access control API (Sprint 5)', () => {
     assert.equal((await call('PUT', '/staff/users/mswdo2/grants', ed, { tabs: permissions(['View']) })).statusCode, 200);
     assert.equal((await call('PUT', '/staff/users/mswdo2/grants', sa, { tabs: permissions(['View', 'Grant']) })).statusCode, 200);
     // They hold it already: another change by editor1 leaves it, and taking it away is allowed.
-    const more = { ...permissions(['View', 'Grant']), directory: { subs: ['hours'], items: { 'Office hours': ['View'] } } };
+    const more = { ...permissions(['View', 'Grant']), directory: { subs: [], items: { 'Office hours': ['View'] } } };
     const kept = await call('PUT', '/staff/users/mswdo2/grants', ed, { tabs: more });
     assert.equal(kept.statusCode, 200, kept.body);
     assert.equal((await call('PUT', '/staff/users/mswdo2/grants', ed, { tabs: permissions(['View']) })).statusCode, 200);

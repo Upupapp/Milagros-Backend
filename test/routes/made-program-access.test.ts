@@ -108,7 +108,9 @@ describe('access to a program the LGU made', () => {
     const tabs = structuredClone(now.person.tabs);
     delete tabs.tulong.items[name];
     assert.equal((await call('PUT', '/staff/users/editor1/grants', sa, { tabs, expected_version: now.version })).statusCode, 200);
-    const draft = await call('PUT', `/staff/services/${k}/draft`, sa, { description: 'Rice and canned goods for families hit by Cora.' });
+    const draft = await call('PUT', `/staff/services/${k}/draft`, sa, {
+      definition: { description: 'Rice and canned goods for families hit by Cora.' },
+    });
     assert.equal(draft.statusCode, 200, draft.body);
     assert.equal((await call('POST', `/staff/services/${k}/publish`, sa)).statusCode, 200);
     assert.equal((await user('editor1')).person.tabs.tulong.items[name], undefined);
@@ -188,8 +190,9 @@ describe('access to a program the LGU made', () => {
     assert.equal((await call('POST', `/staff/services/${other}/archive`, sa)).statusCode, 200);
     list = await tulong();
     assert.equal(list.item_labels['Boat Repair Help'], 'Boat and Net Repair Help (archived)');
-    // The Super Admin published it: nobody needs to be given anything.
-    assert.equal((await call('GET', `/staff/services/${other}`, head)).statusCode, 404);
+    // The Super Admin published it: the MSWDO head, who works on every program, has it too (26 Dec 2026); who was given a few doesn't.
+    assert.equal((await call('GET', `/staff/services/${other}`, head)).statusCode, 200);
+    assert.equal((await user('mswdo2')).person.tabs.tulong.items['Boat Repair Help'], undefined);
   });
 
   it('a deleted program leaves nobody and no role with access, so one made later with that name starts with nobody who was chosen for it', async () => {
@@ -275,12 +278,12 @@ describe('access to a program the LGU made', () => {
   });
 
   it('viewing the portal as someone publishes nothing, and gives that person nothing', async () => {
-    const as = { ...sa, 'x-view-as': 'mswdo-head' };
+    const as = { ...sa, 'x-view-as': 'mswdo2' };
     const k = await make(sa, 'Made while viewing');
     const refused = await call('POST', `/staff/services/${k}/publish`, as);
     assert.deepEqual([refused.statusCode, refused.json().error.code], [403, 'VIEW_AS_READ_ONLY']);
     assert.equal((await call('POST', `/staff/services/${k}/publish`, sa)).statusCode, 200);
-    assert.equal((await user('mswdo-head')).person.tabs.tulong.items['Made while viewing'], undefined);
+    assert.equal((await user('mswdo2')).person.tabs.tulong.items['Made while viewing'], undefined);
   });
 
   it('an author who lost Approve since they wrote the draft can’t publish it, and gets nothing back by trying', async () => {
@@ -307,6 +310,13 @@ describe('access to a program the LGU made', () => {
     assert.equal(back.statusCode, 200, back.body);
     assert.equal((await theirs()).can_publish, true);
     assert.equal((await call('POST', `/staff/services/${draft}/publish`, head)).statusCode, 200);
-    assert.deepEqual((await user('mswdo-head')).person.tabs.tulong.items[name], ['View', 'Approve']);
+    // With every program theirs again, the new one comes with all they may do in the others.
+    assert.deepEqual((await user('mswdo-head')).person.tabs.tulong.items[name], [
+      'View',
+      'Process',
+      'Approve',
+      'Release',
+      'Import past records',
+    ]);
   });
 });

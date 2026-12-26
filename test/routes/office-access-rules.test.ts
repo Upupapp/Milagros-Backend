@@ -193,6 +193,7 @@ describe('office assignments: reads and write rules', () => {
       warehouse_ids: [],
     });
     assert.equal(relief.statusCode, 200, relief.body);
+    const mswdo = (await app.deps.store.repo(C.offices).findOne({ key: 'mswdo' }))!;
     for (const [path, extra] of [
       ['/staff/evacuation-office-access', 'receiving_centre_ids'],
       ['/staff/relief-access', 'warehouse_ids'],
@@ -208,7 +209,8 @@ describe('office assignments: reads and write rules', () => {
         );
       assert.deepEqual(
         items.filter((i) => !String(i.person_id).startsWith('mdrrmo')).map((i) => [i.person_id, i.office_ids, i[extra], i.version]),
-        [['viewer', [offices[0]], [], 1]],
+        // 26 Dec 2026: the MSWDO head has the MSWDO's own relief operations, from the role.
+        [...(extra === 'warehouse_ids' ? [['mswdo-head', [mswdo.id], [], 1]] : []), ['viewer', [offices[0]], [], 1]],
       );
       assert.ok(r.json().offices.length >= 2);
       for (const headers of [admin, { ...sa, 'x-view-as': 'editor1' }]) {
