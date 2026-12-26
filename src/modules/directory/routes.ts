@@ -484,10 +484,21 @@ export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags: st,
         operationId: 'settingsBarangays',
-        summary: 'The 27 barangays with resident and staff counts (read-only)',
+        summary: 'The 27 barangays with resident, staff and evacuation center counts (read-only)',
+        description:
+          '`residents` is every registry record; `residents_in_app` those who can sign in to the app. `scoped_staff` counts ' +
+          'staff who can sign in and whose work is limited to barangays that include this one.',
         security: bearer,
         response: {
-          200: z.object({ editable: z.boolean(), note: z.string(), items: z.array(z.record(z.string(), z.unknown())) }),
+          200: z.object({
+            editable: z.boolean(),
+            note: z.string(),
+            whole_lgu_staff: z
+              .number()
+              .int()
+              .meta({ description: 'Staff who can sign in and are not limited to barangays, Super Admins included (26 Dec 2026)' }),
+            items: z.array(z.record(z.string(), z.unknown())),
+          }),
           ...errorResponses(401, 403),
         },
       },

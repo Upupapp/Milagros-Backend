@@ -376,27 +376,38 @@ const branding = (store: DataStore) => setting<Branding>(store, 'branding', DEFA
 
 export async function settingsBarangays(req: FastifyRequest) {
   await staffFor(req, SET_TAB, 'Barangays', 'View');
-  const { store } = req.server.deps;
-  const [brgys, accounts, profiles] = await Promise.all([
-    store.repo(C.barangays).all(),
-    store.repo(C.residentAccounts).all(),
-    store.repo(C.staffProfiles).all(),
-  ]);
-  return {
-    editable: false,
-    note: 'The 27 barangays (PSA 2020) are fixed reference data; names and codes cannot change here.',
-    items: brgys
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((b) => ({
-        id: b.id,
-        code: b.code,
-        name: b.name,
-        alt_name: b.alt_name,
-        population_2020: b.population_2020,
-        residents: accounts.filter((a) => a.barangay === b.name).length,
-        scoped_staff: profiles.filter((p) => Array.isArray(p.scope) && p.scope.includes(b.name)).length,
-      })),
-  };
+  return req.server.deps.store.read(async (tx) => {
+    const accounts = tx.repo(C.residentAccounts);
+    const residents = await accounts.countBy('barangay');
+    // An imported record has no sign-in, and closing or blocking an account blocks it here too.
+    const inApp = await accounts.countBy('barangay', { where: { blocked: false }, range: { field: 'user_id', gte: '' } });
+    // The centers of the portal's own list, without the app's sample rows.
+    const centers = await tx.repo(C.evacuationCentres).countBy('barangay', { where: { managed_profile: true } });
+    const profiles = await tx.repo(C.staffProfiles).project({}, ['user_id', 'super_admin', 'scope']);
+    const signIns = await tx.repo(C.users).project({ where: { disabled_at: null }, in: { id: profiles.map((p) => p.user_id) } }, ['id']);
+    const canSignIn = new Set(signIns.map((u) => u.id));
+    const staff = profiles.filter((p) => canSignIn.has(p.user_id));
+    // A Super Admin works for the whole town, whatever scope is stored.
+    const limitedTo = staff.flatMap((p) => (p.super_admin || p.scope === 'lgu' ? [] : [p.scope]));
+    return {
+      editable: false,
+      note: 'The 27 barangays (PSA 2020) are fixed reference data; names and codes cannot change here.',
+      whole_lgu_staff: staff.length - limitedTo.length,
+      items: (await tx.repo(C.barangays).all())
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((b) => ({
+          id: b.id,
+          code: b.code,
+          name: b.name,
+          alt_name: b.alt_name,
+          population_2020: b.population_2020,
+          residents: residents[b.name] ?? 0,
+          residents_in_app: inApp[b.name] ?? 0,
+          scoped_staff: limitedTo.filter((scope) => scope.includes(b.name)).length,
+          evacuation_centers: centers[b.name] ?? 0,
+        })),
+    };
+  });
 }
 export async function settingsStatusLabels(req: FastifyRequest) {
   await staffFor(req, SET_TAB, 'Status labels', 'View');
