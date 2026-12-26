@@ -56,6 +56,28 @@ export function assertEditable(ctx: StaffContext, t: Target) {
   if (t.profile.person_id === ctx.actor.id || t.profile.person_id === ctx.person.id) {
     throw new AppError(403, 'SELF_EDIT', 'Nobody edits their own access');
   }
+  assertOwnStaff(ctx, t.person.scope);
+}
+/** Decided 26 Dec 2026: somebody limited to some barangays manages, and sets up, only staff limited to those barangays. */
+function assertOwnStaff(ctx: StaffContext, scope: Scope) {
+  const mine = ctx.actor.scope;
+  if (ctx.profile.super_admin || mine === 'lgu') return;
+  if (scope === 'lgu' || scope.some((b) => !mine.includes(b)))
+    throw new AppError(403, 'STAFF_OUT_OF_SCOPE', `You manage only the staff of ${scopeWords(mine)}. Ask the Super Admin for the others.`);
+}
+/** Roles are for the whole municipality, so somebody limited to some barangays changes none of them (they do give them). */
+function assertOwnRoles(ctx: StaffContext) {
+  if (ctx.profile.super_admin || ctx.actor.scope === 'lgu') return;
+  throw new AppError(403, 'STAFF_OUT_OF_SCOPE', 'Roles are for the whole municipality. Ask the Super Admin to change them.');
+}
+/** Decided 26 Dec 2026: the right to give or take away access (Grant and Revoke on Permissions) comes from the Super Admin only. */
+function assertPassesNoAdmin(ctx: StaffContext, before: Record<string, TabGrant>, after: Record<string, TabGrant>) {
+  if (ctx.profile.super_admin) return;
+  const rights = (tabs: Record<string, TabGrant>) =>
+    (tabs['access']?.items['Permissions'] ?? []).filter((a) => a === 'Grant' || a === 'Revoke');
+  const had = rights(before);
+  if (rights(after).some((a) => !had.includes(a)))
+    throw new AppError(403, 'ACCESS_RIGHT_SUPER_ADMIN_ONLY', 'Only the Super Admin gives someone the right to change what others can do');
 }
 
 /** Who changed someone's access, as their staff notice names them (the signed-in person, by role). */
@@ -152,6 +174,8 @@ function assertMayChange(
   before: { scope: Scope; tabs: Record<string, TabGrant> },
   after: { scope: Scope; tabs: Record<string, TabGrant> },
 ) {
+  assertPassesNoAdmin(ctx, before.tabs, after.tabs);
+  assertOwnStaff(ctx, after.scope);
   const diff = accessDiff(before, after);
   if (diff.added.length) needGrant(ctx);
   if (diff.removed.length) needRevoke(ctx);
@@ -292,6 +316,8 @@ export async function applyRole(req: FastifyRequest, id: string, roleKey: string
     // A role that still names something that no longer exists can be given all the same, without it.
     const more = await madeItems(tx);
     next.tabs = normaliseGrantTree(withoutGone(next.tabs, more), more);
+    assertPassesNoAdmin(ctx, t.person.tabs, next.tabs);
+    assertOwnStaff(ctx, next.scope);
     assertVersion(C.staffProfiles.name, t.profile, expectedVersion);
     // They have exactly this role already (a second try after one that stopped halfway): nothing to save, nobody to tell.
     const same =
@@ -345,7 +371,9 @@ export async function createStaffUser(
   return store.run(async (tx) => {
     const name = tidyName(body.name);
     await assertNameFree(tx, name);
-    const scope = await normaliseScope(tx, body.scope);
+    // Made by somebody limited to some barangays, the account is for these unless it says fewer.
+    const scope = await normaliseScope(tx, body.scope, ctx.actor.scope);
+    assertOwnStaff(ctx, scope);
     let identity;
     try {
       identity = await auth.createIdentity({ email: body.email, phone: null, password: body.password ?? DEMO_PASSWORD, displayName: name });
@@ -421,7 +449,14 @@ export async function patchStaffUser(
   const { store, clock } = req.server.deps;
   return store.run(async (tx) => {
     const t = await findTarget(tx, id);
-    assertEditable(ctx, t);
+    // Decided 26 Dec 2026: a Super Admin turns the account of another one off and on, and changes nothing else of it. Never
+    // their own, so there is always one left who can sign in.
+    const onlyOffOrOn = t.profile.super_admin && ctx.profile.super_admin && body.disabled !== undefined;
+    if (!onlyOffOrOn || body.name !== undefined || body.role_title !== undefined || t.profile.person_id === ctx.actor.id)
+      assertEditable(ctx, t);
+    // Two of them who turn each other off at the same moment: the second one is off already.
+    else if ((await tx.repo(C.users).require(ctx.user.id)).disabled_at)
+      throw new AppError(401, 'ACCOUNT_DISABLED', 'This account was turned off');
     if (body.name !== undefined || body.role_title !== undefined) needGrant(ctx);
     if (body.disabled === true && !t.user.disabled_at) needRevoke(ctx);
     if (body.disabled === false && t.user.disabled_at) needGrant(ctx);
@@ -663,8 +698,11 @@ export async function createRole(
 ) {
   const ctx = await requireStaff(req);
   needGrant(ctx);
+  assertOwnRoles(ctx);
   return req.server.deps.store.run(async (tx) => {
     await assertTitleFree(tx, body.title);
+    const grant = normaliseGrantTree(body.grant, await madeItems(tx));
+    assertPassesNoAdmin(ctx, {}, grant);
     const key = await newRoleKey(tx, body.title, body.key);
     const row = await tx.repo(C.roles).insert({
       key,
@@ -676,7 +714,7 @@ export async function createRole(
       listed: body.listed ?? true,
       scope: body.scope,
       note: body.note ?? null,
-      grant: normaliseGrantTree(body.grant, await madeItems(tx)),
+      grant,
       contacts: await roleContacts(tx, body.contacts ?? null),
       offices: await roleOffices(tx, body.offices ?? null),
       built_in: false,
@@ -693,6 +731,7 @@ export async function createRole(
  */
 export async function updateRole(req: FastifyRequest, key: string, body: RoleInput & { expected_version?: number | undefined }) {
   const ctx = await requireStaff(req);
+  assertOwnRoles(ctx);
   return req.server.deps.store.run(async (tx) => {
     const role = await roleByKey(tx, key);
     // A retired sub function still stored on the role reads as the page it merged into (retired-subs.ts), here too.
@@ -738,6 +777,7 @@ export async function updateRole(req: FastifyRequest, key: string, body: RoleInp
 export async function deleteRole(req: FastifyRequest, key: string, expectedVersion?: number) {
   const ctx = await requireStaff(req);
   needRevoke(ctx);
+  assertOwnRoles(ctx);
   await req.server.deps.store.run(async (tx) => {
     const role = await roleByKey(tx, key);
     const holders = await tx.repo(C.staffProfiles).all({ role_key: key });
@@ -759,6 +799,7 @@ export async function deleteRole(req: FastifyRequest, key: string, expectedVersi
 export async function restoreRole(req: FastifyRequest, key: string) {
   const ctx = await requireStaff(req);
   needGrant(ctx);
+  assertOwnRoles(ctx);
   return req.server.deps.store.run(async (tx) => {
     const role = await tx.repo(C.roles).findOne({ key });
     if (!role || !role.deleted_at) throw new AppError(404, 'NOT_FOUND', `No removed role "${key}"`);
@@ -778,6 +819,7 @@ export async function restoreRole(req: FastifyRequest, key: string) {
 export async function resetRole(req: FastifyRequest, key: string, expectedVersion?: number) {
   const ctx = await requireStaff(req);
   needGrant(ctx);
+  assertOwnRoles(ctx);
   return req.server.deps.store.run(async (tx) => {
     const role = await roleByKey(tx, key);
     const shipped = role.built_in === false ? null : shippedRole(key);

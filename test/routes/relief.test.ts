@@ -80,7 +80,7 @@ describe('BE-S07 independent reference and durable-draft contracts; no operation
     const before = await counts(),
       viewed = await f.call('POST', '/staff/relief-lots', { ...f.sa, 'x-view-as': 'viewer' }, body);
     assert.equal(viewed.statusCode, 403, viewed.body);
-    assert.equal(viewed.json().error.code, 'RELIEF_ACTUAL_ACTOR_REQUIRED');
+    assert.equal(viewed.json().error.code, 'VIEW_AS_READ_ONLY');
     assert.deepEqual(await counts(), before);
     const created = await f.call('POST', '/staff/relief-lots', viewer, body);
     assert.equal(created.statusCode, 200, created.body);

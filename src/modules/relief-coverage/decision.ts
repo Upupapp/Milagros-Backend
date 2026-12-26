@@ -167,12 +167,7 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
         : reasons.length
           ? 'ineligible'
           : 'eligible';
-  const validUntil = new Date(
-    Math.min(
-      Date.parse(cycle.closes_at),
-      (Math.floor(at.getTime() / 60000) + 1) * 60000,
-    ),
-  ).toISOString();
+  const validUntil = new Date(Math.min(Date.parse(cycle.closes_at), (Math.floor(at.getTime() / 60000) + 1) * 60000)).toISOString();
   const binding =
     status === 'eligible'
       ? bodyHash({

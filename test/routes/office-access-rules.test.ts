@@ -143,7 +143,7 @@ describe('office assignments: reads and write rules', () => {
         { expected_version: 0, office_ids: [offices[0]] },
       );
       assert.equal(viewAs.statusCode, 403, `${d.key} ${viewAs.body}`);
-      assert.equal(viewAs.json().error.code, 'OFFICE_ACCESS_ACTUAL_ACTOR_REQUIRED', d.key);
+      assert.equal(viewAs.json().error.code, 'VIEW_AS_READ_ONLY', d.key);
       const unknown = await call('PUT', `${d.path}/nobody-here`, admin, { expected_version: 0, office_ids: [] });
       assert.equal(unknown.statusCode, 404, `${d.key} ${unknown.body}`);
     }

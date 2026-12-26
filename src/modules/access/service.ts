@@ -51,6 +51,7 @@ function personFrom(profile: StaffProfileRow, grants: readonly StaffGrantRow[]):
   };
 }
 
+const LOOKS = new Set(['GET', 'HEAD', 'OPTIONS']);
 /** Resolves the staff context (memoised per request). Citizens and unregistered identities get 403. */
 export async function requireStaff(req: FastifyRequest): Promise<StaffContext> {
   if (req.staffCtx) return req.staffCtx;
@@ -68,6 +69,13 @@ export async function requireStaff(req: FastifyRequest): Promise<StaffContext> {
     if (!profile.super_admin) throw new AppError(403, 'VIEW_AS_FORBIDDEN', 'Only the Super Admin can view as another person');
     viewingAs = await store.repo(C.staffProfiles).findOne({ person_id: header });
     if (!viewingAs) throw new AppError(404, 'NOT_FOUND', `No staff person "${header}"`);
+    // Decided 26 Dec 2026: to look only. Who did what stays clear, and nobody approves in the name of someone else.
+    if (!LOOKS.has(req.method) && !req.routeOptions.config.viewAs)
+      throw new AppError(
+        403,
+        'VIEW_AS_READ_ONLY',
+        'You are only looking at the portal as someone else. Go back to your own view to change something.',
+      );
     person = await loadPerson(store, viewingAs);
   }
   req.staffCtx = { user, profile, person, actor, viewingAs };

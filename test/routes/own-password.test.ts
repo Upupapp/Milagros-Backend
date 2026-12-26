@@ -92,8 +92,8 @@ describe('W11 POST /staff/me/password', () => {
     const sa = bearer(await signIn(app, staff('sa')));
     assert.deepEqual(await code({ ...sa, 'x-view-as': 'editor1' }, body), [
       403,
-      'VIEW_AS_FORBIDDEN',
-      'You can change only your own password.',
+      'VIEW_AS_READ_ONLY',
+      'You are only looking at the portal as someone else. Go back to your own view to change something.',
     ]);
     await session();
   });

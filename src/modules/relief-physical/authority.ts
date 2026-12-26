@@ -398,8 +398,7 @@ export async function stockOptions(req: FastifyRequest, tx: RepositoryFactory, i
   const binding = bodyHash({ context: a.context.binding, lots }),
     items = lots.map(({ id, lot, warehouse }) => {
       const failures = lotReasons(lot, a.context.approved.unit, a.context.approved.quantity, a.at);
-      if (!warehouse.active || Date.parse(warehouse.provenance.checked_at) > Date.parse(a.at))
-        failures.push('WAREHOUSE_REFERENCE_CHANGED');
+      if (!warehouse.active || Date.parse(warehouse.provenance.checked_at) > Date.parse(a.at)) failures.push('WAREHOUSE_REFERENCE_CHANGED');
       return {
         id,
         lot_id: id,

@@ -2,6 +2,21 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: who manages whose access, and viewing the portal as someone else is to look only (26 Dec 2026)
+
+- **Viewing as someone else (`X-View-As`) is to look only.** Any request that is not a GET answers 403 `VIEW_AS_READ_ONLY`, except
+  `POST /staff/view-as/{id}` (going on to another person). Before, a save went through and was logged under the real person.
+- **The right to change access comes from the Super Admin only.** Whoever may Grant on Permissions still gives everything else they
+  could give; adding Grant or Revoke on Permissions for someone who doesn't have it answers 403 `ACCESS_RIGHT_SUPER_ADMIN_ONLY`.
+  Whoever holds it already keeps it when something else of theirs is changed. The same for a role that would hold it.
+- **Staff limited to some barangays manage only the staff of these barangays.** Another person, or barangays beyond their own, answers
+  403 `STAFF_OUT_OF_SCOPE`. An account they make without naming barangays is for their own barangays, no longer for the whole LGU. They give
+  roles, and change none: a role is for the whole municipality (the same code).
+- **A Super Admin may turn another Super Admin's account off and on** (`PATCH /staff/users/{id}` with only `disabled`). Never their
+  own, and nothing else of it: that stays 403 `SUPER_ADMIN_IMMUTABLE`.
+- `AdminUser.last_in_at` (new, optional): when they were last in the portal, kept at sign-in and with every new access token. Only for
+  whoever may Grant or Revoke on Permissions; null means not since this is recorded.
+
 ## Unreleased: a reminder date stops nothing, and a corrected phone number keeps a center open (26 Dec 2026)
 
 No new field.

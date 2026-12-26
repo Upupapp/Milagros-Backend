@@ -1,3 +1,4 @@
+import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C, type RoleRow, type StaffProfileRow, type UserRow } from '../../data/collections.ts';
@@ -45,13 +46,19 @@ const AdminUser = z
     scope: ScopeSchema,
     tab_count: z.number().int(),
     disabled_at: z.string().nullable(),
+    last_in_at: z.string().nullable().optional().meta({
+      description:
+        'When they were last in the portal, to the hour (26 Dec 2026). Only for whoever may Grant or Revoke on Permissions; null: not since this is recorded.',
+    }),
     demo: z.boolean(),
     version: z.number().int().meta({ description: 'Profile version; send as expected_version to avoid overwriting a concurrent edit' }),
   })
   .meta({ id: 'AdminUser' });
 const AdminUserDetail = AdminUser.extend({ person: PersonSchema }).meta({ id: 'AdminUserDetail' });
 
-function adminUserDto(profile: StaffProfileRow, user: UserRow, person: Person) {
+function adminUserDto(profile: StaffProfileRow, user: UserRow, person: Person, req: FastifyRequest) {
+  const asks = req.staffCtx?.person,
+    changesAccounts = !!asks && ['Grant', 'Revoke'].some((a) => can(asks, 'access', 'Permissions', a));
   return {
     id: user.id,
     person_id: profile.person_id,
@@ -63,6 +70,7 @@ function adminUserDto(profile: StaffProfileRow, user: UserRow, person: Person) {
     scope: profile.scope,
     tab_count: profile.super_admin ? TABS.length : Object.keys(person.tabs).length,
     disabled_at: user.disabled_at,
+    ...(changesAccounts ? { last_in_at: user.last_in_at ?? null } : {}),
     demo: user.demo,
     version: profile.version,
   };
@@ -448,7 +456,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
         const user = users.get(p.user_id);
         if (!user) throw new AppError(500, 'INTEGRITY', `A staff account is missing its sign-in record. Contact the system administrator.`);
         const person = people.get(p.id)!;
-        return withAccess ? { ...adminUserDto(p, user, person), person } : adminUserDto(p, user, person);
+        return withAccess ? { ...adminUserDto(p, user, person, req), person } : adminUserDto(p, user, person, req);
       });
       return { items, next_cursor: page.next_cursor };
     },
@@ -469,7 +477,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const t = await findTarget(store, req.params.id);
-      return { ...adminUserDto(t.profile, t.user, t.person), person: t.person };
+      return { ...adminUserDto(t.profile, t.user, t.person, req), person: t.person };
     },
   );
 
@@ -498,7 +506,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const r = await createStaffUser(req, req.body);
-      return reply.code(201).send({ ...adminUserDto(r.profile, r.user, r.person), person: r.person });
+      return reply.code(201).send({ ...adminUserDto(r.profile, r.user, r.person, req), person: r.person });
     },
   );
 
@@ -511,7 +519,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'updateStaffUser',
         summary: 'Rename, retitle, disable or re-enable an admin user',
         description:
-          'Rename/retitle and re-enable need Grant; disable needs Revoke and revokes every token. Nobody edits themselves; the Super Admin cannot be edited.',
+          'Rename/retitle and re-enable need Grant; disable needs Revoke and revokes every token. Nobody edits themselves; the Super Admin cannot be edited, except that another Super Admin may disable and re-enable them (26 Dec 2026).',
         security: bearer,
         params: IdParams,
         body: z.object({
@@ -525,7 +533,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const r = await patchStaffUser(req, req.params.id, req.body);
-      return { ...adminUserDto(r.profile, r.user, r.person), person: r.person };
+      return { ...adminUserDto(r.profile, r.user, r.person, req), person: r.person };
     },
   );
 
@@ -733,7 +741,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const r = await applyRole(req, req.params.id, req.body.role_key, req.body.expected_version, req.body.barangays);
       const t = await findTarget(store, req.params.id);
-      return { ...adminUserDto(r.profile, t.user, r.person), person: r.person };
+      return { ...adminUserDto(r.profile, t.user, r.person, req), person: r.person };
     },
   );
 
@@ -756,7 +764,7 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const r = await setGrants(req, req.params.id, req.body);
       const t = await findTarget(store, req.params.id);
-      return { ...adminUserDto(r.profile, t.user, r.person), person: r.person };
+      return { ...adminUserDto(r.profile, t.user, r.person, req), person: r.person };
     },
   );
 
@@ -777,12 +785,13 @@ export const accessAdminRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/staff/view-as/:id',
     {
+      config: { viewAs: true },
       schema: {
         tags,
         operationId: 'startViewAs',
         summary: 'View the portal as someone else (Super Admin only; logged)',
         description:
-          "Validates the target and writes an audit row; returns that person's access. Then send `X-View-As: <person id>` on each request. Everything done while viewing as is logged under the real actor with `viewing_as`.",
+          "Validates the target and writes an audit row; returns that person's access. Then send `X-View-As: <person id>` on each request. To look only (26 Dec 2026): any request that is not a GET answers 403 VIEW_AS_READ_ONLY, except this one.",
         security: bearer,
         params: IdParams,
         response: { 200: StaffMe, ...errorResponses(401, 403, 404) },

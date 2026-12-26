@@ -27,6 +27,8 @@ declare module 'fastify' {
     lenientAuth?: boolean;
     /** Enabled Firebase registration proves its owner from the submitted password, not a prior session. */
     onboardingRegistration?: boolean;
+    /** Works while the Super Admin looks at the portal as someone else, which is to look only (choosing another person). */
+    viewAs?: boolean;
   }
 }
 

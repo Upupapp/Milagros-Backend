@@ -708,8 +708,7 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
   if (m) await program(req, tx, m.program.key, 'relief', true);
   const refs = m ? [await tx.repo(C.reliefCycles).get(m.cycle.id), await tx.repo(C.reliefItems).get(m.line.item.id)] : [],
     at = req.server.deps.clock.now().getTime();
-  const refsCurrent =
-    refs.length === 2 && refs.every((r) => r && Date.parse(r.provenance.checked_at) <= at);
+  const refsCurrent = refs.length === 2 && refs.every((r) => r && Date.parse(r.provenance.checked_at) <= at);
   const ev = evaluation(
     id,
     d.row.version,

@@ -67,6 +67,16 @@ export const sessionRoutes: FastifyPluginAsyncZod = async (app) => {
     const u = await store.repo(C.users).findOne({ auth_uid: uid });
     return u ? { id: u.id, kind: u.kind, display_name: u.display_name, person_id: u.person_id } : null;
   };
+  /** Decided 26 Dec 2026: whoever manages staff accounts sees which ones are still used. It never stands in the way of a sign-in. */
+  const noteStaffIn = async (uid: string) => {
+    try {
+      const u = await store.repo(C.users).findOne({ auth_uid: uid });
+      if (u?.kind === 'staff' && !u.disabled_at)
+        await store.run((tx) => tx.repo(C.users).update(u.id, { last_in_at: app.deps.clock.now().toISOString() }));
+    } catch (err) {
+      app.log.warn({ err }, 'the time of a staff sign-in could not be kept');
+    }
+  };
   const needMethod = (ok: boolean, what: string) => {
     if (!ok) throw new AppError(501, 'NOT_SUPPORTED', `${what} runs in the auth provider's client SDK; send its ID token as the Bearer`);
   };
@@ -173,6 +183,7 @@ export const sessionRoutes: FastifyPluginAsyncZod = async (app) => {
         if (body.method === 'password') {
           needMethod(auth.methods.password, 'Password sign-in');
           const issued = await auth.signIn(body.identifier, body.password, tokenVersionOf);
+          await noteStaffIn(issued.identity.uid);
           return { ...sessionDto(issued), user: await userOf(issued.identity.uid), identity_created: false };
         }
         needMethod(auth.methods.phoneOtp, 'Phone OTP');
@@ -204,6 +215,7 @@ export const sessionRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       try {
         const issued = await auth.refresh(req.body.refresh_token, tokenVersionOf);
+        await noteStaffIn(issued.identity.uid);
         return { ...sessionDto(issued), user: await userOf(issued.identity.uid) };
       } catch (err) {
         if (err instanceof AuthError && err.code === 'REFRESH_REUSED' && err.sessionId) {

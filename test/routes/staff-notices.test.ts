@@ -222,7 +222,7 @@ describe('staff notices: the routes', () => {
     assert.equal(refused.json().error.code, 'FORBIDDEN');
     const viewing = await call('POST', '/staff/notices/announce', { ...sa, 'x-view-as': 'mswdo2' }, body);
     assert.equal(viewing.statusCode, 403, 'not while viewing as someone');
-    assert.equal(viewing.json().error.code, 'FORBIDDEN');
+    assert.equal(viewing.json().error.code, 'VIEW_AS_READ_ONLY');
     for (const bad of [
       { ...body, link: 'https://example.com/x' },
       { ...body, link: '//example.com/x' },

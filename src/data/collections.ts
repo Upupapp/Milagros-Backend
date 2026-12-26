@@ -870,6 +870,8 @@ export interface UserRow extends Row {
   /** Bumped to revoke every token issued so far (disable user, sign out everywhere). */
   token_version: number;
   demo: boolean;
+  /** Staff: when they were last in the portal, kept at sign-in and with every new access token (26 Dec 2026). Older rows: absent. */
+  last_in_at?: string | null;
 }
 
 /** The one list of sex values (register, profile, household members, options). */

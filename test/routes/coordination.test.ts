@@ -531,7 +531,7 @@ describe('BE-S10 managed canonical contact lifecycle, privacy and explicit scope
     await f.assign();
     const viewAs = await f.call('POST', f.path + '/verify', { ...f.sa, 'x-view-as': 'viewer' }, await f.verifyBody());
     assert.equal(viewAs.statusCode, 403, viewAs.body);
-    assert.equal(viewAs.json().error.code, 'DIRECTORY_ACTUAL_ACTOR_REQUIRED');
+    assert.equal(viewAs.json().error.code, 'VIEW_AS_READ_ONLY');
     await f.publish();
     const raw = await f.raw();
     await app.deps.store.repo(C.hotlines).update(f.id, {

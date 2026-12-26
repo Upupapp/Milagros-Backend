@@ -307,7 +307,7 @@ describe('access control API (Sprint 5)', () => {
         { name: 'Generated viewed create', email: 'viewed-create@milagros-admin.test' },
       );
       assert.equal(res.statusCode, 403, res.body);
-      assert.equal(res.json().error.code, 'VIEW_AS_FORBIDDEN');
+      assert.equal(res.json().error.code, 'VIEW_AS_READ_ONLY');
       assert.equal(calls, 0);
       assert.equal(await app.deps.store.repo(C.staffProfiles).count(), before);
     } finally {
@@ -377,27 +377,138 @@ describe('access control API (Sprint 5)', () => {
     assert.equal((await call('PATCH', '/staff/users/tawad1', sa, { name: 'Super Admin' })).json().error.code, 'NAME_TAKEN');
   });
 
-  it('rule: only the Super Admin can view as someone; it is logged; actions while viewing as are logged under the real actor', async () => {
+  it('rule: only the Super Admin can view as someone; it is logged; and it is to look only (decided 26 Dec 2026)', async () => {
     const ed = await giveEditorAccess(['View', 'Grant', 'Revoke']);
     assert.equal((await call('POST', '/staff/view-as/mswdo2', ed)).json().error.code, 'VIEW_AS_FORBIDDEN');
     const start = await call('POST', '/staff/view-as/editor1', sa);
     assert.equal(start.statusCode, 200);
     assert.equal(start.json().person.id, 'editor1');
-    // While viewing as editor1 (who now has Grant/Revoke), change mswdo2.
-    const res = await call('PUT', '/staff/users/mswdo2/grants', { ...sa, 'x-view-as': 'editor1' }, { tabs: {} });
-    assert.equal(res.statusCode, 200, res.body);
+    // While viewing as editor1 (who now has Grant/Revoke): the pages open, and nothing is changed, whoever it is for.
+    const looking = { ...sa, 'x-view-as': 'editor1' };
+    assert.equal((await call('GET', '/staff/users', looking)).statusCode, 200);
+    const mswdo2 = (await call('GET', '/staff/users/mswdo2', sa)).json();
+    for (const [m, url, body] of [
+      ['PUT', '/staff/users/mswdo2/grants', { tabs: {} }],
+      ['PUT', '/staff/users/editor1/grants', { tabs: {} }],
+      ['PATCH', '/staff/users/mswdo2', { disabled: true }],
+      ['DELETE', '/staff/users/mswdo2', undefined],
+    ] as const) {
+      const r = await call(m, url, looking, body);
+      assert.deepEqual([r.statusCode, r.json().error.code], [403, 'VIEW_AS_READ_ONLY'], `${m} ${url}`);
+    }
+    assert.deepEqual((await call('GET', '/staff/users/mswdo2', sa)).json(), mswdo2);
+    const log = (await call('GET', '/staff/audit-log?limit=1', sa)).json().items;
+    assert.deepEqual([log[0].action, log[0].entity_id, log[0].actor_person_id], ['view_as.start', 'editor1', 'sa']);
+    // Going on to somebody else works from there too, and the own view changes things again.
+    assert.equal((await call('POST', '/staff/view-as/mswdo2', looking)).statusCode, 200);
+    assert.equal((await call('PUT', '/staff/users/mswdo2/grants', sa, { tabs: {} })).statusCode, 200);
+  });
+
+  it('rule: only the Super Admin gives the right to give access; whoever holds it keeps it when something else is changed', async () => {
+    const ed = await giveEditorAccess(['View', 'Grant', 'Revoke']);
+    const permissions = (actions: string[]) => ({
+      access: { subs: ['permissions'], items: { Permissions: actions } },
+    });
+    for (const right of ['Grant', 'Revoke']) {
+      const r = await call('PUT', '/staff/users/mswdo2/grants', ed, { tabs: permissions(['View', right]) });
+      assert.deepEqual([r.statusCode, r.json().error?.code], [403, 'ACCESS_RIGHT_SUPER_ADMIN_ONLY'], right);
+    }
+    const role = await call('POST', '/staff/roles', ed, { title: 'Quiet helper', scope: 'lgu', grant: permissions(['View', 'Grant']) });
+    assert.deepEqual([role.statusCode, role.json().error?.code], [403, 'ACCESS_RIGHT_SUPER_ADMIN_ONLY'], 'nor hidden in a role');
+    // Opening the page only is something they may pass on.
+    assert.equal((await call('PUT', '/staff/users/mswdo2/grants', ed, { tabs: permissions(['View']) })).statusCode, 200);
+    assert.equal((await call('PUT', '/staff/users/mswdo2/grants', sa, { tabs: permissions(['View', 'Grant']) })).statusCode, 200);
+    // They hold it already: another change by editor1 leaves it, and taking it away is allowed.
+    const more = { ...permissions(['View', 'Grant']), directory: { subs: ['hours'], items: { 'Office hours': ['View'] } } };
+    const kept = await call('PUT', '/staff/users/mswdo2/grants', ed, { tabs: more });
+    assert.equal(kept.statusCode, 200, kept.body);
+    assert.equal((await call('PUT', '/staff/users/mswdo2/grants', ed, { tabs: permissions(['View']) })).statusCode, 200);
+  });
+
+  it('rule: staff limited to some barangays manage only the staff of these barangays', async () => {
+    await giveEditorAccess(['View', 'Grant', 'Revoke']);
+    const mine = (await call('GET', '/staff/users/editor1', sa)).json().person;
+    assert.equal((await call('PUT', '/staff/users/editor1/grants', sa, { tabs: mine.tabs, scope: ['Tawad', 'Bara'] })).statusCode, 200);
+    const ed = bearer(await signIn(app, email('editor1')));
+    const refused = async (m: string, url: string, body?: unknown) => {
+      const r = await call(m, url, ed, body);
+      assert.deepEqual([r.statusCode, r.json().error?.code], [403, 'STAFF_OUT_OF_SCOPE'], `${m} ${url} ${r.body}`);
+      assert.match(r.json().error.message, /only the staff of .*Tawad/);
+    };
+    const tawad = (await call('GET', '/staff/users/tawad1', sa)).json().person;
+    assert.deepEqual(tawad.scope, ['Tawad']);
+    // mswdo2 works for the whole municipality.
+    await refused('PUT', '/staff/users/mswdo2/grants', { tabs: {} });
+    await refused('POST', '/staff/users/mswdo2/apply-role', { role_key: 'auditor' });
+    await refused('PATCH', '/staff/users/mswdo2', { disabled: true });
+    await refused('DELETE', '/staff/users/mswdo2');
+    // Their own barangay's staff: yes, and never beyond their own barangays.
+    assert.equal((await call('PUT', '/staff/users/tawad1/grants', ed, { tabs: {} })).statusCode, 200);
+    await refused('PUT', '/staff/users/tawad1/grants', { tabs: {}, scope: 'lgu' });
+    await refused('PUT', '/staff/users/tawad1/grants', { tabs: {}, scope: ['Tawad', 'Bangad'] });
+    const made = await call('POST', '/staff/users', ed, { name: 'Bara Helper', email: 'bara.helper@milagros-admin.test' });
+    assert.equal(made.statusCode, 201, made.body);
+    assert.deepEqual([...made.json().person.scope].sort(), ['Bara', 'Tawad'], 'a new account is for the barangays of who made it');
+    // Roles are everybody's: looking is fine, changing one is for the whole municipality.
+    assert.equal((await call('GET', '/staff/roles', ed)).statusCode, 200);
+    for (const [m, u, b] of [
+      ['POST', '/staff/roles', { title: 'Barangay helper', scope: 'barangay', grant: {} }],
+      ['PATCH', '/staff/roles/auditor', { note: 'Changed by a barangay' }],
+      ['DELETE', '/staff/roles/auditor', undefined],
+    ] as const) {
+      const r = await call(m, u, ed, b);
+      assert.deepEqual([r.statusCode, r.json().error?.code], [403, 'STAFF_OUT_OF_SCOPE'], `${m} ${u} ${r.body}`);
+    }
+    await refused('POST', '/staff/users', { name: 'Town Helper', email: 'town.helper@milagros-admin.test', scope: 'lgu' });
+    assert.equal(await app.deps.store.repo(C.users).findOne({ email: 'town.helper@milagros-admin.test' }), null);
+  });
+
+  it('rule: a Super Admin turns another one off and on, never themselves, and changes nothing else of them', async () => {
+    const made = (await call('POST', '/staff/users', sa, { name: 'Second Super', email: 'second.super@milagros-admin.test' })).json();
+    const profiles = app.deps.store.repo(C.staffProfiles);
+    const row = (await profiles.findOne({ person_id: made.person_id }))!;
+    await app.deps.store.run((tx) => tx.repo(C.staffProfiles).update(row.id, { super_admin: true }));
+    const second = bearer(await signIn(app, 'second.super@milagros-admin.test'));
+    const url = '/staff/users/' + made.person_id;
+    const code = async (h: H, m: string, u: string, body?: unknown) => (await call(m, u, h, body)).json()?.error?.code;
+    assert.equal(await code(sa, 'PATCH', '/staff/users/sa', { disabled: true }), 'SUPER_ADMIN_IMMUTABLE');
+    assert.equal(await code(second, 'PATCH', url, { disabled: true }), 'SUPER_ADMIN_IMMUTABLE');
+    assert.equal(await code(sa, 'PATCH', url, { disabled: true, name: 'Someone' }), 'SUPER_ADMIN_IMMUTABLE');
+    assert.equal(await code(sa, 'DELETE', url), 'SUPER_ADMIN_IMMUTABLE');
+    const ed = await giveEditorAccess(['View', 'Grant', 'Revoke']);
+    assert.equal(await code(ed, 'PATCH', url, { disabled: true }), 'SUPER_ADMIN_IMMUTABLE');
+    const off = await call('PATCH', url, sa, { disabled: true });
+    assert.equal(off.statusCode, 200, off.body);
+    assert.ok(off.json().disabled_at);
+    // The one turned off is out at once, and can't turn the other one off any more.
+    assert.equal(await code(second, 'PATCH', '/staff/users/sa', { disabled: true }), 'ACCOUNT_DISABLED');
+    const on = await call('PATCH', url, sa, { disabled: false });
+    assert.deepEqual([on.statusCode, on.json().disabled_at], [200, null]);
     const log = (await call('GET', '/staff/audit-log?limit=2', sa)).json().items;
-    assert.equal(log[0].action, 'staff_user.grants.update');
-    assert.equal(log[0].actor_person_id, 'sa');
-    assert.equal(log[0].viewing_as_person_id, 'editor1');
-    assert.equal(log[0].actor_label, 'Super Admin (viewing as Content Editor 1)');
-    assert.equal(log[1].action, 'view_as.start');
-    assert.equal(log[1].entity_id, 'editor1');
-    // Viewing as someone does not let them edit that person's own access either.
-    assert.equal(
-      (await call('PUT', '/staff/users/editor1/grants', { ...sa, 'x-view-as': 'editor1' }, { tabs: {} })).json().error.code,
-      'SELF_EDIT',
+    assert.deepEqual(
+      log.map((x: { entity_id: string }) => x.entity_id),
+      [made.person_id, made.person_id],
     );
+  });
+
+  it('rule: when somebody was last in the portal shows only to those who manage staff accounts', async () => {
+    const seen = async (h: H, id: string) =>
+      (await call('GET', '/staff/users', h)).json().items.find((u: { person_id: string }) => u.person_id === id);
+    assert.equal((await seen(sa, 'tawad1')).last_in_at, null, 'not since it is recorded');
+    const from = app.deps.clock.now().toISOString();
+    const session = await call('POST', '/auth/sign-in', {}, { method: 'password', identifier: email('tawad1'), password: 'demo' });
+    assert.equal(session.statusCode, 200, session.body);
+    const first = (await seen(sa, 'tawad1')).last_in_at;
+    assert.ok(first >= from, first);
+    // The portal stays signed in for days: a new access token counts too.
+    const again = await call('POST', '/auth/refresh', {}, { refresh_token: session.json().refresh_token });
+    assert.equal(again.statusCode, 200, again.body);
+    assert.ok((await seen(sa, 'tawad1')).last_in_at >= first);
+    const viewOnly = await giveEditorAccess(['View']);
+    assert.equal('last_in_at' in (await seen(viewOnly, 'editor1')), false);
+    const revokes = await giveEditorAccess(['View', 'Revoke']);
+    assert.equal('last_in_at' in (await seen(revokes, 'editor1')), true);
+    assert.equal('last_in_at' in (await call('GET', '/staff/users/editor1', revokes)).json(), true);
   });
 
   it('rule: only the Super Admin can reset the sample access', async () => {

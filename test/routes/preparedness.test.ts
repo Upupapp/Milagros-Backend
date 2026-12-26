@@ -195,10 +195,10 @@ describe('BE-S02 preparedness contracts', () => {
     assert.equal(r.statusCode, 403, r.body);
     assert.equal(r.json().error.code, 'INDEPENDENT_VALIDATION_REQUIRED');
     assert.match(r.json().error.message, /You recorded this assessment, so someone else must validate it/);
-    // The Super Admin viewing as the reviewer is still the Super Admin.
+    // The Super Admin viewing as the reviewer is still the Super Admin, and only looks.
     r = await validate(s, sa, { 'x-view-as': 'editor1' });
     assert.equal(r.statusCode, 403, r.body);
-    assert.equal(r.json().error.code, 'INDEPENDENT_VALIDATION_REQUIRED');
+    assert.equal(r.json().error.code, 'VIEW_AS_READ_ONLY');
     assert.equal((await get()).assessment.validation.state, 'pending');
     // Planning checks are not evidence: completing them does not make the reviewer the recorder.
     s = await edit(

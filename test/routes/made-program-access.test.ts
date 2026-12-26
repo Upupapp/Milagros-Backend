@@ -225,10 +225,12 @@ describe('access to a program the LGU made', () => {
     assert.deepEqual([dates.window_status, dates.closed_by_staff, dates.version], ['Open', false, 0]);
   });
 
-  it('publishing while viewing the portal as someone gives that person nothing', async () => {
+  it('viewing the portal as someone publishes nothing, and gives that person nothing', async () => {
     const as = { ...sa, 'x-view-as': 'mswdo-head' };
-    const k = await make(as, 'Made while viewing');
-    assert.equal((await call('POST', `/staff/services/${k}/publish`, as)).statusCode, 200);
+    const k = await make(sa, 'Made while viewing');
+    const refused = await call('POST', `/staff/services/${k}/publish`, as);
+    assert.deepEqual([refused.statusCode, refused.json().error.code], [403, 'VIEW_AS_READ_ONLY']);
+    assert.equal((await call('POST', `/staff/services/${k}/publish`, sa)).statusCode, 200);
     assert.equal((await user('mswdo-head')).person.tabs.tulong.items['Made while viewing'], undefined);
   });
 

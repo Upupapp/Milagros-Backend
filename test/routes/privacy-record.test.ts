@@ -58,7 +58,7 @@ describe('S1 privacy settings and recorded requests', () => {
       return call('PUT', '/staff/privacy-settings', h, { ...empty, expected_version: 0, ...b });
     };
     assert.deepEqual(err(await put(OFFICER, tawad)), [403, 'SUPER_ADMIN_ONLY']);
-    assert.deepEqual(err(await put(OFFICER, { ...sa, 'x-view-as': 'viewer' })), [403, 'SUPER_ADMIN_ONLY']);
+    assert.deepEqual(err(await put(OFFICER, { ...sa, 'x-view-as': 'viewer' })), [403, 'VIEW_AS_READ_ONLY']);
     const missing = await put({ officer_name: OFFICER.officer_name, office_email: '  ', in_app_requests: true });
     assert.deepEqual(err(missing), [400, 'OFFICER_DETAILS_REQUIRED']);
     assert.deepEqual(missing.json().error.details.missing, ['office_email', 'office_phone']);
