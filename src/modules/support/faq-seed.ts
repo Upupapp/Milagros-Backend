@@ -1,4 +1,15 @@
 // Seeded from the app's Help & Support screen (lib/screens/support/help_support_screen.dart), so the server FAQ starts identical.
+/** The two answers about a request's status, in the words the app shows on a request (26 Dec 2026). */
+const STATUS_OF_MY_REQUEST = {
+  question: 'How do I know the status of my request?',
+  answer:
+    'Open the request from My requests to see where it is: Submitted, Under Verification, Under Review, Resubmitted, Approved, Ready for pickup, Released, Rejected or Cancelled. Its history is on the same page.',
+};
+const STATUS_WORDS = {
+  question: 'What do Under Review, Approved and Rejected mean?',
+  answer:
+    'Under Review: something is missing or can’t be used, or your appeal is being decided. Approved: the answer is yes, and the office is getting it ready. Rejected: it was not accepted; open it to read the reason and what you can do next.',
+};
 /** SUP-10 (25 Dec 2026): [question, answer] as first seeded, and what replaces them. Rows staff changed are left alone. */
 export const FAQ_CORRECTIONS: Array<[question: string, answer: string, fixed: { question: string; answer: string }]> = [
   [
@@ -13,6 +24,22 @@ export const FAQ_CORRECTIONS: Array<[question: string, answer: string, fixed: { 
     'Cannot upload PDF/DOCX',
     'Confirm the file is a supported type (PDF or DOCX) and try selecting it again from your device’s document picker.',
     { question: 'Cannot upload a file', answer: 'Make sure the file is a JPG, PNG or PDF, then try selecting it again.' },
+  ],
+  // 26 Dec 2026: no request is ever set to Pending Review or Processing. The second question was seeded with two answers.
+  [
+    'How do I know the status of my request?',
+    'Open the request from Dokyu to see its current status — such as Pending Review, Under Verification, Processing, Approved, or Rejected — along with a history of status updates.',
+    STATUS_OF_MY_REQUEST,
+  ],
+  [
+    'What do Pending, Approved and Rejected mean?',
+    'These reflect where your application is in the review process. An application may also show other statuses, such as Under Verification, Processing, or Under Review, depending on how far along it is.',
+    STATUS_WORDS,
+  ],
+  [
+    'What do Pending, Approved and Rejected mean?',
+    'These reflect where your request is in the review process. A request may also show other statuses, such as Under Verification, Processing, or Under Review, depending on how far along it is.',
+    STATUS_WORDS,
   ],
 ];
 export const FAQ_SEED: Array<[section: string, question: string, answer: string]> = [
@@ -51,11 +78,7 @@ export const FAQ_SEED: Array<[section: string, question: string, answer: string]
     'How do I submit a Dokyu request?',
     'Open Dokyu, choose the document you need, and complete the multi-step request form. You can attach any required documents before submitting.',
   ],
-  [
-    'Dokyu',
-    'How do I know the status of my request?',
-    'Open the request from Dokyu to see its current status — such as Pending Review, Under Verification, Processing, Approved, or Rejected — along with a history of status updates.',
-  ],
+  ['Dokyu', STATUS_OF_MY_REQUEST.question, STATUS_OF_MY_REQUEST.answer],
   [
     'Dokyu',
     'What happens if my request is rejected?',
@@ -77,11 +100,7 @@ export const FAQ_SEED: Array<[section: string, question: string, answer: string]
     'How do I track my Tulong application?',
     'Open the application from My requests to see its current status and status history.',
   ],
-  [
-    'Tulong',
-    'What do Pending, Approved and Rejected mean?',
-    'These reflect where your application is in the review process. An application may also show other statuses, such as Under Verification, Processing, or Under Review, depending on how far along it is.',
-  ],
+  ['Tulong', STATUS_WORDS.question, STATUS_WORDS.answer],
   [
     'Uploading Documents and Photos',
     'Why does Milagros, Masbate ask for camera permission?',

@@ -13,10 +13,14 @@ Answers only get new fields, and what an older portal sends still works.
   the request. A past record that staff imported counts from the day it came in. A day that can't be read never counts as
   over. A record's uploads go with it, also the replaced ones, unless another record or the resident's own documents use them.
 - **Deletion requests** go by the same decision. What had to stay is looked at again in every daily clean-up: `erasure.kept`
-  gets shorter, `erasure.erased` goes up, `history` gets a line by `System`, and once nothing is kept any more the profile is
-  cleared and `erasure.profile_anonymised` turns true. `erasure.kept` also counts relief requests made in the app (in
+  gets shorter, `erasure.erased` goes up, `history` gets a line by `System`, and once nothing holds the profile back any more
+  it is cleared and `erasure.profile_anonymised` turns true. `erasure.kept` also counts relief requests made in the app (in
   `relief_accountability`) and payouts of assistance (new, `payout_accountability`). The person record of a cleared profile
   is blanked ("Deleted Resident"), no longer deleted: the household still points at it.
+- **`erasure.kept` names what no rule covers.** Four new lines, each with its count: `family_records` (the family, its members,
+  the household and their care needs), `problem_reports`, `profile_changes` and `resident_id`. They were never deleted, and
+  nothing said so. They don't hold the profile back, so they stay on the list after it is cleared. A request that was completed
+  before gets them at the next daily clean-up, without a line in `history`; one whose profile was cleared before does not.
 - **One family with a missing part** no longer stops `GET /staff/evacuation-family-identities` (it is counted in `unavailable`)
   and `GET /staff/household-vulnerabilities` (`head_display_name` "No longer on record").
 - **The clean-up runs** once per day at midnight in Manila, or right after a start when that day's run is missing. Before, it
@@ -195,6 +199,12 @@ One new route; nothing else changes, and nothing in the app.
 - **Privacy requests recorded by staff.** New `GET /staff/privacy-requests/residents?q=` and `POST /staff/privacy-requests`
   `{resident_id, type, details, received_via: email or counter}` (Reply). 409 `PRIVACY_REQUEST_OPEN` (with `ref` and `id`) or
   `ACCOUNT_CLOSED`. Requests have `received_via` (`app`, `email`, `counter`), and for staff `recorded_by`.
+- **Copy of my data.** The zip has two more files: `chats.json` (the chats about the resident's requests and incident reports)
+  and `payouts.json` (what was handed over for their applications). `profile.json` has two more parts: `family_members` and
+  `care_needs`. They say that the office wrote or gave something, never who, and not which account a family member has.
+- **Two help answers** (`GET /faq`) named statuses that no request has. "How do I know the status of my request?" now lists the
+  real ones, and "What do Pending, Approved and Rejected mean?" became "What do Under Review, Approved and Rejected mean?".
+  Where the first text is still stored it is replaced at the next start; an answer that staff changed stays as it is.
 
 ## Unreleased: fixes from the test of the other modules (25 Dec 2026)
 

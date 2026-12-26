@@ -5,8 +5,10 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
+import { residentStatusLabel } from '../../src/lib/status-labels.ts';
 import { ROLE_RULINGS, applyRoleRulings, rulingSetting } from '../../src/modules/access/role-rulings.ts';
 import { roleByKey } from '../../src/modules/access/portal/roles.ts';
+import { nextSteps } from '../../src/modules/requests/portal/workflow.ts';
 import { FAQ_CORRECTIONS } from '../../src/modules/support/faq-seed.ts';
 import { seedFaq } from '../../src/modules/support/service.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
@@ -382,13 +384,30 @@ describe('Support, work queue, search and directory (full test, 25 Dec 2026)', (
     const { store } = app.deps;
     const rows = await store.repo(C.faq).all();
     assert.ok(!rows.some((f) => /docx/i.test(f.question + f.answer)));
-    const [first, second] = FAQ_CORRECTIONS;
-    const row = (q: string) => rows.find((f) => f.question === q)!;
-    await store.repo(C.faq).update(row(first![2].question).id, { question: first![0], answer: first![1] });
-    await store.repo(C.faq).update(row(second![2].question).id, { question: second![0], answer: 'Changed by staff.' });
-    await seedFaq(store);
-    assert.equal((await store.repo(C.faq).get(row(first![2].question).id))!.answer, first![2].answer);
-    assert.equal((await store.repo(C.faq).get(row(second![2].question).id))!.answer, 'Changed by staff.');
+    // Every correction: the text as it was first seeded is replaced, one that staff changed is left alone.
+    for (const [question, answer, fixed] of FAQ_CORRECTIONS) {
+      const { id } = rows.find((f) => f.question === fixed.question)!;
+      const after = async (stored: { question: string; answer: string }) => {
+        await store.repo(C.faq).update(id, stored);
+        await seedFaq(store);
+        const now = (await store.repo(C.faq).get(id))!;
+        return { question: now.question, answer: now.answer };
+      };
+      const changed = { question, answer: 'Changed by staff.' };
+      assert.deepEqual(await after(changed), changed);
+      assert.deepEqual(await after({ question, answer }), fixed);
+    }
+    // 26 Dec 2026: the answers about a request's status name every word a resident can read on one, and no other.
+    const statuses = new Set(['Submitted', 'Cancelled']); // filed, and withdrawn by the resident; staff take it to the others
+    for (const status of statuses) for (const step of nextSteps('dokyu', status)) statuses.add(step.to);
+    const about = (q: string) => rows.find((f) => f.question === q)!.answer;
+    const named = /where it is: (.+?)\./.exec(about('How do I know the status of my request?'))![1]!.split(/, | or /);
+    assert.deepEqual([...named].sort(), [...statuses].map(residentStatusLabel).sort());
+    const explained = [...about('What do Under Review, Approved and Rejected mean?').matchAll(/(?:^|\. )([A-Z][A-Za-z ]+):/g)];
+    assert.deepEqual(
+      explained.map((m) => m[1]),
+      ['Under Review', 'Approved', 'Rejected'],
+    );
 
     const add = (section: string, question: string) =>
       call('POST', '/staff/faq', mio, { section, question, answer: 'A sample answer about Dokyu.' });

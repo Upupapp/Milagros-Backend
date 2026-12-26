@@ -13,7 +13,8 @@ import { isOpen } from '../verification/service.ts';
  * A resident's deletion request (Sprint 26; taken up again by the daily clean-up since 26 Dec 2026). Completing it closes
  * the account and erases what the resident gave by consent. Records under a retention rule go only when the clean-up
  * would take them too (retention/rules.ts `decide`); what stays is listed on the request with the reason. Every night the
- * request is looked at again until nothing is kept, and then the profile is cleared as well. The audit log stays.
+ * request is looked at again until nothing holds the profile back, and then it is cleared as well. The audit log stays, and
+ * so does what no rule covers (`neverTouched`).
  */
 
 type Erased = Record<string, number>;
@@ -28,6 +29,10 @@ const LABELS: Record<string, string> = {
   evacuation_accountability: 'Evacuation records',
   relief_accountability: 'Relief requests',
   payout_accountability: 'Payouts of assistance',
+  family_records: 'Family members, household and care needs',
+  problem_reports: 'Problem reports with the replies',
+  profile_changes: 'Changes to the profile',
+  resident_id: 'Resident ID record',
 };
 
 /**
@@ -123,6 +128,30 @@ async function eraseConsented(tx: RepositoryFactory, { user_id, account_id }: Pr
   ];
 }
 
+/**
+ * What no rule covers and no clean-up touches, so it stays for good: the list of a completed request names it too (26 Dec
+ * 2026). Whether it should go one day is for the LGU to decide.
+ */
+async function neverTouched(
+  tx: RepositoryFactory,
+  { user_id, account_id }: Pick<PrivacyRequestRow, 'user_id' | 'account_id'>,
+): Promise<[record: string, shows: string, count: number][]> {
+  const family = await tx.repo(C.families).findOne({ owner_account_id: account_id });
+  const members = family ? await tx.repo(C.familyMembers).count({ family_id: family.id }) : 0;
+  const households = await tx.repo(C.households).count({ owner_account_id: account_id });
+  const needs = await tx.repo(C.vulnerability).count({ owner_account_id: account_id });
+  return [
+    ['family_records', 'Shows who belongs to the family and what help they need', (family ? 1 : 0) + members + households + needs],
+    [
+      'problem_reports',
+      'Shows what the resident wrote to the support desk and what was answered',
+      await tx.repo(C.problemReports).count({ user_id }),
+    ],
+    ['profile_changes', 'Shows what the profile said before and after each change', await tx.repo(C.profileChanges).count({ account_id })],
+    ['resident_id', 'Shows the number of the ID and until when it was valid', await tx.repo(C.residentIds).count({ account_id })],
+  ];
+}
+
 interface Review {
   /** Records whose time is over under the rules that count now. */
   over: Subject[];
@@ -192,6 +221,9 @@ async function review(tx: RepositoryFactory, { user_id, account_id }: PrivacyReq
     ? { over: false as const, reason: 'Needed while the records above are kept' }
     : periodOver(rule('resident_profiles'), (await tx.repo(C.residentAccounts).require(account_id)).created_at, now);
   if (!profile.over) keep('resident_profiles', profile.reason, 1);
+  // Named after the profile was decided on, so none of these ever holds it back.
+  for (const [record, shows, count] of await neverTouched(tx, { user_id, account_id }))
+    if (count) keep(record, `${shows}. Kept: the LGU has no deletion rule for it yet`, count);
   keep('audit_log', 'Accountability record: never erased by a privacy request', 0);
   return { over, kept: [...kept.values()], clear: profile.over };
 }
@@ -328,7 +360,9 @@ export async function finishErasure(tx: RepositoryFactory, id: string, now: Date
   const atGoogle = await letGo(tx, r, found, erased, found.clear ? await eraseConsented(tx, r, erased) : [], at);
   const note = [
     ...(gone.length ? [`Deleted because their time was over: ${gone.map(([k, n]) => `${LABELS[k]} (${n})`).join(', ')}.`] : []),
-    ...(found.clear ? ['No request, payment, ID check or report of this resident is kept any more, so the profile is cleared.'] : []),
+    ...(found.clear
+      ? ['No request, payment, ID check or incident report of this resident is kept any more, so the profile is cleared.']
+      : []),
     ...(atGoogle ? ['Their sign-in is blocked, but Google still has its e-mail address or mobile number.'] : []),
   ].join(' ');
   await tx.repo(C.privacyRequests).update(r.id, {
