@@ -55,6 +55,7 @@ export async function reliefDistribution(
   const rows: Array<{ r: (typeof read)[number]; barangay_id: string; barangay: string; family_id: string | null }> = [];
   for (const r of read) {
     const l = link(r);
+    if (l?.undone) continue;
     // event_id "none": releases whose relief cycle is linked to no disaster.
     if (q.event_id && (l?.event_id ?? null) !== (q.event_id === 'none' ? null : q.event_id)) continue;
     const name = l ? names.get(l.barangay_id) : undefined;

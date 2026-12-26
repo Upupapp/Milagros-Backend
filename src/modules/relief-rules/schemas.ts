@@ -263,6 +263,7 @@ const FamilyPack = z.object({
   unit_code: text,
   stage: z.enum(['approved', 'received']),
   make_up: z.boolean(),
+  by_list: z.boolean().optional().meta({ description: 'Handed out from an approved list: there is no request to open' }),
 });
 export const OperationContext = z.object({
   contract: z.literal(ASSESS),

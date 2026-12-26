@@ -186,11 +186,22 @@ export async function releaseLinks(tx: RepositoryFactory, rows: Release[]) {
       (o) => [o.intake_id, o],
     ),
   );
+  // S9: a pack handed out from a list has its hand-out behind it, not a request. One that was undone gave nothing away.
+  const byList = new Map(
+    (rows.length
+      ? await tx.repo(C.reliefListHandouts).find({
+          in: { actor_user_id: [...new Set(rows.map((r) => r.actor_user_id))], client_uuid: [...new Set(rows.map((r) => r.command_uuid))] },
+        })
+      : []
+    ).map((h) => [`${h.actor_user_id}:${h.client_uuid}`, h]),
+  );
   const cycleIds = [...new Set([...operations.values()].flatMap((o) => (o.mapping ? [o.mapping.cycle.id] : [])))];
   const cycles = new Map(
     (cycleIds.length ? await tx.repo(C.reliefCycles).project({ in: { id: cycleIds } }, ['id', 'event_id']) : []).map((c) => [c.id, c]),
   );
   return (r: Release) => {
+    const h = byList.get(`${r.actor_user_id}:${r.command_uuid}`);
+    if (h) return { barangay_id: h.barangay_id, family_id: h.family_id, event_id: h.event_id, undone: !!h.undone_at };
     const c = command.get(`${r.actor_user_id}:${r.command_uuid}`);
     if (!c) return null;
     const cycle = operations.get(c.intake_id)?.mapping?.cycle.id;
@@ -198,6 +209,7 @@ export async function releaseLinks(tx: RepositoryFactory, rows: Release[]) {
       barangay_id: c.authorization.barangay_id,
       family_id: intakes.get(c.intake_id)?.family_id ?? null,
       event_id: cycle ? (cycles.get(cycle)?.event_id ?? null) : null,
+      undone: false,
     };
   };
 }
@@ -233,7 +245,8 @@ export async function reliefSummary(
   if (read.length > ANALYTICS_LIMIT) throw tooMany('relief releases');
   const link = await releaseLinks(tx, read);
   // event_id "none": releases whose relief cycle is linked to no disaster (as the register's "none").
-  const rows = eventId ? read.filter((r) => (link(r)?.event_id ?? null) === (eventId === 'none' ? null : eventId)) : read;
+  const kept = read.filter((r) => !link(r)?.undone),
+    rows = eventId ? kept.filter((r) => (link(r)?.event_id ?? null) === (eventId === 'none' ? null : eventId)) : kept;
   const { person } = await requireStaff(req);
   const names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
   const byBarangay = new Map<string, { barangay_id: string; barangay: string; releases: number; families: Set<string> }>();

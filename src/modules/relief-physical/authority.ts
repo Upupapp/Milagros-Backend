@@ -81,7 +81,7 @@ export async function lotView(
     balance,
   });
 }
-function lotReasons(l: z.infer<typeof S.Lot>, unit: z.infer<typeof StockUnit>, quantity: string, at: string) {
+export function lotReasons(l: z.infer<typeof S.Lot>, unit: z.infer<typeof StockUnit>, quantity: string, at: string) {
   const out: string[] = [];
   if (l.opening !== 'declared' || !l.balance) out.push('OPENING_UNKNOWN');
   if (!sameUnit(l.unit, unit)) out.push('UNIT_CHANGED');

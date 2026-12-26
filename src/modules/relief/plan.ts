@@ -125,6 +125,20 @@ async function siteTally(
     }
     tally.set(key, t);
   }
+  // Packs handed out by list (S9, 27 Dec 2026) have no request behind them: they count for the barangay of the family.
+  const lists = new Map((await tx.repo(C.reliefLists).find({ where: { cycle_id: cycle.id } })).map((l) => [l.id, l]));
+  if (lists.size)
+    for (const h of await tx
+      .repo(C.reliefListHandouts)
+      .project({ where: { cycle_id: cycle.id, undone_at: null } }, ['list_id', 'barangay_id', 'quantity'])) {
+      const list = lists.get(h.list_id)!,
+        item = items.get(list.item.id),
+        key = `${h.barangay_id}:${list.item.id}`,
+        t = tally.get(key) ?? { approved: 0, heldAtoms: 0n, released: 0, releasedAtoms: 0n, out: 0, outAtoms: 0n };
+      t.out++;
+      if (item && sameUnit(list.unit, item)) t.outAtoms += atoms(h.quantity, item.precision);
+      tally.set(key, t);
+    }
   return tally;
 }
 

@@ -322,7 +322,26 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
   bounded(memberClaims.length);
   const claims = [];
   for (const id of [...new Set(memberClaims.map((x) => x.claim_id))].sort()) {
-    const claim = await tx.repo(C.reliefCoverageClaims).require(id),
+    const listed = await tx.repo(C.reliefCoverageClaims).require(id);
+    if (listed.list_id) {
+      // Handed out from an approved list (S9): the list is its approval, and no request stands behind it.
+      if (listed.claim.state === 'cancelled') continue;
+      claims.push(listed);
+      sources.push({
+        source_id: listed.id,
+        source_version: listed.version,
+        label: 'Relief handed out from an approved list',
+        kind: 'authoritative_system',
+        centre: null,
+        interval,
+        reference: listed.id,
+        status: 'available',
+        provenance_label: `${listed.claim.state} · ${listed.claim.quantity} ${listed.claim.unit.unit_code}; already counted, do not add it again`,
+        updated_at: listed.updated_at,
+      });
+      continue;
+    }
+    const claim = listed,
       // The approval this claim is of: a make-up pack refused and then approved on appeal has two (R3, 25 Dec 2026).
       approvals = await tx
         .repo(C.reliefCoverageCommands)

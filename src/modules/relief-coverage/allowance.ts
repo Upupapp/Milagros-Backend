@@ -221,6 +221,8 @@ export interface FamilyPack {
   stage: 'approved' | 'received';
   make_up: boolean;
   intake_id: string;
+  /** Handed out from a list (S9): there is no request to open. */
+  by_list?: boolean;
 }
 
 /**
@@ -261,6 +263,7 @@ export async function familyPacks(
         stage: claim.state === 'received' ? 'received' : 'approved',
         make_up: !!claim.make_up,
         intake_id: row.intake_id,
+        ...(row.list_id ? { by_list: true } : {}),
       },
     });
   }

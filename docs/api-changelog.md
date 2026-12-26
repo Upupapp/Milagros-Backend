@@ -2,6 +2,25 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: relief by list (27 Dec 2026)
+
+In a disaster, families on a list that is approved once get their pack at a counter, without a request in the app.
+
+- **New:** `GET` and `POST /staff/relief-cycles/:id/lists` (a draft from the families inside a center now, those named in an approved
+  damage report of the disaster, or empty), `GET /staff/relief-lists/:id`, `POST …/approve`, `…/discard`, `…/families`,
+  `…/find-by-id-card`; `GET /staff/relief-list-families/:id` (what the family can get now), `POST …/hand-out`, `…/remove`; and
+  `POST /staff/relief-list-handouts/:id/undo`, on the same day only.
+- **Rights, all of them existing ones on Relief & logistics:** Request relief or Approve relief makes a draft; Approve relief, for that
+  program and for the whole municipality, approves it; Distribute relief hands out, from a batch in one's own warehouses.
+- The operation must belong to a disaster that has not ended and be open. A list takes over the program's published allowance; when
+  staff stop that allowance, nothing more is handed out from the list (409 `RELIEF_LIST_STOPPED`).
+- A hand-out is written down as a received pack, so every other check counts it: the same family gets no second pack by request, and a
+  family with an approved pack waiting gets that one (409 `RELIEF_LIST_NOT_NOW`). `by_list` (new, optional) marks such a pack in a
+  family's past packs. A family waits on one list per program and operation at a time.
+- A list holds up to 1,000 families and keeps no names.
+- An operation's plan (`GET …/plan`) counts packs handed out by list for the family's barangay; `served_family_ids` names the families
+  that got one, so they can be counted together with those served by request.
+
 ## Unreleased: the dead, injured and missing people of a disaster (27 Dec 2026)
 
 - **New:** `GET` and `POST /staff/disasters/:id/casualties`, `PATCH /staff/casualties/:id`, `POST …/check` (`confirm` or `return` with a

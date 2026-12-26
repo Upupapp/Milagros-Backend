@@ -36,6 +36,7 @@ import { riskProfileRoutes } from './modules/preparedness/risk-profiles.ts';
 import { damageRoutes } from './modules/damage/routes.ts';
 import { disasterRoutes } from './modules/disasters/routes.ts';
 import { casualtyRoutes } from './modules/disasters/casualties.ts';
+import { reliefListRoutes } from './modules/relief-lists/routes.ts';
 import { evacueeRecordRoutes } from './modules/disasters/evacuee-records.ts';
 import { sitrepRoutes } from './modules/disasters/sitrep.ts';
 import { teamRoutes } from './modules/disasters/teams.ts';
@@ -279,6 +280,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(disasterSitrepRoutes);
       await api.register(evacueeRecordRoutes);
       await api.register(casualtyRoutes);
+      await api.register(reliefListRoutes);
       await api.register(executiveRoutes);
       await api.register(commandRoutes);
       await api.register(alertRoutes);

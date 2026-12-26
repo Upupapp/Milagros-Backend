@@ -197,7 +197,7 @@ interface NormalTransferDraft extends Row {
 }
 /** Read-only collision/exclusion markers for prior imported protocols; no synthetic routes enabled. */
 
-import type { HeadData, OperationData } from '../modules/relief-rules/schemas.ts';
+import type { HeadData, Material as ReliefPolicy, OperationData } from '../modules/relief-rules/schemas.ts';
 import type * as CoverageSchemas from '../modules/relief-coverage/schemas.ts';
 interface CoverageScopeRow extends Row {
   scope_key: string;
@@ -242,6 +242,8 @@ interface CoverageClaimRow extends Row {
   claim: z.infer<typeof CoverageSchemas.Claim>;
   /** The family's head at the approval, as a hash (relief-coverage/recipient.ts); absent on approvals before 25 Dec 2026. */
   approved_head?: string;
+  /** Handed out from a list (S9): no request stands behind it, and `intake_id` is the hand-out's number. */
+  list_id?: string;
 }
 interface CoverageClaimMemberRow extends Row {
   claim_id: string;
@@ -610,6 +612,65 @@ export interface DisasterSitrepRow extends Row {
   content: Record<string, unknown>;
 }
 /** S15 (26 Dec 2026): one dead, injured or missing person of a disaster (disasters/casualties.ts). */
+/** Relief by list (S9): one approved list of families in a relief operation of a disaster (modules/relief-lists). */
+export interface ReliefListRow extends Row {
+  cycle_id: string;
+  event_id: string;
+  office_id: string;
+  program_key: string;
+  program_label: string;
+  /** The published allowance it was made under; it holds as an approved request's does (relief-rules/holds.ts). */
+  publication: { id: string; revision: number; material_hash: string };
+  policy: z.infer<typeof ReliefPolicy>;
+  allowance: string;
+  item: { id: string; label: string };
+  unit: { unit_code: string; precision: number; item_version: number };
+  quantity: string;
+  name: string;
+  sources: ('centers' | 'damage')[];
+  status: 'draft' | 'approved' | 'discarded';
+  made_by: string;
+  made_at: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  actor_user_id: string;
+  client_uuid: string;
+  request_hash: string;
+}
+/** A family on a list. Its name is read from the household records, never kept here. */
+export interface ReliefListFamilyRow extends Row {
+  list_id: string;
+  family_id: string;
+  barangay: string;
+  barangay_id: string;
+  source: 'centers' | 'damage' | 'hand';
+  reason: string;
+  added_by: string;
+  added_at: string;
+}
+/** A pack handed out from a list; one that was undone stays, with who undid it and why. */
+export interface ReliefListHandoutRow extends Row {
+  list_id: string;
+  row_id: string;
+  family_id: string;
+  barangay_id: string;
+  cycle_id: string;
+  event_id: string;
+  actor_user_id: string;
+  client_uuid: string;
+  by_name: string;
+  at: string;
+  receiver_member_id: string;
+  lot_id: string;
+  lot_label: string;
+  warehouse_label: string;
+  quantity: string;
+  movement_id: string;
+  claim_id: string;
+  undone_at: string | null;
+  undone_by: string | null;
+  undo_reason: string | null;
+}
 export interface CasualtyRow extends Row {
   event_id: string;
   kind: 'dead' | 'injured' | 'missing';
@@ -2871,6 +2932,13 @@ export const C = {
     ],
     { indexes: [['event_id']] },
   ),
+  reliefLists: defineCollection<ReliefListRow>('relief_lists', [['actor_user_id', 'client_uuid']], { indexes: [['cycle_id']] }),
+  reliefListFamilies: defineCollection<ReliefListFamilyRow>('relief_list_families', [['list_id', 'family_id']], {
+    indexes: [['family_id']],
+  }),
+  reliefListHandouts: defineCollection<ReliefListHandoutRow>('relief_list_handouts', [['actor_user_id', 'client_uuid']], {
+    indexes: [['list_id'], ['row_id'], ['cycle_id']],
+  }),
   casualties: defineCollection<CasualtyRow>('casualties', [['actor_user_id', 'client_uuid']], { indexes: [['event_id']] }),
   casualtyHistory: defineCollection<CasualtyHistoryRow>('casualty_history', [], { indexes: [['casualty_id']] }),
   casualtyLists: defineCollection<CasualtyListRow>(
