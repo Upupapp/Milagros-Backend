@@ -248,6 +248,20 @@ describe('data retention settings', () => {
     assert.deepEqual(await told(), first);
   });
 
+  it('a notice says a period as the settings page does: 1096 days are 3 years, and 90 days stay days', async () => {
+    await setRules(app, { payments: 1096, document_requests: 366, incident_reports: 400, verification_documents: 90 }, { before: true });
+    await app.deps.background.drain();
+    assert.deepEqual(
+      await told(),
+      [
+        'document requests older than 1 year',
+        'incident reports older than 400 days',
+        'payments older than 3 years',
+        'verification documents older than 90 days',
+      ].map((what) => `sa: From 8 Jun 2027 on, ${what} are deleted`),
+    );
+  });
+
   it('refuses a period that is too short, a rule without its basis, and deleting the audit log', async () => {
     const said = (r: Awaited<ReturnType<typeof call>>) => {
       const { code, message, details } = r.json().error;

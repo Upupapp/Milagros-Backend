@@ -237,9 +237,17 @@ export async function removeRecords(tx: RepositoryFactory, subjects: readonly Su
     ),
   );
   let chat_messages = 0;
+  let payments = 0;
+  const listed = new Set(subjects.map((s) => s.row.id));
   for (const s of subjects) {
     if (isRequest(s)) {
       chat_messages += await deleteRequestChat(tx, s.row.id, at);
+      // They may go too, or the request would have stayed (rules.ts, `holdOf`). In the same step, so that no payment is ever
+      // left without its request, also when somebody changes the rule for payments a minute later.
+      for (const p of s.payments.filter((x) => !listed.has(x.id))) {
+        await tx.repo(C.payments).delete(p.id);
+        payments++;
+      }
       await tx.repo(C.requests).delete(s.row.id);
     } else if (s.record === 'payments') {
       const p = s.row;
@@ -258,6 +266,6 @@ export async function removeRecords(tx: RepositoryFactory, subjects: readonly Su
       await tx.repo(C.incidents).delete(s.row.id);
     }
   }
-  return { papers: await releaseFiles(tx, files, at), chat_messages };
+  return { papers: await releaseFiles(tx, files, at), chat_messages, payments };
 }
 const isRequest = (s: Subject): s is Extract<Subject, { payments: PaymentRow[] }> => 'payments' in s;

@@ -211,9 +211,10 @@ async function letGo(
   const uploads = [...named];
   let atGoogle = false;
   const own = await tx.repo(C.files).project({ where: { owner_user_id: user_id, deleted_at: null } }, ['id', 'attached_to']);
-  const { papers, chat_messages } = await removeRecords(tx, over, at);
+  const { papers, chat_messages, payments } = await removeRecords(tx, over, at);
   // BE-10: a request's chat goes with it (chat messages follow the request's retention).
   add(erased, 'request_chat_messages', chat_messages);
+  add(erased, 'payments', payments);
   if (clear) {
     await tx.repo(C.residentAccounts).update(account_id, {
       first_name: 'Deleted',
@@ -327,7 +328,7 @@ export async function finishErasure(tx: RepositoryFactory, id: string, now: Date
   const atGoogle = await letGo(tx, r, found, erased, found.clear ? await eraseConsented(tx, r, erased) : [], at);
   const note = [
     ...(gone.length ? [`Deleted because their time was over: ${gone.map(([k, n]) => `${LABELS[k]} (${n})`).join(', ')}.`] : []),
-    ...(found.clear ? ['Nothing of this resident is kept any more, so the profile is cleared.'] : []),
+    ...(found.clear ? ['No request, payment, ID check or report of this resident is kept any more, so the profile is cleared.'] : []),
     ...(atGoogle ? ['Their sign-in is blocked, but Google still has its e-mail address or mobile number.'] : []),
   ].join(' ');
   await tx.repo(C.privacyRequests).update(r.id, {

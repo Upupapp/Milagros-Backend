@@ -427,7 +427,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
               );
             });
           if (stale && !unchanged) throw conflict();
-          if (stale) return;
+          if (stale) return markNoChange(req);
           const known = new Set(fresh.other_families.map((o) => o.family_id));
           const next: OtherFamilyRef[] = b.other_families.map((o) => ({
             family_id: o.family_id && known.has(o.family_id) ? o.family_id : ids.uuid(),
@@ -441,7 +441,8 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
             different.push('other_families');
           }
         }
-        markResidentChanged(req, different);
+        if (different.length) markResidentChanged(req, different);
+        else markNoChange(req);
       });
       return bundleFor(account.id);
     },
@@ -555,7 +556,8 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
             { id: user.id, label: fullName(account) },
           );
         }
-        markResidentChanged(req, changed);
+        if (changed.length) markResidentChanged(req, changed);
+        else markNoChange(req);
         const household = await tx.repo(C.households).require(m.household_id);
         return toMobileMember(updated, household);
       });

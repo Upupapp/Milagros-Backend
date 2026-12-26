@@ -21,10 +21,12 @@ export const RULE_NOTICE_JOB = 'retention.notice';
 const mayStopIt = (p: Person) =>
   p.superAdmin || (canOpenSub(p, 'settings', subSlug('Data retention')) && can(p, 'settings', 'Data retention', 'Edit'));
 
+/** As the settings page says it: that page sends 3 years as 1,096 days, so that no period is ever too short. */
 const inWords = (days: number) => {
-  const years = days % 365 === 0;
-  const n = years ? days / 365 : days;
-  return `${n} ${years ? 'year' : 'day'}${n === 1 ? '' : 's'}`;
+  const y = Math.round(days / 365.25);
+  const years = y > 0 && (days === y * 365 || days === Math.ceil(y * 365.25));
+  const n = years ? y : days;
+  return `${n.toLocaleString('en-US')} ${years ? 'year' : 'day'}${n === 1 ? '' : 's'}`;
 };
 
 /**

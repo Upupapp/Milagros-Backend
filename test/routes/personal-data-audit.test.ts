@@ -329,15 +329,15 @@ describe('personal-data audit (item 16)', () => {
           },
         });
         assert.equal(res.statusCode, 200, res.body);
-        return one(rows, 'household.update', ['Purok 2', 'old well']);
+        return rows;
       };
-      await save(2);
-      const corrected = await save(4);
+      const saved = async (rooms: number) => one(await save(rooms), 'household.update', ['Purok 2', 'old well']);
+      await saved(2);
+      const corrected = await saved(4);
       assert.deepEqual(corrected.changed, ['household.number_of_rooms']);
       assert.equal((corrected.after as { fields: string[] }).fields.length, 5);
-      // The same again, as after a lost answer: nothing was different, so the row only knows what was sent.
-      const again = await save(4);
-      assert.equal('changed' in (again.after as object), false);
+      // The same again, as after a lost answer: nothing was different, so there is no line, as for staff.
+      assert.deepEqual(await save(4), []);
       const member = { full_name: 'Totoy Buo', relationship_to_head: 'Son', birthdate: '2014-03-02' };
       const added = await call('POST', '/citizen/family-members', h, member);
       assert.equal(added.res.statusCode, 201, added.res.body);
@@ -345,6 +345,8 @@ describe('personal-data audit (item 16)', () => {
       const updated = await call('PATCH', url, h, { ...member, occupation: 'Student' });
       assert.equal(updated.res.statusCode, 200, updated.res.body);
       assert.deepEqual(one(updated.rows, 'household.member_update', ['Totoy', 'Student']).changed, ['occupation']);
+      const same = await call('PATCH', url, h, { ...member, occupation: 'Student' });
+      assert.deepEqual([same.res.statusCode, same.rows], [200, []], same.res.body);
     });
 
     it('a look at a record by its number is filed under its id', async () => {

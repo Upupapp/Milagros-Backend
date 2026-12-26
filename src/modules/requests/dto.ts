@@ -128,7 +128,11 @@ export function refundView(r: RefundOf, payments: readonly PaymentRow[]) {
   const unlisted = undelivered && receipt && !own && !noted ? Math.round((parseFee(receipt.amount).amount ?? 0) * 100) : 0;
   const owed = unlisted + leftOf(due);
   if (owed > 0) return refundOf(r, 'due', owed, (due.find((p) => p === own) ?? due[0])?.ref ?? receipt!.reference_number, null);
-  if (receipt && noted) return refundOf(r, 'refunded', noted.amount_centavos, receipt.reference_number, noted.at);
+  if (receipt && noted) {
+    const paid = Math.round((parseFee(receipt.amount).amount ?? 0) * 100);
+    const state = paid > noted.amount_centavos ? 'partial' : 'refunded';
+    return refundOf(r, state, noted.amount_centavos, receipt.reference_number, noted.at);
+  }
   return givenBack(r, receipt ? (own ? [own] : []) : payments);
 }
 

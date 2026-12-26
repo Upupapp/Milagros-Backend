@@ -153,7 +153,8 @@ export function registerPersonalDataAudit(app: FastifyInstance, prefix: string):
     let own: OwnRecord | undefined;
     if (!entry && route) {
       const read = req.method === 'GET' ? AUDITED_READS[route] : undefined;
-      const write = req.method !== 'GET' ? AUDITED_WRITES[route] : undefined;
+      // A save that changed nothing leaves no line, as for staff (no-change.ts).
+      const write = req.method !== 'GET' && !req.auditNoChange ? AUDITED_WRITES[route] : undefined;
       if (read?.unless?.(isPlain(req.query) ? req.query : {})) return payload;
       if (read) entry = readEntry(route, read, req, read.at ? parse(payload, reply) : undefined);
       else if (write) {

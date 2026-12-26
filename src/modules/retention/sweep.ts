@@ -207,8 +207,10 @@ export async function retentionSweep(
         const ids = some.map((d) => d.id);
         // A rule that was changed meanwhile counts from here on; so does a record that was (an appeal, a refund).
         const gone = await stillDue(tx, record, ids, await ruleNow(tx, record, now), now);
-        r.papers_deleted += (await removeRecords(tx, gone, at)).papers;
+        const { papers, payments } = await removeRecords(tx, gone, at);
+        r.papers_deleted += papers;
         r.deleted[record] = (r.deleted[record] ?? 0) + gone.length;
+        if (payments) r.deleted['payments'] = (r.deleted['payments'] ?? 0) + payments;
       });
       // Counted once the page is done, with the place: a run that goes on from here counts nothing twice.
       result.kept_back[record] = (result.kept_back[record] ?? 0) + page.held;

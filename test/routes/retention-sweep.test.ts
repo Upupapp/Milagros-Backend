@@ -364,6 +364,21 @@ describe('the daily clean-up', () => {
     assert.deepEqual((await retentionSweep(app.deps)).deleted, { document_requests: 1, payments: 0 });
   });
 
+  it('a fee given back in part still reads as part of it once its payment is gone', async () => {
+    await setRules(app, { payments: 365 });
+    const p = paymentRow('paid', FILED);
+    const row = await put(app, C.requests, requestRow('Released', FILED, OLD, { receipt: receiptOf(p) }));
+    // As the cashier's refund of a part leaves it: still paid.
+    const part = refunded(p, OLD).refunds.map((x) => ({ ...x, amount_centavos: 2000 }));
+    await put(app, C.payments, { ...p, refunded_centavos: 2000, refunds: part, request_id: row.id });
+    const said = async () =>
+      refundView(await store().repo(C.requests).require(row.id), await store().repo(C.payments).all({ request_id: row.id }));
+    const before = await said();
+    assert.deepEqual([before?.state, before?.amount_centavos, before?.at], ['partial', 2000, OLD]);
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, { payments: 1 });
+    assert.deepEqual(await said(), before);
+  });
+
   it('a past record that staff imported stays its whole period from the day it came in', async () => {
     await setRules(app, { assistance_applications: 365 });
     const past = requestRow('Released', shift(NOW, -3000), shift(NOW, -2990), { kind: 'tulong', source: 'Imported' });
@@ -447,6 +462,23 @@ describe('the daily clean-up', () => {
     assert.deepEqual([step, r.deleted], [2, { document_requests: 0, payments: 0 }]);
     assert.ok(await get(C.requests, request.id));
     assert.ok(await get(C.payments, p.id));
+  });
+
+  it('no payment is left without its request, also when the rule for payments changes right after the request went', async () => {
+    await setRules(app, { document_requests: 365, payments: 365 });
+    const p = paymentRow('paid', OLD);
+    const row = await put(app, C.requests, requestRow('Released', FILED, OLD, { receipt: receiptOf(p) }));
+    await put(app, C.payments, { ...p, request_id: row.id });
+    const spy = newSpy();
+    let changed = false;
+    spy.before = async () => {
+      if (changed || (await get(C.requests, row.id))) return;
+      changed = true;
+      await setRules(app, { document_requests: 365, payments: null });
+    };
+    const r = await retentionSweep(depsWith(app, spy));
+    assert.deepEqual([changed, await get(C.requests, row.id), await get(C.payments, p.id)], [true, null, null]);
+    assert.deepEqual([r.deleted['document_requests'], r.deleted['payments']], [1, 1]);
   });
 
   it('a unit that fails is undone alone, the numbers say what is gone, and the next run of that day goes on', async () => {
@@ -655,7 +687,7 @@ describe('the daily clean-up', () => {
     assert.deepEqual([r.erasure!.profile_anonymised, r.erasure!.erased['document_requests']], [true, 1]);
     assert.equal(
       r.history.at(-1)!.note,
-      'Deleted because their time was over: Document requests (1). Nothing of this resident is kept any more, so the profile is cleared.',
+      'Deleted because their time was over: Document requests (1). No request, payment, ID check or report of this resident is kept any more, so the profile is cleared.',
     );
     const cleared = await account();
     assert.deepEqual([cleared.first_name, cleared.last_name, cleared.email, cleared.mobile], ['Deleted', 'Resident', null, null]);
@@ -728,7 +760,7 @@ describe('the daily clean-up', () => {
     assert.deepEqual(kept(r), { relief_accountability: 1, payout_accountability: 1, resident_profiles: 1, audit_log: 0 });
     assert.equal(r.erasure!.kept.find((k) => k.record === 'payout_accountability')!.label, 'Payouts of assistance');
     assert.equal((await store().repo(C.residentAccounts).require(who.accountId)).first_name, 'Remedios');
-    assert.ok(!r.history.some((h) => /Nothing of this resident is kept/.test(h.note ?? '')));
+    assert.ok(!r.history.some((h) => /so the profile is cleared/.test(h.note ?? '')));
   });
 
   it('a new ID check gets a higher number than every one before it, also when the first ones were deleted', async () => {
