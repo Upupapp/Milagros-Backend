@@ -168,6 +168,63 @@ describe('access to a program the LGU made', () => {
     assert.equal((await call('GET', `/staff/services/${again}`, head)).statusCode, 404);
   });
 
+  it('its relief reviewers and application dates go with it; one that has families’ relief requests can’t be deleted', async () => {
+    const ASSIGN = 'S07-INTAKE-ASSIGNMENTS-1';
+    const name = 'Typhoon Rice Packs';
+    const first = await make(sa, name);
+    assert.equal((await call('POST', `/staff/services/${first}/publish`, sa)).statusCode, 200);
+    const named = await call('PUT', '/staff/relief-intake-assignments/viewer', sa, {
+      contract: ASSIGN,
+      client_uuid: randomUUID(),
+      attempt_id: randomUUID(),
+      expected_version: 0,
+      scope: { kind: 'program', program_key: first },
+      active: true,
+    });
+    assert.equal(named.statusCode, 200, named.body);
+    const closed = await call('PUT', `/staff/programs/${first}/window`, sa, { open: false, reason: 'All packs were given out' });
+    assert.equal(closed.statusCode, 200, closed.body);
+    assert.equal((await call('POST', `/staff/services/${first}/archive`, sa)).statusCode, 200);
+
+    // A family sent a request for relief under it. One that was only begun is no request yet.
+    const intakes = app.deps.store.repo(C.reliefIntakes);
+    const asked = await intakes.insert({
+      owner_user_id: randomUUID(),
+      owner_account_id: randomUUID(),
+      family_id: randomUUID(),
+      barangay_id: randomUUID(),
+      need: 'Rice for the family',
+      program_key: first,
+      program_label: name,
+      catalogue_choice: null,
+      stage: 'declined',
+      assessment: null,
+    });
+    const kept = await call('DELETE', `/staff/services/${first}`, sa);
+    assert.deepEqual([kept.statusCode, kept.json().error.code], [409, 'HAS_REQUESTS']);
+    assert.match(kept.json().error.message, /^Families’ relief requests belong to this program/);
+    await intakes.update(asked.id, { stage: 'draft' });
+    assert.equal((await call('DELETE', `/staff/services/${first}`, sa)).statusCode, 204);
+    await intakes.delete(asked.id);
+    const row = (await app.deps.store.repo(C.auditLog).all({ entity_id: first })).find((a) => a.action === 'service.delete')!;
+    assert.deepEqual((row.before as { relief_reviewers: unknown }).relief_reviewers, ['viewer']);
+
+    // The next typhoon: the same name, so the same key. Nobody reviews for it yet, and it isn't closed.
+    const again = await make(sa, name);
+    assert.equal(again, first);
+    assert.equal((await call('POST', `/staff/services/${again}/publish`, sa)).statusCode, 200);
+    const control = await call('GET', `/staff/relief-intake-assignments/viewer?contract=${ASSIGN}`, sa);
+    assert.equal(control.statusCode, 200, control.body);
+    const theirs = control.json().assignments as { id: string; active: boolean }[];
+    assert.deepEqual(
+      theirs.map((a) => a.active),
+      [false],
+    );
+    assert.equal(await app.deps.store.repo(C.reliefIntakeAssignmentHistory).count({ assignment_id: theirs[0]!.id }), 2);
+    const dates = (await call('GET', `/staff/programs/${again}/window`, sa)).json();
+    assert.deepEqual([dates.window_status, dates.closed_by_staff, dates.version], ['Open', false, 0]);
+  });
+
   it('publishing while viewing the portal as someone gives that person nothing', async () => {
     const as = { ...sa, 'x-view-as': 'mswdo-head' };
     const k = await make(as, 'Made while viewing');

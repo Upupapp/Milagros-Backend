@@ -20,6 +20,7 @@ import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from '
 import { FEE_HELP, SAMPLE_SUFFIX, hasSampleText, isOptionalRequirement, seedDefinitions, settleFee } from './seed.ts';
 import { assertDokyuAdmin, mayDokyuAdmin, switchedOff } from './dokyu-offer.ts';
 import { applyOverride, slotsTaken, windowReason, windowRowFor } from '../tulong/windows.ts';
+import { endProgramReviews, hasReliefRequests } from '../relief-intake/deleted-program.ts';
 import { manilaDate } from '../../lib/time.ts';
 
 export type Kind = 'dokyu' | 'tulong';
@@ -790,25 +791,42 @@ export function setHasRequests(fn: HasRequests) {
   hasRequests = fn;
 }
 
-/** Deletes a draft that was never published, or an archived service without requests. Nobody keeps access to it. */
+/**
+ * Deletes a draft that was never published, or an archived service without requests (families' relief requests too). Nobody
+ * keeps access to it, reviews its relief requests or finds its application dates when one of the same name is made later.
+ */
 export async function deleteService(req: FastifyRequest, key: string, expectedVersion?: number) {
   const ctx = await requireStaff(req);
-  const { store } = req.server.deps;
+  const { store, clock } = req.server.deps;
   await store.run(async (tx) => {
     const svc = await requireService(tx, ctx, key, expectedVersion);
     assertManage(ctx, svc);
     if (svc.status !== 'Draft' && svc.status !== 'Archived')
       throw new AppError(409, 'INVALID_SERVICE_STATUS', 'Only a draft or an archived service can be deleted');
     if (await hasRequests(tx, key)) throw new AppError(409, 'HAS_REQUESTS', 'A service with requests cannot be deleted, only archived');
+    if (await hasReliefRequests(tx, key))
+      throw new AppError(409, 'HAS_REQUESTS', 'Families’ relief requests belong to this program, so it cannot be deleted, only archived');
     await syncGrants(tx, req, { ...svc, granted: [...svc.granted] }, []);
     const held = await dropMadeItem(tx, svc.kind, svc.item);
+    const reviewers = await endProgramReviews(tx, key, {
+      user_id: ctx.user.id,
+      person_id: ctx.person.id,
+      at: clock.now().toISOString(),
+    });
+    const dates = await windowRowFor(tx, key);
+    if (dates) await tx.repo(C.programWindows).delete(dates.id);
     for (const v of await tx.repo(C.serviceVersions).all({ service_key: key })) await tx.repo(C.serviceVersions).delete(v.id);
     await tx.repo(C.services).delete(svc.id);
     await appendAudit(tx, req, {
       action: 'service.delete',
       entity: 'service',
       entity_id: key,
-      before: { status: svc.status, item: svc.item, ...(held.people.length || held.roles.length ? { access: held } : {}) },
+      before: {
+        status: svc.status,
+        item: svc.item,
+        ...(held.people.length || held.roles.length ? { access: held } : {}),
+        ...(reviewers.length ? { relief_reviewers: reviewers } : {}),
+      },
       after: null,
     });
   });

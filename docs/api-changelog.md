@@ -12,7 +12,9 @@ One new route (`POST /staff/roles/{key}/reset`) and a few new fields. No migrati
   Approve on it with the same save (audit `service.publish`, `after.access_given`), so read `GET /staff/me` again after
   publishing; anybody else has it only when somebody gives it. Publishing a new one needs what adding one needs, Approve on
   something in that section, also from the author of the draft: 403 `MISSING_ACTION`, and `can_publish` is false. Deleting it
-  takes it off the people and roles that had it (audit `before.access`).
+  takes it off the people and roles that had it (audit `before.access`); its relief reviewers (`before.relief_reviewers`) and
+  its application dates go with it, so one made later under the same name starts without them. One that has families' relief
+  requests can't be deleted either: 409 `HAS_REQUESTS`.
 - **Access to something that no longer exists** (a deleted program, a page that went) can't stop a change any more: it comes
   off with the next save of that person or role, without Revoke and without a notice.
 - **Requests go back to the list** when whoever started them is turned off or deleted, or can't work on them any more (their
