@@ -24,8 +24,10 @@ One new route (`POST /staff/roles/{key}/reset`) and a few new fields. No migrati
 - **Somebody who left no longer blocks a colleague.** `POST /staff/centre-readiness/{id}/submit` tells the approvers who are
   still here (before: 404 when one was deleted). When nobody who was chosen can approve it (the account is off, the access
   changed, or they sent it themselves), the Super Admins get a notice to choose somebody else; whoever they choose hears that
-  it waits. Who follows up a need is checked when a damage report is written or sent, not when it is approved; 400
-  `INVALID_DAMAGE_CONTENT` then has `details: { field: "needs", need }`, its place in the list from 0.
+  it waits. Who follows up a need is checked when a damage report is written or sent (an account that is turned off no longer
+  counts), not when it is approved; 400 `INVALID_DAMAGE_CONTENT` then has `details: { field: "needs", need }`, its place in the
+  list from 0. Approving a report with a need whose person has left since gives the people who write damage reports for its
+  office a notice (nobody there: the Super Admins).
 - **One title for one role,** whatever its capitals, accents and spaces. Creating, renaming and putting back answer 409
   `DUPLICATE` with `details: { field: "title" | "key", role: { key, title, deleted } }`; `POST /staff/roles/{key}/restore` can
   answer 409 now. Two long titles with the same first 60 letters get two keys.
