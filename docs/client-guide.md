@@ -128,6 +128,9 @@ npm run reset                  # wipe ./data and reseed
       changed", what changed, "Changed by <role>". Nothing for one's own changes. No link. Reload `GET /staff/me`.
     - **sakuna:** everyone who can open Sakuna › Disasters (Reports & executive, Damage & needs, Command & response or
       Incident reports) when a disaster record is started, except who started it (link `/sakuna/disasters/<id>`).
+      Whoever approves a center, when it is sent for approval, or the Super Admins when nobody who was chosen can approve
+      it (link: the center's page). The people who write damage reports for an office, or the Super Admins when nobody
+      does, when a report is approved with a need whose person has left (link `/sakuna/damage-and-needs/review/<id>`).
     - **system:** Super Admin announcements.
 - **Dashboards (p3/dashboards, additive; shapes in `sprint-plan/API-DASHBOARDS.md`):**
   - Overview reads: `GET /staff/sakuna-analytics/{incidents,evacuation-centres,advisories,summary}`, `/staff/service-analytics?kind=`, `/staff/resident-analytics`, `/staff/payment-analytics`. Each block is a `Source<>`: show `denied` / `unavailable` / `partial` as such, never as 0. Show "Test data" when `test_data` is true and "Test payments only" when `test_data_reasons` has `MOCK_PAYMENTS`.
