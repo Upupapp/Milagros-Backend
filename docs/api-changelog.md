@@ -8,14 +8,22 @@ Answers only get new fields, and what an older portal sends still works.
 
 - **What a `delete` rule takes, and when.** The period runs from the day a record was finished (released, cancelled, rejected,
   decided, settled, closed), no longer from the day it was filed. A rejected request stays until its last day to appeal is
-  over. A payment stays while money is owed back, while it is not matched with the bank and while its request is open, and so
-  does the request it belongs to. A record's uploads go with it, also the replaced ones, unless another record or the
-  resident's own documents use them.
+  over. A payment stays while money is owed back, while it is not matched with the bank and while its request is open. A
+  request stays as long as a payment for it is kept, because who paid, the receipt, its number and a refund are read through
+  the request. A past record that staff imported counts from the day it came in. A day that can't be read never counts as
+  over. A record's uploads go with it, also the replaced ones, unless another record or the resident's own documents use them.
 - **Deletion requests** go by the same decision. What had to stay is looked at again in every daily clean-up: `erasure.kept`
   gets shorter, `erasure.erased` goes up, `history` gets a line by `System`, and once nothing is kept any more the profile is
-  cleared and `erasure.profile_anonymised` turns true.
+  cleared and `erasure.profile_anonymised` turns true. `erasure.kept` also counts relief requests made in the app (in
+  `relief_accountability`) and payouts of assistance (new, `payout_accountability`). The person record of a cleared profile
+  is blanked ("Deleted Resident"), no longer deleted: the household still points at it.
+- **One family with a missing part** no longer stops `GET /staff/evacuation-family-identities` (it is counted in `unavailable`)
+  and `GET /staff/household-vulnerabilities` (`head_display_name` "No longer on record").
 - **The clean-up runs** once per day at midnight in Manila, or right after a start when that day's run is missing. Before, it
-  first ran 24 hours after a start, so a server that was restarted every day never cleaned up.
+  first ran 24 hours after a start, so a server that was restarted every day never cleaned up. It works 20 seconds at a
+  stretch at most. Then the other background work goes first, such as messages to phones, and it goes on 5 seconds later
+  with the same numbers: `last_sweep.finished` is false until the night is done. A night in which something was deleted leaves
+  one entry in the audit log (`retention.sweep`): how many of each kind, for how long that kind is kept and since when. No names.
 - **`GET /staff/settings/retention`** also gives `safe_delete`: true when the server does all of the above. A portal offers
   `delete` only then. Each rule also gives `min_days`, `starts_at`, `previous` (see the next line), `total` and `oldest_at` (how
   many of these records there are today and when the oldest was filed; `total` is null for the audit log, which is not
@@ -26,11 +34,19 @@ Answers only get new fields, and what an older portal sends still works.
   never did anything: it is still accepted, and saved and answered as `keep`. Two rules saved in the same moment are both
   kept. The audit entry is about that one rule, with its old and its new value: `entity_id` is `retention:<record>` (it was
   `retention`).
-- **New `GET /staff/settings/retention/{record}/due?keep_days=`** (Edit, changes nothing): what the first clean-up would take if
-  this period were saved now, by the clean-up's own decision: `count`, `oldest_at` (the day the oldest of them was finished),
-  `kept_back` and `starts_at`.
+- **New `GET /staff/settings/retention/{record}/due?keep_days=`** (Edit, changes nothing): what the first clean-up after the
+  start would take if this period were saved now, by the clean-up's own decision: `count`, `oldest_at` (the day the oldest of
+  them was finished), `kept_back` (old enough, but staying for now), `kept_for_payment` (of these, the requests that stay
+  only because their payment is still kept) and `starts_at`.
 - **New `POST /staff/settings/retention/{record}/stop`** `{expected_version}` (Edit): takes back a rule that has not started, and
   the rule in `previous` is what it was. 409 `RETENTION_ALREADY_STARTED` when nothing waits.
+- **Staff notices about a `delete` rule that is going to start** (category `system`, link `/settings/data-retention`): the Super
+  Admins and everyone with Edit on Data retention get one when it is saved (not the person who saved it) or gets its day at
+  the first clean-up, and one the day before it starts. Each says which records, how many as of that day, and from when.
+- **A fee that was given back** goes on reading `refunded` on its request (`refund`) after the payment itself was deleted under
+  its rule. It would have read as `due` again.
+- **`attempt` of an ID check** is the highest number so far plus one (it was how many there are, plus one), because the first
+  ones can be deleted now.
 - **A rule saved by an older server** goes on: `archive` reads as `keep`, and a period below the smallest one counts as the
   smallest one. A `delete` rule, however old, starts 7 days after the first clean-up of this server, which runs right after its
   first start. Until then nothing is deleted under it, its number can be seen, and it can be stopped.

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { C, type PrivacyErasure, type PrivacyRequestRow } from '../../data/collections.ts';
+import { C, type IndividualRow, type PrivacyErasure, type PrivacyRequestRow } from '../../data/collections.ts';
 import type { Deps } from '../../container.ts';
 import type { CollectionSpec, RepositoryFactory, Row } from '../../ports/repository.ts';
 import { appendSystemAudit } from '../audit/audit.ts';
@@ -27,6 +27,65 @@ const LABELS: Record<string, string> = {
   advisory_accountability: 'Advisories sent to the resident',
   evacuation_accountability: 'Evacuation records',
   relief_accountability: 'Relief requests',
+  payout_accountability: 'Payouts of assistance',
+};
+
+/**
+ * A cleared person record. The record itself stays: the household, the family and its members still point at it, and the
+ * search at check-in and the list of who needs help to leave read it for every family (26 Dec 2026). Only where it belongs
+ * is kept; a new field does not compile until it is named here.
+ */
+const BLANK_PERSON: Required<Omit<IndividualRow, keyof Row | 'account_id' | 'user_id' | 'barangay' | 'barangay_id' | 'source'>> = {
+  first_name: 'Deleted',
+  middle_name: null,
+  last_name: 'Resident',
+  suffix: null,
+  sex: null,
+  birthdate: null,
+  civil_status: null,
+  mobile: null,
+  mobile_source: null,
+  mobile_verified_at: null,
+  email: null,
+  sitio_purok: null,
+  complete_address: null,
+  occupation: null,
+  educational_attainment: null,
+  maiden_name: null,
+  place_of_birth: null,
+  school_name: null,
+  year_or_grade_level: null,
+  degree_program_or_course: null,
+  last_school_average_grade: null,
+  community_involvement: null,
+  post_graduation_plans: null,
+  is_senior_citizen: false,
+  is_pwd: false,
+  is_solo_parent: false,
+  is_voter: false,
+  is_four_ps_beneficiary: false,
+  is_farmer: false,
+  is_fisherfolk: false,
+  rsbsa_no: null,
+  fishr_no: null,
+  photo_file_id: null,
+  last_photo_change_at: null,
+  family_name: null,
+  household: {
+    sitio_purok: null,
+    complete_address: null,
+    housing_ownership: null,
+    housing_type: null,
+    number_of_rooms: null,
+    water_source: null,
+    toilet_facility: null,
+    electricity_source: null,
+    has_internet_access: null,
+    monthly_income: null,
+  },
+  deceased_on: null,
+  moved_out_on: null,
+  moved_to: null,
 };
 
 /** Deletes every row that matches and answers the uploads they name. */
@@ -99,11 +158,17 @@ async function review(tx: RepositoryFactory, { user_id, account_id }: PrivacyReq
       'Shows who stayed at a center and what help they got. Kept: the LGU has no deletion rule for it yet',
       evacuation,
     );
-  const relief = await tx.repo(C.reliefRequests).count({ owner_user_id: user_id });
+  // Asked for at a center or at a desk, and in the app.
+  const relief =
+    (await tx.repo(C.reliefRequests).count({ owner_user_id: user_id })) +
+    (await tx.repo(C.reliefIntakes).count({ owner_user_id: user_id }));
   if (relief)
     keep('relief_accountability', 'Shows what relief the family asked for and got. Kept: the LGU has no deletion rule for it yet', relief);
+  const payouts = await tx.repo(C.tulongPayouts).count({ account_id });
+  if (payouts)
+    keep('payout_accountability', 'Shows what help was paid out, and to whom. Kept: the LGU has no deletion rule for it yet', payouts);
 
-  const requests = await requestSubjects(tx, await tx.repo(C.requests).all({ applicant_user_id: user_id }));
+  const requests = await requestSubjects(tx, await tx.repo(C.requests).all({ applicant_user_id: user_id }), now);
   const records: Subject[] = [
     ...(await tx.repo(C.verificationSubmissions).all({ account_id })).map((row) => ({ record: 'verification_documents' as const, row })),
     ...requests.filter((x) => x.record === 'document_requests'),
@@ -131,7 +196,10 @@ async function review(tx: RepositoryFactory, { user_id, account_id }: PrivacyReq
   return { over, kept: [...kept.values()], clear: profile.over };
 }
 
-/** Takes what the review let go, and every upload of the resident whose record is gone with it (`named`: uploads of erased rows). */
+/**
+ * Takes what the review let go, and every upload of the resident whose record is gone with it (`named`: uploads of erased
+ * rows). Answers whether a cleared profile's sign-in is still at Google, where this server can only refuse it.
+ */
 async function letGo(
   tx: RepositoryFactory,
   { user_id, account_id }: PrivacyRequestRow,
@@ -139,8 +207,10 @@ async function letGo(
   erased: Erased,
   named: (string | null)[],
   at: string,
-): Promise<void> {
+): Promise<boolean> {
   const uploads = [...named];
+  let atGoogle = false;
+  const own = await tx.repo(C.files).project({ where: { owner_user_id: user_id, deleted_at: null } }, ['id', 'attached_to']);
   const { papers, chat_messages } = await removeRecords(tx, over, at);
   // BE-10: a request's chat goes with it (chat messages follow the request's retention).
   add(erased, 'request_chat_messages', chat_messages);
@@ -161,19 +231,30 @@ async function letGo(
       civil_status: null,
       occupation: null,
     });
-    uploads.push(...(await erase(tx, erased, 'individuals', C.individuals, { account_id }, (i) => [i.photo_file_id])));
+    for (const person of await tx.repo(C.individuals).all({ account_id })) {
+      await tx.repo(C.individuals).update(person.id, BLANK_PERSON);
+      // The record stays, so its pictures are let go by hand: the one it shows, and older ones the resident sent.
+      const older = own.filter((f) => f.attached_to?.entity === 'individual_photo' && f.attached_to.entity_id === person.id);
+      for (const id of new Set([person.photo_file_id, ...older.map((f) => f.id)]))
+        if (id && (await tx.repo(C.files).get(id))) {
+          await tx.repo(C.files).update(id, { attached_to: null });
+          uploads.push(id);
+        }
+      add(erased, 'individuals', 1);
+    }
     const user = await tx.repo(C.users).get(user_id);
     if (user) {
       await tx.repo(C.users).update(user_id, { email: null, mobile: null, display_name: 'Deleted resident' });
       const ident = await tx.repo(C.mockIdentities).get(user.auth_uid);
       if (ident) await tx.repo(C.mockIdentities).update(ident.id, { email: null, mobile: null, password_hash: null });
+      atGoogle = !ident;
     }
     add(erased, 'resident_profiles', 1);
   }
   // Uploads are only marked: the hourly files clean-up removes the bytes. One that a kept record uses stays with it.
-  const own = await tx.repo(C.files).project({ where: { owner_user_id: user_id, deleted_at: null } }, ['id', 'attached_to']);
   uploads.push(...own.filter((f) => f.attached_to).map((f) => f.id));
   add(erased, 'files', papers + (await releaseFiles(tx, uploads, at)));
+  return atGoogle;
 }
 
 export async function eraseResident(deps: Deps, id: string): Promise<void> {
@@ -221,13 +302,14 @@ async function lookAgain(tx: RepositoryFactory, r: PrivacyRequestRow | null, now
   return found.clear || !isDeepStrictEqual(found.kept, r.erasure.kept) ? { r, before: r.erasure, found } : null;
 }
 
-/** The completed deletion requests that `finishErasure` has something to do for: the clean-up asks this after every run. */
-export async function unfinishedErasures(tx: RepositoryFactory, now: Date): Promise<string[]> {
-  const ids: string[] = [];
-  for (const r of await tx.repo(C.privacyRequests).find({ where: { type: 'delete', status: 'Released' } }))
-    if (await lookAgain(tx, r, now)) ids.push(r.id);
-  return ids;
+/** The completed deletion requests of which something was still kept, ordered by id: the clean-up looks at each of them every night. */
+export async function unfinishedErasures(tx: RepositoryFactory): Promise<string[]> {
+  const done = await tx.repo(C.privacyRequests).find({ where: { type: 'delete', status: 'Released' } });
+  return done.flatMap((r) => (r.erasure && !r.erasure.profile_anonymised ? [r.id] : [])).sort();
 }
+/** Whether `finishErasure` has something to do for this one. Only reads. */
+export const erasureChanged = async (tx: RepositoryFactory, id: string, now: Date): Promise<boolean> =>
+  (await lookAgain(tx, await tx.repo(C.privacyRequests).get(id), now)) !== null;
 
 const countOf = (kept: PrivacyErasure['kept'], record: string) =>
   kept.reduce((n, line) => (line.record === record ? n + line.count : n), 0);
@@ -242,10 +324,11 @@ export async function finishErasure(tx: RepositoryFactory, id: string, now: Date
   // The clean-up itself takes the records; what is no longer kept has gone.
   const gone = SWEPT_RECORDS.map((k) => [k, countOf(before.kept, k) - countOf(found.kept, k)] as const).filter(([, n]) => n > 0);
   for (const [k, n] of gone) add(erased, k, n);
-  await letGo(tx, r, found, erased, found.clear ? await eraseConsented(tx, r, erased) : [], at);
+  const atGoogle = await letGo(tx, r, found, erased, found.clear ? await eraseConsented(tx, r, erased) : [], at);
   const note = [
     ...(gone.length ? [`Deleted because their time was over: ${gone.map(([k, n]) => `${LABELS[k]} (${n})`).join(', ')}.`] : []),
     ...(found.clear ? ['Nothing of this resident is kept any more, so the profile is cleared.'] : []),
+    ...(atGoogle ? ['Their sign-in is blocked, but Google still has its e-mail address or mobile number.'] : []),
   ].join(' ');
   await tx.repo(C.privacyRequests).update(r.id, {
     erasure: { erased, kept: found.kept, profile_anonymised: found.clear },

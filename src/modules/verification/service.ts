@@ -68,6 +68,8 @@ async function submissionsOf(tx: RepositoryFactory, accountId: string) {
   const rows = await tx.repo(C.verificationSubmissions).all({ account_id: accountId });
   return rows.sort((a, b) => a.attempt - b.attempt);
 }
+/** One higher than the highest so far, not how many there are: the daily clean-up may have taken the first ones. */
+const nextAttempt = (subs: readonly VerificationSubmissionRow[]) => (subs.at(-1)?.attempt ?? 0) + 1;
 
 /**
  * E2E 11 Dec 2026: revoking no longer writes over the approval, so a resident's history keeps "approved" beside
@@ -163,7 +165,7 @@ export async function submitVerification(req: FastifyRequest, body: { id_type: s
       user_id: user.id,
       barangay: account.barangay,
       barangay_id: account.barangay_id,
-      attempt: subs.length + 1,
+      attempt: nextAttempt(subs),
       id_type: body.id_type,
       id_scan_file_id: body.id_scan_file_id,
       selfie_file_id: body.selfie_file_id,
@@ -228,7 +230,7 @@ export async function respondToInfoRequest(
       user_id: user.id,
       barangay: account.barangay,
       barangay_id: account.barangay_id,
-      attempt: subs.length + 1,
+      attempt: nextAttempt(subs),
       id_type: asked.id_type,
       id_scan_file_id: body.id_scan_file_id ?? asked.id_scan_file_id,
       selfie_file_id: body.selfie_file_id ?? asked.selfie_file_id,
@@ -520,7 +522,7 @@ export async function revokeVerification(req: FastifyRequest, residentId: string
           user_id: account.user_id,
           barangay: account.barangay,
           barangay_id: account.barangay_id,
-          attempt: subs.length + 1,
+          attempt: nextAttempt(subs),
           id_type: 'Unknown',
           id_scan_file_id: null,
           selfie_file_id: null,

@@ -101,6 +101,11 @@ describe('retention: which rule counts', () => {
     assert.deepEqual([early.counts.keep_days, early.next?.keep_days, early.version], [3650, 1095, 3]);
     const late = ruleState(rules, 'payments', new Date(shift(NOW, 7)));
     assert.deepEqual([late.counts.keep_days, late.next, late.version], [1095, null, 3]);
+    // Since when the counting rule counts: from the day it was saved, or from the day its wait was over.
+    assert.deepEqual([early.since, late.since], ['2026-01-01T00:00:00.000Z', shift(NOW, 7)]);
+    const later = new Date(shift(NOW, 20));
+    const shorter = savedAs(ruleState(rules, 'payments', later), rule('payments', 365), later)!;
+    assert.equal(ruleState({ payments: shorter }, 'payments', later).since, shift(NOW, 7), 'also while a shorter one waits');
   });
 });
 
@@ -148,7 +153,7 @@ describe('retention: saving and stopping a rule', () => {
 
   it('Stop leaves the rule that counts, with its own name and day', () => {
     const waiting = payments(3650, { ...rule('payments', 1095, { set_by: 'Another Staff', set_at: NOW }), starts_at: shift(NOW, 2) });
-    assert.deepEqual(stopped(waiting), { ...rule('payments', 3650), version: 4, next: null });
+    assert.deepEqual(stopped(waiting), { ...rule('payments', 3650), since: '2026-01-01T00:00:00.000Z', version: 4, next: null });
   });
 });
 
@@ -158,14 +163,26 @@ describe('retention: what goes and what stays', () => {
   const GOES = { erase: true, finished_at: END };
   const stays = (held: boolean, reason: string) => ({ erase: false, held, reason });
   const decided = (s: Subject, days: number, at: string) => decide(s, rule(s.record, days), new Date(at));
-  const request = (row: RequestRow, paid: PaymentRow[] = []): Subject => ({ record: 'document_requests', row, payments: paid });
+  /** With its payments, and for how many days those are kept (null: for good). */
+  const request = (row: RequestRow, paid: PaymentRow[] = [], payment_days: number | null = 365): Subject => ({
+    record: 'document_requests',
+    row,
+    payments: paid,
+    payment_rule: rule('payments', payment_days),
+  });
+  const application = (row: RequestRow): Subject => ({
+    record: 'assistance_applications',
+    row,
+    payments: [],
+    payment_rule: rule('payments', null),
+  });
   const payment = (row: PaymentRow, of: RequestRow | null): Subject => ({ record: 'payments', row, request: of });
 
   it('the period runs from the day a record was finished, to the millisecond, never from the day it was filed', () => {
     const paid = paymentRow('paid', FILED);
     const finished: Subject[] = [
       request(requestRow('Released', FILED, END)),
-      { record: 'assistance_applications', row: requestRow('Released', FILED, END, { kind: 'tulong' }), payments: [] },
+      application(requestRow('Released', FILED, END, { kind: 'tulong' })),
       // Paid years before its request ended: it counts from the end of the request.
       payment(paid, requestRow('Released', FILED, END, { receipt: receiptOf(paid) })),
       payment(paymentRow('paid', END, { created_at: FILED }), null),
@@ -222,8 +239,7 @@ describe('retention: what goes and what stays', () => {
   it('a rejected request stays until its last day to appeal is over, midnight in Manila', () => {
     const rejected = '2026-11-08T02:00:00.000Z'; // + 30 days: 8 Dec 2026
     const row = requestRow('Rejected', FILED, rejected);
-    const both: Subject[] = [request(row), { record: 'assistance_applications', row, payments: [] }];
-    for (const s of both) {
+    for (const s of [request(row), application(row)]) {
       assert.deepEqual(decided(s, 1, '2026-12-08T15:59:59.999Z'), stays(true, 'The resident can still appeal until 8 Dec 2026'), s.record);
       assert.deepEqual(decided(s, 1, '2026-12-08T16:00:00.000Z'), { erase: true, finished_at: rejected }, s.record);
     }
@@ -252,12 +268,46 @@ describe('retention: what goes and what stays', () => {
         assert.deepEqual(decided(payment(owed, r), 365, NOW), why, status);
       }
       const back = { ...p, ...refunded(p, shift(NOW, -30)) };
-      assert.deepEqual(decided(request(r, [back]), 365, NOW), GOES, status);
-      // The payment itself stays for its own period, counted from the refund, also once its request is gone.
+      // The payment stays for its own period, counted from the refund, and the request stays with it.
       assert.deepEqual(decided(payment(back, r), 365, NOW), stays(false, 'Kept until 1 May 2028 under the retention rule'), status);
-      assert.equal(decided(payment(back, null), 365, shift(NOW, 335, -1)).erase, false, status);
-      assert.equal(decided(payment(back, null), 365, shift(NOW, 335)).erase, true, status);
+      assert.deepEqual(decided(request(r, [back]), 365, NOW), stays(true, 'Its payment is still kept'), status);
+      for (const s of [payment(back, r), payment(back, null), request(r, [back])]) {
+        assert.equal(decided(s, 365, shift(NOW, 335, -1)).erase, false, status);
+        assert.equal(decided(s, 365, shift(NOW, 335)).erase, true, status);
+      }
     }
+  });
+
+  it('a request stays as long as a payment for it is kept: only the request says who paid, and for what', () => {
+    const p = paymentRow('paid', FILED);
+    const r = requestRow('Released', FILED, END, { receipt: receiptOf(p) });
+    const why = stays(true, 'Its payment is still kept');
+    assert.deepEqual(decided(request(r, [p], null), 365, shift(END, 9000)), why, 'payments are kept for good');
+    assert.deepEqual(decided(request(r, [p], 3650), 365, shift(END, 3650, -1)), why, 'or for 10 years');
+    // Then both may go at the same moment: the payment counts from the end of its request.
+    assert.deepEqual(decided(request(r, [p], 3650), 365, shift(END, 3650)), GOES);
+    assert.deepEqual(decided(payment(p, r), 3650, shift(END, 3650)), GOES);
+    assert.deepEqual(decided(request(r, [], null), 365, NOW), GOES, 'nothing was ever paid');
+  });
+
+  it('a past record that staff imported counts from the day it came in, however long ago it ended', () => {
+    const came = shift(NOW, -10);
+    const past = application({ ...requestRow('Released', FILED, END, { kind: 'tulong', source: 'Imported' }), created_at: came });
+    assert.equal(decided(past, 365, shift(came, 365, -1)).erase, false);
+    assert.deepEqual(decided(past, 365, shift(came, 365)), { erase: true, finished_at: came });
+  });
+
+  it('a record whose day can’t be read stays, however old everything else in it is', () => {
+    const bad = 'not a day';
+    const unreadable: Subject[] = [
+      request(requestRow('Released', FILED, bad)),
+      request(requestRow('Cancelled', bad, END)),
+      payment(paymentRow('paid', bad), null),
+      { record: 'verification_documents', row: verificationRow('Approved', FILED, bad) },
+      { record: 'incident_reports', row: incidentRow('Closed', bad, END) },
+    ];
+    for (const s of unreadable)
+      assert.deepEqual(decided(s, 365, shift(NOW, 9999)), stays(false, 'The day it was finished can’t be read, so it stays'), s.record);
   });
 
   it('paid twice: the payment that the receipt does not name is owed back', () => {

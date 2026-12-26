@@ -1,10 +1,20 @@
+import { setImmediate as nextTurn } from 'node:timers/promises';
 import { C, type PaymentRow, type PaymentStatus, type RequestRow, type VerificationStatus } from '../../data/collections.ts';
 import { DAY_MS } from '../../lib/time.ts';
 import type { CollectionSpec, FindQuery, ListQuery, RepositoryFactory, Row } from '../../ports/repository.ts';
 import { deleteRequestChat } from '../request-chat/service.ts';
 import { DONE_STATUSES } from '../requests/dto.ts';
 import { releaseFiles, requestPapers } from './papers.ts';
-import { decide, ruleState, type FinishedRequest, type RetentionRule, type SavedRules, type Subject, type SweptRecord } from './rules.ts';
+import {
+  decide,
+  PAYMENT_KEPT,
+  ruleState,
+  type FinishedRequest,
+  type RetentionRule,
+  type SavedRules,
+  type Subject,
+  type SweptRecord,
+} from './rules.ts';
 
 /** The rules as they are stored (system setting `retention`). */
 export async function savedRules(tx: RepositoryFactory): Promise<SavedRules> {
@@ -14,8 +24,9 @@ export async function savedRules(tx: RepositoryFactory): Promise<SavedRules> {
 export const ruleNow = async (tx: RepositoryFactory, record: string, now: Date): Promise<RetentionRule> =>
   ruleState(await savedRules(tx), record, now).counts;
 
-/** Requests with their payments, which decide with them whether they may go. */
-export async function requestSubjects(tx: RepositoryFactory, rows: readonly RequestRow[]): Promise<Subject[]> {
+/** Requests with their payments and the rule for those, which decide with them whether they may go. */
+export async function requestSubjects(tx: RepositoryFactory, rows: readonly RequestRow[], now: Date): Promise<Subject[]> {
+  const payment_rule = await ruleNow(tx, 'payments', now);
   const payments = new Map<string, PaymentRow[]>();
   for (const p of await tx.repo(C.payments).find({ in: { request_id: rows.map((r) => r.id) } }))
     payments.set(p.request_id, [...(payments.get(p.request_id) ?? []), p]);
@@ -23,6 +34,7 @@ export async function requestSubjects(tx: RepositoryFactory, rows: readonly Requ
     record: row.kind === 'dokyu' ? 'document_requests' : 'assistance_applications',
     row,
     payments: payments.get(row.id) ?? [],
+    payment_rule,
   }));
 }
 
@@ -37,6 +49,7 @@ export async function paymentSubjects(tx: RepositoryFactory, rows: readonly Paym
       'status',
       'status_history',
       'submitted_at',
+      'created_at',
       'updated_at',
       'closed_at',
       'rejected_at',
@@ -65,15 +78,15 @@ function source<T extends Row>(
   spec: CollectionSpec<T>,
   filed: keyof T & string,
   finished: Pick<ListQuery<T>, 'where' | 'in'>[],
-  subjects: (tx: RepositoryFactory, rows: T[]) => Promise<Subject[]>,
+  subjects: (tx: RepositoryFactory, rows: T[], now: Date) => Promise<Subject[]>,
 ) {
   return {
-    reads: finished.map((query) => async (tx: RepositoryFactory, lt: string, limit: number, cursor: string | null) => {
+    reads: finished.map((query) => async (tx: RepositoryFactory, lt: string, limit: number, cursor: string | null, now: Date) => {
       const page = await tx.repo(spec).list({ ...query, range: { field: filed, lt }, limit, cursor });
-      return { subjects: await subjects(tx, page.items), next_cursor: page.next_cursor };
+      return { subjects: await subjects(tx, page.items, now), next_cursor: page.next_cursor };
     }),
-    again: async (tx: RepositoryFactory, ids: string[]) =>
-      subjects(tx, await tx.repo(spec).find({ in: { id: ids } as unknown as { [K in keyof T & string]?: ReadonlyArray<T[K]> } })),
+    again: async (tx: RepositoryFactory, ids: string[], now: Date) =>
+      subjects(tx, await tx.repo(spec).find({ in: { id: ids } as unknown as { [K in keyof T & string]?: ReadonlyArray<T[K]> } }), now),
   };
 }
 const requests = (kind: RequestRow['kind']) =>
@@ -108,27 +121,47 @@ const SOURCES: Record<SweptRecord, ReturnType<typeof source>> = {
 export const SWEPT_RECORDS = Object.keys(SOURCES) as SweptRecord[];
 export const isSwept = (record: string): record is SweptRecord => record in SOURCES;
 
+/** Where a scan goes on: at which of the record type's reads, and after which row of it. */
+export interface ScanPlace {
+  read: number;
+  cursor: string | null;
+}
+
 /**
- * Every finished record of this type that is old enough at `now`, a page at a time: which ones go (`due`), and how many
- * stay for a while (`held`). A page on which nothing goes does not end it.
+ * Every finished record of this type that is old enough at `now`, a page at a time: which ones go (`due`), how many stay
+ * for a while (`held`, of them `for_payment` because their payment is still kept), and where the next page starts. A page
+ * on which nothing goes does not end it.
  */
-export async function* scan(tx: RepositoryFactory, record: SweptRecord, rule: RetentionRule, now: Date, limit: number) {
+export async function* scan(
+  tx: RepositoryFactory,
+  record: SweptRecord,
+  rule: RetentionRule,
+  now: Date,
+  limit: number,
+  from: ScanPlace | null = null,
+) {
   if (rule.action !== 'delete' || rule.keep_days === null) return;
   // A record goes once now >= its finishing day + keep_days.
   const lt = new Date(now.getTime() - rule.keep_days * DAY_MS + 1).toISOString();
-  for (const read of SOURCES[record].reads) {
-    let cursor: string | null = null;
+  const { reads } = SOURCES[record];
+  let cursor = from?.cursor ?? null;
+  for (let read = from?.read ?? 0; read < reads.length; read++) {
     do {
-      const page: { subjects: Subject[]; next_cursor: string | null } = await read(tx, lt, limit, cursor);
+      const page: { subjects: Subject[]; next_cursor: string | null } = await reads[read]!(tx, lt, limit, cursor, now);
       const due: { id: string; finished_at: string }[] = [];
       let held = 0;
+      let for_payment = 0;
       for (const s of page.subjects) {
         const d = decide(s, rule, now);
         if (d.erase) due.push({ id: s.row.id, finished_at: d.finished_at });
-        else if (d.held) held++;
+        else if (d.held) {
+          held++;
+          if (d.reason === PAYMENT_KEPT) for_payment++;
+        }
       }
-      yield { due, held };
       cursor = page.next_cursor;
+      const next: ScanPlace = cursor ? { read, cursor } : { read: read + 1, cursor: null };
+      yield { due, held, for_payment, next };
     } while (cursor);
   }
 }
@@ -137,13 +170,16 @@ export async function* scan(tx: RepositoryFactory, record: SweptRecord, rule: Re
 export async function countDue(tx: RepositoryFactory, record: SweptRecord, rule: RetentionRule, now: Date) {
   let count = 0;
   let kept_back = 0;
+  let kept_for_payment = 0;
   let oldest_at: string | null = null;
-  for await (const { due, held } of scan(tx, record, rule, now, 500)) {
+  for await (const { due, held, for_payment } of scan(tx, record, rule, now, 500)) {
     count += due.length;
     kept_back += held;
+    kept_for_payment += for_payment;
     for (const d of due) if (!oldest_at || Date.parse(d.finished_at) < Date.parse(oldest_at)) oldest_at = d.finished_at;
+    await nextTurn(); // the server answers others meanwhile
   }
-  return { count, oldest_at, kept_back };
+  return { count, oldest_at, kept_back, kept_for_payment };
 }
 
 interface Total {
@@ -189,7 +225,7 @@ export async function recordTotals(tx: RepositoryFactory): Promise<Record<string
 
 /** Of these records, read again in this unit of work, the ones that still go. */
 export async function stillDue(tx: RepositoryFactory, record: SweptRecord, ids: string[], rule: RetentionRule, now: Date) {
-  return (await SOURCES[record].again(tx, ids)).filter((s) => decide(s, rule, now).erase);
+  return (await SOURCES[record].again(tx, ids, now)).filter((s) => decide(s, rule, now).erase);
 }
 
 /** Deletes these records with what hangs on them: a request's chat, and the uploads that nothing else uses. */
@@ -205,8 +241,16 @@ export async function removeRecords(tx: RepositoryFactory, subjects: readonly Su
     if (isRequest(s)) {
       chat_messages += await deleteRequestChat(tx, s.row.id, at);
       await tx.repo(C.requests).delete(s.row.id);
-    } else if (s.record === 'payments') await tx.repo(C.payments).delete(s.row.id);
-    else if (s.record === 'verification_documents') {
+    } else if (s.record === 'payments') {
+      const p = s.row;
+      const r = p.refunded_centavos > 0 ? await tx.repo(C.requests).get(p.request_id) : null;
+      // Its request may stay for years more. Without this note its receipt would read as money that is still owed back.
+      if (r?.receipt?.reference_number === p.ref)
+        await tx.repo(C.requests).update(r.id, {
+          given_back: { amount_centavos: p.refunded_centavos, at: p.refunds.at(-1)?.at ?? p.updated_at },
+        });
+      await tx.repo(C.payments).delete(p.id);
+    } else if (s.record === 'verification_documents') {
       for (const f of [s.row.id_scan_file_id, s.row.selfie_file_id]) if (f) files.add(f);
       await tx.repo(C.verificationSubmissions).delete(s.row.id);
     } else {

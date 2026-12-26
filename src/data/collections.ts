@@ -2257,6 +2257,8 @@ export interface RequestRow extends Row {
   fee: string;
   payment_method: string | null;
   receipt: RequestReceipt | null;
+  /** The fee of `receipt` was given back, noted when the clean-up took the payment that said so (26 Dec 2026). */
+  given_back?: { amount_centavos: number; at: string } | null;
   appeal: RequestAppealRow | null;
   release: RequestRelease | null;
   submitted_at: string;

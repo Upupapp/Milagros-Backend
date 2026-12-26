@@ -20,14 +20,18 @@
   old the rule is, so the first start of this version deletes no record.
   - One function decides about every record: `decide` in `src/modules/retention/rules.ts`. A resident's deletion request and
     the number shown before a rule is saved ask it too, so the three cannot differ. The period runs from the day the record
-    was finished. A record stays while the resident can still appeal, while money is owed back, and while a payment is not
-    matched with the bank or its request is open.
+    was finished, for an imported record from the day it came in. A record stays while the resident can still appeal, while
+    money is owed back, and while a payment is not matched with the bank or its request is open; a request also stays as long
+    as a payment for it is kept. A day that can't be read never counts as over.
+  - Before a rule starts, the Super Admins and everyone who may change it get a staff notice with the number, and another one
+    the day before (`notices.ts`). A night in which something was deleted leaves one audit entry: counts, periods, no names.
   - A record's uploads go with it, unless another record or the resident's own documents use them. An upload whose record was
     gone already is deleted only when it is certain that it had to go too; the others are counted (`papers_without_record`).
   - Resident profiles leave only through a deletion request. Audit entries are never deleted: a rule for them is refused.
   - A record type without a delete rule is not read. Otherwise finished rows past the period are read in pages of 200
     (indexed) without the write lock, and deleted 25 at a time, each time in a short unit of work of its own that reads the
-    rule and those records again, so on Postgres the write lock is never held for long.
+    rule and those records again, so on Postgres the write lock is never held for long. After 20 seconds the job makes room
+    for whatever else is queued (one job runs at a time) and goes on 5 seconds later where it was.
   - Staff notices (`GET /staff/notices`) are the one fixed period: older than 90 days, they are removed by the same sweep
     (owner, 27 Nov 2026), whatever the rules say.
 - **Load smoke (local, memory adapter):** 1,000 requests at concurrency 20 gave about 1,800 rps with p50 9 ms, p95 20 ms and p99 42 ms (`scripts/load-smoke.mjs`). k6 is not installed on the build box, so `load/k6-smoke.js` is ready but has not been run.

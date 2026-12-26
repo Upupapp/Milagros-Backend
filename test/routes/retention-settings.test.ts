@@ -68,6 +68,12 @@ describe('data retention settings', () => {
     sa = bearer(await signIn(app, staff('sa')));
     return retentionSweep(app.deps);
   };
+  /** Every notice about a rule that is going to start, with who got it. */
+  const told = async () => {
+    const people = new Map((await app.deps.store.repo(C.staffProfiles).all()).map((p) => [p.user_id, p.person_id]));
+    const notices = (await app.deps.store.repo(C.staffNotices).all()).filter((n) => n.dedupe_key.startsWith('retention:'));
+    return notices.map((n) => `${people.get(n.user_id)}: ${n.title}`).sort();
+  };
   /** A counter payment settled so many days ago. Answers whether it is still there. */
   const paid = async (days: number) => {
     const { id } = await put(app, C.payments, paymentRow('paid', shift(NOW, -days)));
@@ -199,6 +205,49 @@ describe('data retention settings', () => {
     assert.equal(await old(), true);
   });
 
+  it('everybody else who may stop a new Delete rule is told of it, and again the day before it starts, once each', async () => {
+    const profiles = app.deps.store.repo(C.staffProfiles);
+    await profiles.update((await profiles.findOne({ person_id: 'mdrrmo-head' }))!.id, { super_admin: true });
+    const { tabs } = (await call('GET', '/staff/users/editor1', sa)).json().person;
+    const settings = { subs: ['data-retention'], items: { 'Data retention': ['View', 'Edit'] } };
+    const grant = await call('PUT', '/staff/users/editor1/grants', sa, { tabs: { ...tabs, settings } });
+    assert.equal(grant.statusCode, 200, grant.body);
+    for (const days of [100, 400, 800]) await paid(days);
+    await save('payments', 365);
+    await app.deps.background.drain();
+    const set = 'From 8 Jun 2027 on, payments older than 1 year are deleted';
+    const others = ['editor1', 'mdrrmo-head'].map((who) => `${who}: ${set}`);
+    assert.deepEqual(await told(), others, 'not the person who saved it: they read it on the page');
+    const [notice] = (await app.deps.store.repo(C.staffNotices).all()).filter((n) => n.title === set);
+    assert.match(notice!.detail, /^As of today that is 2, and later each one when its time is over\. Until it starts, it can be stopped/);
+    assert.deepEqual([notice!.category, notice!.level, notice!.link], ['system', 'warning', '/settings/data-retention']);
+
+    for (const day of [1, 3, 5]) {
+      clock.set(shift(NOW, day));
+      await app.deps.background.drain();
+    }
+    assert.deepEqual(await told(), others, 'every clean-up asks, and nobody is told twice');
+    for (const hours of [0, 1]) {
+      clock.set(shift(NOW, 6, hours * 3600_000));
+      await app.deps.background.drain();
+    }
+    const again = ['editor1', 'mdrrmo-head', 'sa'].map(
+      (who) => `${who}: Reminder: from 8 Jun 2027 on, payments older than 1 year are deleted`,
+    );
+    assert.deepEqual(await told(), [...others, ...again].sort());
+  });
+
+  it('a rule of the server before this one: its first clean-up tells them all; one that was stopped gets no reminder', async () => {
+    await setRules(app, { payments: 365 }, { before: true });
+    await app.deps.background.drain();
+    const first = ['sa: From 8 Jun 2027 on, payments older than 1 year are deleted'];
+    assert.deepEqual(await told(), first);
+    assert.equal((await stop('payments')).statusCode, 200);
+    clock.set(shift(NOW, 6));
+    await app.deps.background.drain();
+    assert.deepEqual(await told(), first);
+  });
+
   it('refuses a period that is too short, a rule without its basis, and deleting the audit log', async () => {
     const said = (r: Awaited<ReturnType<typeof call>>) => {
       const { code, message, details } = r.json().error;
@@ -229,7 +278,15 @@ describe('data retention settings', () => {
       ['resident_profiles', shift(NOW, 7)],
       ['audit_log', null],
     ] as const)
-      assert.deepEqual((await due(record, 1)).json(), { record, keep_days: 1, starts_at, count: 0, oldest_at: null, kept_back: 0 });
+      assert.deepEqual((await due(record, 1)).json(), {
+        record,
+        keep_days: 1,
+        starts_at,
+        count: 0,
+        oldest_at: null,
+        kept_back: 0,
+        kept_for_payment: 0,
+      });
   });
 
   it('archive never did anything: an older portal can still save it, and it reads and counts as keep', async () => {

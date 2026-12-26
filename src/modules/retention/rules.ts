@@ -53,6 +53,8 @@ type WaitingRule = RetentionRule & { starts_at: string };
 export type SavedRule = Omit<RetentionRule, 'action'> & {
   action: 'archive' | 'delete' | 'keep';
   version?: number;
+  /** Since when it counts, when that is not the day it was saved: a rule that waited first. */
+  since?: string | null;
   next?: WaitingRule | null;
 };
 export type SavedRules = Record<string, SavedRule>;
@@ -60,6 +62,8 @@ export type SavedRules = Record<string, SavedRule>;
 export interface RuleState {
   /** The rule that counts now. */
   counts: RetentionRule;
+  /** Since when it does. Null: never set. */
+  since: string | null;
   /** The Delete rule that starts later, if one is waiting. */
   next: WaitingRule | null;
   /** 0: never set. One higher on every save and stop. */
@@ -97,20 +101,23 @@ const plusDays = (at: string, days: number) => new Date(Date.parse(at) + days * 
 /** What counts now for this record type, and what is waiting. */
 export function ruleState(rules: SavedRules, record: string, now: Date): RuleState {
   const saved = rules[record];
-  if (!saved) return { counts: unset(record), next: null, version: 0 };
+  if (!saved) return { counts: unset(record), since: null, next: null, version: 0 };
   const version = saved.version ?? 1;
   const rule = clean(record, saved);
+  const since = saved.since ?? rule.set_at;
   const waits = (starts_at: string) => Date.parse(starts_at) > now.getTime();
   if (saved.next) {
     const { starts_at } = saved.next;
     const next = clean(record, saved.next);
-    return waits(starts_at) ? { counts: rule, next: { ...next, starts_at }, version } : { counts: next, next: null, version };
+    return waits(starts_at)
+      ? { counts: rule, since, next: { ...next, starts_at }, version }
+      : { counts: next, since: starts_at, next: null, version };
   }
   // A Delete rule of an older server, however old: nobody was shown what it takes, and that server may never have carried it
   // out. It waits as well, 7 days from the first clean-up of this server (`withStarts`), and nothing goes until then.
   if (saved.next === undefined && rule.action === 'delete')
-    return { counts: unset(record), next: { ...rule, starts_at: plusDays(now.toISOString(), START_DAYS) }, version };
-  return { counts: rule, next: null, version };
+    return { counts: unset(record), since: null, next: { ...rule, starts_at: plusDays(now.toISOString(), START_DAYS) }, version };
+  return { counts: rule, since, next: null, version };
 }
 
 /**
@@ -138,15 +145,17 @@ export function startOf(state: RuleState, keepDays: number, now: Date): string |
 
 /** What is stored once this rule is saved, or null when the rule already reads like this. */
 export function savedAs(state: RuleState, rule: RetentionRule, now: Date): SavedRule | null {
-  const { counts, next, version } = state;
+  const { counts, since, next, version } = state;
   const last = next ?? counts;
   if (last.status === 'Set' && last.action === rule.action && last.keep_days === rule.keep_days && last.basis === rule.basis) return null;
   const starts_at = rule.action === 'delete' ? startOf(state, rule.keep_days!, now) : null;
-  return starts_at ? { ...counts, version: version + 1, next: { ...rule, starts_at } } : { ...rule, version: version + 1, next: null };
+  return starts_at
+    ? { ...counts, since, version: version + 1, next: { ...rule, starts_at } }
+    : { ...rule, version: version + 1, next: null };
 }
 
 /** What is stored once the waiting rule is stopped: the rule that counts today, as it was. */
-export const stopped = ({ counts, version }: RuleState): SavedRule => ({ ...counts, version: version + 1, next: null });
+export const stopped = ({ counts, since, version }: RuleState): SavedRule => ({ ...counts, since, version: version + 1, next: null });
 
 // ---------------------------------------------------------------- the decision about one record
 
@@ -157,6 +166,7 @@ export type FinishedRequest = Pick<
   | 'status'
   | 'status_history'
   | 'submitted_at'
+  | 'created_at'
   | 'updated_at'
   | 'closed_at'
   | 'rejected_at'
@@ -165,9 +175,12 @@ export type FinishedRequest = Pick<
   | 'requires_payment'
   | 'fee'
 >;
-/** A record and what it hangs on: a request with its payments, a payment with its request (null when that is gone). */
+/**
+ * A record and what it hangs on: a request with its payments and the rule that counts for those, a payment with its
+ * request (null when that is gone).
+ */
 export type Subject =
-  | { record: 'document_requests' | 'assistance_applications'; row: RequestRow; payments: PaymentRow[] }
+  | { record: 'document_requests' | 'assistance_applications'; row: RequestRow; payments: PaymentRow[]; payment_rule: RetentionRule }
   | { record: 'payments'; row: PaymentRow; request: FinishedRequest | null }
   | { record: 'verification_documents'; row: VerificationSubmissionRow }
   | { record: 'incident_reports'; row: IncidentRow };
@@ -175,15 +188,22 @@ export type SweptRecord = Subject['record'];
 
 type Decision =
   | { erase: true; finished_at: string }
-  /** `held`: old enough, but it stays for a while (an appeal, or money that is not settled). */
+  /** `held`: old enough, but it stays for a while (an appeal, money that is not settled, a payment that is kept). */
   | { erase: false; held: boolean; reason: string };
 
-const latest = (...at: (string | null | undefined)[]) =>
-  at.reduce<string | null>((a, b) => (b && (!a || Date.parse(b) > Date.parse(a)) ? b : a), null)!;
+/** The latest of these days. One that can't be read wins: its time is never over (`periodOver`), so the record stays. */
+function latest(...at: (string | null | undefined)[]): string | null {
+  const days = at.filter((d): d is string => !!d);
+  const unreadable = days.find((d) => Number.isNaN(Date.parse(d)));
+  return unreadable ?? days.reduce<string | null>((a, b) => (a && Date.parse(a) >= Date.parse(b) ? a : b), null);
+}
 
-/** The day a request ended, or null while it is open. Never before the day it was filed. */
+/**
+ * The day a request ended, or null while it is open. Never before the day it was filed, nor before the day it came in: a
+ * past record that staff imported ended years ago, and the next clean-up would take it before anybody had a look at it.
+ */
 const requestEnd = (r: FinishedRequest) =>
-  isOpenRequest(r) ? null : latest(r.submitted_at, r.closed_at ?? r.status_history.at(-1)?.at ?? r.updated_at);
+  isOpenRequest(r) ? null : latest(r.submitted_at, r.created_at, r.rejected_at, r.closed_at ?? r.status_history.at(-1)?.at ?? r.updated_at);
 
 /** The day the record was finished (released, cancelled, rejected, settled, decided, closed), or null while it is not. */
 function finishedAt(s: Subject): string | null {
@@ -218,6 +238,7 @@ function finishedAt(s: Subject): string | null {
 const unmatched = (p: PaymentRow) => p.paid_at !== null && p.provider_ref !== null && p.reconciliation_id === null;
 const OWED = 'Money is still owed back to the resident';
 const UNMATCHED = 'The payment is not matched with the bank yet';
+export const PAYMENT_KEPT = 'Its payment is still kept';
 
 /** Why a finished record that is old enough still stays, or null. */
 function holdOf(s: Subject, now: Date): string | null {
@@ -226,7 +247,7 @@ function holdOf(s: Subject, now: Date): string | null {
     return refundDue(s.row, s.request) ? OWED : unmatched(s.row) ? UNMATCHED : null;
   }
   if (s.record !== 'document_requests' && s.record !== 'assistance_applications') return null;
-  const { row: r, payments } = s;
+  const { row: r, payments, payment_rule } = s;
   // Owner's ruling: one appeal within 30 days of the rejection, the last day included.
   const last = r.status === 'Rejected' && !r.appeal ? appealDeadline(r) : null;
   if (last && now.getTime() < Date.parse(`${last}T00:00:00.000+08:00`) + DAY_MS)
@@ -234,7 +255,9 @@ function holdOf(s: Subject, now: Date): string | null {
   if (payments.some((p) => p.status === 'pending')) return 'A payment for it is still open';
   // refundView also knows a receipt with no payment behind it (filed before payments were kept).
   if (payments.some((p) => refundDue(p, r)) || refundView(r, payments)?.state === 'due') return OWED;
-  return payments.some(unmatched) ? UNMATCHED : null;
+  if (payments.some(unmatched)) return UNMATCHED;
+  // Who paid, the receipt, its number, a refund and the fees are all read through the request, so it goes when they may.
+  return payments.every((p) => decide({ record: 'payments', row: p, request: r }, payment_rule, now).erase) ? null : PAYMENT_KEPT;
 }
 
 /** The part every record type shares, a resident's profile too: is there a Delete rule, and is its time over? */
@@ -244,6 +267,7 @@ export function periodOver(rule: RetentionRule, from: string | null, now: Date):
     return { over: false, reason: `Kept by the retention rule${rule.basis ? ` (${rule.basis})` : ''}` };
   if (from === null) return { over: false, reason: 'Still open: the time to keep it starts when it is finished' };
   const until = new Date(Date.parse(from) + rule.keep_days * DAY_MS);
+  if (Number.isNaN(until.getTime())) return { over: false, reason: 'The day it was finished can’t be read, so it stays' };
   return now < until ? { over: false, reason: `Kept until ${formatDate(until)} under the retention rule` } : { over: true };
 }
 

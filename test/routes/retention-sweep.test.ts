@@ -10,11 +10,12 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import type { Deps } from '../../src/container.ts';
 import { C, type PrivacyRequestRow } from '../../src/data/collections.ts';
-import { retentionSweep, type SweepResult } from '../../src/modules/retention/sweep.ts';
+import { refundView } from '../../src/modules/requests/dto.ts';
+import { retentionSweep, SWEEP_JOB, type SweepPart, type SweepResult } from '../../src/modules/retention/sweep.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import type { CollectionSpec, DataStore, Repository, RepositoryFactory, Row } from '../../src/ports/repository.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
-import { caller, staff, verifiedCitizen, type H } from '../request-helpers.ts';
+import { caller, staff, uploadAs, verifiedCitizen, type H } from '../request-helpers.ts';
 import {
   attachmentOf,
   DAY,
@@ -91,6 +92,9 @@ describe('the daily clean-up', () => {
     clock = new ManualClock(NOW);
     app = await buildDemoApp({}, { clock });
     call = caller(app);
+    // The requests of the sample data go: they are dated by the real day, and some would become due in a later year here.
+    const requests = app.deps.store.repo(C.requests);
+    for (const r of await requests.all()) await requests.delete(r.id);
   });
   afterEach(() => app.close());
 
@@ -98,6 +102,17 @@ describe('the daily clean-up', () => {
   const get = <T extends Row>(spec: CollectionSpec<T>, id: string) => store().repo(spec).get(id);
   const superAdmin = async (): Promise<H> => bearer(await signIn(app, staff('sa')));
   const lastRun = async () => (await store().repo(C.systemSettings).findOne({ key: 'retention_sweep' }))?.value as SweepResult;
+  /** What the audit log says about the nights in which something went. */
+  const nights = async () =>
+    (await store().repo(C.auditLog).all({ action: SWEEP_JOB })).map(
+      (l) => l.after as { finished: boolean; deleted: Record<string, number>; rules: object },
+    );
+  /** What the settings page says such a rule would take: how many go, how many stay for now, and of these for their payment. */
+  const shown = async (record: string, days: number) => {
+    const due = await call('GET', `/staff/settings/retention/${record}/due?keep_days=${days}`, await superAdmin());
+    assert.equal(due.statusCode, 200, due.body);
+    return [due.json().count, due.json().kept_back, due.json().kept_for_payment];
+  };
   /** The ids of every record a rule can be about. */
   const records = async () =>
     [
@@ -174,12 +189,13 @@ describe('the daily clean-up', () => {
     assert.deepEqual(await lastRun(), r);
   });
 
-  it('takes on the day a rule starts exactly the records the settings page counted, and none before', async () => {
+  it('takes in the first night after a rule starts exactly the records the settings page counted, and none before', async () => {
     const START = shift(NOW, 7);
+    const NIGHT = '2027-06-08T16:00:00.000Z'; // the first midnight in Manila after it
     const goes: string[] = [];
     for (const record of SWEPT) {
-      for (const end of [shift(START, -400), shift(START, -365)]) goes.push((await finished(record, end)).id);
-      for (const end of [shift(START, -365, 1), shift(START, -10)]) await finished(record, end);
+      for (const end of [shift(NIGHT, -400), shift(NIGHT, -365)]) goes.push((await finished(record, end)).id);
+      for (const end of [shift(NIGHT, -365, 1), shift(NIGHT, -10)]) await finished(record, end);
     }
     // Filed as long ago and still open, or part of the emergency response record.
     await put(app, C.incidents, incidentRow('New', FILED, null));
@@ -194,8 +210,8 @@ describe('the daily clean-up', () => {
     for (const record of SWEPT) {
       const due = await call('GET', `/staff/settings/retention/${record}/due?keep_days=365`, sa);
       assert.equal(due.statusCode, 200, due.body);
-      const expected = { record, keep_days: 365, starts_at: START, count: 2, oldest_at: shift(START, -400), kept_back: 0 };
-      assert.deepEqual(due.json(), expected);
+      const expected = { record, keep_days: 365, starts_at: START, count: 2, oldest_at: shift(NIGHT, -400) };
+      assert.deepEqual(due.json(), { ...expected, kept_back: 0, kept_for_payment: 0 });
       const rule = { keep_days: 365, action: 'delete', basis: 'Synthetic test rule' };
       const saved = await call('PUT', `/staff/settings/retention/${record}`, sa, rule);
       assert.equal(saved.statusCode, 200, saved.body);
@@ -204,7 +220,7 @@ describe('the daily clean-up', () => {
     assert.deepEqual((await retentionSweep(app.deps)).deleted, {}, 'no rule has started');
     assert.deepEqual(await records(), before);
 
-    clock.set(START);
+    clock.set(NIGHT);
     const spy = newSpy();
     const r = await retentionSweep(depsWith(app, spy), { batch: 2 });
     assert.deepEqual(r.deleted, Object.fromEntries(SWEPT.map((k) => [k, 2])));
@@ -219,6 +235,12 @@ describe('the daily clean-up', () => {
     assert.equal(more.length, 0, 'one line for the night, with the counts only');
     assert.equal(line!.actor_name, 'system');
     assert.deepEqual((line!.after as { deleted: unknown }).deleted, r.deleted);
+    const rules = SWEPT.map((k) => [k, { keep_days: 365, since: START }] as const);
+    assert.deepEqual(
+      (line!.after as { rules: unknown }).rules,
+      Object.fromEntries(rules),
+      'for how long each kind is kept, and since when',
+    );
     const again = await retentionSweep(app.deps);
     assert.deepEqual(again.deleted, Object.fromEntries(SWEPT.map((k) => [k, 0])), 'nothing is left for a second run');
     assert.equal((await lines()).length, 1, 'no line for a night in which nothing went');
@@ -283,12 +305,125 @@ describe('the daily clean-up', () => {
 
     await store().repo(C.payments).update(p.id, refunded(p, NOW));
     const second = await retentionSweep(app.deps);
-    assert.deepEqual(second.deleted, { document_requests: 1, payments: 0 }, 'the payment stays for its own period, from the refund');
+    assert.deepEqual(second.deleted, { document_requests: 0, payments: 0 }, 'the payment stays for its own period, from the refund');
+    assert.deepEqual(second.kept_back, { document_requests: 1, payments: 0 }, 'and the request with it');
     clock.set(shift(NOW, 365, -1));
-    assert.equal((await retentionSweep(app.deps)).deleted['payments'], 0);
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, { document_requests: 0, payments: 0 });
     clock.set(shift(NOW, 365));
-    assert.equal((await retentionSweep(app.deps)).deleted['payments'], 1);
-    assert.equal(await get(C.payments, p.id), null);
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, { document_requests: 1, payments: 1 });
+    assert.deepEqual([await get(C.requests, cancelled.id), await get(C.payments, p.id)], [null, null]);
+  });
+
+  it('a request stays with its payment, and its receipt still opens; both go the same night, as the number said', async () => {
+    const who = await verifiedCitizen(app, { first: 'Luzviminda', last: 'Halimbawa', mobile: '09175553106', barangay: 'Tawad' });
+    const p = paymentRow('paid', OLD, { user_id: who.userId, account_id: who.accountId });
+    const row = requestRow('Released', FILED, OLD, {
+      applicant_user_id: who.userId,
+      applicant_account_id: who.accountId,
+      requires_payment: true,
+      fee: '₱50.00',
+      receipt: receiptOf(p),
+    });
+    await put(app, C.requests, row);
+    await put(app, C.payments, { ...p, request_id: row.id, request_ref: row.reference_no });
+    await setRules(app, { document_requests: 365, payments: 730 });
+    assert.deepEqual(await shown('document_requests', 365), [0, 1, 1]);
+    const first = await retentionSweep(app.deps);
+    assert.deepEqual([first.deleted, first.kept_back['document_requests']], [{ document_requests: 0, payments: 0 }, 1]);
+    const receipt = await call('GET', `/citizen/receipts/${p.ref}`, who.h);
+    assert.equal(receipt.statusCode, 200, receipt.body);
+    assert.deepEqual([receipt.json().residentName, receipt.json().requestReferenceNumber], ['Synthetic Resident', row.reference_no]);
+
+    clock.set(shift(OLD, 730, -1));
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, { document_requests: 0, payments: 0 });
+    // The number is for the next midnight, when the payment's own time is over.
+    assert.deepEqual(
+      [await shown('document_requests', 365), await shown('payments', 730)],
+      [
+        [1, 0, 0],
+        [1, 0, 0],
+      ],
+    );
+    clock.set('2028-04-26T16:00:00.000Z');
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, { document_requests: 1, payments: 1 });
+  });
+
+  it('a fee that was given back is not owed again once its payment is gone and the request is still there', async () => {
+    await setRules(app, { payments: 365 });
+    const p = paymentRow('paid', FILED);
+    const row = await put(app, C.requests, requestRow('Rejected', FILED, OLD, { receipt: receiptOf(p) }));
+    await put(app, C.payments, { ...p, ...refunded(p, OLD), request_id: row.id });
+    const said = async () =>
+      refundView(await store().repo(C.requests).require(row.id), await store().repo(C.payments).all({ request_id: row.id }));
+    const before = await said();
+    assert.deepEqual([before?.state, before?.amount_centavos, before?.at], ['refunded', 5000, OLD]);
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, { payments: 1 });
+    assert.deepEqual(await said(), before);
+    // And so nothing holds the request back when its own time comes.
+    await setRules(app, { document_requests: 365, payments: 365 });
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, { document_requests: 1, payments: 0 });
+  });
+
+  it('a past record that staff imported stays its whole period from the day it came in', async () => {
+    await setRules(app, { assistance_applications: 365 });
+    const past = requestRow('Released', shift(NOW, -3000), shift(NOW, -2990), { kind: 'tulong', source: 'Imported' });
+    await put(app, C.requests, { ...past, created_at: shift(NOW, -1) });
+    assert.equal((await shown('assistance_applications', 365))[0], 0);
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, { assistance_applications: 0 }, 'not the night after the import');
+    clock.set(shift(NOW, 364, -1));
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, { assistance_applications: 0 });
+    clock.set(shift(NOW, 364));
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, { assistance_applications: 1 });
+  });
+
+  it('a long clean-up lets others go first: what was queued meanwhile goes out before its next part, and the numbers go on', async () => {
+    await setRules(app, { incident_reports: 365, document_requests: 365, payments: 365 });
+    for (let i = 0; i < 5; i++) await finished('incident_reports', OLD);
+    for (let i = 0; i < 3; i++) {
+      const p = paymentRow('paid', OLD); // never given back: its request and the payment stay
+      const row = await put(app, C.requests, requestRow('Rejected', FILED, OLD, { receipt: receiptOf(p) }));
+      await put(app, C.payments, { ...p, request_id: row.id });
+    }
+    for (let i = 0; i < 3; i++) await finished('payments', OLD);
+    const { jobs, background } = app.deps;
+    const order: string[] = [];
+    // With no time at all each part does one thing: a unit of work, or a page of records.
+    jobs.register(SWEEP_JOB, async (p) => {
+      order.push('clean-up');
+      await retentionSweep(app.deps, { batch: 2, stretch_ms: 0, from: (p['from'] as SweepPart | undefined) ?? null });
+    });
+    jobs.register('test.message', async () => {
+      order.push('message');
+    });
+    await background.drain();
+    for (let i = 0; i < 100 && !(await lastRun()).finished; i++) {
+      await jobs.enqueue('test.message', {});
+      clock.advance(5_000);
+      await background.drain();
+    }
+    const r = await lastRun();
+    assert.equal(r.finished, true);
+    assert.ok(order.length > 10, `${order.length} parts and messages`);
+    assert.deepEqual(
+      order,
+      order.map((_, i) => (i % 2 ? 'message' : 'clean-up')),
+    );
+    assert.deepEqual(r.deleted, { incident_reports: 5, document_requests: 0, payments: 3 });
+    assert.deepEqual(r.kept_back, { incident_reports: 0, document_requests: 3, payments: 3 }, 'each one counted once');
+    assert.deepEqual(r.skipped, ['assistance_applications', 'verification_documents', 'audit_log', 'resident_profiles']);
+    assert.deepEqual(
+      (await nights()).map((n) => [n.finished, n.deleted]),
+      [[true, { incident_reports: 5, payments: 3 }]],
+      'one line for the night, not one for each part',
+    );
+
+    // A part of a day that is over does nothing: the next day has a clean-up of its own.
+    const from: SweepPart = { day: '2027-06-01', part: 2, step: 2, place: null, skipped: [], kept_back: {} };
+    assert.deepEqual(await retentionSweep(app.deps, { from }), r, 'nor one of a day that is done');
+    const late = await finished('payments', OLD);
+    clock.advance(DAY);
+    assert.deepEqual(await retentionSweep(app.deps, { from }), r);
+    assert.ok(await get(C.payments, late.id));
   });
 
   it('what changes while it runs counts at once: a rule that now says keep, and a payment that was just given back', async () => {
@@ -339,6 +474,11 @@ describe('the daily clean-up', () => {
     assert.equal((await lastRun()).deleted['payments'], 1);
     clock.advance(DAY);
     assert.equal((await retentionSweep(app.deps)).deleted['payments'], 1);
+    // The night that never finished still has its line in the audit log, once.
+    assert.deepEqual(
+      (await nights()).filter((n) => !n.finished).map((n) => n.deleted),
+      [{ payments: 1 }],
+    );
   });
 
   it('expires generated files in batches, and only those past retention_until', async () => {
@@ -525,6 +665,98 @@ describe('the daily clean-up', () => {
 
     assert.equal((await retentionSweep(app.deps)).profiles_cleared, 0);
     assert.equal((await read()).version, r.version, 'nothing more to do');
+  });
+
+  it('a cleared profile stops neither the search at check-in nor the list of who needs help to leave', async () => {
+    await setRules(app, { verification_documents: 30, resident_profiles: 1 });
+    const leaves = await verifiedCitizen(app, { first: 'Rosario', last: 'Halimbawa', mobile: '09175553107', barangay: 'Tawad' });
+    const other = await verifiedCitizen(app, { first: 'Consuelo', last: 'Halimbawa', mobile: '09175553108', barangay: 'Tawad' });
+    for (const { h } of [leaves, other]) assert.equal((await call('GET', '/citizen/household', h)).statusCode, 200);
+    const people = store().repo(C.individuals);
+    const person = (await people.findOne({ account_id: leaves.accountId }))!;
+    const family = (await store().repo(C.families).findOne({ head_individual_id: person.id }))!;
+    const photo = await put(app, C.files, fileRow(leaves.userId, NOW, { entity: 'individual_photo', entity_id: person.id }));
+    await people.update(person.id, { photo_file_id: photo.id, mobile: '09175553107', birthdate: '1988-03-15' });
+    const read = await closeAccount(leaves);
+    // On staging and live the sign-in itself is at Google, which this server can only refuse.
+    await store()
+      .repo(C.mockIdentities)
+      .delete((await store().repo(C.users).require(leaves.userId)).auth_uid);
+    clock.set(shift(NOW, 40));
+    assert.equal((await retentionSweep(app.deps)).profiles_cleared, 1);
+    assert.match((await read()).history.at(-1)!.note!, /so the profile is cleared\. Their sign-in is blocked, but Google still has/);
+    const cleared = await people.require(person.id);
+    assert.deepEqual(
+      [cleared.first_name, cleared.last_name, cleared.mobile, cleared.birthdate, cleared.photo_file_id],
+      ['Deleted', 'Resident', null, null, null],
+    );
+    assert.equal(await deleted(photo.id), true);
+
+    const sa = await superAdmin();
+    const office = (await store().repo(C.offices).find({ limit: 1 }))[0]!;
+    /** The heads of the families the search finds, and how the list of who needs help to leave names the head of the cleared one. */
+    const lists = async () => {
+      const search = await call('GET', `/staff/evacuation-family-identities?office_id=${office.id}&q=Halimbawa`, sa);
+      assert.equal(search.statusCode, 200, search.body);
+      const help = await call('GET', '/staff/household-vulnerabilities?limit=100', sa);
+      assert.equal(help.statusCode, 200, help.body);
+      const families = help.json().items.flatMap((h: { families: { family_id: string; head_display_name: string }[] }) => h.families);
+      return [
+        search.json().items.map((f: { display: { members: { name: string }[] } }) => f.display.members[0]!.name),
+        families.find((f: { family_id: string }) => f.family_id === family.id).head_display_name,
+      ];
+    };
+    assert.deepEqual(await lists(), [['Consuelo Halimbawa'], 'Deleted Resident']);
+    // An older server deleted the person record instead.
+    await people.delete(person.id);
+    assert.deepEqual(await lists(), [['Consuelo Halimbawa'], 'No longer on record']);
+  });
+
+  it('a relief request from the app and a payout keep the profile, and the deletion request names them', async () => {
+    await setRules(app, { verification_documents: 30, resident_profiles: 1 });
+    const who = await verifiedCitizen(app, { first: 'Remedios', last: 'Halimbawa', mobile: '09175553109', barangay: 'Tawad' });
+    const read = await closeAccount(who);
+    await store()
+      .repo(C.reliefIntakes)
+      .insert({ owner_user_id: who.userId } as never);
+    await store()
+      .repo(C.tulongPayouts)
+      .insert({ request_id: randomUUID(), account_id: who.accountId } as never);
+    clock.set(shift(NOW, 40));
+    assert.equal((await retentionSweep(app.deps)).profiles_cleared, 0);
+    const r = await read();
+    assert.deepEqual(kept(r), { relief_accountability: 1, payout_accountability: 1, resident_profiles: 1, audit_log: 0 });
+    assert.equal(r.erasure!.kept.find((k) => k.record === 'payout_accountability')!.label, 'Payouts of assistance');
+    assert.equal((await store().repo(C.residentAccounts).require(who.accountId)).first_name, 'Remedios');
+    assert.ok(!r.history.some((h) => /Nothing of this resident is kept/.test(h.note ?? '')));
+  });
+
+  it('a new ID check gets a higher number than every one before it, also when the first ones were deleted', async () => {
+    await setRules(app, { verification_documents: 30 });
+    const who = await verifiedCitizen(app, { first: 'Anita', last: 'Halimbawa', mobile: '09175553110', barangay: 'Tawad' });
+    const checks = store().repo(C.verificationSubmissions);
+    const mine = { account_id: who.accountId, user_id: who.userId };
+    await checks.update((await checks.findOne({ account_id: who.accountId }))!.id, { attempt: 3 });
+    for (const attempt of [1, 2]) await put(app, C.verificationSubmissions, verificationRow('Rejected', FILED, OLD, { ...mine, attempt }));
+    await retentionSweep(app.deps);
+    const numbers = async () =>
+      (await checks.all({ account_id: who.accountId })).map((s) => [s.attempt, s.status] as const).sort((a, b) => a[0] - b[0]);
+    assert.deepEqual(await numbers(), [[3, 'Approved']]);
+    const revoked = await call('POST', `/staff/residents/${who.accountId}/verification/revoke`, await superAdmin(), {
+      reason: 'Synthetic test of the numbers.',
+    });
+    assert.equal(revoked.statusCode, 200, revoked.body);
+    const again = await call('POST', '/citizen/verification', who.h, {
+      id_type: 'PhilSys',
+      id_scan_file_id: await uploadAs(app, who.h, 'id_scan'),
+      selfie_file_id: await uploadAs(app, who.h, 'selfie'),
+      terms_accepted: true,
+    });
+    assert.equal(again.statusCode, 201, again.body);
+    assert.deepEqual(await numbers(), [
+      [3, 'Revoked'],
+      [4, 'Resubmitted'],
+    ]);
   });
 
   it('a deletion request goes by the rule that counts, not by one that still waits', async () => {

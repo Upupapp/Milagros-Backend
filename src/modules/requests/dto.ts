@@ -70,7 +70,7 @@ export const payMethodOf = (r: Pick<RequestRow, 'requires_payment' | 'payment_me
   r.requires_payment ? (r.payment_method ?? 'Onsite') : r.payment_method;
 
 type PayableRequestOf = NonNullable<Parameters<typeof refundDue>[1]>;
-type RefundOf = PayableRequestOf & Pick<RequestRow, 'handled_by' | 'barangay'>;
+type RefundOf = PayableRequestOf & Pick<RequestRow, 'handled_by' | 'barangay' | 'given_back'>;
 
 const refundOf = (r: RefundOf, state: 'due' | 'partial' | 'refunded', centavos: number, reference: string, at: string | null) => ({
   state,
@@ -122,10 +122,13 @@ export function refundView(r: RefundOf, payments: readonly PaymentRow[]) {
   const own = payments.find((p) => p.ref === receipt?.reference_number);
   const undelivered = UNDELIVERED_STATUSES.has(r.status);
   const due = receipt && !undelivered ? [] : owedOn(r, payments);
-  // A receipt with no payment row behind it (filed before payments were kept) is owed back in full.
-  const unlisted = undelivered && receipt && !own ? Math.round((parseFee(receipt.amount).amount ?? 0) * 100) : 0;
+  // A receipt with no payment row behind it (filed before payments were kept) is owed back in full, unless the payment was
+  // given back and deleted since under its retention rule: the request says so itself.
+  const noted = receipt && !own ? r.given_back : null;
+  const unlisted = undelivered && receipt && !own && !noted ? Math.round((parseFee(receipt.amount).amount ?? 0) * 100) : 0;
   const owed = unlisted + leftOf(due);
   if (owed > 0) return refundOf(r, 'due', owed, (due.find((p) => p === own) ?? due[0])?.ref ?? receipt!.reference_number, null);
+  if (receipt && noted) return refundOf(r, 'refunded', noted.amount_centavos, receipt.reference_number, noted.at);
   return givenBack(r, receipt ? (own ? [own] : []) : payments);
 }
 
