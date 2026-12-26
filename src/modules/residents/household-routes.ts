@@ -7,8 +7,8 @@ import { C, type FamilyMemberRow, type HouseholdRow, type OtherFamilyRef } from 
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { normalizeAnswerKeys } from '../../lib/casing.ts';
-import { assertCan, assertInScope, requireStaff, scopeList, staffGuard } from '../access/service.ts';
-import { canOpenTab } from '../access/engine.ts';
+import { assertCan, assertInScope, atCheckInDesk, requireStaff, scopeList, staffGuard, staffGuardOrDesk } from '../access/service.ts';
+import { can, canOpenSub, canOpenTab } from '../access/engine.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { markResidentChanged } from '../audit/personal.ts';
@@ -743,12 +743,13 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/staff/households/:id',
     {
-      preHandler: staffGuard({ tab: 'residents', sub: 'Households' }),
+      preHandler: staffGuardOrDesk({ tab: 'residents', sub: 'Households' }),
       schema: {
         tags: ['residents'],
         operationId: 'getHousehold',
         summary: 'One household (read-only page)',
-        description: "Scoped by the household's barangay. `id` is the household id, or the head's account id / resident number.",
+        description:
+          "Scoped by the household's barangay. The check-in desk opens only a family staff added in the last 24 hours. `id` is the household id, or the head's account id / resident number.",
         security: bearer,
         params: z.object({ id: z.string().min(1) }),
         response: { 200: StaffHousehold, ...errorResponses(401, 403, 404) },
@@ -769,6 +770,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       if (!h) throw new AppError(404, 'NOT_FOUND', `No household "${req.params.id}"`);
       assertInScope(ctx.person, 'residents', h.barangay);
+      if (!canOpenSub(ctx.person, 'residents', 'households')) await assertJustAdded(store, h);
       return staffView(h);
     },
   );
@@ -922,6 +924,18 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       .repo(C.profileChanges)
       .insert({ account_id: accountId, field, old_value: oldV, new_value: newV, source: 'staff', by_user_id: by.id, by_label: by.label });
 
+  /**
+   * What the check-in desk may open and add members to (decided 26 Dec 2026): the household of someone staff added in the last
+   * 24 hours, who has no sign-in. Everyone else's household stays with whoever edits Households.
+   */
+  async function assertJustAdded(tx: Tx, h: HouseholdRow) {
+    const head = await tx.repo(C.residentAccounts).require(h.owner_account_id);
+    if (head.user_id !== null || clock.now().getTime() - Date.parse(head.created_at) > 24 * 60 * 60 * 1000)
+      throw new AppError(403, 'NO_ACCESS', 'Only a family added at the check-in desk today opens here. Ask whoever edits Households.', {
+        tab: 'residents',
+        sub: 'Households',
+      });
+  }
   /** Scope + the Edit action on Households (a View-only grant cannot write). */
   async function editor(req: Parameters<typeof requireStaff>[0], barangay: string) {
     const ctx = await requireStaff(req);
@@ -1085,14 +1099,14 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/staff/households/:id/members',
     {
-      preHandler: staffGuard(HH),
+      preHandler: staffGuardOrDesk(HH),
       schema: {
         tags: ['residents'],
         operationId: 'addHouseholdMember',
         summary: 'Add a member, optionally linked to a resident account (v1.1.1)',
         description:
           'Same rules as POST /citizen/family-members (relationship list, 30 members → 409 MEMBER_LIMIT, same name and date of birth → 409 MEMBER_EXISTS, no future date of birth). ' +
-          '`linked_account_id` links a resident (in scope; 409 HEAD_CANNOT_BE_MEMBER, ALREADY_LINKED, HEADS_HOUSEHOLD); name, sex and date of birth default from them. Needs Edit on Households. Audited.',
+          '`linked_account_id` links a resident (in scope; 409 HEAD_CANNOT_BE_MEMBER, ALREADY_LINKED, HEADS_HOUSEHOLD); name, sex and date of birth default from them. Needs Edit on Households; the check-in desk may add members, not linked ones, to a family staff added in the last 24 hours. Audited.',
         security: bearer,
         params: z.object({ id: z.string().min(1) }),
         body: StaffMemberCreate,
@@ -1102,7 +1116,13 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req, reply) => {
       const { expected_version, linked_account_id, registration_channel, ...b } = req.body;
       const h0 = await householdOf(store, req.params.id);
-      const ctx = await editor(req, h0.barangay);
+      const staff = await requireStaff(req);
+      const desk = !can(staff.person, 'residents', 'Households', 'Edit') && atCheckInDesk(staff) && !linked_account_id;
+      if (desk) {
+        assertInScope(staff.person, 'residents', h0.barangay);
+        await assertJustAdded(store, h0);
+      }
+      const ctx = desk ? staff : await editor(req, h0.barangay);
       assertBirthdate(b.birthdate);
       await store.run(async (tx) => {
         const h = await householdOf(tx, req.params.id);

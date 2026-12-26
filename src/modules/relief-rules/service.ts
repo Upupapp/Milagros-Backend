@@ -47,8 +47,15 @@ async function staff(req: FastifyRequest, tx: RepositoryFactory) {
  * The program, for staff assigned to it. `archived`: also one archived since, for a request already matched to it (25 Dec
  * 2026). Its page gave 404, so its appeals and requests could be neither declined nor matched to another program. It opens
  * for that; whatever gives relief checks that the program is published.
+ *
+ * `use` 'relief' is deciding a family's relief: "Approve relief", the assignment to the program and its office are enough
+ * (decided 26 Dec 2026; the MDRRMO roles have them but no Tulong program, so no ready-made role could give relief).
+ * 'allowance' is saving or publishing what the program gives, which stays with whoever approves in that Tulong program.
+ * 'read' is seeing it: the relief pages show both groups which programs give relief, and how much. Whoever only gives relief
+ * doesn't see the other Tulong programs, which have no allowance.
  */
-export async function program(req: FastifyRequest, tx: RepositoryFactory, key: string, write = false, archived = false) {
+type ProgramUse = 'read' | 'allowance' | 'relief';
+export async function program(req: FastifyRequest, tx: RepositoryFactory, key: string, use: ProgramUse, archived = false) {
   const who = await staff(req, tx),
     svc = await tx.repo(C.services).findOne({ kind: 'tulong', key });
   if (!svc || svc.published_version === null || (svc.status === 'Archived' && !archived))
@@ -57,9 +64,12 @@ export async function program(req: FastifyRequest, tx: RepositoryFactory, key: s
   if (!def) throw new AppError(503, 'RULE_SOURCE_UNAVAILABLE', 'Published program source unavailable');
   const assignment = who.context.assignments.find((a) => a.scope.kind === 'tulong_overall' || a.scope.program.key === key);
   if (!assignment) throw new AppError(403, 'RULE_ASSIGNMENT_REQUIRED', 'Actual program or overall assignment required');
-  assertCan(who.ctx.person, 'tulong', svc.item, 'View');
-  assertCan(who.ctx.person, 'tulong', svc.item, 'Approve');
-  if (write) assertCan(who.ctx.person, 'sakuna', 'Relief & logistics', 'Approve relief');
+  const gives = (action: string) => can(who.ctx.person, 'sakuna', 'Relief & logistics', action);
+  if (use === 'relief') assertCan(who.ctx.person, 'sakuna', 'Relief & logistics', 'Approve relief');
+  else if (use === 'allowance' || !(gives('Approve relief') || gives('Release relief')) || !(await head(tx, key))) {
+    assertCan(who.ctx.person, 'tulong', svc.item, 'View');
+    assertCan(who.ctx.person, 'tulong', svc.item, 'Approve');
+  }
   const officeRow = await resolveOfficeLabel(tx, def.office);
   if (!officeRow)
     throw new AppError(503, 'RULE_OFFICE_SOURCE_UNAVAILABLE', `The program's office "${def.office}" is not in the office directory`, {
@@ -206,7 +216,7 @@ async function currentPreview(
   return result;
 }
 export async function ruleContext(req: FastifyRequest, tx: RepositoryFactory, key: string) {
-  const p = await program(req, tx, key),
+  const p = await program(req, tx, key, 'read'),
     o = await options(tx, p),
     h = await head(tx, key),
     rows = await tx.repo(C.reliefRuleHistory).find({ where: { program_key: key }, limit: 501 });
@@ -242,7 +252,7 @@ export async function rulePrograms(req: FastifyRequest, tx: RepositoryFactory, q
   for (const svc of all) {
     if (svc.published_version === null || svc.status === 'Archived') continue;
     try {
-      const p = await program(req, tx, svc.key);
+      const p = await program(req, tx, svc.key, 'read');
       rows.push({ id: svc.id, program: p.label, applicable_assignment: p.assignment, can_open: cap(true) });
     } catch (e) {
       if (e instanceof AppError && e.statusCode === 403) continue;
@@ -346,7 +356,7 @@ export async function writeRule(
   kind: 'save_draft' | 'publish' | 'revoke',
   b: z.infer<typeof S.Save> | z.infer<typeof S.Publish> | z.infer<typeof S.Revoke>,
 ) {
-  const p = await program(req, tx, key),
+  const p = await program(req, tx, key, 'allowance'),
     cmd = await command(req, tx, b, S.RULES, kind, key);
   if (cmd.old) return { original: S.RuleOriginal.parse(cmd.old.result), current: await ruleContext(req, tx, key) };
   const before = await head(tx, key);
@@ -449,7 +459,7 @@ const policyOf = (m: z.infer<typeof S.Material>) => ({
  * no change.
  */
 export async function moveRule(req: FastifyRequest, tx: RepositoryFactory, key: string, b: z.infer<typeof S.Move>) {
-  const p = await program(req, tx, key),
+  const p = await program(req, tx, key, 'allowance'),
     cmd = await command(req, tx, b, S.RULES, 'move', key);
   if (cmd.old) return { original: S.RuleOriginal.parse(cmd.old.result), current: await ruleContext(req, tx, key) };
   const before = await head(tx, key);
@@ -555,7 +565,7 @@ export async function operational(req: FastifyRequest, tx: RepositoryFactory, id
   let detail: Pick<Awaited<ReturnType<typeof staffDetail>>, 'program' | 'applicable_assignment'> & { family: { family_name: string } };
   if (!op) detail = await staffDetail(req, tx, id);
   else {
-    const p = await program(req, tx, op.mapping.program.key, true, true),
+    const p = await program(req, tx, op.mapping.program.key, 'relief', true),
       intake = await tx.repo(C.reliefIntakes).get(id);
     if (!intake || intake.stage === 'draft') throw new AppError(404, 'NOT_FOUND', 'No visible submitted operation');
     const family = await tx.repo(C.families).require(intake.family_id),
@@ -644,7 +654,7 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
     const h = await head(tx, svc.key);
     if (!h?.active) continue;
     try {
-      const p = await program(req, tx, svc.key, true),
+      const p = await program(req, tx, svc.key, 'relief'),
         o = await options(tx, p),
         cycle = o.cycles.find((c) => c.id === h.active!.material.cycle_id && c.active),
         item = o.items.find((i) => i.id === h.active!.material.items[0].item_id && i.active);
@@ -695,7 +705,7 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
             all.some((svc) => svc.key === p.eligibility.key && svc.status === 'Published'),
         )
       : null;
-  if (m) await program(req, tx, m.program.key, true, true);
+  if (m) await program(req, tx, m.program.key, 'relief', true);
   const refs = m ? [await tx.repo(C.reliefCycles).get(m.cycle.id), await tx.repo(C.reliefItems).get(m.line.item.id)] : [],
     at = req.server.deps.clock.now().getTime();
   const refsCurrent =
@@ -752,7 +762,7 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
 }
 export async function map(req: FastifyRequest, tx: RepositoryFactory, id: string, b: z.infer<typeof S.MapBody>) {
   const d = await operational(req, tx, id),
-    p = await program(req, tx, b.program_key, true),
+    p = await program(req, tx, b.program_key, 'relief'),
     cmd = await command(req, tx, b, S.ASSESS, 'map', id);
   if (cmd.old) return { original: S.MappingOriginal.parse(cmd.old.result), current: await operationContext(req, tx, id) };
   const op = await tx.repo(C.reliefOperations).findOne({ intake_id: id }),
@@ -845,14 +855,14 @@ export async function recover(req: FastifyRequest, tx: RepositoryFactory, uuid: 
       'No resolved own command; retain pending identity',
     );
   if (namespace === S.RULES) {
-    await program(req, tx, cmd.resource_id);
+    await program(req, tx, cmd.resource_id, 'allowance');
     return { original: S.RuleOriginal.parse(cmd.result), current: await ruleContext(req, tx, cmd.resource_id) };
   }
   const original = S.MappingOriginal.parse(cmd.result),
     op = await tx.repo(C.reliefOperations).require(original.operation_id),
     publication = await tx.repo(C.reliefRulePublications).require(original.publication_id);
-  await program(req, tx, publication.program_key, true);
-  await program(req, tx, op.mapping.program.key, true);
+  await program(req, tx, publication.program_key, 'relief');
+  await program(req, tx, op.mapping.program.key, 'relief');
   return { original, current: await operationContext(req, tx, cmd.resource_id) };
 }
 
@@ -862,7 +872,7 @@ export async function recover(req: FastifyRequest, tx: RepositoryFactory, uuid: 
  * a make-up pack waiting for its second approval included, as in the request list's To review), and waiting.
  */
 export async function revokeImpact(req: FastifyRequest, tx: RepositoryFactory, key: string) {
-  await program(req, tx, key);
+  await program(req, tx, key, 'read');
   // Approvals are the program's claims (indexed by program); requests in review are found by stage, then by the
   // program staff chose for them (the request itself keeps the resident's choice, usually none).
   const claims = await approvalsByState(tx, key);

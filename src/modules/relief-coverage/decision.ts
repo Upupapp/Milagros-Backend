@@ -476,7 +476,7 @@ export async function waitingList(req: FastifyRequest, tx: RepositoryFactory, id
     throw new AppError(409, 'DECISION_STAGE_REQUIRED', 'Only a request under review can go on the waiting list');
   if (b.expected_intake_version !== a.d.row.version) throw new AppError(409, 'DECISION_CHANGED', 'Refresh the request first');
   // The family is told a date for its next pack: not from a program that was archived.
-  await program(req, tx, a.op.mapping.program.key, true);
+  await program(req, tx, a.op.mapping.program.key, 'relief');
   const ev = await evaluate(req, tx, a),
     next = ev.allowance?.reason_code === 'RELIEF_NOT_YET_ELIGIBLE' ? ev.allowance.next_pack_date : null;
   if (!next)

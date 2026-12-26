@@ -152,11 +152,31 @@ export function scopeIn<T extends Row>(
 }
 
 /** Route guard: `{ preHandler: staffGuard({ tab: 'access', sub: 'Audit log', item: 'Audit log', action: 'View' }) }`. */
-export function staffGuard(rule: { tab: string; sub?: string; item?: string; action?: string }): preHandlerAsyncHookHandler {
+type GuardRule = { tab: string; sub?: string; item?: string; action?: string };
+function assertRule(p: Person, rule: GuardRule) {
+  if (rule.sub) assertSub(p, rule.tab, rule.sub);
+  else assertTab(p, rule.tab);
+  if (rule.item && rule.action) assertCan(p, rule.tab, rule.item, rule.action);
+}
+export function staffGuard(rule: GuardRule): preHandlerAsyncHookHandler {
+  return async (req) => assertRule((await requireStaff(req)).person, rule);
+}
+
+const DESK_ACTIONS = ['View', 'View evacuee needs', 'Register evacuees', 'Manage evacuation'] as const;
+/**
+ * Whoever checks families in at an evacuation center (decided 26 Dec 2026): Evacuee monitoring with the actions the check-in
+ * page itself needs. They may add a family that isn't on record yet and record the help its members need, without the right
+ * to change residents' records: until then only the Super Admin could, and such a family waited at the door. Never while
+ * looking at the portal as someone else.
+ */
+export const atCheckInDesk = (ctx: Pick<StaffContext, 'person' | 'viewingAs'>) =>
+  !ctx.viewingAs &&
+  canOpenSub(ctx.person, 'sakuna', 'evacuee-monitoring') &&
+  DESK_ACTIONS.every((a) => can(ctx.person, 'sakuna', 'Evacuee monitoring', a));
+/** `staffGuard`, which the check-in desk passes too; the route itself keeps the desk to what it is for. */
+export function staffGuardOrDesk(rule: GuardRule): preHandlerAsyncHookHandler {
   return async (req) => {
     const ctx = await requireStaff(req);
-    if (rule.sub) assertSub(ctx.person, rule.tab, rule.sub);
-    else assertTab(ctx.person, rule.tab);
-    if (rule.item && rule.action) assertCan(ctx.person, rule.tab, rule.item, rule.action);
+    if (!atCheckInDesk(ctx)) assertRule(ctx.person, rule);
   };
 }

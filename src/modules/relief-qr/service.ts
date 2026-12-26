@@ -141,8 +141,6 @@ async function authorize(req: FastifyRequest, tx: RepositoryFactory, id: string)
     svc = await tx.repo(C.services).findOne({ key, kind: 'tulong' });
   if (!svc || !s.assignments.some((a) => a.scope.kind === 'tulong_overall' || a.scope.program.key === key))
     throw new AppError(403, 'RELIEF_QR_SCOPE', 'You need a current assignment to this program. Ask an administrator.');
-  assertCan(p, 'tulong', svc.item, 'View');
-  assertCan(p, 'tulong', svc.item, 'Approve');
   assertInScope(p, 'sakuna', (await tx.repo(C.barangays).require(intake.barangay_id)).name);
   const acl = await tx.repo(C.reliefAccess).findOne({ person_id: p.id });
   if (!acl?.office_ids.includes(op.mapping.line.item.office.id))

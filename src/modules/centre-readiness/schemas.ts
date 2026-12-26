@@ -225,6 +225,10 @@ export const View = z.object({
   applicability: z.object({
     available: z.boolean(),
     reasons: z.array(z.string()),
+    attention: z.array(z.string()).meta({
+      description:
+        "About people inside, or on their way: PERSON_SUPPORT_UNAVAILABLE (their room can't give the help they need), PERSON_NEEDS_UNKNOWN (their needs aren't recorded). Move them or record the needs. Check-in stays open (since 26 Dec 2026; they stood in `reasons` before).",
+    }),
     source_authority: z.enum(['unavailable', 'approved_current']),
     physical_execution: z.enum(['unavailable', 'arrival_only']),
   }),

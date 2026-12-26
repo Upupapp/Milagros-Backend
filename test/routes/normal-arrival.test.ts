@@ -220,9 +220,10 @@ describe('S06 versioned normal arrival-only commands and own-family compatibilit
     const after = await f.read();
     assert.equal(after.counter!.counts.present, 2);
     assert.equal(after.applicability.available, true);
-    // An unknown need of someone inside is still a reason to stop: the needs are checked, only not through the count.
+    // Someone inside whose needs aren't recorded is said, and the center stays open (decided 26 Dec 2026).
     await saveNeeds({ status: 'unknown', help: '' });
-    assert.deepEqual((await f.read()).applicability.reasons, ['PERSON_NEEDS_UNKNOWN']);
+    const open = (await f.read()).applicability;
+    assert.deepEqual([open.available, open.reasons, open.attention], [true, [], ['PERSON_NEEDS_UNKNOWN']]);
   });
   it('the team picker says who cannot see the families inside, and refuses to name them (16 Dec 2026)', async () => {
     const url = '/staff/centre-readiness/' + f.id + '/team',

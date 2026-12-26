@@ -22,6 +22,7 @@ import {
   savedScope,
   openingBasis,
   blockers,
+  unmetNeeds,
   bounded,
   counterData,
   counterMatches,
@@ -190,6 +191,7 @@ export async function view(req: FastifyRequest, tx: RepositoryFactory, id: strin
     applicability: {
       available,
       reasons: [...new Set(reasons)],
+      attention: d && basis ? unmetNeeds(basis, d.material) : [],
       source_authority: available ? ('approved_current' as const) : ('unavailable' as const),
       physical_execution: available ? ('arrival_only' as const) : ('unavailable' as const),
     },
