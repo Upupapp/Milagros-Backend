@@ -570,24 +570,41 @@ export async function assign(req: FastifyRequest, tx: RepositoryFactory, id: str
  */
 const centrePath = (p: Person, id: string) =>
   (canOpenSub(p, 'sakuna', subSlug(profileItem)) ? '/sakuna/centre-profiles/profile/' : '/sakuna/centre-readiness/') + id;
-/** Kim, 16 Dec 2026: the approver hears that a center waits for them, once per submission; never whoever sent it. */
+/**
+ * Kim, 16 Dec 2026: the approver hears that a center waits for them, once per submission; never whoever sent it. When nobody
+ * who was chosen can approve it, the Super Admins hear that somebody else has to be, or it would wait for nobody.
+ */
 async function noticeSubmitted(tx: RepositoryFactory, ctx: Context, id: string, row: DeclarationType) {
   const approvers = (await tx.repo(C.readinessAssignments).find({ where: { centre_id: id } }))
     .filter((a) => a.mdrrmo)
     .map((a) => a.person_id);
   if (!approvers.length) return;
-  const centre = await tx.repo(C.evacuationCentres).require(id);
+  const centre = await tx.repo(C.evacuationCentres).require(id),
+    name = centre.profile_state?.profile.name ?? centre.name,
+    staff = await activeStaff(tx);
   // Whoever is still here: one approver whose account was deleted stopped the sending of this center for good.
-  const to = await activeStaff(tx, (p) => approvers.includes(p.id));
-  for (const { user_id, person } of to.filter((t) => t.user_id !== ctx.user.id))
+  const to = staff.filter((t) => approvers.includes(t.person.id) && t.user_id !== ctx.user.id && canApprove(t.person));
+  for (const { user_id, person } of to)
     await notifyStaff(tx, [user_id], {
       category: 'sakuna',
       level: 'warning',
-      title: `Waiting for your approval: ${centre.profile_state?.profile.name ?? centre.name}`,
+      title: `Waiting for your approval: ${name}`,
       detail: `Sent by ${ctx.person.role.trim() || 'its manager'}. People can be checked in once you approve it.`,
       link: centrePath(person, id),
       link_label: 'Open the center',
       key: `readiness:${id}:submitted:${row.submission!.id}`,
+    });
+  if (to.length) return;
+  for (const { user_id, person } of staff.filter((t) => t.person.superAdmin))
+    await notifyStaff(tx, [user_id], {
+      category: 'sakuna',
+      level: 'warning',
+      title: `Nobody can approve ${name} now`,
+      detail:
+        'It was sent for approval, but whoever was chosen to approve it can’t: their account is turned off, their access changed, or they sent it themselves. Choose another approver on its page, so that people can be checked in.',
+      link: centrePath(person, id),
+      link_label: 'Open the center',
+      key: `readiness:${id}:submitted:${row.submission!.id}:nobody`,
     });
 }
 /**
@@ -701,6 +718,10 @@ export async function setTeam(req: FastifyRequest, tx: RepositoryFactory, id: st
     name = centre.profile_state!.profile.name,
     sees = await seesInside(tx, id),
     required = new Set<string>();
+  // Sent already, by the manager who stays (`decide` needs the sender's part unchanged): a new approver can decide it now.
+  const declared = await tx.repo(C.readinessDeclarations).findOne({ centre_id: id }),
+    sender = declared?.state === 'submitted' ? before.get(declared.submission?.preparer_person_id ?? '') : undefined,
+    waits = !!sender?.manager && !sender.mdrrmo && sender.person_id === body.manager_person_id;
   const people_changed: { person_id: string; version: number; manager: boolean; mdrrmo: boolean }[] = [];
   const access_given: { person_id: string; added: string[] }[] = [];
   for (const personId of [...people].sort()) {
@@ -747,7 +768,8 @@ export async function setTeam(req: FastifyRequest, tx: RepositoryFactory, id: st
       if (addsApprover && !office)
         throw new AppError(422, 'READINESS_MDRRMO_OFFICE', 'The MDRRMO isn’t in the office directory yet. Add it there first.');
       const version = (old?.version ?? 0) + 1,
-        does = [...(addsManager ? ['send it for approval'] : []), ...(addsApprover ? ['approve it when it’s sent'] : [])].join(' and ');
+        approves = waits ? 'approve it now: it was sent already' : 'approve it when it’s sent',
+        does = [...(addsManager ? ['send it for approval'] : []), ...(addsApprover ? [approves] : [])].join(' and ');
       await notifyStaff(tx, [target.user.id], {
         category: 'sakuna',
         level: 'info',

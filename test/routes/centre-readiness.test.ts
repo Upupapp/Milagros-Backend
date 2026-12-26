@@ -412,6 +412,40 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
     assert.equal(other.statusCode, 200, other.body);
     assert.equal((await put(other.json().revision, 'editor1', 'mswdo2')).statusCode, 404);
   });
+  it('sent, but nobody who was chosen can approve it: the Super Admins hear it, and whoever they choose hears that it waits', async () => {
+    const about = async (h: Record<string, string>, start: string) =>
+      ((await f.call('GET', '/staff/notices', h)).json().items as { title: string; detail: string; link: string }[]).filter((n) =>
+        n.title.startsWith(start),
+      );
+    // One approver is deleted, and the other one is who sends it: nobody approves what they sent.
+    assert.equal((await f.call('DELETE', '/staff/users/mswdo2', f.sa)).statusCode, 204);
+    await f.save(f.material, f.both);
+    await f.submit(f.both);
+    const told = await about(f.sa, 'Nobody can approve');
+    assert.equal(told.length, 1);
+    assert.equal(told[0]!.link, '/sakuna/centre-profiles/profile/' + f.id);
+    assert.equal((await about(f.both, 'Waiting for your approval')).length, 0);
+    // Now the account of the other one is turned off as well, and the manager sends it.
+    assert.equal((await f.call('PATCH', '/staff/users/editor1', f.sa, { disabled: true })).statusCode, 200);
+    await f.save({ ...f.material, source_revision: 'SYNTHETIC-2' });
+    await f.submit();
+    assert.equal((await f.read()).declaration?.state, 'submitted');
+    assert.equal((await about(f.sa, 'Nobody can approve')).length, 2);
+    assert.equal((await about(f.manager, 'Nobody can approve')).length, 0);
+    // Somebody else is chosen, hears that it waits, and approves it.
+    await f.grant('mdrrmo1');
+    const chosen = await f.call('PUT', f.root + '/team', f.sa, {
+      client_uuid: randomUUID(),
+      expected_revision: (await f.call('GET', f.root + '/team', f.sa)).json().revision,
+      manager_person_id: 'viewer',
+      approver_person_id: 'mdrrmo1',
+    });
+    assert.equal(chosen.statusCode, 200, chosen.body);
+    const approver = bearer(await signIn(app, 'mdrrmo1@milagros-admin.test'));
+    assert.match((await about(approver, 'You are now the approver'))[0]!.detail, /^You can approve it now: it was sent already\./);
+    await f.decide('approved', approver);
+    assert.equal((await f.read()).applicability.available, true);
+  });
   it('unknown facts and incomplete/nonoverlap opening stay drafts; explicit zero/known facts required', async () => {
     for (const material of [
       { ...f.material, centre_limit: null },
