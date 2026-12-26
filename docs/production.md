@@ -332,6 +332,8 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `FIREBASE_ONBOARDING_EMAIL_ALLOWLIST` | | empty | | Synthetic test emails |
 | `FIREBASE_ONBOARDING_OPEN` | (refused) | `false` | | Staging only: any email may sign up; the allowlist is not read |
 | `SIGNUP_CONTACT_VERIFICATION` | | `off` | | `required`: sign-up needs a verified email or mobile (docs/signup-codes.md) |
+| `FIREBASE_PASSWORD_RESET` | | `off` | | `on`: forgotten passwords and the first password of staff. The server's Google identity needs the role Firebase Authentication Admin (`firebaseauth.users.update`) |
+| `PORTAL_URL` | | | | The admin portal's address, for the password link in the email to staff |
 | `MAIL_PROVIDER` | | `none` | | Sign-up email codes: `brevo` or `firebase-trigger-email` (`log` refused) |
 | `BREVO_API_KEY` | with `MAIL_PROVIDER=brevo` | | yes | Never logged |
 | `MAIL_FROM_EMAIL` | with `MAIL_PROVIDER=brevo` | | | A sender verified in Brevo |

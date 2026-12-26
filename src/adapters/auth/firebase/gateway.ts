@@ -74,6 +74,7 @@ export function firebaseGateway(
   apiKey: string,
   mappingCollection: string,
   hydrate?: (uid: string) => Promise<void>,
+  passwordReset = false,
 ): FirebaseGateway {
   const authEmulator = process.env['FIREBASE_AUTH_EMULATOR_HOST'];
   const firestoreEmulator = process.env['FIRESTORE_EMULATOR_HOST'];
@@ -158,6 +159,20 @@ export function firebaseGateway(
         throw new AuthError('WEAK_PASSWORD', 'This new password is not accepted. Choose a stronger one.');
       throw new Error('Firebase password change failed');
     },
+    ...(passwordReset
+      ? {
+          async setPassword(uid: string, newPassword: string) {
+            try {
+              await identityCall(() => auth.updateUser(uid, { password: newPassword }));
+            } catch (error) {
+              const code = error && typeof error === 'object' && 'code' in error ? error.code : null;
+              if (code === 'auth/invalid-password' || code === 'auth/password-does-not-meet-requirements')
+                throw new AuthError('WEAK_PASSWORD', 'This new password is not accepted. Choose a stronger one.');
+              throw error;
+            }
+          },
+        }
+      : {}),
     async signIn(email, password) {
       if (!email.includes('@')) throw new AuthError('INVALID_CREDENTIALS', 'Use the provisioned email and password');
       const origin = authEmulator ? `http://${authEmulator}/identitytoolkit.googleapis.com` : 'https://identitytoolkit.googleapis.com';

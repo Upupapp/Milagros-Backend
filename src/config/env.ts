@@ -280,6 +280,17 @@ export const ConfigSchema = z
       .url({ protocol: /^https?$/ })
       .optional()
       .transform((u) => (u ? u.replace(/\/+$/, '') : undefined)),
+    /** Where staff open the admin portal: the address in the email that lets a new staff member choose a password (26 Dec 2026). */
+    PORTAL_URL: z
+      .url({ protocol: /^https?$/ })
+      .optional()
+      .transform((u) => (u ? u.replace(/\/+$/, '') : undefined)),
+    /**
+     * `on`: this server may set a new password at Firebase for somebody who forgot theirs, and for new staff. The server's
+     * Google identity then needs `firebaseauth.users.update` (role Firebase Authentication Admin). `off` (default): the app
+     * and the portal don't offer it. The mock provider always can.
+     */
+    FIREBASE_PASSWORD_RESET: z.enum(['off', 'on']).default('off'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
     /**
      * Browser origins allowed by CORS (and to embed signed file links), comma-separated. Each must be an exact origin

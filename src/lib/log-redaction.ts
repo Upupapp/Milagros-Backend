@@ -86,6 +86,8 @@ export const LOG_REDACT_PATHS = [
   '*.current_password',
   'new_password',
   '*.new_password',
+  'reset_token',
+  '*.reset_token',
   'token',
   '*.token',
   'refresh_token',

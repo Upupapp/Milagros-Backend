@@ -22,7 +22,13 @@ export function createAuthProvider(
   if (config.AUTH_PROVIDER === 'none') return new NoAuthProvider();
   if (config.AUTH_PROVIDER === 'firebase')
     return new FirebaseAuthProvider(
-      firebaseGateway(config.FIREBASE_PROJECT_ID!, config.FIREBASE_WEB_API_KEY!, config.FIREBASE_USER_MAPPING_COLLECTION, hydrate),
+      firebaseGateway(
+        config.FIREBASE_PROJECT_ID!,
+        config.FIREBASE_WEB_API_KEY!,
+        config.FIREBASE_USER_MAPPING_COLLECTION,
+        hydrate,
+        config.FIREBASE_PASSWORD_RESET === 'on',
+      ),
       store,
       clock,
       ids,

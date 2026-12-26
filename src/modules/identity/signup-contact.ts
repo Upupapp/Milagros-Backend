@@ -68,35 +68,49 @@ function emailBody(code: string) {
   return { subject: `${code} is your Milagros sign-up code`, text, html };
 }
 
-/** POST /citizen/register/email-code. */
-export async function startEmailCode(deps: Deps, config: Config, rawEmail: string) {
-  const email = normalizeEmail(rawEmail);
-  if (!email) throw new AppError(400, 'VALIDATION_FAILED', 'Enter a valid email address.');
-  if (deps.mail.kind === 'none') throw new AppError(501, 'NOT_SUPPORTED', 'Email codes are not available yet. Use your mobile number.');
+/** What a code is for: a code sent for one is never good for the other. */
+type Purpose = 'signup' | 'reset';
+const SUB: Record<Purpose, string> = { signup: 'signup-email-code', reset: 'reset-email-code' };
+
+/** A new code for `email`, not sent yet; 429 CODE_RESEND_WAIT within a minute of the last one. */
+export function codeChallenge(deps: Deps, purpose: Purpose, email: string) {
   const state = stateOf(deps),
     now = nowS(deps);
-  const last = state.lastSent.get(email);
+  const slot = `${purpose}:${email}`,
+    last = state.lastSent.get(slot);
   if (last !== undefined && now - last < RESEND_WAIT_S) {
     const wait = RESEND_WAIT_S - (now - last);
     throw new AppError(429, 'CODE_RESEND_WAIT', `Wait ${wait} seconds before asking for a new code.`, { retry_after_s: wait });
   }
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   const nonce = randomBytes(12).toString('base64url');
-  const challengeId = signJwt(
-    { sub: 'signup-email-code', em: email, n: nonce, h: codeHash(deps, nonce, code), iat: now, exp: now + CODE_TTL_S },
+  const challenge_id = signJwt(
+    { sub: SUB[purpose], em: email, n: nonce, h: codeHash(deps, nonce, code), iat: now, exp: now + CODE_TTL_S },
     keyOf(deps),
   );
+  const sent = () => {
+    prune(state.lastSent, now - RESEND_WAIT_S);
+    state.lastSent.set(slot, now);
+  };
+  return { challenge_id, code, nonce, sent, expires_at: new Date((now + CODE_TTL_S) * 1000).toISOString() };
+}
+
+/** POST /citizen/register/email-code. */
+export async function startEmailCode(deps: Deps, config: Config, rawEmail: string) {
+  const email = normalizeEmail(rawEmail);
+  if (!email) throw new AppError(400, 'VALIDATION_FAILED', 'Enter a valid email address.');
+  if (deps.mail.kind === 'none') throw new AppError(501, 'NOT_SUPPORTED', 'Email codes are not available yet. Use your mobile number.');
+  const { challenge_id, code, nonce, sent, expires_at } = codeChallenge(deps, 'signup', email);
   try {
     await deps.mail.send(`signup-${nonce}`, { to: email, ...emailBody(code) });
   } catch {
     throw new AppError(503, 'MAIL_UNAVAILABLE', 'The code could not be sent. Try again, or use your mobile number.');
   }
-  prune(state.lastSent, now - RESEND_WAIT_S);
-  state.lastSent.set(email, now);
+  sent();
   return {
-    challenge_id: challengeId,
+    challenge_id,
     sent_to: maskEmail(email),
-    expires_at: new Date((now + CODE_TTL_S) * 1000).toISOString(),
+    expires_at,
     resend_after_s: RESEND_WAIT_S,
     // Only where nothing is really sent (MAIL_PROVIDER=log, refused in production).
     dev_code: deps.mail.kind === 'log' && config.NODE_ENV !== 'production' ? code : null,
@@ -112,8 +126,8 @@ function contactToken(deps: Deps, channel: Channel, value: string) {
   };
 }
 
-/** POST /citizen/register/email-code/verify. */
-export function verifyEmailCode(deps: Deps, challengeId: string, rawCode: string) {
+/** The email a code was sent to, when `rawCode` is that code: it can be checked once. */
+export function openCodeChallenge(deps: Deps, purpose: Purpose, challengeId: string, rawCode: string): string {
   let claims: Record<string, unknown>;
   try {
     claims = verifyJwt(challengeId, keyOf(deps), nowS(deps));
@@ -122,7 +136,7 @@ export function verifyEmailCode(deps: Deps, challengeId: string, rawCode: string
       throw new AppError(400, 'CODE_EXPIRED', 'This code has expired. Send a new code.');
     throw new AppError(400, 'CODE_INVALID', 'That code is not right. Check the email and try again.');
   }
-  if (claims['sub'] !== 'signup-email-code' || typeof claims['n'] !== 'string' || typeof claims['em'] !== 'string')
+  if (claims['sub'] !== SUB[purpose] || typeof claims['n'] !== 'string' || typeof claims['em'] !== 'string')
     throw new AppError(400, 'CODE_INVALID', 'That code is not right. Check the email and try again.');
   const nonce = claims['n'],
     state = stateOf(deps);
@@ -140,11 +154,15 @@ export function verifyEmailCode(deps: Deps, challengeId: string, rawCode: string
   }
   // Single use: the same code cannot be checked again.
   state.tries.set(nonce, MAX_TRIES);
-  return contactToken(deps, 'email', claims['em']);
+  return claims['em'];
 }
 
-/** POST /citizen/register/phone-proof: the Firebase phone sign-in (or mock code sign-in) token for `mobile`. */
-export async function exchangePhoneProof(deps: Deps, phoneToken: string, rawMobile: string) {
+/** POST /citizen/register/email-code/verify. */
+export const verifyEmailCode = (deps: Deps, challengeId: string, code: string) =>
+  contactToken(deps, 'email', openCodeChallenge(deps, 'signup', challengeId, code));
+
+/** The mobile number that a Firebase phone sign-in (or a mock code sign-in) proved, when it is the one that was typed. */
+export async function provedMobile(deps: Deps, phoneToken: string, rawMobile: string): Promise<string> {
   const mobile = normalizeMobile(rawMobile);
   if (!mobile) throw new AppError(400, 'MOBILE_NOT_PH', 'Use a Philippine mobile number (09XX XXX XXXX).');
   let phone: string | null;
@@ -161,8 +179,12 @@ export async function exchangePhoneProof(deps: Deps, phoneToken: string, rawMobi
   }
   if (!phone || normalizeMobile(phone) !== mobile)
     throw new AppError(400, 'MOBILE_MISMATCH', 'The verified number is not the mobile number in your details. Check it and try again.');
-  return contactToken(deps, 'phone', mobile);
+  return mobile;
 }
+
+/** POST /citizen/register/phone-proof. */
+export const exchangePhoneProof = async (deps: Deps, phoneToken: string, mobile: string) =>
+  contactToken(deps, 'phone', await provedMobile(deps, phoneToken, mobile));
 
 /**
  * POST /citizen/register: with SIGNUP_CONTACT_VERIFICATION=required the body must carry a pass for its own email or

@@ -2,6 +2,26 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: a forgotten password, and the first password of a staff member (26 Dec 2026)
+
+Off by default with Firebase: nothing changes until `FIREBASE_PASSWORD_RESET=on` (`docs/production.md`).
+
+- **`GET /auth/methods`** gains `password_reset` (a resident can change a forgotten password with a code) and `staff_password_link`
+  (staff can get a link by email; it needs a mail provider and `PORTAL_URL`). Offer each only when it is `true`.
+- **A resident who forgot the password** proves the mobile number or the email on the account, as at sign-up:
+  - by text: a phone session, then `POST /auth/password-reset/phone`. 404 `NO_ACCOUNT_FOR_NUMBER` when no account has verified it.
+  - by email: `POST /auth/password-reset/email-code`, then `/email-code/verify`. It answers the same whether or not an account has
+    the address.
+  Each gives a `reset_token` for 15 minutes; `POST /auth/password-reset` sets the new password with it and ends every session.
+  A token works once: 400 `RESET_USED`, `RESET_EXPIRED` or `RESET_INVALID`. Staff accounts get no code of their own.
+- **New staff, or staff who forgot theirs**, ask the Super Admin (never for their own account):
+  - `POST /staff/users/{id}/password-link` emails a link that works once, for 24 hours. 409 `NO_MAILBOX`, 503 `MAIL_UNAVAILABLE`.
+  - `POST /staff/users/{id}/one-time-password` answers a password to read out, shown once, for 24 hours. Not for another Super
+    Admin: 409 `SUPER_ADMIN_LINK_ONLY`.
+- **403 `PASSWORD_CHANGE_REQUIRED`** on every staff call of somebody who signed in with a one-time password, until
+  `POST /staff/me/password` has set their own. After 24 hours that call answers `ONE_TIME_PASSWORD_EXPIRED`.
+- Both are in the audit log, without the password, the link or the code.
+
 ## Unreleased: duplicate accounts, what goes over to the account that is kept (26 Dec 2026)
 
 No new field and no migration. `POST /staff/duplicates/{id}/resolve` takes and answers what it did before.

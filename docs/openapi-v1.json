@@ -3629,6 +3629,14 @@
             "type": "boolean",
             "description": "W11: staff can change their own password (POST /staff/me/password)"
           },
+          "password_reset": {
+            "type": "boolean",
+            "description": "A forgotten password can be changed with a code (POST /auth/password-reset, 26 Dec 2026)"
+          },
+          "staff_password_link": {
+            "type": "boolean",
+            "description": "The Super Admin can email a staff member a link to choose a password. false: only the one-time password works."
+          },
           "staff_accounts": {
             "type": "boolean",
             "description": "POST /staff/users can make a new staff sign-in on this server. false: the system administrator makes sign-ins outside the portal, and POST /staff/users answers 501 NOT_SUPPORTED"
@@ -3660,7 +3668,28 @@
           "phone_otp",
           "refresh",
           "password_change",
+          "password_reset",
+          "staff_password_link",
           "staff_accounts"
+        ],
+        "additionalProperties": false
+      },
+      "PasswordResetPass": {
+        "type": "object",
+        "properties": {
+          "reset_token": {
+            "type": "string",
+            "description": "Send it with the new password to POST /auth/password-reset. Works once, for 15 minutes."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "reset_token",
+          "expires_at"
         ],
         "additionalProperties": false
       },
@@ -18033,6 +18062,605 @@
         }
       }
     },
+    "/api/v1/auth/password-reset/email-code": {
+      "post": {
+        "operationId": "sendPasswordResetCode",
+        "summary": "Forgotten password: email a 6-digit code to a resident",
+        "tags": [
+          "identity"
+        ],
+        "description": "The answer is the same whether or not the email has an account, so say \"If this email has an account, a code is on its way\". Expires in 5 minutes; one per address per 60 seconds (429 CODE_RESEND_WAIT), plus the auth rate limits. Staff ask the Super Admin.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "email"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "challenge_id": {
+                      "type": "string"
+                    },
+                    "sent_to": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "resend_after_s": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "dev_code": {
+                      "description": "Only where nothing is really sent (MAIL_PROVIDER=log)",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "challenge_id",
+                    "sent_to",
+                    "expires_at",
+                    "resend_after_s",
+                    "dev_code"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password-reset/email-code/verify": {
+      "post": {
+        "operationId": "verifyPasswordResetCode",
+        "summary": "Forgotten password: check the emailed code",
+        "tags": [
+          "identity"
+        ],
+        "description": "400 CODE_INVALID (`tries_left`), CODE_LOCKED after 5 wrong tries or once used, CODE_EXPIRED after 5 minutes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "challenge_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 12
+                  }
+                },
+                "required": [
+                  "challenge_id",
+                  "code"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetPass"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password-reset/phone": {
+      "post": {
+        "operationId": "proveMobileForPasswordReset",
+        "summary": "Forgotten password: a mobile number the resident verified before",
+        "tags": [
+          "identity"
+        ],
+        "description": "As POST /citizen/register/phone-proof: the app verifies the number with Firebase on the device and sends that token. 404 NO_ACCOUNT_FOR_NUMBER when no account has the number verified; only whoever holds the number gets that far.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "phone_token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000
+                  },
+                  "mobile": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 20
+                  }
+                },
+                "required": [
+                  "phone_token",
+                  "mobile"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetPass"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/password-reset": {
+      "post": {
+        "operationId": "finishPasswordReset",
+        "summary": "Set the new password, with the pass of a code or the link of a staff email",
+        "tags": [
+          "identity"
+        ],
+        "description": "Every session of the account is signed out. 400 RESET_EXPIRED, RESET_USED (used, or a newer password was set), RESET_INVALID, VALIDATION_FAILED (`/new_password`; the pass then still works).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reset_token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 2000
+                  },
+                  "new_password": {
+                    "type": "string",
+                    "maxLength": 128,
+                    "minLength": 8,
+                    "description": "At least 8 and at most 128 characters, with at least 1 uppercase letter, 1 lowercase letter, 1 number and 1 special character (anything that is not a letter or a number; a space does not count). Letters and numbers from any alphabet count. A password that breaks the rule answers 400 VALIDATION_FAILED at path `/new_password`.",
+                    "example": "Sample-Pass2"
+                  }
+                },
+                "required": [
+                  "reset_token",
+                  "new_password"
+                ]
+              }
+            }
+          }
+        },
+        "security": [
+          {}
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "changed": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "account": {
+                      "type": "string",
+                      "enum": [
+                        "resident",
+                        "staff"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "changed",
+                    "account"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/users/{id}/password-link": {
+      "post": {
+        "operationId": "sendStaffPasswordLink",
+        "summary": "Email a staff member a link to choose their password",
+        "tags": [
+          "access"
+        ],
+        "description": "Super Admin only, not while viewing as someone else, never for oneself. The link works once, for 24 hours. 409 NO_MAILBOX for an address that can’t receive email, ACCOUNT_OFF for an account that is turned off. The link itself is never returned. Audited.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "sent_to": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "sent_to",
+                    "expires_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/users/{id}/one-time-password": {
+      "post": {
+        "operationId": "giveStaffOneTimePassword",
+        "summary": "A one-time password for a staff member without a mailbox",
+        "tags": [
+          "access"
+        ],
+        "description": "Super Admin only, never for another Super Admin (409 SUPER_ADMIN_LINK_ONLY) or oneself. Shown in this answer only. It replaces their password, signs them out, and for 24 hours opens nothing but POST /staff/me/password. Audited without the password.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "password": {
+                      "type": "string"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    }
+                  },
+                  "required": [
+                    "password",
+                    "expires_at"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/staff/me": {
       "get": {
         "operationId": "getStaffMe",
@@ -18107,7 +18735,7 @@
         "tags": [
           "access"
         ],
-        "description": "W11. Your other sessions are signed out (`sessions_ended`) and this one stays; `session_kept` false means you have to sign in again. 400: CURRENT_PASSWORD_WRONG, PASSWORD_SAME, VALIDATION_FAILED. 403 VIEW_AS_FORBIDDEN while viewing as someone else. 501 when this server cannot change passwords (`password_change` of GET /auth/methods). Limited like sign-in.",
+        "description": "W11. Your other sessions are signed out (`sessions_ended`) and this one stays; `session_kept` false means you have to sign in again. 400: CURRENT_PASSWORD_WRONG, PASSWORD_SAME, VALIDATION_FAILED. 403 VIEW_AS_FORBIDDEN while viewing as someone else; ONE_TIME_PASSWORD_EXPIRED after 24 hours. With a one-time password every other route answers 403 PASSWORD_CHANGE_REQUIRED until this one is used. 501 when this server cannot change passwords (`password_change` of GET /auth/methods). Limited like sign-in.",
         "requestBody": {
           "required": true,
           "content": {

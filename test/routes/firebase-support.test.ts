@@ -61,6 +61,8 @@ it('normal Firebase-provider session envelope reaches assigned support reply and
       phone_otp: false,
       refresh: true,
       password_change: false,
+      password_reset: false,
+      staff_password_link: false,
       staff_accounts: false,
     });
     const login = async (email: string) => {

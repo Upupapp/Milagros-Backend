@@ -869,6 +869,8 @@ export interface UserRow extends Row {
   disabled_at: string | null;
   /** Bumped to revoke every token issued so far (disable user, sign out everywhere). */
   token_version: number;
+  /** Staff with a one-time password: until when it works, and that they still have to choose their own (26 Dec 2026). */
+  temp_password_until?: string | null;
   demo: boolean;
 }
 

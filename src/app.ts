@@ -24,6 +24,7 @@ import { devRoutes } from './modules/dev/routes.ts';
 import { healthRoutes } from './modules/health/routes.ts';
 import { identityRoutes } from './modules/identity/routes.ts';
 import { sessionRoutes } from './modules/identity/session-routes.ts';
+import { passwordResetRoutes } from './modules/identity/password-reset-routes.ts';
 import { fileRoutes } from './modules/files/routes.ts';
 import { residentRoutes } from './modules/residents/routes.ts';
 import { householdRoutes } from './modules/residents/household-routes.ts';
@@ -258,6 +259,7 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(referenceRoutes);
       await api.register(identityRoutes);
       await api.register(sessionRoutes);
+      await api.register(passwordResetRoutes);
       await api.register(accessRoutes);
       await api.register(accessAdminRoutes);
       await api.register(fileRoutes);

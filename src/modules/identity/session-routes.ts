@@ -37,6 +37,12 @@ const AuthMethodsResponse = z
     phone_otp: z.boolean(),
     refresh: z.boolean(),
     password_change: z.boolean().meta({ description: 'W11: staff can change their own password (POST /staff/me/password)' }),
+    password_reset: z
+      .boolean()
+      .meta({ description: 'A forgotten password can be changed with a code (POST /auth/password-reset, 26 Dec 2026)' }),
+    staff_password_link: z.boolean().meta({
+      description: 'The Super Admin can email a staff member a link to choose a password. false: only the one-time password works.',
+    }),
     staff_accounts: z.boolean().meta({
       description:
         'POST /staff/users can make a new staff sign-in on this server. false: the system administrator makes sign-ins outside the portal, and POST /staff/users answers 501 NOT_SUPPORTED',
@@ -90,6 +96,8 @@ export const sessionRoutes: FastifyPluginAsyncZod = async (app) => {
         phone_otp: auth.methods.phoneOtp,
         refresh: auth.kind !== 'none',
         password_change: auth.methods.passwordChange,
+        password_reset: auth.methods.passwordReset,
+        staff_password_link: auth.methods.passwordReset && app.deps.mail.kind !== 'none' && !!app.config.PORTAL_URL,
         staff_accounts: auth.methods.staffAccounts,
       };
       // v1.1.5: dev sign-in helper. Never in production, and only for the mock provider (whose users are all synthetic).

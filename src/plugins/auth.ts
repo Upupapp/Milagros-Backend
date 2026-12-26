@@ -27,6 +27,8 @@ declare module 'fastify' {
     lenientAuth?: boolean;
     /** Enabled Firebase registration proves its owner from the submitted password, not a prior session. */
     onboardingRegistration?: boolean;
+    /** Open to staff who still use the one-time password the Super Admin read out: only choosing their own. */
+    temporaryPassword?: boolean;
   }
 }
 
@@ -44,6 +46,9 @@ export function registerAuth(app: FastifyInstance): void {
     if (!header) return;
     try {
       req.auth = await authenticate(app, header);
+      const { temporaryPassword, lenientAuth } = req.routeOptions.config;
+      if (req.auth.user?.temp_password_until && !temporaryPassword && !lenientAuth)
+        throw new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Choose your own password first.');
     } catch (err) {
       if (req.routeOptions.config.lenientAuth && err instanceof AppError && err.statusCode === 401) return;
       throw err;
