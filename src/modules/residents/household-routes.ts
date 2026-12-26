@@ -11,6 +11,7 @@ import { assertCan, assertInScope, requireStaff, scopeList, staffGuard } from '.
 import { canOpenTab } from '../access/engine.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
+import { markResidentChanged } from '../audit/personal.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { manilaDate, manilaDays } from '../../lib/time.ts';
 import { SECTORS, sectorMembers } from '../registry/people.ts';
@@ -411,6 +412,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
           );
         const { changed } = await applyIndividualPatch(tx, account, ind, patch, by);
         if (stale && changed.length) throw conflict();
+        const different = [...changed];
         if (b.other_families !== undefined) {
           const fresh = await tx.repo(C.households).require(household.id);
           const unchanged =
@@ -436,8 +438,10 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
           if (!isDeepStrictEqual(next, fresh.other_families)) {
             await tx.repo(C.households).update(fresh.id, { other_families: next });
             await logChange(tx, account.id, 'household.other_families', fresh.other_families, next, { id: user.id, label: by.label });
+            different.push('other_families');
           }
         }
+        markResidentChanged(req, different);
       });
       return bundleFor(account.id);
     },
@@ -551,6 +555,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
             { id: user.id, label: fullName(account) },
           );
         }
+        markResidentChanged(req, changed);
         const household = await tx.repo(C.households).require(m.household_id);
         return toMobileMember(updated, household);
       });

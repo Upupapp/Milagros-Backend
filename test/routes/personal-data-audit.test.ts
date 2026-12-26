@@ -316,6 +316,32 @@ describe('personal-data audit (item 16)', () => {
       );
     });
 
+    it('when the app sends the whole form, the row names what was different: the household and a member', async () => {
+      const { h } = await verifiedCitizen(app, { first: 'Formina', last: 'Buo', mobile: '09175550188', barangay: 'Matanglad' });
+      const save = async (rooms: number) => {
+        const { res, rows } = await call('PUT', '/citizen/household', h, {
+          family_name: 'Buo',
+          household: { sitio_purok: 'Purok 2', complete_address: 'Beside the old well', number_of_rooms: rooms, has_internet_access: false },
+        });
+        assert.equal(res.statusCode, 200, res.body);
+        return one(rows, 'household.update', ['Purok 2', 'old well']);
+      };
+      await save(2);
+      const corrected = await save(4);
+      assert.deepEqual(corrected.changed, ['household.number_of_rooms']);
+      assert.equal((corrected.after as { fields: string[] }).fields.length, 5);
+      // The same again, as after a lost answer: nothing was different, so the row only knows what was sent.
+      const again = await save(4);
+      assert.equal('changed' in (again.after as object), false);
+      const member = { full_name: 'Totoy Buo', relationship_to_head: 'Son', birthdate: '2014-03-02' };
+      const added = await call('POST', '/citizen/family-members', h, member);
+      assert.equal(added.res.statusCode, 201, added.res.body);
+      const url = `/citizen/family-members/${added.res.json().individualId as string}`;
+      const updated = await call('PATCH', url, h, { ...member, occupation: 'Student' });
+      assert.equal(updated.res.statusCode, 200, updated.res.body);
+      assert.deepEqual(one(updated.rows, 'household.member_update', ['Totoy', 'Student']).changed, ['occupation']);
+    });
+
     it('a look at a record by its number is filed under its id', async () => {
       const byNumber = await call('GET', `/staff/residents/${ana.residentNo}`, sa);
       assert.equal(byNumber.res.statusCode, 200, byNumber.res.body);

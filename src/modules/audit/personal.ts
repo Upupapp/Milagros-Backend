@@ -21,6 +21,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** Item 16: a handler names the personal record it disclosed (a signed URL for a resident's file); written on success. */
     personalRead?: Entry;
+    /** What a resident's save made different, when the app sends the whole form: kept beside the names it sent. */
+    residentChanged?: string[];
   }
 }
 
@@ -30,6 +32,18 @@ export function markPersonalRead(req: FastifyRequest, entry: Entry): void {
   req.personalRead = entry;
   undoOnRerun(() => {
     req.personalRead = before;
+  });
+}
+
+/**
+ * Called by a resident's own route whose body is always the whole form (26 Dec 2026): the names of what is different now, so
+ * that "who changed this family's address" doesn't find every family that corrected its number of rooms.
+ */
+export function markResidentChanged(req: FastifyRequest, names: string[]): void {
+  const before = req.residentChanged;
+  req.residentChanged = names;
+  undoOnRerun(() => {
+    req.residentChanged = before;
   });
 }
 
@@ -90,14 +104,18 @@ function writeEntry(route: string, rule: WriteRule, req: FastifyRequest, res: un
     return typeof v === 'string' || typeof v === 'number' ? String(v) : null;
   };
   const actor = rule.actorFrom ? responseAt(res, rule.actorFrom) : undefined;
-  const user = req.auth?.user;
+  const user = req.auth?.user,
+    sent = fieldNames(req.body),
+    changed = req.residentChanged ?? [];
   return {
     action: rule.action,
     entity: rule.entity,
     entity_id: rule.id ? named(rule.id) : null,
     after: {
       route,
-      fields: fieldNames(req.body),
+      fields: sent,
+      // Only when it says more than what was sent.
+      ...(changed.length && changed.length < sent.length ? { changed } : {}),
       ...(rule.member ? { member_id: named(rule.member) } : {}),
       ...(rule.detail?.(req.body, res) ?? {}),
     },
