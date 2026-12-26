@@ -10,6 +10,9 @@ export const manilaMinutes = (d: Date) => {
   return m.getUTCHours() * 60 + m.getUTCMinutes();
 };
 
+/** The first midnight in Manila at or after this moment. */
+export const nextManilaMidnight = (d: Date) => new Date(Math.ceil((d.getTime() + MANILA_OFFSET_MS) / DAY_MS) * DAY_MS - MANILA_OFFSET_MS);
+
 /** UTC ISO instant at which a Manila date (YYYY-MM-DD) starts. */
 const manilaDayStart = (day: string) => new Date(Date.parse(`${day}T00:00:00.000Z`) - MANILA_OFFSET_MS).toISOString();
 /** Half-open UTC ISO range [start, end) covering Manila dates `from`..`to` inclusive (either may be open). */

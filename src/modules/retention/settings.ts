@@ -1,10 +1,12 @@
 import type { FastifyRequest } from 'fastify';
 import { C } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import { nextManilaMidnight } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
+import { queueRuleNotices } from './notices.ts';
 import { countDue, isSwept, recordTotals, savedRules } from './records.ts';
 import {
   minDays,
@@ -69,7 +71,10 @@ function assertLongEnough(record: string, keepDays: number): void {
   throw new AppError(400, 'RETENTION_PERIOD_TOO_SHORT', `Keep ${name} for at least ${shortest}.`, { field: 'keep_days', min_days });
 }
 
-/** What the first clean-up would take if this period were saved now. Reads only, and by the clean-up's own rule. */
+/**
+ * What the first clean-up would take if this period were saved now: the one at midnight after the rule starts. Reads only,
+ * and by the clean-up's own rule.
+ */
 export async function retentionDue(req: FastifyRequest, record: string, keepDays: number) {
   await staffFor(req, 'Edit');
   assertRecord(record);
@@ -81,8 +86,8 @@ export async function retentionDue(req: FastifyRequest, record: string, keepDays
     const starts_at = record === 'audit_log' ? null : startOf(state, keepDays, now);
     const rule: RetentionRule = { ...state.counts, action: 'delete', keep_days: keepDays, status: 'Set' };
     const due = isSwept(record)
-      ? await countDue(tx, record, rule, starts_at ? new Date(starts_at) : now)
-      : { count: 0, oldest_at: null, kept_back: 0 };
+      ? await countDue(tx, record, rule, nextManilaMidnight(starts_at ? new Date(starts_at) : now))
+      : { count: 0, oldest_at: null, kept_back: 0, kept_for_payment: 0 };
     return { record, keep_days: keepDays, starts_at, ...due };
   });
 }
@@ -106,7 +111,8 @@ async function changeRule(
   action: 'update' | 'stop',
   change: (state: RuleState, now: Date) => SavedRule | null,
 ) {
-  const { store, clock } = req.server.deps;
+  const { store, clock, jobs } = req.server.deps;
+  const { user } = await requireStaff(req);
   const now = clock.now();
   return store.run(async (tx: RepositoryFactory) => {
     const repo = tx.repo(C.systemSettings);
@@ -130,6 +136,7 @@ async function changeRule(
       before: audited(state),
       after: audited(after),
     });
+    await queueRuleNotices(jobs, tx, value, now, { record, except: user.id });
     return ruleView(record, after);
   });
 }

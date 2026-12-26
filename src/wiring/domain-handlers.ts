@@ -27,7 +27,8 @@ import { buildExport } from '../modules/support/service.ts';
 import { CHAT_EVENT } from '../modules/request-chat/service.ts';
 import { INCIDENT_CHAT_EVENT } from '../modules/request-chat/incident.ts';
 import { runExport } from '../modules/reports/service.ts';
-import { retentionSweep } from '../modules/retention/sweep.ts';
+import { RULE_NOTICE_JOB, sendRuleNotice } from '../modules/retention/notices.ts';
+import { retentionSweep, SWEEP_JOB, SWEEP_STRETCH_MS, type SweepPart } from '../modules/retention/sweep.ts';
 import { sweepSessions } from '../modules/identity/sessions.ts';
 import {
   dispatchDeliveries,
@@ -588,11 +589,13 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
   });
 
   // ---- Retention (Sprint 28): the clean-up under the Settings > Data retention rules, once per Manila day: at midnight, or
-  // right after a start when that day's run is missing (26 Dec 2026: a server that restarted every day never ran it).
-  jobs.register('retention.sweep', async () => {
-    await retentionSweep(deps);
+  // right after a start when that day's run is missing (26 Dec 2026: a server that restarted every day never ran it). A long
+  // one lets other work go first and comes back as a job of its own (`from`).
+  jobs.register(SWEEP_JOB, async (p) => {
+    await retentionSweep(deps, { stretch_ms: SWEEP_STRETCH_MS, from: (p['from'] as SweepPart | undefined) ?? null });
   });
-  jobs.every('retention.sweep', 24 * 3600_000, {}, { atStart: true, offsetMs: MANILA_OFFSET_MS });
+  jobs.every(SWEEP_JOB, 24 * 3600_000, {}, { atStart: true, offsetMs: MANILA_OFFSET_MS });
+  jobs.register(RULE_NOTICE_JOB, (p) => sendRuleNotice(deps, p));
 
   // ---- Sessions (v1.1.1): prune revocations and refresh tokens that can no longer matter
   jobs.register('auth.sessions.sweep', async () => {

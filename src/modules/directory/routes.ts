@@ -644,7 +644,7 @@ export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getRetentionDue',
         summary: 'How many records a `delete` rule with this period would take (Edit; changes nothing)',
         description:
-          'Counted for the day the rule would start (`starts_at`, null = at once), by the same rule as the daily clean-up. ' +
+          'Counted for the first clean-up after the rule starts (`starts_at`, null = at once), by the same rule as that clean-up. ' +
           '400 `RETENTION_PERIOD_TOO_SHORT` below `min_days`.',
         security: bearer,
         params: RecordParams,
@@ -658,7 +658,10 @@ export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
               count: z.number().int().meta({ description: 'Records the first clean-up would delete' }),
               oldest_at: z.string().nullable().meta({ description: 'The day the oldest of them was finished' }),
               kept_back: z.number().int().meta({
-                description: 'Old enough, but staying for a while: an appeal is still possible, or money is not settled',
+                description: 'Old enough, but staying for a while: an appeal is still possible, money is not settled, or a payment is kept',
+              }),
+              kept_for_payment: z.number().int().meta({
+                description: 'Of `kept_back`, the requests that stay only because their payment is still kept (26 Dec 2026)',
               }),
             })
             .meta({ id: 'RetentionDue' }),
