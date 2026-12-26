@@ -11,6 +11,8 @@ export interface ReadRule {
   action: string;
   entity: string;
   id?: string;
+  /** Where the answer holds the record's id: the address may name the record by its number instead. */
+  at?: string;
   list?: true;
   /** A question to the same route whose answer holds nobody's data: no row. */
   unless?: (query: Record<string, unknown>) => boolean;
@@ -31,7 +33,7 @@ export const AUDITED_READS: Record<string, ReadRule> = {
   // The registry as Esperanza lists it (24 Nov 2026): residents and household members, with the list's filters.
   'GET /staff/registry/people': list('resident', 'registry_list'),
   'GET /staff/residents/:id/requests': read('resident', 'requests_read'),
-  'GET /staff/residents/:id': read('resident'),
+  'GET /staff/residents/:id': { ...read('resident'), at: 'id' },
   'GET /staff/households': list('household'),
   'GET /staff/households/:id': read('household'),
   'GET /staff/households/:id/applications': read('household', 'applications_read'),
@@ -44,29 +46,29 @@ export const AUDITED_READS: Record<string, ReadRule> = {
   'GET /staff/imports/:id/rows': read('import', 'rows_read'),
   'GET /staff/imports/:id/rows.csv': read('import', 'rows_download'),
   'GET /staff/duplicates': list('duplicate_candidate'),
-  'GET /staff/duplicates/:id': read('duplicate_candidate'),
+  'GET /staff/duplicates/:id': { ...read('duplicate_candidate'), at: 'id' },
   'GET /staff/verification-queue': list('verification_submission'),
   'GET /staff/verification/:id': read('verification_submission'),
   // Notifications: the delivery log names residents to staff who may open them
   'GET /staff/delivery-log': list('delivery_log'),
   // Digital ID
   'GET /staff/resident-ids': list('resident_id'),
-  'GET /staff/resident-ids/:id': read('resident_id'),
+  'GET /staff/resident-ids/:id': { ...read('resident_id'), at: 'id' },
   'GET /staff/id-scans': list('id_scan'),
   'GET /staff/wallet-types/:key': read('wallet_id', 'type_holders_read', 'key'),
   // Dokyu and Tulong
   'GET /staff/requests': list('request'),
-  'GET /staff/requests/:id': read('request'),
+  'GET /staff/requests/:id': { ...read('request'), at: 'id' },
   'GET /staff/pickup': list('request', 'pickup_list'),
   'GET /staff/payouts': list('request', 'payout_list'),
   // The portal's clock asks every minute how many are unread, for every member of staff: only a number.
   'GET /staff/request-chats': { ...list('request_chat'), unless: (q) => q['count_only'] === '1' },
-  'GET /staff/requests/:id/chat': read('request', 'chat_read'),
+  'GET /staff/requests/:id/chat': { ...read('request', 'chat_read'), at: 'request.request_id' },
   'GET /staff/payments': list('payment'),
-  'GET /staff/payments/:id': read('payment'),
+  'GET /staff/payments/:id': { ...read('payment'), at: 'id' },
   // Sakuna: incident reports, evacuees, relief, damage and alert audiences with names
   'GET /staff/incidents': list('incident'),
-  'GET /staff/incidents/:id': read('incident'),
+  'GET /staff/incidents/:id': { ...read('incident'), at: 'id' },
   'GET /staff/incidents/:id/photo': read('incident', 'photo_read'),
   'GET /staff/incident-register': list('incident', 'register_list'),
   'GET /staff/command-incidents/:id/chat': read('command_incident', 'chat_read'),
@@ -104,10 +106,10 @@ export const AUDITED_READS: Record<string, ReadRule> = {
   'GET /staff/alert-target-accounts/:userId': read('resident_user', 'alert_target_read', 'userId'),
   // Support: privacy requests (their data copies open only for the resident) and problem reports
   'GET /staff/privacy-requests': list('privacy_request'),
-  'GET /staff/privacy-requests/:id': read('privacy_request'),
+  'GET /staff/privacy-requests/:id': { ...read('privacy_request'), at: 'id' },
   'GET /staff/privacy-requests/residents': list('resident', 'privacy_search'),
   'GET /staff/problem-reports': list('problem_report'),
-  'GET /staff/problem-reports/:id': read('problem_report'),
+  'GET /staff/problem-reports/:id': { ...read('problem_report'), at: 'id' },
 };
 
 /** File purposes that hold a resident's personal data: a staff signed-URL issuance for one is audited (files/routes.ts). */
@@ -127,15 +129,22 @@ export const PERSONAL_FILE_PURPOSES: ReadonlySet<FilePurpose> = new Set<FilePurp
   'barangay_update_proof',
 ]);
 
+/** A record that the signed-in resident has one of (their newest verification), so nothing in the address names it. */
+export type OwnRecord = 'account' | 'household' | 'needs' | 'verification';
+
 /**
- * A resident's own write. `id`: `:param` for a route parameter, a dotted path into the JSON response, or omitted.
- * `when` decides from the response whether this write is audited (uploads: personal purposes only). `detail` adds
- * non-personal enumerations (a purpose, a type, a service key). The row stores field NAMES sent, never values.
+ * A resident's own write. `id`: `:param` for a route parameter, or a dotted path into the JSON response; `own` instead,
+ * when neither names the record. `when` decides from the response whether this write is audited (uploads: personal
+ * purposes only). `detail` adds non-personal enumerations (a purpose, a type, a service key). The row stores field NAMES
+ * sent, never values.
  */
 export interface WriteRule {
   action: string;
   entity: string;
   id?: string;
+  own?: OwnRecord;
+  /** Like `id`: which family member, for a change that belongs to the household. */
+  member?: string;
   /** Registration: the new resident's user id is in the response (the caller is still a guest). */
   actorFrom?: string;
   when?: (res: unknown) => boolean;
@@ -146,10 +155,10 @@ export interface WriteRule {
 export const responseAt = (v: unknown, path: string): unknown =>
   path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), v);
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
-const w = (entity: string, verb: string, id?: string, extra: Partial<WriteRule> = {}): WriteRule => ({
+const w = (entity: string, verb: string, id: string | Partial<WriteRule>, extra: Partial<WriteRule> = {}): WriteRule => ({
   action: `${entity}.${verb}`,
   entity,
-  ...(id ? { id } : {}),
+  ...(typeof id === 'string' ? { id } : id),
   ...extra,
 });
 
@@ -158,23 +167,23 @@ export const AUDITED_WRITES: Record<string, WriteRule> = {
   'POST /citizen/register': w('resident', 'register', 'me.account.id', { actorFrom: 'me.user.id' }),
   'PATCH /citizen/profile': w('resident', 'profile_update', 'account.id'),
   'POST /citizen/profile/mobile/verified': w('resident', 'mobile_change', 'account.id'),
-  'PUT /citizen/profile/photo': w('resident', 'photo_set'),
-  'DELETE /citizen/profile/photo': w('resident', 'photo_remove'),
-  'PUT /citizen/household': w('household', 'update'),
-  'POST /citizen/family-members': w('household', 'member_add', 'individualId'),
-  'PATCH /citizen/family-members/:id': w('household', 'member_update', ':id'),
-  'DELETE /citizen/family-members/:id': w('household', 'member_remove', ':id'),
-  'PATCH /citizen/household/vulnerability': w('family_vulnerability', 'update'),
-  'POST /citizen/verification': w('verification_submission', 'submit'),
-  'POST /citizen/verification/respond': w('verification_submission', 'respond'),
+  'PUT /citizen/profile/photo': w('resident', 'photo_set', { own: 'account' }),
+  'DELETE /citizen/profile/photo': w('resident', 'photo_remove', { own: 'account' }),
+  'PUT /citizen/household': w('household', 'update', { own: 'household' }),
+  'POST /citizen/family-members': w('household', 'member_add', { own: 'household', member: 'individualId' }),
+  'PATCH /citizen/family-members/:id': w('household', 'member_update', { own: 'household', member: ':id' }),
+  'DELETE /citizen/family-members/:id': w('household', 'member_remove', { own: 'household', member: ':id' }),
+  'PATCH /citizen/household/vulnerability': w('family_vulnerability', 'update', { own: 'needs' }),
+  'POST /citizen/verification': w('verification_submission', 'submit', { own: 'verification' }),
+  'POST /citizen/verification/respond': w('verification_submission', 'respond', { own: 'verification' }),
   'POST /citizen/duplicates/:id/resolve': w('duplicate_candidate', 'answer', ':id'),
   'POST /citizen/master-file': w('master_file', 'add', 'id'),
   'DELETE /citizen/master-file/:id': w('master_file', 'remove', ':id'),
   'POST /citizen/wallet': w('wallet_id', 'add', 'id'),
   'PATCH /citizen/wallet/:id': w('wallet_id', 'update', ':id'),
   'DELETE /citizen/wallet/:id': w('wallet_id', 'remove', ':id'),
-  'PUT /citizen/signature': w('signature', 'set'),
-  'DELETE /citizen/signature': w('signature', 'remove'),
+  'PUT /citizen/signature': w('signature', 'set', { own: 'account' }),
+  'DELETE /citizen/signature': w('signature', 'remove', { own: 'account' }),
   'POST /files': w('file', 'upload', 'id', {
     when: (res) => PERSONAL_FILE_PURPOSES.has(responseAt(res, 'purpose') as FilePurpose),
     detail: (_b, res) => ({ purpose: str(responseAt(res, 'purpose')) }),
@@ -429,7 +438,7 @@ const KEPT_ON_RESIDENT_RECORDS: ReadonlySet<string> = new Set([
 /** Record ids, versions, amounts and quantities go by the end of their name. */
 const KEPT_ENDING = /(?:^|_)(?:id|ids|version|revision|centavos|quantity)$|[a-z]Id$/;
 const INSTANT = /^\d{4}-\d\d-\d\dT/;
-const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+export const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 /** Whether somebody was born, died or moved is private as well. */
 const HIDDEN_KIND = 'barangay_update';
 
@@ -523,6 +532,11 @@ export function minimise(entity: string, value: unknown, words = true): unknown 
     if (Array.isArray(v)) return v.map((x) => (strict && Array.isArray(x) ? WITHHELD : walk(x, key, strict, depth + 1)));
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      // How many records of each kind went with an account ("emergency_contacts: 1") says nothing about the resident.
+      if (key === 'erased' && typeof x === 'number') {
+        out[k] = x;
+        continue;
+      }
       const hide = personal.has(k) || (key === 'filter' && FREE_TEXT_FILTERS.has(k));
       out[k] = hide && x !== null && x !== undefined && x !== '' ? WITHHELD : walk(x, k, strict && k !== 'filter', depth + 1);
     }

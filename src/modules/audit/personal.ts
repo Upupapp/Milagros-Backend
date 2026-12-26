@@ -1,5 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { C } from '../../data/collections.ts';
 import { undoOnRerun } from '../../lib/unit-objects.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
 import { appendAudit } from './audit.ts';
 import {
   AUDITED_READS,
@@ -8,6 +10,7 @@ import {
   FREE_TEXT_FILTERS,
   responseAt,
   WITHHELD,
+  type OwnRecord,
   type ReadRule,
   type WriteRule,
 } from './policy.ts';
@@ -57,13 +60,14 @@ function filterOf(query: unknown): Record<string, unknown> {
   return out;
 }
 
-function readEntry(route: string, rule: ReadRule, req: FastifyRequest): Entry {
+function readEntry(route: string, rule: ReadRule, req: FastifyRequest, res: unknown): Entry {
   const params = isPlain(req.params) ? (req.params as Record<string, string>) : {};
   const others = Object.fromEntries(Object.entries(params).filter(([k]) => k !== rule.id));
+  const answered = rule.at ? responseAt(res, rule.at) : undefined;
   return {
     action: rule.action,
     entity: rule.entity,
-    entity_id: rule.id ? (params[rule.id] ?? null) : null,
+    entity_id: typeof answered === 'string' ? answered : rule.id ? (params[rule.id] ?? null) : null,
     after: { route, ...(Object.keys(others).length ? { params: others } : {}), ...(rule.list ? { filter: filterOf(req.query) } : {}) },
   };
 }
@@ -81,20 +85,38 @@ function parse(payload: unknown, reply: FastifyReply): unknown {
 function writeEntry(route: string, rule: WriteRule, req: FastifyRequest, res: unknown): Entry | null {
   if (rule.when && !rule.when(res)) return null;
   const params = isPlain(req.params) ? (req.params as Record<string, string>) : {};
-  const raw = !rule.id ? null : rule.id.startsWith(':') ? params[rule.id.slice(1)] : responseAt(res, rule.id);
+  const named = (path: string): string | null => {
+    const v = path.startsWith(':') ? params[path.slice(1)] : responseAt(res, path);
+    return typeof v === 'string' || typeof v === 'number' ? String(v) : null;
+  };
   const actor = rule.actorFrom ? responseAt(res, rule.actorFrom) : undefined;
   const user = req.auth?.user;
   return {
     action: rule.action,
     entity: rule.entity,
-    entity_id: typeof raw === 'string' || typeof raw === 'number' ? String(raw) : null,
-    after: { route, fields: fieldNames(req.body), ...(rule.detail?.(req.body, res) ?? {}) },
+    entity_id: rule.id ? named(rule.id) : null,
+    after: {
+      route,
+      fields: fieldNames(req.body),
+      ...(rule.member ? { member_id: named(rule.member) } : {}),
+      ...(rule.detail?.(req.body, res) ?? {}),
+    },
     ...(rule.actorFrom
       ? { resident: { user_id: typeof actor === 'string' ? actor : null } }
       : user?.kind === 'citizen'
         ? { resident: { user_id: user.id } }
         : {}),
   };
+}
+
+/** The record a resident changed when neither the address nor the answer names it: theirs (26 Dec 2026). */
+async function ownRecord(tx: RepositoryFactory, userId: string, own: OwnRecord): Promise<string | null> {
+  const account = await tx.repo(C.residentAccounts).findOne({ user_id: userId });
+  if (!account || own === 'account') return account?.id ?? null;
+  if (own === 'household') return (await tx.repo(C.households).findOne({ owner_account_id: account.id }))?.id ?? null;
+  if (own === 'needs') return (await tx.repo(C.vulnerability).findOne({ owner_account_id: account.id }))?.id ?? null;
+  const [newest] = await tx.repo(C.verificationSubmissions).find({ where: { account_id: account.id }, order: 'desc', limit: 1 });
+  return newest?.id ?? null;
 }
 
 /**
@@ -110,19 +132,23 @@ export function registerPersonalDataAudit(app: FastifyInstance, prefix: string):
     const url = req.routeOptions.url;
     const route = url?.startsWith(prefix) ? `${req.method} ${url.slice(prefix.length)}` : null;
     let entry: Entry | null = req.personalRead ?? null;
+    let own: OwnRecord | undefined;
     if (!entry && route) {
       const read = req.method === 'GET' ? AUDITED_READS[route] : undefined;
       const write = req.method !== 'GET' ? AUDITED_WRITES[route] : undefined;
       if (read?.unless?.(isPlain(req.query) ? req.query : {})) return payload;
-      if (read) entry = readEntry(route, read, req);
+      if (read) entry = readEntry(route, read, req, read.at ? parse(payload, reply) : undefined);
       else if (write) {
-        const needsResponse = (!!write.id && !write.id.startsWith(':')) || !!write.when || !!write.actorFrom || !!write.detail;
+        const inAnswer = [write.id, write.member].some((path) => path && !path.startsWith(':'));
+        const needsResponse = inAnswer || !!write.when || !!write.actorFrom || !!write.detail;
         entry = writeEntry(route, write, req, needsResponse ? parse(payload, reply) : undefined);
+        own = write.own;
       }
     }
     if (!entry) return payload;
-    const e = entry;
-    await app.deps.store.run((tx) => appendAudit(tx, req, e));
+    const e = entry,
+      user = req.auth?.user;
+    await app.deps.store.run(async (tx) => appendAudit(tx, req, own && user ? { ...e, entity_id: await ownRecord(tx, user.id, own) } : e));
     return payload;
   });
 }

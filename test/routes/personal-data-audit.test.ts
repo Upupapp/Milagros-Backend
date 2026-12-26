@@ -261,16 +261,65 @@ describe('personal-data audit (item 16)', () => {
       });
       assert.equal(add.res.statusCode, 201, add.res.body);
       const memberId = add.res.json().individualId as string;
-      assert.equal(one(add.rows, 'household.member_add', ['Juanito', '2015-05-05']).entity_id, memberId);
+      // Filed under the household, as staff file it (26 Dec 2026); which member is in the row.
+      const home = (await app.deps.store.repo(C.households).findOne({ owner_account_id: r.entity_id! }))!;
+      const added = one(add.rows, 'household.member_add', ['Juanito', '2015-05-05']);
+      assert.deepEqual([added.entity_id, (added.after as { member_id: string }).member_id], [home.id, memberId]);
       const upd = await call('PATCH', `/citizen/family-members/${memberId}`, h, { occupation: 'Student' });
       assert.equal(upd.res.statusCode, 200, upd.res.body);
-      assert.deepEqual(one(upd.rows, 'household.member_update', ['Student']).after, {
+      const updated = one(upd.rows, 'household.member_update', ['Student']);
+      assert.equal(updated.entity_id, home.id);
+      assert.deepEqual(updated.after, {
         route: 'PATCH /citizen/family-members/:id',
         fields: ['occupation'],
+        member_id: memberId,
       });
+      assert.deepEqual(updated.changed, ['occupation']);
       const del = await call('DELETE', `/citizen/family-members/${memberId}`, h);
       assert.equal(del.res.statusCode, 200, del.res.body);
-      assert.equal(one(del.rows, 'household.member_remove').entity_id, memberId);
+      const removed = one(del.rows, 'household.member_remove');
+      assert.deepEqual([removed.entity_id, (removed.after as { member_id: string }).member_id], [home.id, memberId]);
+    });
+
+    it('what the answer does not name is filed under the record it changed: photo, signature, household, needs, verification', async () => {
+      const account = (await app.deps.store.repo(C.residentAccounts).findOne({ resident_no: 'MM-RES-2024-9101' }))!;
+      const h = bearer(await signIn(app, 'rosario.villanueva@example.com'));
+      const home = (await app.deps.store.repo(C.households).findOne({ owner_account_id: account.id }))!;
+      const filed = async (method: string, url: string, action: string, payload?: unknown) => {
+        const { res, rows } = await call(method, url, h, payload);
+        assert.ok(res.statusCode < 300, `${method} ${url}: ${res.statusCode} ${res.body}`);
+        return one(rows, action).entity_id;
+      };
+      const photo = await uploadAs(app, h, 'profile_photo', [64, 64]);
+      assert.equal(await filed('PUT', '/citizen/profile/photo', 'resident.photo_set', { file_id: photo }), account.id);
+      assert.equal(await filed('DELETE', '/citizen/profile/photo', 'resident.photo_remove'), account.id);
+      const strokes = [
+        [
+          [0.1, 0.2],
+          [0.3, 0.4],
+        ],
+      ];
+      assert.equal(await filed('PUT', '/citizen/signature', 'signature.set', { strokes }), account.id);
+      assert.equal(await filed('DELETE', '/citizen/signature', 'signature.remove'), account.id);
+      assert.equal(await filed('PUT', '/citizen/household', 'household.update', { household: { number_of_rooms: 3 } }), home.id);
+      const own = (await call('GET', '/citizen/household/vulnerability', h)).res.json() as { state: { version: number } };
+      const needs = await filed('PATCH', '/citizen/household/vulnerability', 'family_vulnerability.update', {
+        expected_version: own.state.version,
+        preferences: { pickup: 'Sample pickup point' },
+      });
+      assert.equal(needs, (await app.deps.store.repo(C.vulnerability).findOne({ owner_account_id: account.id }))!.id);
+      const sent = await app.deps.store.repo(C.auditLog).all({ actor_user_id: ana.userId, action: 'verification_submission.submit' });
+      const submission = (await app.deps.store.repo(C.verificationSubmissions).findOne({ account_id: ana.accountId }))!;
+      assert.deepEqual(
+        sent.map((r) => r.entity_id),
+        [submission.id],
+      );
+    });
+
+    it('a look at a record by its number is filed under its id', async () => {
+      const byNumber = await call('GET', `/staff/residents/${ana.residentNo}`, sa);
+      assert.equal(byNumber.res.statusCode, 200, byNumber.res.body);
+      assert.equal(one(byNumber.rows, 'resident.read').entity_id, ana.accountId);
     });
 
     it('uploads with a personal purpose, verification, requests and privacy requests are audited; settings are not', async () => {
@@ -394,6 +443,12 @@ describe('personal-data audit (item 16)', () => {
         version: 2,
       });
       assert.deepEqual(minimise('relief_lot', saved), saved);
+    });
+
+    it('how many records went with an erased account is kept: the counts name nobody', () => {
+      const erased = { emergency_contacts: 1, household_members: 2, profile: 1 };
+      assert.deepEqual(minimise('privacy_request', { status: 'Completed', erased }), { status: 'Completed', erased });
+      assert.deepEqual(minimise('privacy_request', { erased: { mobile: '09175550123' } }), { erased: { mobile: WITHHELD } });
     });
   });
 
