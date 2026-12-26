@@ -201,7 +201,16 @@ const MDRRMO_SAKUNA: Line[] = [
     'sakuna',
     ['Reports & executive'],
     '*',
-    ['View', 'Generate reports', 'Export reports', 'Edit improvements', 'Close improvements', ...SERVER_DISASTER_ACTIONS, 'Import records', ...SERVER_CASUALTY_ACTIONS],
+    [
+      'View',
+      'Generate reports',
+      'Export reports',
+      'Edit improvements',
+      'Close improvements',
+      ...SERVER_DISASTER_ACTIONS,
+      'Import records',
+      ...SERVER_CASUALTY_ACTIONS,
+    ],
   ],
   ...Object.entries(SERVER_SAKUNA_SUBS).map(([sub, actions]): Line => ['sakuna', [sub], '*', ['View', ...actions]]),
 ];
