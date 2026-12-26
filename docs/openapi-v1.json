@@ -16999,7 +16999,13 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "Old enough, but staying for a while: an appeal is still possible, or money is not settled"
+            "description": "Old enough, but staying for a while: an appeal is still possible, money is not settled, or a payment is kept"
+          },
+          "kept_for_payment": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Of `kept_back`, the requests that stay only because their payment is still kept (26 Dec 2026)"
           }
         },
         "required": [
@@ -17008,7 +17014,8 @@
           "starts_at",
           "count",
           "oldest_at",
-          "kept_back"
+          "kept_back",
+          "kept_for_payment"
         ],
         "additionalProperties": false
       },
@@ -375276,7 +375283,7 @@
         "tags": [
           "settings"
         ],
-        "description": "Counted for the day the rule would start (`starts_at`, null = at once), by the same rule as the daily clean-up. 400 `RETENTION_PERIOD_TOO_SHORT` below `min_days`.",
+        "description": "Counted for the first clean-up after the rule starts (`starts_at`, null = at once), by the same rule as that clean-up. 400 `RETENTION_PERIOD_TOO_SHORT` below `min_days`.",
         "parameters": [
           {
             "schema": {
