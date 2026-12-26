@@ -86,7 +86,7 @@ import { seedAppContent } from './modules/appcontent/service.ts';
 import { seedContent } from './modules/content/service.ts';
 import { seedSakuna } from './modules/sakuna/service.ts';
 import { seedLguHotlines } from './modules/coordination/seed.ts';
-import { paymentDevRoutes, paymentRoutes, paymentWebhookRoutes } from './modules/payments/routes.ts';
+import { paymentDevRoutes, testCheckoutRoutes, paymentRoutes, paymentWebhookRoutes } from './modules/payments/routes.ts';
 import { verificationRoutes } from './modules/verification/routes.ts';
 import { catalogRoutes } from './modules/catalog/routes.ts';
 import { seedCatalog } from './modules/catalog/service.ts';
@@ -319,6 +319,15 @@ export async function buildApp(opts: BuildAppOptions): Promise<FastifyInstance> 
       await api.register(registryRoutes);
       await api.register(paymentWebhookRoutes);
       if (devEnabled) await api.register(devRoutes);
+      // Online payments are tests while the gateway is the mock: its page opens wherever the app can start one (staging too).
+      if (
+        devEnabled ||
+        (!config.RECOVERY_EXISTING_STORE &&
+          config.PAYMENTS === 'mock' &&
+          config.AUTH_PROVIDER === 'firebase' &&
+          config.NODE_ENV !== 'production')
+      )
+        await api.register(testCheckoutRoutes);
       if (devEnabled) await api.register(paymentDevRoutes);
     },
     { prefix: API_PREFIX },

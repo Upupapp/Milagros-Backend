@@ -4,6 +4,7 @@ import type { Config } from '../config/env.ts';
 import type { Clock } from '../ports/clock.ts';
 import { AppError } from '../lib/errors.ts';
 import { normalizeEmail, normalizeMobile } from '../ports/auth.ts';
+import { TEST_CHECKOUT_PATH, TEST_CHECKOUT_POLICY } from '../modules/payments/test-checkout-page.ts';
 
 /**
  * Hardening (Sprint 28): security headers and per-client rate limits by route class.
@@ -160,7 +161,10 @@ export function registerSecurity(app: FastifyInstance, config: Config, clock: Cl
       reply.header('cross-origin-resource-policy', /\/public-files\//.test(path) ? 'cross-origin' : 'same-site');
     }
     if (!path.startsWith('/docs') && !signedBytes)
-      reply.header('content-security-policy', "default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+      reply.header(
+        'content-security-policy',
+        TEST_CHECKOUT_PATH.test(path) ? TEST_CHECKOUT_POLICY : "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+      );
     if (config.NODE_ENV === 'production') reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
     // Personal data must not sit in shared caches: anything sent with a token, or without its own policy, is no-store.
     if (!reply.hasHeader('cache-control') || req.headers.authorization) reply.header('cache-control', 'no-store');

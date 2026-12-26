@@ -201,6 +201,18 @@ describe('master file and output documents (Sprint 16)', () => {
         sealApproved: true,
       });
       assert.ok(!pageText(bytes).includes(SAMPLE_HEX));
+      // The issuing office is printed once under the municipality, and a purpose's own full stop is not doubled.
+      const hex = (t: string) => Buffer.from(t, 'latin1').toString('hex').toUpperCase();
+      const lgu = await sealed.deps.outputs.render({
+        request: { ...row!, handled_by: 'lgu', office: 'Sample Office', purpose: 'For school.' },
+        definition: { ...(await def(app.deps.store, row!.service_key, row!.service_version)), office: 'Sample Office' },
+        resident: { name: row!.applicant_name, purok: null, barangay: row!.barangay },
+        sealApproved: true,
+      });
+      const text = pageText(lgu).toUpperCase();
+      assert.equal(text.split(`<${hex('Sample Office')}>`).length - 1, 1);
+      assert.ok(text.includes(hex('school.')));
+      assert.ok(!text.includes(hex('school..')));
     } finally {
       await sealed.close();
     }
