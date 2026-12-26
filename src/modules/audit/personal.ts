@@ -113,6 +113,7 @@ export function registerPersonalDataAudit(app: FastifyInstance, prefix: string):
     if (!entry && route) {
       const read = req.method === 'GET' ? AUDITED_READS[route] : undefined;
       const write = req.method !== 'GET' ? AUDITED_WRITES[route] : undefined;
+      if (read?.unless?.(isPlain(req.query) ? req.query : {})) return payload;
       if (read) entry = readEntry(route, read, req);
       else if (write) {
         const needsResponse = (!!write.id && !write.id.startsWith(':')) || !!write.when || !!write.actorFrom || !!write.detail;

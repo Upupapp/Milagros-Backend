@@ -12,6 +12,8 @@ export interface ReadRule {
   entity: string;
   id?: string;
   list?: true;
+  /** A question to the same route whose answer holds nobody's data: no row. */
+  unless?: (query: Record<string, unknown>) => boolean;
 }
 
 const read = (entity: string, verb = 'read', id = 'id'): ReadRule => ({ action: `${entity}.${verb}`, entity, id });
@@ -57,7 +59,8 @@ export const AUDITED_READS: Record<string, ReadRule> = {
   'GET /staff/requests/:id': read('request'),
   'GET /staff/pickup': list('request', 'pickup_list'),
   'GET /staff/payouts': list('request', 'payout_list'),
-  'GET /staff/request-chats': list('request_chat'),
+  // The portal's clock asks every minute how many are unread, for every member of staff: only a number.
+  'GET /staff/request-chats': { ...list('request_chat'), unless: (q) => q['count_only'] === '1' },
   'GET /staff/requests/:id/chat': read('request', 'chat_read'),
   'GET /staff/payments': list('payment'),
   'GET /staff/payments/:id': read('payment'),

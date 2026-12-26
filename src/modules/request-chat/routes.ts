@@ -242,6 +242,10 @@ export const requestChatRoutes: FastifyPluginAsyncZod = async (app) => {
           filter: z.enum(['all', 'unread']).optional(),
           kind: z.enum(['dokyu', 'tulong', 'incident']).optional(),
           office: z.string().min(1).optional(),
+          count_only: z.enum(['1']).optional().meta({
+            description:
+              'Only the number: `items` is empty and `unread_total` counts what the same question without it would list. Leaves no line in the audit log, because it shows nobody’s data',
+          }),
         }),
         response: {
           200: z.object({
@@ -261,7 +265,10 @@ export const requestChatRoutes: FastifyPluginAsyncZod = async (app) => {
         },
       },
     },
-    async (req) => staffChats(req, req.query),
+    async (req) => {
+      const chats = await staffChats(req, req.query);
+      return req.query.count_only ? { items: [], unread_total: chats.unread_total } : chats;
+    },
   );
 
   app.get(

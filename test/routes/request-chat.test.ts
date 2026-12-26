@@ -142,6 +142,19 @@ describe('request chat (BE-10)', () => {
     );
   });
 
+  it('answers how many are unread without a name and without a line in the audit log (26 Dec 2026)', async () => {
+    const logged = () => app.deps.store.repo(C.auditLog).count({ action: 'request_chat.list' });
+    const n = await logged();
+    const count = await call('GET', '/staff/request-chats?filter=unread&count_only=1', mswdo2);
+    assert.equal(count.statusCode, 200, count.body);
+    assert.deepEqual(count.json(), { items: [], unread_total: 1 });
+    assert.equal(await logged(), n);
+    const list = (await call('GET', '/staff/request-chats?filter=unread', mswdo2)).json();
+    assert.equal(list.unread_total, 1);
+    assert.equal(list.items.length, 1);
+    assert.equal(await logged(), n + 1, 'the list shows a name, so it leaves its line');
+  });
+
   it('refuses an empty or too long message with VALIDATION_FAILED naming the body', async () => {
     for (const body of [{}, { body: '' }, { body: '    ' }, { body: 'x'.repeat(2001) }]) {
       const res = await say(ben.h, aid, body);
