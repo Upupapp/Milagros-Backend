@@ -662,13 +662,13 @@ describe('the daily clean-up', () => {
     await put(app, C.requests, { ...row, attachments: [attachmentOf(paper)] });
     const read = await closeAccount(who);
     let r = await read();
-    assert.deepEqual(kept(r), { verification_documents: 1, document_requests: 1, resident_profiles: 1, audit_log: 0 });
+    assert.deepEqual(kept(r), { verification_documents: 1, document_requests: 1, resident_profiles: 1, resident_id: 1, audit_log: 0 });
     assert.equal(r.erasure!.profile_anonymised, false);
 
     clock.set(shift(NOW, 31));
     assert.equal((await retentionSweep(app.deps)).profiles_cleared, 0);
     r = await read();
-    assert.deepEqual(kept(r), { document_requests: 1, resident_profiles: 1, audit_log: 0 });
+    assert.deepEqual(kept(r), { document_requests: 1, resident_profiles: 1, resident_id: 1, audit_log: 0 });
     assert.equal(r.erasure!.erased['verification_documents'], 1);
     const line = r.history.at(-1)!;
     assert.deepEqual(
@@ -683,11 +683,11 @@ describe('the daily clean-up', () => {
     const run = await retentionSweep(app.deps);
     assert.deepEqual([run.deleted['document_requests'], run.papers_deleted, run.profiles_cleared], [1, 1, 1]);
     r = await read();
-    assert.deepEqual(kept(r), { audit_log: 0 });
+    assert.deepEqual(kept(r), { resident_id: 1, audit_log: 0 }, 'what no rule covers is still named');
     assert.deepEqual([r.erasure!.profile_anonymised, r.erasure!.erased['document_requests']], [true, 1]);
     assert.equal(
       r.history.at(-1)!.note,
-      'Deleted because their time was over: Document requests (1). No request, payment, ID check or report of this resident is kept any more, so the profile is cleared.',
+      'Deleted because their time was over: Document requests (1). No request, payment, ID check or incident report of this resident is kept any more, so the profile is cleared.',
     );
     const cleared = await account();
     assert.deepEqual([cleared.first_name, cleared.last_name, cleared.email, cleared.mobile], ['Deleted', 'Resident', null, null]);
@@ -696,6 +696,31 @@ describe('the daily clean-up', () => {
     assert.equal(await deleted(paper.id), true);
 
     assert.equal((await retentionSweep(app.deps)).profiles_cleared, 0);
+    assert.equal((await read()).version, r.version, 'nothing more to do');
+  });
+
+  it('a request completed before the list named what no rule covers gets those lines the next night, and nothing in its history', async () => {
+    await setRules(app, { resident_profiles: 1 });
+    const who = await verifiedCitizen(app, { first: 'Milagros', last: 'Halimbawa', mobile: '09175553111', barangay: 'Tawad' });
+    const child = { full_name: 'Synthetic Child', relationship_to_head: 'Son' };
+    assert.equal((await call('POST', '/citizen/family-members', who.h, child)).statusCode, 201);
+    const read = await closeAccount(who);
+    const { id, erasure } = await read();
+    const never = ['family_records', 'profile_changes', 'resident_id'];
+    assert.deepEqual(
+      erasure!.kept.map((k) => k.record),
+      ['verification_documents', 'resident_profiles', ...never, 'audit_log'],
+    );
+    const older = { ...erasure!, kept: erasure!.kept.filter((k) => !never.includes(k.record)) };
+    const old = await store().repo(C.privacyRequests).update(id, { erasure: older });
+
+    clock.set(shift(NOW, 1));
+    assert.equal((await retentionSweep(app.deps)).profiles_cleared, 0);
+    const r = await read();
+    assert.deepEqual(r.erasure, erasure);
+    assert.deepEqual(r.history, old.history);
+    clock.set(shift(NOW, 2));
+    await retentionSweep(app.deps);
     assert.equal((await read()).version, r.version, 'nothing more to do');
   });
 
@@ -757,7 +782,13 @@ describe('the daily clean-up', () => {
     clock.set(shift(NOW, 40));
     assert.equal((await retentionSweep(app.deps)).profiles_cleared, 0);
     const r = await read();
-    assert.deepEqual(kept(r), { relief_accountability: 1, payout_accountability: 1, resident_profiles: 1, audit_log: 0 });
+    assert.deepEqual(kept(r), {
+      relief_accountability: 1,
+      payout_accountability: 1,
+      resident_profiles: 1,
+      resident_id: 1,
+      audit_log: 0,
+    });
     assert.equal(r.erasure!.kept.find((k) => k.record === 'payout_accountability')!.label, 'Payouts of assistance');
     assert.equal((await store().repo(C.residentAccounts).require(who.accountId)).first_name, 'Remedios');
     assert.ok(!r.history.some((h) => /so the profile is cleared/.test(h.note ?? '')));

@@ -3,6 +3,7 @@ import type { FastifyRequest } from 'fastify';
 import {
   C,
   type FaqRow,
+  type IncidentChatMessageRow,
   type PostCommentReply,
   type PrivacyRequestRow,
   type PrivacyStatus,
@@ -10,6 +11,7 @@ import {
   type PrivacyVia,
   type ProblemReplyRow,
   type ProblemReportRow,
+  type RequestChatMessageRow,
   type ResidentAccountRow,
   type UserRow,
 } from '../../data/collections.ts';
@@ -26,6 +28,7 @@ import { citizenDto as citizenCommandDto } from '../command/media.ts';
 import { currentMembership } from '../alerts/audience.ts';
 import { safeEvacuationExport } from '../evacuees/service.ts';
 import { safeReliefExport } from '../relief/service.ts';
+import { membersOf } from '../residents/households.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { foldText } from '../../lib/fold-text.ts';
@@ -415,7 +418,8 @@ export async function deleteFaq(req: FastifyRequest, id: string, expectedVersion
 export async function seedFaq(store: Deps['store']) {
   return store.run(async (tx) => {
     if ((await tx.repo(C.faq).count()) > 0) {
-      // SUP-10 (25 Dec 2026): file answers that still read as first seeded get the right file types and button names.
+      // SUP-10 (25 Dec 2026): file answers that still read as first seeded get the right file types and button names; the
+      // answers about a request's status name the words a request really has (26 Dec 2026).
       for (const [question, answer, fixed] of FAQ_CORRECTIONS) {
         const f = await tx.repo(C.faq).findOne({ question });
         if (f && f.answer === answer) await tx.repo(C.faq).update(f.id, fixed, f.version);
@@ -691,7 +695,7 @@ export async function movePrivacyRequest(req: FastifyRequest, id: string, step: 
           : r.type === 'access'
             ? `${r.ref}: your data copy is being prepared. You will get another notice when it is ready.`
             : r.type === 'delete'
-              ? `${r.ref}: your account is being closed. Records the law requires us to keep are kept until their period ends.`
+              ? `${r.ref}: your account is being closed. Some records stay with the Municipality. Its office can tell you which ones and why.`
               : `${r.ref}: ${note.trim()}`;
     await notifier.notify(tx, {
       user_id: r.user_id,
@@ -723,6 +727,81 @@ function clean<T extends object>(row: T): Record<string, unknown> {
       .filter(([k]) => !SECRET_KEYS.test(k))
       .map(([k, v]) => [k, k === 'push_token' && typeof v === 'string' ? `…${v.slice(-4)}` : v]),
   );
+}
+/**
+ * The resident's own family list, and the help each one on it needs. Left out: which account a member has (that is theirs),
+ * and who of the staff checked the needs or is named in the plan.
+ */
+async function familyCopy(tx: RepositoryFactory, accountId: string) {
+  const family = await tx.repo(C.families).findOne({ owner_account_id: accountId });
+  const members = family ? await membersOf(tx, family.id) : [];
+  const needs = family ? await tx.repo(C.vulnerability).findOne({ family_id: family.id }) : null;
+  const head = family ? await tx.repo(C.individuals).get(family.head_individual_id) : null;
+  const names = new Map(members.map((m) => [m.id, m.full_name]));
+  if (head) names.set(head.id, fullName(head));
+  return {
+    family_members: members.map(({ linked_account_id: _account, ...own }) => clean(own)),
+    care_needs: needs && {
+      members: needs.members.map((m) => ({ name: names.get(m.individual_id) ?? null, ...m })),
+      preferences: needs.preferences,
+      plan: {
+        pickup: needs.plan.pickup,
+        transport: needs.plan.transport,
+        support: needs.plan.support,
+        centre: needs.plan.centre,
+      },
+      checked: { state: needs.validation.state, at: needs.validation.at },
+    },
+  };
+}
+/** What was said in a chat, oldest first. It says that the office wrote, never who (as the reply to a comment). */
+const said = (rows: (RequestChatMessageRow | IncidentChatMessageRow)[]) =>
+  rows.sort((a, b) => a.seq - b.seq).map((m) => ({ from: m.from, at: m.at, body: m.body, photo_file_id: m.photo_file_id }));
+/** The chats about the resident's own requests and incident reports. */
+async function chatsCopy(tx: RepositoryFactory, userId: string) {
+  const requests = await tx.repo(C.requests).find({ where: { applicant_user_id: userId } });
+  const reports = await tx.repo(C.commandCases).find({ where: { owner_user_id: userId } });
+  const offices = new Map(
+    (await tx.repo(C.incidentChats).find({ where: { owner_user_id: userId } })).map((c) => [c.incident_id, c.office]),
+  );
+  const onRequests = await tx.repo(C.requestChatMessages).find({ in: { request_id: requests.map((r) => r.id) } });
+  const onReports = await tx.repo(C.incidentChatMessages).find({ in: { incident_id: reports.map((c) => c.id) } });
+  return {
+    requests: requests
+      .map((r) => ({
+        reference_no: r.reference_no,
+        type_name: r.type_name,
+        office: r.office,
+        messages: said(onRequests.filter((m) => m.request_id === r.id)),
+      }))
+      .filter((c) => c.messages.length > 0),
+    incident_reports: reports
+      .map((c) => ({ ref: c.ref, office: offices.get(c.id) ?? null, messages: said(onReports.filter((m) => m.incident_id === c.id)) }))
+      .filter((c) => c.messages.length > 0),
+  };
+}
+/**
+ * What was handed over for the resident's applications, without the staff who did it. Found by request too: one that came
+ * from a second sign-up left its payout under that account.
+ */
+async function payoutsCopy(tx: RepositoryFactory, userId: string, accountId: string) {
+  const requests = await tx.repo(C.requests).find({ where: { applicant_user_id: userId } });
+  const rows = [
+    ...(await tx.repo(C.tulongPayouts).find({ where: { account_id: accountId } })),
+    ...(await tx.repo(C.tulongPayouts).find({ in: { request_id: requests.map((r) => r.id) } })),
+  ];
+  return [...new Map(rows.map((p) => [p.id, p])).values()]
+    .sort((a, b) => a.paid_at.localeCompare(b.paid_at))
+    .map((p) => ({
+      request_ref: p.request_ref,
+      item: p.item,
+      form: p.form,
+      amount_centavos: p.amount_centavos,
+      description: p.description,
+      released_to: p.released_to,
+      method: p.method,
+      paid_at: p.paid_at,
+    }));
 }
 /** Everything the system holds about the resident, as JSON files in a zip (secrets and encrypted values left out). */
 export async function collectResidentData(tx: RepositoryFactory, userId: string, accountId: string, at: Date) {
@@ -763,11 +842,14 @@ export async function collectResidentData(tx: RepositoryFactory, userId: string,
       emergency_contacts: await byAccount('emergencyContacts'),
       households: await byAccount('households', 'owner_account_id'),
       families: await byAccount('families', 'owner_account_id'),
+      ...(await familyCopy(tx, accountId)),
       profile_changes: await byAccount('profileChanges'),
     },
     'verification.json': await byAccount('verificationSubmissions'),
     'requests.json': await byUser('requests', 'applicant_user_id'),
+    'chats.json': await chatsCopy(tx, userId),
     'payments.json': await byAccount('payments'),
+    'payouts.json': await payoutsCopy(tx, userId, accountId),
     'incident-reports.json': await byUser('incidents'),
     'command-reports.json': (await tx.repo(C.commandCases).find({ where: { owner_user_id: userId } })).map(citizenCommandDto),
     'advisory-membership.json': safeMemberships,

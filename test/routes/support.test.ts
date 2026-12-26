@@ -4,9 +4,11 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { unzip } from '../../src/lib/zip.ts';
+import { collectResidentData } from '../../src/modules/support/service.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
+import { commandData } from '../command-fixtures.ts';
 import { NICANOR, PERLITA, bearer, buildDemoApp, signIn } from '../helpers.ts';
-import { caller, staff, verifiedCitizen, type H } from '../request-helpers.ts';
+import { caller, staff, verifiedCitizen, withRequiredFiles, type H } from '../request-helpers.ts';
 import { incidentRow, put, setRules, shift } from '../retention-fixtures.ts';
 
 describe('support and privacy (Sprint 26)', () => {
@@ -204,8 +206,8 @@ describe('support and privacy (Sprint 26)', () => {
     const raw = await app.inject({ method: 'GET', url: url.json().path });
     assert.equal(raw.statusCode, 200);
     const files = unzip(raw.rawPayload);
-    for (const n of ['README.txt', 'account.json', 'profile.json', 'requests.json', 'notifications.json', 'support.json'])
-      assert.ok(files.has(n), n);
+    const parts = ['account', 'profile', 'requests', 'chats', 'payouts', 'notifications', 'support'].map((n) => `${n}.json`);
+    for (const n of ['README.txt', ...parts]) assert.ok(files.has(n), n);
     const account = JSON.parse(files.get('account.json')!.toString('utf8'));
     assert.equal(account.resident_account.first_name, 'Perlita');
     assert.equal('auth_uid' in account.user, false);
@@ -213,6 +215,123 @@ describe('support and privacy (Sprint 26)', () => {
     assert.equal(JSON.parse(files.get('ids.json')!.toString('utf8')).resident_id_opened.length, 1);
     const inbox = (await call('GET', '/citizen/notifications?channel=account', perlita)).json().items.map((n: { kind: string }) => n.kind);
     assert.ok(inbox.includes('privacy.export_ready'));
+  });
+
+  it('the copy has the family, the help it needs, the chats and the payouts, but no other account and no name of the staff', async () => {
+    const { store } = app.deps;
+    const ok = async (method: 'GET' | 'POST' | 'PATCH', path: string, h: H, body?: object) => {
+      const r = await call(method, path, h, body);
+      assert.ok(r.statusCode < 300, `${path}: ${r.body}`);
+      return r.json();
+    };
+    const say = (path: string, h: H, body: string) => ok('POST', `${path}/chat/messages`, h, { client_uuid: randomUUID(), body });
+    const staffId = (await ok('GET', '/auth/me', sa)).user.id as string;
+    /** A resident with a daughter who needs help, a chat about an application and one about an incident report. */
+    const resident = async (name: string, mobile: string, daughterAccount: string | null) => {
+      const who = await verifiedCitizen(app, { first: name, last: 'Halimbawa', mobile, barangay: 'Tawad' });
+      const daughter = await ok('POST', '/citizen/family-members', who.h, { full_name: `${name} Anak`, relationship_to_head: 'Daughter' });
+      await store.repo(C.familyMembers).update(daughter.individualId, { linked_account_id: daughterAccount });
+      const { state } = await ok('GET', '/citizen/household/vulnerability', who.h);
+      const none = { status: 'none', help: '' };
+      const needs = { mobility: none, assisted: none, senior: 'no', pwd: 'no', infant: 'no' };
+      const told = await ok('PATCH', '/citizen/household/vulnerability', who.h, {
+        expected_version: state.version,
+        members: [{ individual_id: daughter.individualId, medical: { status: 'required', help: `${name} insulin` }, ...needs }],
+        preferences: { pickup: `${name} chapel` },
+      });
+      await ok('PATCH', `/staff/families/${state.family_id}/vulnerability`, sa, {
+        expected_version: told.state.version,
+        plan: { transport: `${name} truck`, team: 'TEST rescuer' },
+        validation: { state: 'needs_correction', source: 'TEST midwife' },
+      });
+      const application = { client_uuid: randomUUID(), service_key: 'tulong_medical' };
+      const { id } = await ok('POST', '/citizen/requests', who.h, await withRequiredFiles(app, who.h, application));
+      await say(`/citizen/requests/${id}`, who.h, `${name} asks`);
+      await say(`/staff/requests/${id}`, sa, `${name} gets an answer`);
+      const report = await ok('POST', '/citizen/command-reports', who.h, {
+        client_uuid: randomUUID(),
+        event_id: null,
+        data: commandData(),
+      });
+      await say(`/citizen/command-reports/${report.id}`, who.h, `${name} sees the water rise`);
+      await say(`/staff/command-incidents/${report.id}`, sa, `${name} gets help`);
+      const { reference_no } = await store.repo(C.requests).require(id);
+      return { ...who, request: { id: id as string, reference_no }, report: report.ref as string };
+    };
+    const other = await resident('Iba', '09175552607', null);
+    const me = await resident('Ako', '09175552606', other.accountId);
+    const record = (await store.repo(C.vulnerability).findOne({ owner_account_id: me.accountId }))!;
+    assert.deepEqual(
+      [record.plan.team, record.validation.source, record.validation.actor_user_id],
+      ['TEST rescuer', 'TEST midwife', staffId],
+      'who of the staff it was is on record',
+    );
+    const given = (request_id: string, account_id: string, description: string, day: number) =>
+      store.repo(C.tulongPayouts).insert({
+        request_id,
+        request_ref: `TEST-${description}`,
+        service_key: 'tulong_medical',
+        item: 'Medical assistance',
+        barangay: 'Tawad',
+        barangay_id: 'synthetic',
+        account_id,
+        user_id: null,
+        form: 'Goods',
+        amount_centavos: null,
+        description,
+        released_to: 'Synthetic claimant',
+        method: 'id_checked',
+        by: 'TEST releasing officer',
+        by_user_id: staffId,
+        paid_at: shift(clock.now().toISOString(), day),
+      });
+    await given(randomUUID(), me.accountId, 'Ako medicine', -1);
+    await given(me.request.id, randomUUID(), 'Ako rice', -2); // the request was moved here from a second sign-up
+    await given(other.request.id, other.accountId, 'Iba rice', -3);
+
+    const copy = await store.run((tx) => collectResidentData(tx, me.userId, me.accountId, clock.now()));
+    const { family_members, care_needs } = copy['profile.json'];
+    assert.deepEqual(
+      family_members.map((m) => [m['full_name'], m['relationship_to_head']]),
+      [['Ako Anak', 'Daughter']],
+    );
+    assert.deepEqual(
+      care_needs!.members.map((m) => [m.name, m.medical.help]),
+      [
+        ['Ako Halimbawa', ''],
+        ['Ako Anak', 'Ako insulin'],
+      ],
+    );
+    assert.deepEqual(
+      [care_needs!.preferences.pickup, care_needs!.plan.transport, care_needs!.checked.state],
+      ['Ako chapel', 'Ako truck', 'needs_correction'],
+    );
+    const chats = copy['chats.json'];
+    const words = (messages: { from: string; body: string | null }[]) => messages.map((m) => `${m.from}: ${m.body}`);
+    assert.deepEqual(
+      chats.requests.map((c) => [c.reference_no, words(c.messages)]),
+      [[me.request.reference_no, ['resident: Ako asks', 'staff: Ako gets an answer']]],
+    );
+    assert.deepEqual(
+      chats.incident_reports.map((c) => [c.ref, words(c.messages)]),
+      [[me.report, ['resident: Ako sees the water rise', 'staff: Ako gets help']]],
+    );
+    assert.ok(
+      [...chats.requests, ...chats.incident_reports].every((c) => c.office),
+      'and which office it was with',
+    );
+    const payouts = copy['payouts.json'];
+    assert.deepEqual(
+      payouts.map((p) => [p.description, p.released_to]),
+      [
+        ['Ako rice', 'Synthetic claimant'],
+        ['Ako medicine', 'Synthetic claimant'],
+      ],
+    );
+    const added = JSON.stringify([family_members, care_needs, chats, payouts]);
+    const label = (await store.repo(C.requestChatMessages).findOne({ author_user_id: staffId }))!.author_label;
+    for (const never of ['Iba', other.accountId, other.userId, staffId, label, 'TEST rescuer', 'TEST midwife', 'TEST releasing officer'])
+      assert.ok(!added.includes(never), never);
   });
 
   it('declines with a reason the resident reads', async () => {
@@ -322,5 +441,65 @@ describe('support and privacy (Sprint 26)', () => {
     assert.equal(acc.first_name, 'Deleted');
     assert.equal(acc.email, null);
     assert.equal((await app.deps.store.repo(C.users).get(y.userId))!.email, null);
+  });
+
+  // The rules of the test before this one count here too: they let everything go that they cover.
+  it('names what no rule covers, with the count and the reason; none of it is deleted, and none of it holds the profile back', async () => {
+    const { store } = app.deps;
+    const z = await verifiedCitizen(app, { first: 'Nena', last: 'Natira', mobile: '09175552605', barangay: 'Bacolod' });
+    const child = { full_name: 'Nena Anak', relationship_to_head: 'Daughter' };
+    assert.equal((await call('POST', '/citizen/family-members', z.h, child)).statusCode, 201);
+    assert.equal((await call('GET', '/citizen/household/vulnerability', z.h)).statusCode, 200);
+    for (const text of ['The request form will not send.', 'The map of the centers stays empty.']) {
+      const r = await call('POST', '/citizen/problem-reports', z.h, { client_uuid: randomUUID(), category: 'Dokyu', screen: null, text });
+      assert.equal(r.statusCode, 201, r.body);
+    }
+    const mine = { owner_account_id: z.accountId };
+    const left = async () => [
+      await store.repo(C.families).count(mine),
+      await store.repo(C.familyMembers).count(mine),
+      await store.repo(C.households).count(mine),
+      await store.repo(C.vulnerability).count(mine),
+      await store.repo(C.problemReports).count({ user_id: z.userId }),
+      await store.repo(C.profileChanges).count({ account_id: z.accountId }),
+      await store.repo(C.residentIds).count({ account_id: z.accountId }),
+    ];
+    const before = await left();
+    assert.deepEqual(before, [1, 1, 1, 1, 2, 1, 1]);
+    const del = await call('DELETE', '/citizen/account', z.h);
+    assert.equal(del.statusCode, 202, del.body);
+    clock.advance(31 * 86_400_000);
+    sa = bearer(await signIn(app, staff('sa')));
+    const step = (name: string, note: string) => call('POST', `/staff/privacy-requests/${del.json().id}/${name}`, sa, { note });
+    assert.equal((await step('verify', 'Resident ID checked')).statusCode, 200);
+    assert.equal((await step('complete', 'Account closed; resident told by phone.')).statusCode, 200);
+    const notice = (await store.repo(C.notifications).all({ user_id: z.userId })).find((n) => /is being closed/.test(n.body))!;
+    assert.match(notice.body, /Some records stay with the Municipality\. Its office can tell you which ones and why\.$/);
+    await drain();
+    const { erasure } = (await call('GET', `/staff/privacy-requests/${del.json().id}`, sa)).json();
+    const why = 'Kept: the LGU has no deletion rule for it yet';
+    assert.deepEqual(
+      erasure.kept.map((k: { record: string; label: string; count: number; reason: string }) => [k.record, k.label, k.count, k.reason]),
+      [
+        [
+          'family_records',
+          'Family members, household and care needs',
+          4,
+          `Shows who belongs to the family and what help they need. ${why}`,
+        ],
+        [
+          'problem_reports',
+          'Problem reports with the replies',
+          2,
+          `Shows what the resident wrote to the support desk and what was answered. ${why}`,
+        ],
+        ['profile_changes', 'Changes to the profile', 1, `Shows what the profile said before and after each change. ${why}`],
+        ['resident_id', 'Resident ID record', 1, `Shows the number of the ID and until when it was valid. ${why}`],
+        ['audit_log', 'Audit log', 0, 'Accountability record: never erased by a privacy request'],
+      ],
+    );
+    assert.equal(erasure.profile_anonymised, true);
+    assert.equal((await store.repo(C.residentAccounts).require(z.accountId)).first_name, 'Deleted');
+    assert.deepEqual(await left(), before, 'all of it is still there');
   });
 });
