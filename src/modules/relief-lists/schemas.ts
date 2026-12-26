@@ -83,6 +83,10 @@ export const ListPage = z.object({
     }),
   ),
 });
+export const Found = z.object({
+  items: z.array(z.object({ family_id: id, name: z.string(), head: z.string(), people: z.number().int(), barangay: z.string() })),
+  next_cursor: z.string().nullable().meta({ description: 'Set: not every family was read yet; send it to search on' }),
+});
 export const Counter = z.object({
   id,
   members: z.array(z.object({ id, name: z.string(), is_head: z.boolean() })),

@@ -213,6 +213,13 @@ describe('relief by list', () => {
       409,
       'RELIEF_LIST_EMPTY',
     );
+    const head = await app.deps.store.repo(C.individuals).require(family.head_individual_id);
+    const found = await f.okay(
+      'GET',
+      `/staff/relief-lists/${p.list.id}/families-to-add?q=${encodeURIComponent(head.first_name)}`,
+      f.reviewer,
+    );
+    assert.ok(found.items.some((x: { family_id: string; people: number }) => x.family_id === family.id && x.people > 0));
     const add = (list: string) => send(`/staff/relief-lists/${list}/families`, { family_id: family.id, reason: 'Isolated by the flood' });
     const one = await page(await add(p.list.id));
     assert.deepEqual([one.families[0].source, one.families[0].reason], ['hand', 'Isolated by the flood']);

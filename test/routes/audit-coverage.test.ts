@@ -56,6 +56,7 @@ import { caller } from '../request-helpers.ts';
 import { reliefFixture } from '../relief-fixtures.ts';
 import { ruleFixture, key as ruleKey } from '../relief-rules-fixtures.ts';
 import { coverageAuditCases } from '../coverage-audit-cases.ts';
+import { reliefListAuditCases } from '../relief-list-audit-cases.ts';
 import { normalSourceAuditCases } from '../normal-source-audit-cases.ts';
 import {
   physicalAuditCases,
@@ -797,6 +798,7 @@ async function casualtyAudit(app: FastifyInstance, sa: Record<string, string>) {
 
 const CASES: Record<string, Case> = {
   ...physicalAuditCases,
+  ...reliefListAuditCases,
   'POST /staff/users/{id}/password-link': async ({ app }) => {
     app.deps.mail = new LogMail();
     app.config.PORTAL_URL = 'https://portal.example.ph';

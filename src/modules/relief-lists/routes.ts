@@ -111,14 +111,28 @@ export const reliefListRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     (req) =>
-      store.read(async (tx) => {
+      store.run(async (tx) => {
         const f = await qrFamily(tx, app.deps.idSigner, req.body.token, app.deps.clock.now(), app.config.ID_QR_APPROVED);
         return {
-          row_id: await L.findByFamily(req, tx, req.params.id, f.family_id),
+          row_id: await L.findByFamily(req, tx, req.params.id, f),
           family_id: f.family_id,
           family_name: f.display.family_name,
         };
       }),
+  );
+  app.get(
+    '/staff/relief-lists/:id/families-to-add',
+    {
+      schema: {
+        ...base,
+        operationId: 'searchFamiliesForReliefList',
+        summary: 'Families by name (family, head or any member) in the barangays the person covers, to add to a list by hand',
+        params,
+        querystring: z.object({ q: z.string().trim().min(2).max(100), cursor: z.string().max(1000).optional() }),
+        response: { 200: S.Found, ...errors },
+      },
+    },
+    (req) => store.read((tx) => L.search(req, tx, req.params.id, req.query.q, req.query.cursor)),
   );
   app.get(
     '/staff/relief-list-families/:id',

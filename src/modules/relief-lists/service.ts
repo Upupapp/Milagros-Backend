@@ -26,7 +26,7 @@ import { assertInScope, scopeList } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { liveDefinition } from '../catalog/service.ts';
-import { evacuationFamily } from '../evacuees/identity.ts';
+import { evacuationFamily, searchFamilies } from '../evacuees/identity.ts';
 import { resolveOfficeLabel } from '../reference/offices.ts';
 import { allowanceFor, allowanceText, effectiveAllowance } from '../relief-coverage/allowance.ts';
 import { Claim } from '../relief-coverage/schemas.ts';
@@ -747,8 +747,40 @@ async function stockMove(
   });
   return movement_id;
 }
-/** The rows of the families a scanned Resident ID names: found, or said to be missing from this list. */
-export async function findByFamily(req: FastifyRequest, tx: RepositoryFactory, listId: string, familyId: string) {
-  await load(req, tx, listId);
-  return (await tx.repo(C.reliefListFamilies).findOne({ list_id: listId, family_id: familyId }))?.id ?? null;
+/** The row of the family a scanned Resident ID names, or null when it is not on this list. */
+export async function findByFamily(
+  req: FastifyRequest,
+  tx: RepositoryFactory,
+  listId: string,
+  f: { family_id: string; barangay_id: string },
+) {
+  const { ctx } = await load(req, tx, listId);
+  assertInScope(ctx.person, 'sakuna', (await tx.repo(C.barangays).require(f.barangay_id)).name);
+  await appendAudit(tx, req, { action: 'relief_list.family_lookup', entity: 'family', entity_id: f.family_id, after: { list_id: listId } });
+  return (await tx.repo(C.reliefListFamilies).findOne({ list_id: listId, family_id: f.family_id }))?.id ?? null;
+}
+/** Families by name, to add one by hand. Those already waiting on a list are told when they are added. */
+export async function search(req: FastifyRequest, tx: RepositoryFactory, listId: string, q: string, cursor?: string) {
+  const { ctx, list } = await load(req, tx, listId);
+  if (!rights(ctx)[list.status === 'approved' ? 'approve' : 'make'])
+    throw new AppError(403, 'MISSING_ACTION', 'Approve relief is needed to add a family to an approved list');
+  const mine = scopeList(ctx.person, 'sakuna', await tx.repo(C.barangays).find({}), (b) => b.name),
+    page = await searchFamilies(
+      tx,
+      mine.map((b) => b.id),
+      q,
+      20,
+      cursor,
+    ),
+    who = await names(
+      tx,
+      page.families.map((f) => f.id),
+    );
+  return {
+    items: page.families.map((f) => {
+      const n = who.get(f.id)!;
+      return { family_id: f.id, name: n.family, head: n.head, people: n.people, barangay: n.barangay };
+    }),
+    next_cursor: page.next_cursor,
+  };
 }
