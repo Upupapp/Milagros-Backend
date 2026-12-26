@@ -25,6 +25,7 @@ import { can } from '../access/engine.ts';
 import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
+import { damageOffices } from '../damage/access.ts';
 import { DisasterState, Event, Hazard, Level } from '../damage/schemas.ts';
 import { EARLIEST_START, hash, startsTooEarly } from '../damage/service.ts';
 import { Sitrep, readSchedule, sitrep } from './sitrep.ts';
@@ -218,10 +219,8 @@ export async function figures(person: Person, tx: RepositoryFactory, eventId: st
       await tx.repo(C.damageAssessments).find({ where: { event_id: eventId } }),
       (r: DamageRow) => r.barangay,
     );
-    if (!person.superAdmin) {
-      const acl = await tx.repo(C.damageAccess).findOne({ person_id: person.id });
-      rows = rows.filter((r) => (acl?.office_ids ?? []).includes(r.office_id));
-    }
+    const offices = await damageOffices(tx, person);
+    if (offices) rows = rows.filter((r) => offices.includes(r.office_id));
     const valid = rows.filter(current);
     const by = new Map<string, DamageRow[]>();
     for (const r of valid) by.set(r.barangay, [...(by.get(r.barangay) ?? []), r]);

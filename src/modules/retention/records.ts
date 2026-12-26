@@ -94,7 +94,13 @@ const requests = (kind: RequestRow['kind']) =>
     C.requests,
     'submitted_at',
     [...DONE_STATUSES].map((status) => ({ where: { kind, status } })),
-    requestSubjects,
+    // What the clean-up left of an application (`clearedHelp`) stays: there is nothing more to take from it.
+    (tx, rows, now) =>
+      requestSubjects(
+        tx,
+        rows.filter((r) => !r.cleared_at),
+        now,
+      ),
   );
 const SOURCES: Record<SweptRecord, ReturnType<typeof source>> = {
   incident_reports: source(
@@ -228,8 +234,32 @@ export async function stillDue(tx: RepositoryFactory, record: SweptRecord, ids: 
   return (await SOURCES[record].again(tx, ids, now)).filter((s) => decide(s, rule, now).erase);
 }
 
-/** Deletes these records with what hangs on them: a request's chat, and the uploads that nothing else uses. */
-export async function removeRecords(tx: RepositoryFactory, subjects: readonly Subject[], at: string) {
+/** An application whose help was given. The town keeps who got which help and when, for as long as the account is there. */
+const helpGiven = (r: RequestRow) => r.kind === 'tulong' && (r.status === 'Released' || r.status === 'Completed');
+/**
+ * Decided 26 Dec 2026: a clean-up of old applications never lets somebody get help twice, and past years go on counting it. Only
+ * what the resident wrote and uploaded goes, and what staff wrote about it.
+ */
+const clearedHelp = (r: RequestRow, at: string): Partial<RequestRow> => ({
+  cleared_at: at,
+  purpose: '',
+  form_fields: {},
+  contact: null,
+  attachments: [],
+  flagged_requirements: [],
+  citizen_remarks: null,
+  admin_remarks: null,
+  rejection_guidance: null,
+  appeal: null,
+  status_history: r.status_history.filter((h) => h.kind !== 'note').map((h) => ({ ...h, remarks: null })),
+  ...(r.imported ? { imported: { ...r.imported, remarks: null } } : {}),
+});
+
+/**
+ * Deletes these records with what hangs on them: a request's chat, and the uploads that nothing else uses. `keepHelp`: the
+ * daily clean-up leaves who got which help; a resident who had their account deleted takes that along too.
+ */
+export async function removeRecords(tx: RepositoryFactory, subjects: readonly Subject[], at: string, keepHelp = false) {
   const files = new Set(
     await requestPapers(
       tx,
@@ -248,7 +278,8 @@ export async function removeRecords(tx: RepositoryFactory, subjects: readonly Su
         await tx.repo(C.payments).delete(p.id);
         payments++;
       }
-      await tx.repo(C.requests).delete(s.row.id);
+      if (keepHelp && helpGiven(s.row)) await tx.repo(C.requests).update(s.row.id, clearedHelp(s.row, at));
+      else await tx.repo(C.requests).delete(s.row.id);
     } else if (s.record === 'payments') {
       const p = s.row;
       const r = p.refunded_centavos > 0 ? await tx.repo(C.requests).get(p.request_id) : null;

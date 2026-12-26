@@ -14,7 +14,7 @@ import { noticeAccessChanged, type NoticeActor } from '../staff-notices/service.
 import { can, canOpenSub, tabByKey, TABS, type Person, type TabGrant } from './engine.ts';
 import { accessDiff, applyRoleTo, normaliseGrantTree, withoutGone } from './grants.ts';
 import { handBackWork } from './less-access.ts';
-import { madeItems } from './made-items.ts';
+import { madeItems, withEveryProgram } from './made-items.ts';
 import { assignRoleRulingOffices, systemAudit } from './role-rulings.ts';
 import { withCurrentSubs } from './retired-subs.ts';
 import { itemLabel, SUB_DISPLAY, tabLabel } from './section-permissions.ts';
@@ -822,8 +822,10 @@ export async function resetRole(req: FastifyRequest, key: string, expectedVersio
   assertOwnRoles(ctx);
   return req.server.deps.store.run(async (tx) => {
     const role = await roleByKey(tx, key);
-    const shipped = role.built_in === false ? null : shippedRole(key);
-    if (!shipped) throw new AppError(404, 'NOT_FOUND', `"${key}" is no built-in role`);
+    const came = role.built_in === false ? null : shippedRole(key);
+    if (!came) throw new AppError(404, 'NOT_FOUND', `"${key}" is no built-in role`);
+    // A role that has every program keeps the ones the LGU made since, as at the start of the server (reference.ts).
+    const shipped = { ...came, grant: withEveryProgram(came.grant, (await madeItems(tx))['tulong']) };
     assertVersion('record', role, expectedVersion);
     assertMayChange(ctx, { scope: 'lgu', tabs: withoutGone(role.grant, await madeItems(tx)) }, { scope: 'lgu', tabs: shipped.grant });
     if (!role.customized_at) {

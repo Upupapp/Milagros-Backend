@@ -86,6 +86,29 @@ describe('check-in desk: a family that is not on record yet', () => {
       assert.equal((await call('GET', url, desk)).statusCode, 403, url);
   });
 
+  it('takes a head whose date of birth nobody knows, only from the desk; the same name there is found (27 Dec 2026)', async () => {
+    await atDesk();
+    const f = await added(desk, { birthdate: null });
+    const head = await app.deps.store.repo(C.residentAccounts).require(f.id);
+    assert.equal(head.birthdate, null);
+    assert.equal((await call('GET', `/staff/households/${f.id}`, desk)).statusCode, 200);
+    // Once more, also with nothing said about the date, is the same person; another middle name is another one.
+    const { birthdate: _known, ...unsaid } = NEW;
+    const again = await call('POST', '/staff/residents', desk, unsaid);
+    assert.deepEqual([again.statusCode, again.json().error?.code], [409, 'ALREADY_IN_REGISTRY'], again.body);
+    await added(desk, { birthdate: null, middleName: 'Reyes' });
+    const same = await call('POST', '/staff/residents', desk, { ...unsaid, middleName: ' reyes' });
+    assert.equal(same.statusCode, 409, same.body);
+    // In the registry itself the date is needed.
+    const r = await call('PUT', '/staff/users/viewer/grants', sa, {
+      scope: 'lgu',
+      tabs: { residents: { subs: ['resident-registry'], items: { 'Resident registry': ['View', 'Edit'] } } },
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    const refused = await call('POST', '/staff/residents', desk, { ...unsaid, firstName: 'Corazon' });
+    assert.deepEqual([refused.statusCode, refused.json().error?.code], [400, 'VALIDATION_FAILED'], refused.body);
+  });
+
   it('writes nothing of a family record but what its members need', async () => {
     await atDesk();
     const f = await added();

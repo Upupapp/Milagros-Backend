@@ -2263,6 +2263,11 @@ export interface RequestRow extends Row {
   receipt: RequestReceipt | null;
   /** The fee of `receipt` was given back, noted when the clean-up took the payment that said so (26 Dec 2026). */
   given_back?: { amount_centavos: number; at: string } | null;
+  /**
+   * An assistance application of somebody who got the help, cleaned up by its retention rule (decided 26 Dec 2026): what they
+   * wrote and uploaded is deleted, who got which help and when stays. Null or absent: nothing was cleaned up.
+   */
+  cleared_at?: string | null;
   appeal: RequestAppealRow | null;
   release: RequestRelease | null;
   submitted_at: string;

@@ -7,6 +7,7 @@ import { access as centreAccess } from '../centres/service.ts';
 import { access as commandAccess } from '../command/access.ts';
 import { effectiveReady } from '../command/resources.ts';
 import { access as directoryAccess, scoped as contactScoped } from '../coordination/service.ts';
+import { damageOffices } from '../damage/access.ts';
 import { opensSakuna } from '../disasters/access.ts';
 import { registerRows } from '../sakuna-insights/register.ts';
 import { requireStaff, scopeList } from '../access/service.ts';
@@ -90,10 +91,8 @@ export async function riskDetail(req: FastifyRequest, tx: RepositoryFactory, b: 
   let disasters: DetailOut['disasters'] = null;
   if (opensSakuna(person, 'Damage & needs')) {
     let rows = scopeList(person, 'sakuna', await tx.repo(C.damageAssessments).find({ where: { barangay_id: b.id } }), (r) => r.barangay);
-    if (!person.superAdmin) {
-      const acl = await tx.repo(C.damageAccess).findOne({ person_id: person.id });
-      rows = rows.filter((r) => (acl?.office_ids ?? []).includes(r.office_id));
-    }
+    const offices = await damageOffices(tx, person);
+    if (offices) rows = rows.filter((r) => offices.includes(r.office_id));
     const out: NonNullable<DetailOut['disasters']> = [];
     for (const r of rows.filter(current)) {
       const e = await tx.repo(C.damageEvents).get(r.event_id);

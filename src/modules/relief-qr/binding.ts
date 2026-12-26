@@ -9,7 +9,7 @@ import { bodyHash } from '../relief-intake/service.ts';
 import { ManualDecision, Claim } from '../relief-coverage/schemas.ts';
 import { sameFamily } from '../relief-coverage/recipient.ts';
 import { Material } from '../relief-rules/schemas.ts';
-import { closedButHeld, programHolds, publicationHolds } from '../relief-rules/holds.ts';
+import { closedButHeld, publicationHolds } from '../relief-rules/holds.ts';
 import { termsVersion } from '../tulong/windows.ts';
 import { liveDefinition } from '../catalog/service.ts';
 
@@ -35,6 +35,7 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
     headAliases = await recipientAliases(tx, [identity.member_keys[family.head_individual_id]!]);
   let claim = null,
     sourceCurrent = false,
+    approvedFacts: Record<string, unknown> | null = null,
     sourceFacts: Record<string, unknown> | null = null,
     windowRow: ProgramWindowRow | null = null,
     recipientOkay = false;
@@ -80,7 +81,6 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
       !!def &&
       office?.id === op.mapping.line.item.office.id &&
       publicationHolds(active, decision.publication, policy) &&
-      programHolds(policy, svc, window) &&
       identity.identity === 'verified_account' &&
       !aliases.ambiguous &&
       (await sameFamily(tx, identity, decision, stored, members)) &&
@@ -92,14 +92,20 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
     // operation is renamed or closed while the pack is held, and (R2 and R3, 25 Dec 2026) when the item is edited or the
     // family adds a newborn. The binding names the approved publication, the operation as mapped, and the item and the family
     // as approved, which are what it was before whenever nothing has changed, so existing codes keep working.
-    sourceFacts = {
+    const approvedVersions = {
       active: sourceCurrent ? publication.material : active,
+      item_version: sourceCurrent ? decision.line.unit.item_version : item.version,
+      cycle_version: sourceCurrent ? op.mapping.cycle.version : cycle.version,
+    };
+    // Decided 26 Dec 2026: the program as it was when the rule was published, so other slots, dates or conditions leave the code
+    // usable as they leave the approval.
+    approvedFacts = { ...approvedVersions, program: policy.eligibility };
+    sourceFacts = {
+      ...approvedVersions,
       service: svc?.published_version,
       definition: def,
       // The program's terms, not its count of applications (null: never changed, as codes made without a window have it).
       window: termsVersion(window) || null,
-      item_version: sourceCurrent ? decision.line.unit.item_version : item.version,
-      cycle_version: sourceCurrent ? op.mapping.cycle.version : cycle.version,
     };
     windowRow = window;
     if (!sourceCurrent) reasons.push('APPROVED_SOURCE_CHANGED');
@@ -117,9 +123,10 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
       op: op?.mapping,
       sourceFacts: facts,
     });
-  const binding = bindingOf(sourceFacts),
-    // Codes made before 25 Dec 2026 were bound to the whole window row: they go on working while that row is as it was.
-    wholeRow = windowRow ? bindingOf({ ...sourceFacts, window: windowRow }) : binding;
+  const binding = bindingOf(approvedFacts),
+    // Codes made before 27 Dec 2026 were bound to the program as it was when they were made, and before 25 Dec to the whole
+    // window row: they go on working while that is as it was.
+    older = [bindingOf(sourceFacts), ...(windowRow ? [bindingOf({ ...sourceFacts, window: windowRow })] : [])];
   return {
     intake,
     identity,
@@ -130,7 +137,7 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
     recipientOkay,
     sourceCurrent,
     binding,
-    boundTo: (reference: { binding: string }) => reference.binding === binding || reference.binding === wholeRow,
+    boundTo: (reference: { binding: string }) => reference.binding === binding || older.includes(reference.binding),
     reasons,
     eligible: reasons.length === 0,
   };

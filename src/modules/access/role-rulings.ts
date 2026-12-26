@@ -349,6 +349,17 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     adds: Object.fromEntries(['information', 'information-staff', 'dpo'].map((k) => [k, subPart(k, 'dashboard', 'My work queue')])),
     officeToolsStay: false,
   },
+  {
+    id: 'barangay_first_damage_report',
+    decided: '2026-12-26',
+    decision:
+      "Question S14 of the Sakuna review, decided 26 Dec 2026 on the owner's behalf: the barangay may send the first damage report. " +
+      'Portal roles.ts: the Punong Barangay and the Barangay Secretary get View, Edit assessment and Submit assessment on Sakuna > ' +
+      'Damage & needs, each in their own barangay; the MDRRMO checks and approves. No office is assigned: staff limited to a barangay ' +
+      'work by their barangay (damage/access.ts damageOffices). Additive.',
+    adds: Object.fromEntries(['punong-barangay', 'barangay-secretary'].map((k) => [k, sakunaSubPart(k, 'Damage & needs')])),
+    officeToolsStay: false,
+  },
 ];
 
 /** `g` without the named items on each tab (a ruling's `removes`). */

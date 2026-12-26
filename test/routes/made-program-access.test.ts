@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
+import { TAB_ITEMS } from '../../src/modules/access/engine.ts';
+import { seedReference } from '../../src/seed/reference.ts';
 import { bearer, buildDemoApp, PERLITA, signIn } from '../helpers.ts';
 import { caller, staff, withRequiredFiles, type H } from '../request-helpers.ts';
 
@@ -42,7 +44,7 @@ describe('access to a program the LGU made', () => {
   });
   after(() => app.close());
 
-  it('a draft is not in the list of ticks; whoever publishes it gets View and Approve on it, and still opens it', async () => {
+  it('a draft is not in the list of ticks; whoever has every program gets it when it is published, its author too', async () => {
     key = await make(head, BEN);
     assert.ok(!(await ticks()).includes(BEN), 'a draft is its author’s alone');
     const before = await user('mswdo-head');
@@ -53,19 +55,63 @@ describe('access to a program the LGU made', () => {
     assert.equal(open.statusCode, 200, open.body);
     assert.equal(open.json().can_manage, true);
     assert.ok((await call('GET', '/staff/services?kind=tulong', head)).json().items.some((i: { key: string }) => i.key === key));
-    // Exactly View and Approve on this program; everything else they had is as it was.
+    // What they may do on every other program; everything else they had is as it was.
     const now = await user('mswdo-head');
-    assert.deepEqual(now.person.tabs.tulong.items[BEN], ['View', 'Approve']);
+    const all = ['View', 'Process', 'Approve', 'Release', 'Import past records'];
+    assert.deepEqual(now.person.tabs.tulong.items[BEN], all);
     const { [BEN]: _new, ...rest } = now.person.tabs.tulong.items;
     assert.deepEqual({ ...now.person.tabs, tulong: { subs: now.person.tabs.tulong.subs, items: rest } }, before.person.tabs);
     assert.ok(now.version > before.version, 'a form somebody has open on them is told so');
     const row = (await app.deps.store.repo(C.auditLog).all({ entity_id: key })).find((a) => a.action === 'service.publish')!;
-    assert.deepEqual((row.after as { access_given: unknown }).access_given, [
-      { person_id: 'mswdo-head', added: [`act:tulong:${BEN}:View`, `act:tulong:${BEN}:Approve`] },
-    ]);
-    // Nobody else got anything by it.
+    const given = (row.after as { access_given: { person_id: string; added: string[] }[] }).access_given;
+    assert.deepEqual(Object.fromEntries(given.map((g) => [g.person_id, g.added])), {
+      'mswdo-head': all.map((a) => `act:tulong:${BEN}:${a}`),
+      viewer: [`act:tulong:${BEN}:View`],
+    });
+    // Nobody else got anything by it: they have some programs, chosen one by one.
     for (const u of (await call('GET', '/staff/users?include=access&limit=500', sa)).json().items)
-      if (u.person_id !== 'mswdo-head') assert.equal(u.person.tabs.tulong?.items[BEN], undefined, u.person_id);
+      if (!['mswdo-head', 'viewer'].includes(u.person_id)) assert.equal(u.person.tabs.tulong?.items[BEN], undefined, u.person_id);
+  });
+
+  it('whoever may work on every program gets a new one by themselves, with the same actions; nobody else does (26 Dec 2026)', async () => {
+    const TAB = TAB_ITEMS['tulong']!.flatMap((g) => g.items);
+    const giveAll = async (id: string, actions: string[], leaveOut?: string) => {
+      const u = await user(id);
+      const items = Object.fromEntries(TAB.filter((i) => i !== leaveOut).map((i) => [i, actions]));
+      const tabs = { ...u.person.tabs, tulong: { subs: ['applications'], items } };
+      const r = await call('PUT', `/staff/users/${id}/grants`, sa, { tabs, expected_version: u.version });
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json().version as number;
+    };
+    const was = await giveAll('editor1', ['View', 'Process']);
+    await giveAll('viewer', ['View'], 'TESDA');
+    const name = 'Typhoon Cora Relief';
+    const k = await make(sa, name);
+    assert.equal((await user('editor1')).person.tabs.tulong.items[name], undefined, 'not while it is a draft');
+    assert.equal((await call('POST', `/staff/services/${k}/publish`, sa)).statusCode, 200);
+    const now = await user('editor1');
+    assert.deepEqual(now.person.tabs.tulong.items[name], ['View', 'Process']);
+    assert.ok(now.version > was, 'a form somebody has open on them is told so');
+    assert.equal((await user('viewer')).person.tabs.tulong.items[name], undefined, 'one program is missing: they were chosen one by one');
+    // The role that has every program has it too, for whoever is given the role later, and keeps it over a restart.
+    const role = async () =>
+      (await call('GET', '/staff/roles', sa)).json().items.find((r: { key: string }) => r.key === 'mswdo').grant.tulong.items[name];
+    const given = await role();
+    assert.ok(given?.includes('Approve'), JSON.stringify(given));
+    await seedReference(app.deps.store);
+    assert.deepEqual(await role(), given);
+    const row = (await app.deps.store.repo(C.auditLog).all({ entity_id: k })).find((a) => a.action === 'service.publish')!;
+    const { access_given, roles_given } = row.after as { access_given: { person_id: string }[]; roles_given: string[] };
+    assert.ok(access_given.some((p) => p.person_id === 'editor1'));
+    assert.deepEqual([...roles_given].sort(), ['administrator', 'auditor', 'mayor', 'mswdo', 'mswdo-staff']);
+    // Taken off one person again, it stays off: a new version of the program gives nothing.
+    const tabs = structuredClone(now.person.tabs);
+    delete tabs.tulong.items[name];
+    assert.equal((await call('PUT', '/staff/users/editor1/grants', sa, { tabs, expected_version: now.version })).statusCode, 200);
+    const draft = await call('PUT', `/staff/services/${k}/draft`, sa, { description: 'Rice and canned goods for families hit by Cora.' });
+    assert.equal(draft.statusCode, 200, draft.body);
+    assert.equal((await call('POST', `/staff/services/${k}/publish`, sa)).statusCode, 200);
+    assert.equal((await user('editor1')).person.tabs.tulong.items[name], undefined);
   });
 
   it('it is in the list of ticks, in its group; ticked for someone else, they see its applications', async () => {
@@ -146,7 +192,7 @@ describe('access to a program the LGU made', () => {
     assert.equal((await call('GET', `/staff/services/${other}`, head)).statusCode, 404);
   });
 
-  it('a deleted program leaves nobody and no role with access, so one made later with that name starts with nobody', async () => {
+  it('a deleted program leaves nobody and no role with access, so one made later with that name starts with nobody who was chosen for it', async () => {
     const name = 'Rice Stub 2026';
     const first = await make(head, name);
     assert.equal((await call('POST', `/staff/services/${first}/publish`, head)).statusCode, 200);
@@ -162,10 +208,13 @@ describe('access to a program the LGU made', () => {
     assert.equal((await user('mswdo-head')).person.tabs.tulong.items[name], undefined);
     assert.deepEqual((await call('GET', `/staff/roles/${role.key}`, sa)).json().grant.tulong.items, { 'Food AICS': ['View'] });
     const row = (await app.deps.store.repo(C.auditLog).all({ entity_id: first })).find((a) => a.action === 'service.delete')!;
-    assert.deepEqual((row.before as { access: unknown }).access, { people: ['mswdo-head'], roles: [role.key] });
+    const { people, roles } = (row.before as { access: { people: string[]; roles: string[] } }).access;
+    assert.ok(people.includes('mswdo-head') && roles.includes(role.key), JSON.stringify([people, roles]));
     const again = await make(sa, name);
     assert.equal((await call('POST', `/staff/services/${again}/publish`, sa)).statusCode, 200);
-    assert.equal((await call('GET', `/staff/services/${again}`, head)).statusCode, 404);
+    // Whoever has every program has this one again; the role that was given the old one has not.
+    assert.equal((await call('GET', `/staff/services/${again}`, head)).statusCode, 200);
+    assert.deepEqual((await call('GET', `/staff/roles/${role.key}`, sa)).json().grant.tulong.items, { 'Food AICS': ['View'] });
   });
 
   it('its relief reviewers and application dates go with it; one that has families’ relief requests can’t be deleted', async () => {

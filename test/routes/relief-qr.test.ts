@@ -462,7 +462,7 @@ it('generation commit failure rolls back reference/head/command/audit together; 
 
 // 25 Dec 2026: one application to the program made every approved pack in it impossible to hold or release for good, and its
 // code out of date. Publishing the rule again did not help a pack approved before.
-it('applications to the program, even to its last slot, and closing it leave an approved pack and its code usable; new terms do not', async () => {
+it('applications to the program, even to its last slot, and closing it leave an approved pack and its code usable; new terms too', async () => {
   const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-23T00:00:00.250Z') });
   try {
     const { store } = app.deps,
@@ -536,10 +536,10 @@ it('applications to the program, even to its last slot, and closing it leave an 
     await f.okay('POST', staffPath + '/releases', f.reviewer, release);
     assert.equal((await f.context(id)).approved.source_status, 'current');
 
-    // Slots offered are the program's own terms.
+    // Decided 26 Dec 2026: other slots or dates are for the next families; what was approved stays as it is.
     await f.okay('PUT', program, f.sa, { window: { ...window, slots: 4 } });
-    assert.equal((await f.context(id)).approved.source_status, 'changed');
-    assert.equal((await own()).state, 'stale');
+    assert.equal((await f.context(id)).approved.source_status, 'current');
+    assert.notEqual((await own()).state, 'stale');
   } finally {
     await app.close();
   }

@@ -207,7 +207,7 @@ export async function retentionSweep(
         const ids = some.map((d) => d.id);
         // A rule that was changed meanwhile counts from here on; so does a record that was (an appeal, a refund).
         const gone = await stillDue(tx, record, ids, await ruleNow(tx, record, now), now);
-        const { papers, payments } = await removeRecords(tx, gone, at);
+        const { papers, payments } = await removeRecords(tx, gone, at, true);
         r.papers_deleted += papers;
         r.deleted[record] = (r.deleted[record] ?? 0) + gone.length;
         if (payments) r.deleted['payments'] = (r.deleted['payments'] ?? 0) + payments;

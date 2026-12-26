@@ -31,7 +31,9 @@ import {
   hash,
   history,
   identity,
+  noticeDecided,
   noticeNeedsLeftBehind,
+  noticeSent,
   startsTooEarly,
   validateContent,
 } from './service.ts';
@@ -178,6 +180,8 @@ async function execute(
     await history(req, tx, saved, action, source || saved.data.source);
     await appendAudit(tx, req, { action: `damage.${action}`, entity: 'damage_assessment', entity_id: id, before: row, after: saved });
     if (action === 'validate') await noticeNeedsLeftBehind(tx, saved);
+    if (action === 'submit') await noticeSent(tx, saved, ctx);
+    if (action === 'validate' || action === 'correction') await noticeDecided(tx, saved, action, ctx);
   }
   await tx
     .repo(C.damageCommands)
@@ -216,6 +220,10 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
             office_ids: z.array(z.uuid()),
             offices: z.array(z.object({ id: z.uuid(), name: z.string() })),
             barangays: z.array(z.object({ id: z.uuid(), name: z.string() })),
+            photo_optional_by_phone: z.boolean().meta({
+              description:
+                'True from the version on that takes a report given by phone or radio without a photo (S14, 26 Dec 2026). An older server leaves it out',
+            }),
             server_time: z.string().meta({
               description:
                 'The time now, as the server has it. A new report starts from it: a time later than this is refused, and a computer’s clock can run fast (25 Dec 2026)',
@@ -227,13 +235,17 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const ctx = await permissions(req, store);
-      const offices = await store.repo(C.offices).find(ctx.offices ? { in: { id: ctx.offices } } : {});
+      const all = await store.repo(C.offices).find(ctx.offices ? { in: { id: ctx.offices } } : {});
+      // A barangay's own report goes to the MDRRMO, which checks it: there is nothing to choose.
+      const mdrrmo = !ctx.offices && !ctx.person.superAdmin ? all.filter((o) => o.key === 'mdrrmo') : [];
+      const offices = mdrrmo.length ? mdrrmo : all;
       const barangays = await store.repo(C.barangays).find(ctx.person.scope === 'lgu' ? {} : { in: { name: ctx.person.scope } });
       return {
         person_id: ctx.person.id,
         office_ids: offices.map((o) => o.id),
         offices: offices.map((o) => ({ id: o.id, name: o.name })),
         barangays: barangays.map((b) => ({ id: b.id, name: b.name })),
+        photo_optional_by_phone: true,
         server_time: clock.now().toISOString(),
       };
     },

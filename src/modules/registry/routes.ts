@@ -14,6 +14,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { C, type RequestRow, type ResidentAccountRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { foldText } from '../../lib/fold-text.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { normalizeMobile } from '../../ports/auth.ts';
 import { canOpenTab, tabByKey, visibleBarangays } from '../access/engine.ts';
@@ -561,13 +562,14 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'Add one resident to the registry by hand (Esperanza’s “New resident”)',
         description:
           'Edit on Resident registry, or the check-in desk (Evacuee monitoring: Register evacuees, Manage evacuation and View evacuee needs), the barangay in your scope. Makes an MM-RES record without a sign-in (status Unverified, source Barangay Encoder) with its household; ' +
-          'the resident can sign up later and is matched as a possible duplicate. 409 ALREADY_IN_REGISTRY when the same name and date of birth are already in that barangay.',
+          'the resident can sign up later and is matched as a possible duplicate. 409 ALREADY_IN_REGISTRY when the same name and date of birth are already in that barangay. ' +
+          'Someone who checks families in may leave out `birthdate` when nobody knows it (27 Dec 2026): it is added later, and then the same name in that barangay is enough for the 409.',
         body: z.object({
           firstName: z.string().trim().min(1).max(80),
           middleName: z.string().trim().max(80).nullable().optional(),
           lastName: z.string().trim().min(1).max(80),
           suffix: z.string().trim().max(10).nullable().optional(),
-          birthdate: z.iso.date(),
+          birthdate: z.iso.date().nullable().optional(),
           sex: z.enum(['Male', 'Female']).nullable().optional(),
           civilStatus: z
             .enum(OPTIONS.civilStatus as unknown as [string, ...string[]])
@@ -591,10 +593,15 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const ctx = await requireStaff(req);
-      if (!atCheckInDesk(ctx)) assertCan(ctx.person, 'residents', 'Resident registry', 'Edit');
+      const desk = atCheckInDesk(ctx);
+      if (!desk) assertCan(ctx.person, 'residents', 'Resident registry', 'Edit');
       const b = req.body;
       const { store, clock } = req.server.deps;
-      if (b.birthdate > manilaDate(clock.now())) throw new AppError(400, 'BIRTHDATE_IN_FUTURE', 'The date of birth is in the future.');
+      // Decided 26 Dec 2026: in a disaster a family isn't left at the door because nobody knows its head's date of birth.
+      const born = b.birthdate ?? null;
+      if (!born && !desk)
+        throw new AppError(400, 'VALIDATION_FAILED', 'The date of birth is required.', [{ path: '/birthdate', message: 'Required' }]);
+      if (born && born > manilaDate(clock.now())) throw new AppError(400, 'BIRTHDATE_IN_FUTURE', 'The date of birth is in the future.');
       const mobile = b.mobile ? normalizeMobile(b.mobile) : null;
       if (b.mobile && !mobile) throw new AppError(400, 'INVALID_MOBILE', 'Enter an 11-digit mobile number starting with 09.');
       const saved = await store.run(async (tx) => {
@@ -602,8 +609,10 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         if (!brgy) throw new AppError(404, 'BARANGAY_NOT_FOUND', 'That barangay is not one of the 27 barangays of Milagros.');
         assertInScope(ctx.person, 'residents', brgy.name);
         const key = accountNameKey({ first_name: b.firstName, last_name: b.lastName });
-        const namesakes = (await tx.repo(C.residentAccounts).find({ where: { birthdate: b.birthdate } })).filter(
-          (a) => accountNameKey(a) === key,
+        // Without a date the name has to do; a middle name tells two people of one name apart.
+        const middle = foldText(b.middleName ?? '');
+        const namesakes = (await tx.repo(C.residentAccounts).find({ where: born ? { birthdate: born } : { barangay_id: brgy.id } })).filter(
+          (a) => accountNameKey(a) === key && (born || !middle || foldText(a.middle_name ?? '') === middle),
         );
         // An account that was deleted at the resident's request can't be used any more, so its record doesn't stand in the way of
         // a new one: they come back to the counter, or to a center in a storm (26 Dec 2026). A closed copy names the account that
@@ -619,7 +628,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           middle_name: b.middleName ?? null,
           last_name: b.lastName,
           suffix: b.suffix ?? null,
-          birthdate: b.birthdate,
+          birthdate: born,
           sex: (b.sex ?? null) as ResidentAccountRow['sex'],
           email: null,
           mobile,

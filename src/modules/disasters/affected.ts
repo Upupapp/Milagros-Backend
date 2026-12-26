@@ -21,6 +21,7 @@ import { subSlug } from '../access/portal/nav.ts';
 import type { Person } from '../access/portal/types.ts';
 import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { damageOffices } from '../damage/access.ts';
 import { toCsv } from '../reports/service.ts';
 import { asDisaster } from './routes.ts';
 import { fullName } from '../../lib/format-name.ts';
@@ -119,10 +120,8 @@ export async function affected(person: Person, tx: RepositoryFactory, eventId: s
     await tx.repo(C.damageAssessments).find({ where: { event_id: eventId } }),
     (r: DamageRow) => r.barangay,
   );
-  if (!person.superAdmin) {
-    const acl = await tx.repo(C.damageAccess).findOne({ person_id: person.id });
-    rows = rows.filter((r) => (acl?.office_ids ?? []).includes(r.office_id));
-  }
+  const offices = await damageOffices(tx, person);
+  if (offices) rows = rows.filter((r) => offices.includes(r.office_id));
   const valid = rows.filter(current).sort((a, b) => a.barangay.localeCompare(b.barangay));
   const named = await namedFamilies(tx, valid);
   const names = seesNames(person);

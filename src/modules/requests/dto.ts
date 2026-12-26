@@ -217,6 +217,8 @@ export function toMobileRequest(row: RequestRow, payout: ReleasedPayout | null, 
     category: r.kind,
     office: r.office,
     purpose: r.purpose,
+    // Only on an application the clean-up went over: what was written and uploaded is gone, who got the help stays.
+    ...(r.cleared_at ? { cleared_at: r.cleared_at } : {}),
     submittedAt: r.submitted_at,
     status: r.status,
     statusHistory: historyWithKinds(r.status_history).map((h) => ({

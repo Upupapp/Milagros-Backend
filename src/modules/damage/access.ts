@@ -2,18 +2,29 @@ import type { FastifyRequest } from 'fastify';
 import { C, type DamageRow, type FileRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
+import type { Person } from '../access/portal/types.ts';
 import { assertCan, assertInScope, assertSub, requireStaff, scopeIn } from '../access/service.ts';
 
 const item = 'Damage & needs';
 export const guard = { tab: 'sakuna', sub: item, item, action: 'View' };
+/**
+ * The offices whose damage reports somebody works with; null is every office. Staff of a barangay (S14, decided 26 Dec 2026) are in no
+ * office of the municipality: when none was assigned to them, they work with the reports of their own barangays, whichever office
+ * those are filed under. For everybody else no assignment stays no access.
+ */
+export async function damageOffices(tx: RepositoryFactory, person: Pick<Person, 'id' | 'superAdmin' | 'scope'>): Promise<string[] | null> {
+  if (person.superAdmin) return null;
+  const acl = await tx.repo(C.damageAccess).findOne({ person_id: person.id });
+  if (acl) return acl.office_ids;
+  return person.scope === 'lgu' ? [] : null;
+}
 export async function permissions(req: FastifyRequest, tx: RepositoryFactory, action = 'View', municipal = false) {
   const ctx = await requireStaff(req);
   assertSub(ctx.person, 'sakuna', item);
   assertCan(ctx.person, 'sakuna', item, 'View');
   assertCan(ctx.person, 'sakuna', item, action);
   if (municipal && ctx.person.scope !== 'lgu') throw new AppError(403, 'MUNICIPAL_REVIEW_REQUIRED', 'Municipal scope is required');
-  const acl = await tx.repo(C.damageAccess).findOne({ person_id: ctx.person.id });
-  return { ...ctx, offices: ctx.person.superAdmin ? null : (acl?.office_ids ?? []) };
+  return { ...ctx, offices: await damageOffices(tx, ctx.person) };
 }
 export async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, action = 'View', municipal = false) {
   const ctx = await permissions(req, tx, action, municipal);

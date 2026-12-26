@@ -13,7 +13,7 @@ import { handBackWork } from '../access/less-access.ts';
 import { currentSubs } from '../access/retired-subs.ts';
 import { assertSub, loadPerson, requireStaff, type StaffContext } from '../access/service.ts';
 import { giveOwnService } from '../access/admin.ts';
-import { dropMadeItem } from '../access/made-items.ts';
+import { dropMadeItem, giveNewProgram } from '../access/made-items.ts';
 import { blankService, publishIssues, toKey, type ServiceDefinition } from './portal/service-def.ts';
 import { schemaIssues } from './schema.ts';
 import { canonicalServiceKey, mobileServiceKey, normalizeDefinitionKeys } from './keys.ts';
@@ -676,8 +676,11 @@ export async function publishService(req: FastifyRequest, key: string, expectedV
       granted,
       ...(svc.sample_values ? { sample_values: false } : {}),
     });
+    // A new program: whoever may work on all the others may work on it too, with the same actions (decided 26 Dec 2026).
+    const all = svc.published_version === null && svc.kind === 'tulong' ? await giveNewProgram(tx, svc.item) : null;
     // A new service: whoever publishes it goes on working on it (View and Approve on it). Before, its maker lost it here.
     const own = svc.published_version === null ? await giveOwnService(tx, ctx, svc.kind, svc.item) : null;
+    const given = [...(all?.people ?? []), ...(own ? [{ person_id: ctx.actor.id, added: own.added }] : [])];
     await events.emit(
       tx,
       { type: 'service.published', entity: 'service', entity_id: key, payload: { key, version } },
@@ -688,9 +691,15 @@ export async function publishService(req: FastifyRequest, key: string, expectedV
       entity: 'service',
       entity_id: key,
       before: live,
-      after: own ? { ...def, access_given: [{ person_id: ctx.actor.id, added: own.added }] } : def,
+      after: {
+        ...def,
+        ...(given.length ? { access_given: given } : {}),
+        ...(all?.roles.length ? { roles_given: all.roles } : {}),
+      },
     });
-    return staffServiceDto(tx, fresh, own?.person ?? ctx.person);
+    // What the publisher may do is read again when it changed: the answer already says so.
+    const mine = all?.people.some((p) => p.person_id === ctx.person.id) ? await loadPerson(tx, ctx.profile) : ctx.person;
+    return staffServiceDto(tx, fresh, own?.person ?? mine);
   });
 }
 

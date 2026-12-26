@@ -12,6 +12,7 @@ import { subSlug } from '../access/portal/nav.ts';
 import { requireStaff } from '../access/service.ts';
 import { activeStaff, notifyStaff } from '../staff-notices/service.ts';
 import { guard } from './access.ts';
+import { notSeenYet } from './phoned.ts';
 import type { ContentType } from './schemas.ts';
 
 export const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
@@ -99,7 +100,7 @@ export async function noticeNeedsLeftBehind(tx: RepositoryFactory, row: DamageRo
     staff = await activeStaff(tx),
     writers = staff.filter(
       ({ person: p }) =>
-        !!offices.get(p.id)?.includes(row.office_id) &&
+        (offices.has(p.id) ? offices.get(p.id)!.includes(row.office_id) : p.scope !== 'lgu') &&
         canOpenSub(p, guard.tab, subSlug(guard.item)) &&
         can(p, guard.tab, guard.item, 'Edit assessment') &&
         inScope(p, guard.tab, row.barangay),
@@ -122,6 +123,63 @@ export async function noticeNeedsLeftBehind(tx: RepositoryFactory, row: DamageRo
     },
   );
 }
+/**
+ * A report was sent: whoever can approve it hears that it waits (S14, 26 Dec 2026: a barangay sends its own, so the MDRRMO isn't in
+ * the same room any more). Not the one who sent it, who can't approve it.
+ */
+export async function noticeSent(tx: RepositoryFactory, row: DamageRow, sender: { person: { id: string }; user: { id: string } }) {
+  const event = await tx.repo(C.damageEvents).require(row.event_id),
+    offices = new Map((await tx.repo(C.damageAccess).find({})).map((a) => [a.person_id, a.office_ids])),
+    to = await activeStaff(
+      tx,
+      (p) =>
+        p.scope === 'lgu' &&
+        (p.superAdmin || !!offices.get(p.id)?.includes(row.office_id)) &&
+        canOpenSub(p, guard.tab, subSlug(guard.item)) &&
+        can(p, guard.tab, guard.item, 'Validate assessment'),
+    ),
+    others = to.filter((s) => s.person.id !== sender.person.id && s.user_id !== sender.user.id),
+    reviewers = others.some((s) => !s.person.superAdmin) ? others.filter((s) => !s.person.superAdmin) : others;
+  await notifyStaff(
+    tx,
+    reviewers.map((s) => s.user_id),
+    {
+      category: 'sakuna',
+      level: 'info',
+      title: `The damage report of ${row.barangay} waits for your approval`,
+      detail: notSeenYet(row.data)
+        ? `${event.name}. It was given by phone or radio, and nobody has seen it on site yet. Call the barangay back to confirm it.`
+        : event.name,
+      link: `/sakuna/damage-and-needs/review/${row.id}`,
+      link_label: 'Open the report',
+      key: `damage:${row.id}:sent:${row.version}`,
+    },
+  );
+}
+/** A report was returned or approved: whoever sent it hears it, with the reason of a return. */
+export async function noticeDecided(
+  tx: RepositoryFactory,
+  row: DamageRow,
+  action: 'validate' | 'correction',
+  by: { user: { id: string } },
+) {
+  const sends = await tx.repo(C.damageHistory).find({ where: { assessment_id: row.id, action: 'submit' } });
+  const last = sends.sort((a, b) => a.snapshot.version - b.snapshot.version).at(-1);
+  if (!last || last.actor_user_id === by.user.id) return;
+  const event = await tx.repo(C.damageEvents).require(row.event_id);
+  await notifyStaff(tx, [last.actor_user_id], {
+    category: 'sakuna',
+    level: action === 'validate' ? 'info' : 'warning',
+    title:
+      action === 'validate'
+        ? `Your damage report for ${row.barangay} is approved`
+        : `Your damage report for ${row.barangay} was returned to be corrected`,
+    detail: action === 'validate' ? event.name : `${event.name}. What to correct: ${row.correction_reason}`,
+    link: action === 'validate' ? `/sakuna/damage-and-needs/review/${row.id}` : `/sakuna/damage-and-needs/capture/${row.id}`,
+    link_label: 'Open the report',
+    key: `damage:${row.id}:${action}:${row.version}`,
+  });
+}
 export async function validateContent(req: FastifyRequest, tx: RepositoryFactory, row: DamageRow, complete = false) {
   const event = await tx.repo(C.damageEvents).require(row.event_id);
   const d = row.data;
@@ -134,7 +192,7 @@ export async function validateContent(req: FastifyRequest, tx: RepositoryFactory
       reason: 'BEFORE_DISASTER_STARTED',
       started_on: event.started_on,
     });
-  if (complete && (!d.observed_at || !d.source || !d.method || !d.evidence_ids.length))
+  if (complete && (!d.observed_at || !d.source || !d.method || (!d.evidence_ids.length && !notSeenYet(d))))
     throw new AppError(409, 'SUBMISSION_EVIDENCE_REQUIRED', 'Observation, source, method and available original evidence are required');
   for (const c of d.categories)
     if (c.estimate_php !== null && (!c.source || !c.description)) throw invalid('Known category estimates require source and description');
@@ -186,7 +244,8 @@ export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: Da
   const evidence = await evidenceBundle(req, tx, row);
   const reasons: string[] = [];
   if (row.status !== 'validated' || row.validated_revision !== row.content_revision) reasons.push('current_revision_not_validated');
-  if (!evidence.evidence.length || evidence.evidence.some((f) => !f.available)) reasons.push('evidence_unavailable');
+  if ((!evidence.evidence.length && !notSeenYet(row.data)) || evidence.evidence.some((f) => !f.available))
+    reasons.push('evidence_unavailable');
   if (row.identity_fingerprint) {
     try {
       if ((await identity(tx, row.data, row.barangay_id)).fingerprint !== row.identity_fingerprint) reasons.push('identity_source_changed');

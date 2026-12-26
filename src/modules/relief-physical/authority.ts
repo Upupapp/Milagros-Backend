@@ -16,7 +16,7 @@ import { StockReceipt, type StockUnit } from '../relief/stock-schemas.ts';
 import { atoms, decimal, sameUnit } from '../relief/quantity.ts';
 import { ManualDecision, Claim } from '../relief-coverage/schemas.ts';
 import { Material } from '../relief-rules/schemas.ts';
-import { closedButHeld, programHolds, publicationHolds } from '../relief-rules/holds.ts';
+import { closedButHeld, publicationHolds } from '../relief-rules/holds.ts';
 import { termsVersion } from '../tulong/windows.ts';
 import { bounded } from '../relief-coverage/authority.ts';
 import { sameFamily } from '../relief-coverage/recipient.ts';
@@ -209,9 +209,10 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     svc.status === 'Published' &&
     !!def &&
     currentOffice?.id === officeId &&
-    // Relief plan 4.2: a later publication of the same item and unit (a new operation or allowance) keeps the approval.
+    // Relief plan 4.2: a later publication of the same item and unit (a new operation or allowance) keeps the approval. So does
+    // another number of slots, other dates or other conditions of the program (decided 26 Dec 2026): what was approved is
+    // handed out, unless staff stop the program ("Stop giving relief now"), pause it or archive it.
     publicationHolds(active, decision.publication, policy) &&
-    programHolds(policy, svc, window) &&
     identity.identity === 'verified_account' &&
     !aliases.ambiguous &&
     (await sameFamily(tx, identity, decision, claimRow, members)) &&

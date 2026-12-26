@@ -252,6 +252,11 @@ const MSWDO_STAFF_KEEPS: readonly string[] = ['Approve'];
  * deaths, the MPDC head approves moves, and MPDC staff read them. Neither approving action is in DECIDING, so the Civil
  * Registrar's staff keep theirs; the MPDC's sits in its headLines.
  */
+/**
+ * Decided 26 Dec 2026 (S14): on a disaster day the barangay is there first, so its hall starts and sends the damage report of its own
+ * barangay. The MDRRMO checks and approves it. Staff limited to a barangay need no office for this.
+ */
+const BARANGAY_DAMAGE: Line = ['sakuna', ['Damage & needs'], '*', ['View', 'Edit assessment', 'Submit assessment']];
 const BARANGAY_UPDATES_SEND: Line = ['residents', ['Barangay updates'], '*', ['View', 'Submit barangay updates']];
 const LGC_A = 'RA 7160, Sec. 443(a): mandatory';
 const LGC_B = 'RA 7160, Sec. 443(b): optional';
@@ -621,6 +626,7 @@ export const OFFICES: OfficeSpec[] = [
       ['residents', ['Resident registry', 'Verification queue', 'Households', 'Rejected & appeals'], '*', ['View', 'Verify']],
       ['dokyu', ['Request queue', 'Release & pickup'], BARANGAY_DOCS, ['View', 'Process', 'Approve', 'Release']],
       ['sakuna', ['Incident reports'], '*', ['View', 'Respond']],
+      BARANGAY_DAMAGE,
       ['dashboard', ['My work queue'], '*', ['View']],
       BARANGAY_UPDATES_SEND,
     ],
@@ -635,6 +641,7 @@ export const OFFICES: OfficeSpec[] = [
     lines: [
       ['residents', ['Resident registry', 'Verification queue', 'Households'], '*', ['View', 'Verify']],
       ['dokyu', ['Request queue', 'Release & pickup'], BARANGAY_DOCS, ['View', 'Process', 'Release']],
+      BARANGAY_DAMAGE,
       ['dashboard', ['My work queue'], '*', ['View']],
       BARANGAY_UPDATES_SEND,
     ],

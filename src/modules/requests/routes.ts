@@ -39,6 +39,10 @@ export const MobileServiceRequest = z
     category: z.enum(['dokyu', 'tulong']),
     office: z.string(),
     purpose: z.string(),
+    cleared_at: z.string().optional().meta({
+      description:
+        'Assistance that was given, after its retention period (27 Dec 2026): when what the resident wrote and uploaded was deleted. Who got which help and when stays, so it isn’t given twice.',
+    }),
     submittedAt: z.string(),
     status: z.string(),
     statusHistory: z.array(

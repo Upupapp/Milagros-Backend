@@ -379,6 +379,35 @@ describe('the daily clean-up', () => {
     assert.deepEqual(await said(), before);
   });
 
+  it('help that was given stays on record without its papers, so nobody gets it twice (decided 26 Dec 2026)', async () => {
+    await setRules(app, { assistance_applications: 365 });
+    const account = (await store().repo(C.residentAccounts).all())[0]!;
+    const wrote = {
+      kind: 'tulong' as const,
+      applicant_account_id: account.id,
+      purpose: 'Medicine for my mother',
+      form_fields: { illness: 'Private' },
+      citizen_remarks: 'Private',
+      admin_remarks: 'Private',
+    };
+    const given = await put(app, C.requests, requestRow('Released', FILED, OLD, wrote));
+    const refused = await put(app, C.requests, requestRow('Rejected', FILED, OLD, wrote));
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, { assistance_applications: 2 });
+    assert.equal(await get(C.requests, refused.id), null);
+    const kept = (await get(C.requests, given.id))!;
+    assert.equal(kept.cleared_at, NOW);
+    assert.deepEqual(
+      [kept.status, kept.type_name, kept.applicant_account_id, kept.submitted_at],
+      [given.status, given.type_name, account.id, given.submitted_at],
+    );
+    assert.ok(!/Private|Medicine/.test(JSON.stringify(kept)), JSON.stringify(kept));
+    // It isn't counted or taken again the next night.
+    assert.equal((await shown('assistance_applications', 365))[0], 0);
+    clock.set(shift(NOW, 1));
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, { assistance_applications: 0 });
+    assert.equal((await get(C.requests, given.id))!.cleared_at, NOW);
+  });
+
   it('a past record that staff imported stays its whole period from the day it came in', async () => {
     await setRules(app, { assistance_applications: 365 });
     const past = requestRow('Released', shift(NOW, -3000), shift(NOW, -2990), { kind: 'tulong', source: 'Imported' });

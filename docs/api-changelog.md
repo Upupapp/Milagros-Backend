@@ -2,6 +2,49 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: the barangay sends the first damage report (27 Dec 2026)
+
+- **Roles:** the Punong Barangay and the Barangay Secretary get View, Edit assessment and Submit assessment on Damage & needs, in their
+  own barangay (ruling `barangay_first_damage_report`; holders are brought up to it at the next start). Staff limited to a barangay need
+  no office: without one they work with the reports of their barangays, and `GET /staff/damage-context` offers the MDRRMO only.
+- **A report given by phone or radio needs no photo** ("Phone or radio call" ticked in `method`, no visit ticked) to be sent, approved and
+  counted. Any other report still answers 409 `SUBMISSION_EVIDENCE_REQUIRED` without one.
+- `photo_optional_by_phone` (new) on `GET /staff/damage-context` is true from this version on.
+- **Notices:** a sent report tells whoever can approve it; a returned or approved one tells whoever sent it.
+
+## Unreleased: help that was given stays on record (27 Dec 2026)
+
+- **Data retention, assistance applications:** the daily clean-up no longer deletes an application whose help was given (Released or
+  Completed). What the resident wrote and uploaded, its chat and the remarks go; who got which help and when stays, so the same help
+  still answers 409 `TULONG_RECEIVED` and past years go on counting it. Rejected and cancelled ones are deleted as before. A resident
+  whose account is deleted takes these records along too.
+- `cleared_at` (new, optional) on a request says when that happened.
+
+## Unreleased: a family is checked in without its head's date of birth (27 Dec 2026)
+
+- **`POST /staff/residents`: `birthdate` may be null or left out by the check-in desk** (Register evacuees, Manage evacuation and View
+  evacuee needs). The record has no date until staff add it, and the same name in that barangay answers 409 `ALREADY_IN_REGISTRY`.
+  For everyone else it stays required (400 `VALIDATION_FAILED`, `/birthdate`).
+
+## Unreleased: approved relief stands when the program changes (27 Dec 2026)
+
+No new field.
+
+- **A program's other slots, dates or conditions, and a new version of it, leave approved packs as they are.** They can be held,
+  released and handed out, and the relief QR stays usable; before, each step answered `APPROVED_SOURCE_CHANGED` for good. Revoking the
+  rule ("Stop giving relief now"), pausing or archiving the program stop them as before, and so does another office, item or unit.
+  Requests that aren't approved yet still need the rule published again. A relief QR made before this version goes out of date once
+  when the terms change; the family's app makes a new one.
+
+## Unreleased: a new program reaches whoever has all of them (27 Dec 2026)
+
+No new field.
+
+- **`POST /staff/services/{key}/publish`, a program's first time:** staff and roles that hold every assistance program of the
+  portal's own list get the new one by themselves, with the actions they have on all of them (MSWDO; the Mayor and the Auditor to
+  look). Before, only its author did, with View and Approve. The audit entry's `access_given` names each of them, `roles_given` the
+  roles. A later version gives nothing, so what the Super Admin took off stays off.
+
 ## Unreleased: who manages whose access, and viewing the portal as someone else is to look only (26 Dec 2026)
 
 - **Viewing as someone else (`X-View-As`) is to look only.** Any request that is not a GET answers 403 `VIEW_AS_READ_ONLY`, except
