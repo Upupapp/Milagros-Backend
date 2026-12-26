@@ -16,7 +16,7 @@ import {
   officeAccessList,
 } from '../access/office-access.ts';
 import { assertVersion } from '../audit/no-change.ts';
-import { evacuationFamily, NAME_SEARCH_BUDGET, qrFamily, registrations, searchFamilies } from './identity.ts';
+import { evacuationFamily, familyRecordFault, NAME_SEARCH_BUDGET, qrFamily, registrations, searchFamilies } from './identity.ts';
 import {
   access,
   ownAssistance,
@@ -95,7 +95,7 @@ const Identity = z.object({
   admission_authorized: z.literal(false),
 });
 /** evacuationFamily's codes for a family that cannot be registered as it stands (identity.ts). */
-const UNAVAILABLE_IDENTITY = new Set(['EVAC_ACCOUNT_BLOCKED', 'EVAC_IDENTITY_INCONSISTENT']);
+const UNAVAILABLE_IDENTITY = ['EVAC_ACCOUNT_BLOCKED', 'EVAC_IDENTITY_INCONSISTENT'];
 export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
   const { store } = app.deps;
   app.addHook('onSend', async (_req, reply, payload) => {
@@ -198,7 +198,7 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
               admission_authorized: false,
             });
           } catch (e) {
-            if (!(e instanceof AppError) || !UNAVAILABLE_IDENTITY.has(e.code)) throw e;
+            if (!familyRecordFault(e, UNAVAILABLE_IDENTITY)) throw e; // also a part of the record that is gone (26 Dec 2026)
             unavailable++;
           }
         }
