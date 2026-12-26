@@ -1,5 +1,6 @@
 import { C, type DuplicateCandidateRow, type ResidentAccountRow } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
+import { closedAtTheirRequest } from '../support/erasure.ts';
 
 /**
  * A pair settled as the same person leaves its second account on record, blocked (26 Dec 2026). One account can be the second
@@ -24,4 +25,20 @@ export async function keptAccount(tx: RepositoryFactory, account: ResidentAccoun
     kept = await tx.repo(C.residentAccounts).require(pair.a_account_id);
   }
   return kept;
+}
+
+/**
+ * Of the records with somebody's name and birth date, the one they use now in this barangay; null when there is none. A closed
+ * copy stands for the account that was kept, and one that was deleted at the resident's request stands in nobody's way.
+ */
+export async function recordInUse(
+  tx: RepositoryFactory,
+  namesakes: ResidentAccountRow[],
+  barangayId: string | undefined,
+): Promise<ResidentAccountRow | null> {
+  for (const namesake of namesakes) {
+    const kept = await keptAccount(tx, namesake);
+    if (kept.barangay_id === barangayId && !(await closedAtTheirRequest(tx, kept))) return kept;
+  }
+  return null;
 }

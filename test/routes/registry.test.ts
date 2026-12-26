@@ -215,6 +215,17 @@ describe('registry like Esperanza', () => {
       assert.equal(done.statusCode, 200, done.body);
     }
     await app.deps.background.drain();
+    // The barangay's list brings them back as well: a new record, not a household saved under the closed one.
+    const list = [['REG-8', 'Bumalik', 'Adelaida', '', 'Head', 'Female', { date: '1988-03-15' }, 'Single', 'Tawad', '', '', 'No', 'No']];
+    const p = (
+      await call('POST', '/staff/imports/residents/parse', sa, {
+        filename: 'registry.xlsx',
+        content_base64: xlsxOf(list).toString('base64'),
+      })
+    ).json();
+    const rows = p.rows.map((values: string[], i: number) => ({ row_no: p.row_numbers[i], values }));
+    const checked = await call('POST', '/staff/imports/residents/check', sa, { mapping: p.suggested_mapping, rows });
+    assert.match(checked.json().items?.[0]?.messages[0], /^New registry record/, checked.body);
     const again = await add();
     assert.equal(again.statusCode, 201, again.body);
     assert.notEqual(again.json().resident_no, who.residentNo);
@@ -223,6 +234,33 @@ describe('registry like Esperanza', () => {
     await scanAll(app.deps.store, app.deps.clock);
     const paired = (await app.deps.store.repo(C.duplicateCandidates).all()).flatMap((d) => [d.a_account_id, d.b_account_id]);
     assert.equal(paired.includes(again.json().id), false);
+  });
+
+  it('a record settled as a copy: the next list joins the account they use now, and adding by hand names that account', async () => {
+    const line = (first: string, relation: string, date: string): Cell[] => {
+      return ['REG-9', 'Kopyador', first, '', relation, 'Female', { date }, 'Single', 'Tawad', 'Purok 1', '', 'No', 'No'];
+    };
+    const list = [line('Rosenda', 'Head', '1988-03-15'), line('Panganay', 'Daughter', '2015-01-02')];
+    await importFile(list);
+    const { store, background, clock } = app.deps;
+    const copy = (await store.repo(C.residentAccounts).findOne({ first_name: 'Rosenda', last_name: 'Kopyador' }))!;
+    (clock as ManualClock).advance(60_000); // the list always came first, so the copy is the older record
+    const rosenda = await verifiedCitizen(app, { first: 'Rosenda', last: 'Kopyador', mobile: '09175550467', barangay: 'Tawad' });
+    await background.drain();
+    const pair = (await store.repo(C.duplicateCandidates).findOne({ a_account_id: rosenda.accountId, b_account_id: copy.id }))!;
+    const settled = await call('POST', `/staff/duplicates/${pair.id}/resolve`, sa, { decision: 'same', merge_requests: false });
+    assert.equal(settled.statusCode, 200, settled.body);
+
+    // The barangay sends its list again, with a new baby.
+    const { items } = await importFile([...list, line('Bunso', 'Daughter', '2026-11-20')]);
+    assert.match(items[0]!.message, new RegExp(`^Already in the registry as ${rosenda.residentNo};`));
+    const listed = async (account: string) =>
+      (await store.repo(C.familyMembers).find({ where: { owner_account_id: account } })).map((m) => m.full_name).sort();
+    assert.deepEqual(await listed(rosenda.accountId), ['Bunso Kopyador', 'Panganay Kopyador']);
+    assert.deepEqual(await listed(copy.id), []);
+    const body = { firstName: 'Rosenda', lastName: 'Kopyador', birthdate: '1988-03-15', sex: 'Female', barangay: 'Tawad', classes: [] };
+    const byHand = await call('POST', '/staff/residents', sa, body);
+    assert.match(byHand.json().error?.message, new RegExp(`^Already in the registry as ${rosenda.residentNo}\\.`), byHand.body);
   });
 
   it('import: fills in only what an existing record is missing, and undo empties it again', async () => {
