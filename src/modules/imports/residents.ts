@@ -25,6 +25,7 @@ import { normalizeMobile } from '../../ports/auth.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can, canOpenSub, inScope } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
+import { recordInUse } from '../duplicates/kept.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { STATUS } from '../reference/data.ts';
 import { assertMemberRoom, ensureHousehold, membersOf, nextPosition } from '../residents/households.ts';
@@ -427,16 +428,17 @@ async function fillBlanks(
   return { fills, words };
 }
 
+/**
+ * Who this row is in the registry already. A record that was settled as a copy (Duplicate accounts) leads to the account that was
+ * kept: the household would join the closed copy, where no list shows it (26 Dec 2026).
+ */
 async function existingPerson(c: ImportContext, v: Normalized): Promise<ResidentAccountRow | null> {
   const birthdate = str(v, 'birthdate');
   if (!birthdate) return null;
   const key = accountNameKey({ first_name: str(v, 'first_name') ?? '', last_name: str(v, 'last_name') ?? '' });
   const brgy = (await c.memo('barangays', () => barangays(c.tx))).find((b) => b.name === v['barangay']);
-  return (
-    (await c.tx.repo(C.residentAccounts).find({ where: { birthdate } })).find(
-      (a) => accountNameKey(a) === key && a.barangay_id === brgy?.id,
-    ) ?? null
-  );
+  const namesakes = (await c.tx.repo(C.residentAccounts).find({ where: { birthdate } })).filter((a) => accountNameKey(a) === key);
+  return recordInUse(c.tx, namesakes, brgy?.id);
 }
 
 /** Household groups in file order; the holder is the row marked Head, else the first. */

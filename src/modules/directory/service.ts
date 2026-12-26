@@ -2,9 +2,16 @@ import { isDeepStrictEqual } from 'node:util';
 import { definedOnly } from '../../lib/objects.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
-import { C, type BarangayHallRow, type DirectoryOfficeRow, type OfficeHoursRow, type OfficialRow } from '../../data/collections.ts';
+import {
+  C,
+  type BarangayHallRow,
+  type DirectoryOfficeRow,
+  type OfficeHoursRow,
+  type OfficialRow,
+  type ResidentAccountRow,
+} from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import type { CollectionSpec, DataStore, NewRow, RepositoryFactory, Row } from '../../ports/repository.ts';
+import type { CollectionSpec, DataStore, FindQuery, NewRow, RepositoryFactory, Row } from '../../ports/repository.ts';
 import { assertCan, assertSub, requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, changedOnly, markNoChange, saveChange } from '../audit/no-change.ts';
@@ -378,9 +385,18 @@ export async function settingsBarangays(req: FastifyRequest) {
   await staffFor(req, SET_TAB, 'Barangays', 'View');
   return req.server.deps.store.read(async (tx) => {
     const accounts = tx.repo(C.residentAccounts);
-    const residents = await accounts.countBy('barangay');
+    // Somebody's second account, settled as the same person (Duplicate accounts), is no second resident: the registry list leaves
+    // it out as well.
+    const pairs = await tx.repo(C.duplicateCandidates).project({ where: { status: 'settled', resolution: 'same' } }, ['b_account_id']);
+    const copies = [...new Set(pairs.map((d) => d.b_account_id))];
+    const perBarangay = async (query: Pick<FindQuery<ResidentAccountRow>, 'where' | 'range'>) => {
+      const all = await accounts.countBy('barangay', query);
+      const copied = await accounts.countBy('barangay', { ...query, in: { id: copies } });
+      return (barangay: string) => (all[barangay] ?? 0) - (copied[barangay] ?? 0);
+    };
+    const residents = await perBarangay({});
     // An imported record has no sign-in, and closing or blocking an account blocks it here too.
-    const inApp = await accounts.countBy('barangay', { where: { blocked: false }, range: { field: 'user_id', gte: '' } });
+    const inApp = await perBarangay({ where: { blocked: false }, range: { field: 'user_id', gte: '' } });
     // The centers of the portal's own list, without the app's sample rows.
     const centers = await tx.repo(C.evacuationCentres).countBy('barangay', { where: { managed_profile: true } });
     const profiles = await tx.repo(C.staffProfiles).project({}, ['user_id', 'super_admin', 'scope']);
@@ -401,8 +417,8 @@ export async function settingsBarangays(req: FastifyRequest) {
           name: b.name,
           alt_name: b.alt_name,
           population_2020: b.population_2020,
-          residents: residents[b.name] ?? 0,
-          residents_in_app: inApp[b.name] ?? 0,
+          residents: residents(b.name),
+          residents_in_app: inApp(b.name),
           scoped_staff: limitedTo.filter((scope) => scope.includes(b.name)).length,
           evacuation_centers: centers[b.name] ?? 0,
         })),

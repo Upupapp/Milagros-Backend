@@ -486,8 +486,8 @@ export const directoryRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'settingsBarangays',
         summary: 'The 27 barangays with resident, staff and evacuation center counts (read-only)',
         description:
-          '`residents` is every registry record; `residents_in_app` those who can sign in to the app. `scoped_staff` counts ' +
-          'staff who can sign in and whose work is limited to barangays that include this one.',
+          '`residents` is every registry record, somebody with a second account counted once; `residents_in_app` those who can ' +
+          'sign in to the app. `scoped_staff` counts staff who can sign in and whose work is limited to barangays that include this one.',
         security: bearer,
         response: {
           200: z.object({
