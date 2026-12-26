@@ -677,7 +677,7 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
       assert.equal(publicView.body.includes(word), false);
     assert.equal(publicView.json().reported_services.medical_support, 'unknown');
   });
-  it('unknown needs, missing office scope and canonical projection drift never become usable zero/opening', async () => {
+  it('unknown needs are only said; missing office scope and canonical projection drift never become usable zero/opening', async () => {
     const p = await canonicalPopulation(),
       needs = (await app.deps.store.repo(C.vulnerability).findOne({ family_id: p.e.identity.family_id }))!;
     await app.deps.store.repo(C.vulnerability).update(
@@ -689,9 +689,9 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
       needs.version,
     );
     await f.save();
-    const blocked = await f.call('POST', f.root + '/submit', f.manager, await f.submitBody());
-    assert.equal(blocked.statusCode, 409, blocked.body);
-    assert.ok(blocked.json().error.details.reasons.includes('PERSON_NEEDS_UNKNOWN'));
+    // Someone's unknown needs are said, and don't stop the approval (decided 26 Dec 2026).
+    assert.deepEqual((await f.read()).applicability.attention, ['PERSON_NEEDS_UNKNOWN']);
+    await f.submit();
     const acl = (await app.deps.store.repo(C.evacuationAccess).findOne({ person_id: 'viewer' }))!;
     await app.deps.store.repo(C.evacuationAccess).update(acl.id, { office_ids: [] }, acl.version);
     assert.equal((await f.call('GET', f.root, f.manager)).statusCode, 403);

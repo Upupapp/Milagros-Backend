@@ -22,6 +22,22 @@ Off by default with Firebase: nothing changes until `FIREBASE_PASSWORD_RESET=on`
   `POST /staff/me/password` has set their own. After 24 hours that call answers `ONE_TIME_PASSWORD_EXPIRED`.
 - Both are in the audit log, without the password, the link or the code.
 
+## Unreleased: relief with one role, a family's needs at a center, and new families at the door (26 Dec 2026)
+
+Answers only get one new field, and nothing an older portal or app sends is refused.
+
+- **Relief from the approval to the hand-out** no longer asks for View and Approve on the program in Tulong. "Approve relief" or
+  "Release relief", the assignment to the program, its office and the warehouse are what count. So a ready-made MDRRMO role can
+  do all of it. Publishing and changing a program's allowance still needs View and Approve on that program.
+- **What one person inside needs no longer stops a whole center.** `PERSON_SUPPORT_UNAVAILABLE` and `PERSON_NEEDS_UNKNOWN` left
+  `applicability.blockers` and are in the new `applicability.attention`. Whoever arrives or is moved is still checked against
+  their own room: that check-in answers what it did before.
+- **Families that are not on record yet.** Whoever checks families in (Evacuee monitoring with View, View evacuee needs, Register
+  evacuees and Manage evacuation) may use `POST /staff/residents`; `GET /staff/households/{id}` and its `POST …/members` for a
+  family that staff added in the last 24 hours and that has no sign-in (no linked members); and `GET` and `PATCH
+  /staff/families/{id}/vulnerability`, of which they write only `members`. Their barangays count as everywhere else, and none of it
+  works while looking at the portal as someone else.
+
 ## Unreleased: duplicate accounts, what goes over to the account that is kept (26 Dec 2026)
 
 No new field and no migration. `POST /staff/duplicates/{id}/resolve` takes and answers what it did before.

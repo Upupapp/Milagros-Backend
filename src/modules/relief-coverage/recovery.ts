@@ -16,8 +16,8 @@ export async function recoverMapping(req: FastifyRequest, tx: RepositoryFactory,
   const original = MappingOriginal.parse(cmd.result),
     op = await tx.repo(C.reliefOperations).require(original.operation_id),
     publication = await tx.repo(C.reliefRulePublications).require(original.publication_id);
-  await program(req, tx, publication.program_key, true);
-  const p = await program(req, tx, op.mapping.program.key, true),
+  await program(req, tx, publication.program_key, 'relief');
+  const p = await program(req, tx, op.mapping.program.key, 'relief'),
     d = await operational(req, tx, cmd.resource_id, true);
   if (
     op.intake_id !== d.row.id ||

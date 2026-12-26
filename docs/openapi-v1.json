@@ -21985,7 +21985,7 @@
         "tags": [
           "registry"
         ],
-        "description": "Edit on Resident registry, the barangay in your scope. Makes an MM-RES record without a sign-in (status Unverified, source Barangay Encoder) with its household; the resident can sign up later and is matched as a possible duplicate. 409 ALREADY_IN_REGISTRY when the same name and date of birth are already in that barangay.",
+        "description": "Edit on Resident registry, or the check-in desk (Evacuee monitoring: Register evacuees, Manage evacuation and View evacuee needs), the barangay in your scope. Makes an MM-RES record without a sign-in (status Unverified, source Barangay Encoder) with its household; the resident can sign up later and is matched as a possible duplicate. 409 ALREADY_IN_REGISTRY when the same name and date of birth are already in that barangay.",
         "requestBody": {
           "required": true,
           "content": {
@@ -24120,7 +24120,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Scoped by the household's barangay. `id` is the household id, or the head's account id / resident number.",
+        "description": "Scoped by the household's barangay. The check-in desk opens only a family staff added in the last 24 hours. `id` is the household id, or the head's account id / resident number.",
         "parameters": [
           {
             "schema": {
@@ -24769,7 +24769,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Same rules as POST /citizen/family-members (relationship list, 30 members → 409 MEMBER_LIMIT, same name and date of birth → 409 MEMBER_EXISTS, no future date of birth). `linked_account_id` links a resident (in scope; 409 HEAD_CANNOT_BE_MEMBER, ALREADY_LINKED, HEADS_HOUSEHOLD); name, sex and date of birth default from them. Needs Edit on Households. Audited.",
+        "description": "Same rules as POST /citizen/family-members (relationship list, 30 members → 409 MEMBER_LIMIT, same name and date of birth → 409 MEMBER_EXISTS, no future date of birth). `linked_account_id` links a resident (in scope; 409 HEAD_CANNOT_BE_MEMBER, ALREADY_LINKED, HEADS_HOUSEHOLD); name, sex and date of birth default from them. Needs Edit on Households; the check-in desk may add members, not linked ones, to a family staff added in the last 24 hours. Audited.",
         "requestBody": {
           "required": true,
           "content": {
@@ -26809,7 +26809,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Requires explicit Residents / Household vulnerability sub-function and View action; generic Households grants do not apply. Writes additionally require Edit. Validation and readiness confirmation additionally require Verify. Stored family/current-owner barangay scope applies.",
+        "description": "Requires explicit Residents / Household vulnerability sub-function and View action; generic Households grants do not apply. Writes additionally require Edit. Validation and readiness confirmation additionally require Verify. Stored family/current-owner barangay scope applies. The check-in desk (Evacuee monitoring: Register evacuees, Manage evacuation and View evacuee needs) may read one family and write only its `members`.",
         "parameters": [
           {
             "schema": {
@@ -27443,7 +27443,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Requires explicit Residents / Household vulnerability sub-function and View action; generic Households grants do not apply. Writes additionally require Edit. Validation and readiness confirmation additionally require Verify. Stored family/current-owner barangay scope applies.",
+        "description": "Requires explicit Residents / Household vulnerability sub-function and View action; generic Households grants do not apply. Writes additionally require Edit. Validation and readiness confirmation additionally require Verify. Stored family/current-owner barangay scope applies. The check-in desk (Evacuee monitoring: Register evacuees, Manage evacuation and View evacuee needs) may read one family and write only its `members`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -28323,7 +28323,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Requires explicit Residents / Household vulnerability sub-function and View action; generic Households grants do not apply. Writes additionally require Edit. Validation and readiness confirmation additionally require Verify. Stored family/current-owner barangay scope applies.",
+        "description": "Requires explicit Residents / Household vulnerability sub-function and View action; generic Households grants do not apply. Writes additionally require Edit. Validation and readiness confirmation additionally require Verify. Stored family/current-owner barangay scope applies. The check-in desk (Evacuee monitoring: Register evacuees, Manage evacuation and View evacuee needs) may read one family and write only its `members`.",
         "parameters": [
           {
             "schema": {
@@ -29376,7 +29376,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Requires explicit Residents / Household vulnerability sub-function and View action; generic Households grants do not apply. Writes additionally require Edit. Validation and readiness confirmation additionally require Verify. Stored family/current-owner barangay scope applies.",
+        "description": "Requires explicit Residents / Household vulnerability sub-function and View action; generic Households grants do not apply. Writes additionally require Edit. Validation and readiness confirmation additionally require Verify. Stored family/current-owner barangay scope applies. The check-in desk (Evacuee monitoring: Register evacuees, Manage evacuation and View evacuee needs) may read one family and write only its `members`.",
         "parameters": [
           {
             "schema": {
@@ -159334,6 +159334,13 @@
                             "type": "string"
                           }
                         },
+                        "attention": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "About people inside, or on their way: PERSON_SUPPORT_UNAVAILABLE (their room can't give the help they need), PERSON_NEEDS_UNKNOWN (their needs aren't recorded). Move them or record the needs. Check-in stays open (since 26 Dec 2026; they stood in `reasons` before)."
+                        },
                         "source_authority": {
                           "type": "string",
                           "enum": [
@@ -159352,6 +159359,7 @@
                       "required": [
                         "available",
                         "reasons",
+                        "attention",
                         "source_authority",
                         "physical_execution"
                       ],
@@ -161712,6 +161720,13 @@
                                 "type": "string"
                               }
                             },
+                            "attention": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "About people inside, or on their way: PERSON_SUPPORT_UNAVAILABLE (their room can't give the help they need), PERSON_NEEDS_UNKNOWN (their needs aren't recorded). Move them or record the needs. Check-in stays open (since 26 Dec 2026; they stood in `reasons` before)."
+                            },
                             "source_authority": {
                               "type": "string",
                               "enum": [
@@ -161730,6 +161745,7 @@
                           "required": [
                             "available",
                             "reasons",
+                            "attention",
                             "source_authority",
                             "physical_execution"
                           ],
@@ -163882,6 +163898,13 @@
                                 "type": "string"
                               }
                             },
+                            "attention": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "About people inside, or on their way: PERSON_SUPPORT_UNAVAILABLE (their room can't give the help they need), PERSON_NEEDS_UNKNOWN (their needs aren't recorded). Move them or record the needs. Check-in stays open (since 26 Dec 2026; they stood in `reasons` before)."
+                            },
                             "source_authority": {
                               "type": "string",
                               "enum": [
@@ -163900,6 +163923,7 @@
                           "required": [
                             "available",
                             "reasons",
+                            "attention",
                             "source_authority",
                             "physical_execution"
                           ],
@@ -166072,6 +166096,13 @@
                                 "type": "string"
                               }
                             },
+                            "attention": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "About people inside, or on their way: PERSON_SUPPORT_UNAVAILABLE (their room can't give the help they need), PERSON_NEEDS_UNKNOWN (their needs aren't recorded). Move them or record the needs. Check-in stays open (since 26 Dec 2026; they stood in `reasons` before)."
+                            },
                             "source_authority": {
                               "type": "string",
                               "enum": [
@@ -166090,6 +166121,7 @@
                           "required": [
                             "available",
                             "reasons",
+                            "attention",
                             "source_authority",
                             "physical_execution"
                           ],
@@ -168261,6 +168293,13 @@
                                 "type": "string"
                               }
                             },
+                            "attention": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "About people inside, or on their way: PERSON_SUPPORT_UNAVAILABLE (their room can't give the help they need), PERSON_NEEDS_UNKNOWN (their needs aren't recorded). Move them or record the needs. Check-in stays open (since 26 Dec 2026; they stood in `reasons` before)."
+                            },
                             "source_authority": {
                               "type": "string",
                               "enum": [
@@ -168279,6 +168318,7 @@
                           "required": [
                             "available",
                             "reasons",
+                            "attention",
                             "source_authority",
                             "physical_execution"
                           ],
@@ -172100,6 +172140,13 @@
                                 "type": "string"
                               }
                             },
+                            "attention": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              },
+                              "description": "About people inside, or on their way: PERSON_SUPPORT_UNAVAILABLE (their room can't give the help they need), PERSON_NEEDS_UNKNOWN (their needs aren't recorded). Move them or record the needs. Check-in stays open (since 26 Dec 2026; they stood in `reasons` before)."
+                            },
                             "source_authority": {
                               "type": "string",
                               "enum": [
@@ -172118,6 +172165,7 @@
                           "required": [
                             "available",
                             "reasons",
+                            "attention",
                             "source_authority",
                             "physical_execution"
                           ],

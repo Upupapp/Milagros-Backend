@@ -17,7 +17,7 @@ import { AppError, errorResponses } from '../../lib/errors.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { normalizeMobile } from '../../ports/auth.ts';
 import { canOpenTab, tabByKey, visibleBarangays } from '../access/engine.ts';
-import { assertCan, assertInScope, requireStaff, staffGuard } from '../access/service.ts';
+import { assertCan, assertInScope, atCheckInDesk, requireStaff, staffGuard, staffGuardOrDesk } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { recordInUse } from '../duplicates/kept.ts';
 import { splitFullName } from '../imports/fields.ts';
@@ -554,13 +554,13 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/staff/residents',
     {
-      preHandler: staffGuard({ tab: 'residents', sub: 'Resident registry' }),
+      preHandler: staffGuardOrDesk({ tab: 'residents', sub: 'Resident registry' }),
       schema: {
         ...base,
         operationId: 'addResident',
         summary: 'Add one resident to the registry by hand (Esperanza’s “New resident”)',
         description:
-          'Edit on Resident registry, the barangay in your scope. Makes an MM-RES record without a sign-in (status Unverified, source Barangay Encoder) with its household; ' +
+          'Edit on Resident registry, or the check-in desk (Evacuee monitoring: Register evacuees, Manage evacuation and View evacuee needs), the barangay in your scope. Makes an MM-RES record without a sign-in (status Unverified, source Barangay Encoder) with its household; ' +
           'the resident can sign up later and is matched as a possible duplicate. 409 ALREADY_IN_REGISTRY when the same name and date of birth are already in that barangay.',
         body: z.object({
           firstName: z.string().trim().min(1).max(80),
@@ -591,7 +591,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req, reply) => {
       const ctx = await requireStaff(req);
-      assertCan(ctx.person, 'residents', 'Resident registry', 'Edit');
+      if (!atCheckInDesk(ctx)) assertCan(ctx.person, 'residents', 'Resident registry', 'Edit');
       const b = req.body;
       const { store, clock } = req.server.deps;
       if (b.birthdate > manilaDate(clock.now())) throw new AppError(400, 'BIRTHDATE_IN_FUTURE', 'The date of birth is in the future.');

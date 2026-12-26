@@ -7,6 +7,7 @@ import { physicalFixture } from '../relief-physical-fixtures.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { PHYSICAL } from '../../src/modules/relief-physical/schemas.ts';
 import { C } from '../../src/data/collections.ts';
+import { roleByKey } from '../../src/modules/access/portal/roles.ts';
 import { bodyHash } from '../../src/modules/relief-intake/service.ts';
 import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
 import { randomIdGen } from '../../src/ports/idgen.ts';
@@ -840,6 +841,50 @@ it('a released or delivered pack is still listed as approved; given out is only 
     assert.deepEqual(await where(), { ...none, approved: 'delivery_recorded', own: 'delivery_recorded' });
     await f.okay('POST', a.root + '/receipts', f.reviewer, await f.receiveBody(a.id));
     assert.deepEqual(await where(), { ...none, given_out: 'received', own: 'received' });
+  } finally {
+    await app.close();
+  }
+});
+
+// Decided 26 Dec 2026: no ready-made role could give relief from start to end. The MDRRMO head has every relief action and no
+// Tulong program; the assignment to the program and its office are enough now, for all but the program's allowance.
+it('the MDRRMO head role approves, releases and hands out without a Tulong program, and does not set the allowance', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      sakuna = roleByKey('mdrrmo')!.grant['sakuna']!;
+    assert.equal(roleByKey('mdrrmo')!.grant['tulong'], undefined);
+    await f.okay('PUT', '/staff/users/viewer/grants', f.sa, { scope: 'lgu', tabs: { sakuna } });
+    const a = await f.approved();
+    await f.reserve(a.id);
+    await f.okay('POST', a.root + '/releases', f.reviewer, await f.releaseBody(a.id));
+    const received = await f.okay('POST', a.root + '/receipts', f.reviewer, await f.receiveBody(a.id));
+    assert.equal(received.current.intake.stage, 'received');
+    // They see what the program gives, and can't change it.
+    const list = await f.okay('GET', '/staff/relief-program-rule-context?contract=S07-PROGRAM-RULES-2', f.reviewer);
+    assert.ok(list.items.some((r: { program: { key: string } }) => r.program.key === f.svc.key));
+    const rule = await f.okay('GET', f.path + '?contract=S07-PROGRAM-RULES-2', f.reviewer);
+    for (const c of ['save_draft', 'publish', 'revoke']) assert.equal(rule.capabilities[c].allowed, false, c);
+    const stop = await f.call('POST', f.path + '/revoke', f.reviewer, {
+      contract: 'S07-PROGRAM-RULES-2',
+      client_uuid: crypto.randomUUID(),
+      attempt_id: crypto.randomUUID(),
+      expected_record_version: rule.head.version,
+      expected_active_revision: rule.head.active.revision,
+      reason: 'Synthetic stop',
+    });
+    assert.equal(stop.statusCode, 403, stop.body);
+    // Without the assignment the actions alone give nothing.
+    const one = (await app.deps.store.repo(C.reliefIntakeAssignments).findOne({ person_id: 'viewer', scope_key: 'overall' }))!;
+    await f.okay('PUT', '/staff/relief-intake-assignments/viewer', f.sa, {
+      contract: 'S07-INTAKE-ASSIGNMENTS-1',
+      client_uuid: crypto.randomUUID(),
+      attempt_id: crypto.randomUUID(),
+      expected_version: one.version,
+      scope: { kind: 'tulong_overall' },
+      active: false,
+    });
+    assert.equal((await f.call('GET', a.root + '/physical?contract=' + PHYSICAL, f.reviewer)).statusCode, 403);
   } finally {
     await app.close();
   }

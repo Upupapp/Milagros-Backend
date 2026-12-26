@@ -72,21 +72,6 @@ async function centreVisible(tx: RepositoryFactory, ctx: Context, id: string, ca
   cache?.set(id, ok);
   return ok;
 }
-/** Whether the actor's own scope covers a family: the same office, barangay and stay-history centre checks as the full basis. */
-async function familyVisible(
-  tx: RepositoryFactory,
-  ctx: Context,
-  officeId: string,
-  bars: Set<string>,
-  centres: Set<string>,
-  cache: Map<string, boolean>,
-) {
-  const acl = await tx.repo(C.evacuationAccess).findOne({ person_id: ctx.person.id });
-  if (!ctx.person.superAdmin && !acl?.office_ids.includes(officeId)) return false;
-  for (const id of bars) if (!inScope(ctx.person, 'sakuna', (await tx.repo(C.barangays).require(id)).name)) return false;
-  for (const id of centres) if (!(await centreVisible(tx, ctx, id, cache))) return false;
-  return true;
-}
 export async function savedScope(tx: RepositoryFactory, ctx: Context, b: BasisType, view: 'full' | 'counts' = 'full') {
   if (view === 'counts') {
     await centreScope(tx, ctx, b.centre_id);
@@ -104,26 +89,12 @@ export async function savedScope(tx: RepositoryFactory, ctx: Context, b: BasisTy
   }
 }
 /**
- * One room's distinct support-need combinations among present and reserved people: no member, family or label.
- * `restricted` marks a combination held only by families outside the actor's scope: `blockers` then reports the generic
- * ROOM_SUPPORT_REVIEW_REQUIRED instead of PERSON_NEEDS_UNKNOWN or PERSON_SUPPORT_UNAVAILABLE, so a small room cannot tie
- * a health-need fact to another office's identifiable household.
- */
-type RoomSupport = {
-  room_id: string;
-  mobility: BasisType['present'][number]['mobility'];
-  medical: BasisType['present'][number]['medical'];
-  assisted: BasisType['present'][number]['assisted'];
-  restricted?: boolean;
-};
-/**
  * Count-only opening: the same source binding, hashes and room/centre counts as `openingBasis`, built from the whole
  * canonical population with every integrity check (index hash, projections, identity, overlap, bounds), but with no
- * person rows and no scope over other families. `support` keeps only what `blockers` needs.
+ * person rows and no scope over other families.
  */
 type CountBasis = Omit<BasisType, 'present' | 'reservations' | 'scope_centre_ids' | 'scope_barangay_ids'> & {
   view: 'counts';
-  support: RoomSupport[];
 };
 /**
  * Full private opening, including each present and reserved person's label and support needs. Requires scope over every
@@ -201,7 +172,6 @@ async function build(
     needsBindings: unknown[] = [],
     centres = new Set([centreId]),
     bars = new Set<string>(),
-    hidden = new Set<string>(),
     seen = new Map<string, boolean>();
   refs.sort((a, b) => a.aggregate_id.localeCompare(b.aggregate_id));
   for (const ref of refs) {
@@ -250,7 +220,6 @@ async function build(
     for (const h of histories) famBars.add(h.snapshot.barangay_id);
     for (const id of famBars) bars.add(id);
     for (const id of famCentres) centres.add(id);
-    if (view === 'counts' && !(await familyVisible(tx, ctx, agg.office_id, famBars, famCentres, seen))) hidden.add(agg.family_id);
     const needs = await tx.repo(C.vulnerability).findOne({ family_id: agg.family_id });
     needsBindings.push({ family_id: agg.family_id, revision: needs?.dependency_revision ?? 0, members: needs?.members ?? [] });
     states.push([agg.id, agg.family_id, index.state_hash]);
@@ -398,23 +367,12 @@ async function build(
   };
   if (view === 'full')
     return { ...common, present, reservations, scope_centre_ids: [...centres].sort(), scope_barangay_ids: [...bars].sort() };
-  const support = new Map<string, RoomSupport>();
-  for (const p of [...present, ...reservations]) {
-    const restricted = hidden.has(p.family_id);
-    support.set(JSON.stringify([p.room_id, p.mobility, p.medical, p.assisted, restricted]), {
-      room_id: p.room_id,
-      mobility: p.mobility,
-      medical: p.medical,
-      assisted: p.assisted,
-      restricted,
-    });
-  }
-  return { ...common, view: 'counts', support: [...support.values()] };
+  return { ...common, view: 'counts' };
 }
 /**
  * Whether a center's saved count still describes the people placed there. It compares who is in which room, not their
  * needs or household details: saving a need or a phone number for someone inside moves nobody, so it must not stop
- * arrivals and check-outs for the whole center. Needs are checked against the rooms by `blockers` on every arrival. A
+ * arrivals and check-outs for the whole center. Needs are checked against the rooms by `unmetNeeds`. A
  * count saved before `placement_hash` existed is still matched on the whole population.
  */
 export function counterMatches(counter: CounterType, basis: BasisType | CountBasis) {
@@ -427,8 +385,27 @@ export function counterMatches(counter: CounterType, basis: BasisType | CountBas
 export function counterData(basis: BasisType | CountBasis) {
   return { population_hash: basis.population_hash, placement_hash: basis.placement_hash, counts: basis.counts };
 }
+/**
+ * People inside, or on their way, whose room can't give the help they need, or whose needs aren't recorded. Staff move them
+ * or record the needs; it closes nothing (decided 26 Dec 2026). Until then one person's need refused every next family at the
+ * door. Whoever arrives or is moved is still checked against the room they get (normal-arrival and normal-transfer).
+ */
+export function unmetNeeds(b: BasisType, m: MaterialType) {
+  const codes = new Set<string>();
+  for (const p of [...b.present, ...b.reservations]) {
+    const facts = m.rooms.find((r) => r.room_id === p.room_id);
+    if (!facts) continue;
+    const unknown = [p.mobility, p.medical, p.assisted].includes('unknown'),
+      unmet =
+        (p.mobility === 'required' && facts.accessible !== 'yes') ||
+        (p.medical === 'required' && facts.medical !== 'yes') ||
+        (p.assisted === 'required' && facts.assisted !== 'yes');
+    if (unknown) codes.add('PERSON_NEEDS_UNKNOWN');
+    if (unmet) codes.add('PERSON_SUPPORT_UNAVAILABLE');
+  }
+  return [...codes];
+}
 export async function blockers(req: FastifyRequest, tx: RepositoryFactory, b: BasisType | CountBasis, m: MaterialType) {
-  const people: RoomSupport[] = 'support' in b ? b.support : [...b.present, ...b.reservations];
   const reasons: string[] = [],
     cfg = await tx.repo(C.centreConfigurations).require(b.configuration_id),
     now = req.server.deps.clock.now().getTime();
@@ -468,19 +445,6 @@ export async function blockers(req: FastifyRequest, tx: RepositoryFactory, b: Ba
       continue;
     }
     if (count.present + count.reserved > facts.limit) reasons.push('ROOM_OVER_CAPACITY');
-    for (const p of people.filter((p) => p.room_id === room.room_id)) {
-      const unknown = [p.mobility, p.medical, p.assisted].includes('unknown'),
-        unmet =
-          (p.mobility === 'required' && facts.accessible !== 'yes') ||
-          (p.medical === 'required' && facts.medical !== 'yes') ||
-          (p.assisted === 'required' && facts.assisted !== 'yes');
-      if (p.restricted) {
-        if (unknown || unmet) reasons.push('ROOM_SUPPORT_REVIEW_REQUIRED');
-        continue;
-      }
-      if (unknown) reasons.push('PERSON_NEEDS_UNKNOWN');
-      if (unmet) reasons.push('PERSON_SUPPORT_UNAVAILABLE');
-    }
   }
   return [...new Set(reasons)];
 }

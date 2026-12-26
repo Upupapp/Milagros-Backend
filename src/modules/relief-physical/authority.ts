@@ -127,8 +127,9 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
   if (!svc) throw new AppError(403, 'PHYSICAL_PROGRAMME_ACCESS', 'Current program access reference required');
   const assignment = staff.assignments.find((a) => a.scope.kind === 'tulong_overall' || a.scope.program.key === key);
   if (!assignment) throw new AppError(403, 'PHYSICAL_ASSIGNMENT_REQUIRED', 'Current program or overall assignment required');
-  assertCan(who.person, 'tulong', svc.item, 'View');
-  assertCan(who.person, 'tulong', svc.item, 'Approve');
+  // No Tulong right here (decided 26 Dec 2026): the approval is made already, and whoever gives it out needs the relief
+  // assignment for the program, its office and the warehouse. With the right to approve aid applications in the way, no
+  // ready-made role could release and hand out relief.
   const acl = await tx.repo(C.reliefAccess).findOne({ person_id: who.person.id }),
     officeId = op.mapping.line.item.office.id;
   if (!acl?.office_ids.includes(officeId))

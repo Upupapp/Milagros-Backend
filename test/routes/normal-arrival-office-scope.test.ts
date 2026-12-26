@@ -358,47 +358,18 @@ describe('Placement counts across evacuation offices (H-1)', () => {
       selection,
     });
 
-  it("another office's unknown support need blocks the room but is reported to an out-of-scope officer only as a generic code", async () => {
-    const o = await twoOffices(),
-      before = Options.parse((await o.options()).json()).items.find((c) => c.centre_id === f.id)!.rooms[0]!.selection!;
+  it("another office's unknown support need stops nobody's check-in and is not told to an out-of-scope officer", async () => {
+    const o = await twoOffices();
     await unknownNeed();
     const r = await o.options();
     assert.equal(r.statusCode, 200, r.body);
     assertNoMdrrmoIdentity(r.body, o);
     const centre = Options.parse(r.json()).items.find((c) => c.centre_id === f.id)!;
-    assert.equal(centre.available, false, r.body);
-    assert.deepEqual(centre.reasons, ['ARRIVAL_UNAVAILABLE']);
-    assert.ok(centre.rooms.every((x) => !x.selection));
-    const draft = await draftWith(o.officer, o.key, o.aggregateId, before);
-    assert.equal(draft.statusCode, 409, draft.body);
-    assert.equal(draft.json().error.code, 'ARRIVAL_UNAVAILABLE', draft.body);
-    assert.deepEqual(draft.json().error.details.reason.reasons, ['ROOM_SUPPORT_REVIEW_REQUIRED'], draft.body);
+    assert.deepEqual([centre.available, centre.reasons], [true, []], r.body);
+    const draft = await draftWith(o.officer, o.key, o.aggregateId, centre.rooms[0]!.selection!);
+    assert.equal(draft.statusCode, 200, draft.body);
     for (const code of ['PERSON_NEEDS_UNKNOWN', 'PERSON_SUPPORT_UNAVAILABLE', 'medical'])
       assert.equal(draft.body.includes(code), false, code);
     assertNoMdrrmoIdentity(draft.body, o);
-  });
-
-  it('an officer with scope over the family keeps the specific support code', async () => {
-    const o = await twoOffices(),
-      own = await f.selected([f.memberIds[1]!]),
-      before = Options.parse((await o.options()).json()).items.find((c) => c.centre_id === f.id)!.rooms[0]!.selection!;
-    await unknownNeed();
-    // The MDRRMO-office operator has scope over the MDRRMO family.
-    let draft = await draftWith(f.operator, f.key, f.aggregateId, own);
-    assert.equal(draft.statusCode, 409, draft.body);
-    assert.equal(draft.json().error.code, 'ARRIVAL_UNAVAILABLE', draft.body);
-    assert.deepEqual(draft.json().error.details.reason.reasons, ['PERSON_NEEDS_UNKNOWN'], draft.body);
-    // So does the MSWDO officer once also assigned to the MDRRMO evacuation office (a synthetic test grant only).
-    const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'mswdo2' }))!,
-      acl = (await app.deps.store.repo(C.evacuationAccess).findOne({ person_id: 'mswdo2' }))!;
-    const r = await f.call('PUT', '/staff/evacuation-office-access/' + profile.id, f.sa, {
-      expected_version: acl.version,
-      office_ids: [o.mswdo.id, f.office.id],
-      receiving_centre_ids: [],
-    });
-    assert.equal(r.statusCode, 200, r.body);
-    draft = await draftWith(o.officer, o.key, o.aggregateId, before);
-    assert.equal(draft.statusCode, 409, draft.body);
-    assert.deepEqual(draft.json().error.details.reason.reasons, ['PERSON_NEEDS_UNKNOWN'], draft.body);
   });
 });
