@@ -500,7 +500,8 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
       before: { status: r.status },
       after: {
         status: body.to,
-        remarks: remarks || null,
+        // The history says who collected it ("Released to …"); the audit log keeps that it was handed over, not to whom.
+        remarks: (release ? remarks.replace(`Released to ${release.released_to}`, 'Released') : remarks) || null,
         ...(amountApproved !== null ? { amount_approved_centavos: amountApproved } : {}),
         ...(release ? { release } : {}),
         ...extra,

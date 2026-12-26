@@ -398,6 +398,7 @@ const KEPT_ON_RESIDENT_RECORDS: ReadonlySet<string> = new Set([
   'mobileSource',
   'removed_source',
   'received_via',
+  'registration_channel',
   // LGU names: places, programs, stock, requirements, and the staff member who has it or did it
   'barangay',
   'service_key',
