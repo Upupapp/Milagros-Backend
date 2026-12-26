@@ -20,7 +20,7 @@ import { closedAtTheirRequest } from '../support/erasure.ts';
 import { isOpen, VERIFY_REJECTIONS } from '../verification/service.ts';
 import { formatDate } from '../../lib/format-date.ts';
 import { NOT_RECORDED } from '../../lib/display-words.ts';
-import { keptAccount } from './kept.ts';
+import { heldBy, keptAccount } from './kept.ts';
 import { matchOf } from './matcher.ts';
 
 const SUB = 'Duplicate accounts';
@@ -64,6 +64,9 @@ async function refuseWhileInside(tx: RepositoryFactory, b: ResidentAccountRow) {
       "The second account's family is inside an evacuation center, or on the way to one. They have to be checked out first, then this pair can be settled. Nothing was changed.",
     );
 }
+
+const staysBlocked = (held: DuplicateCandidateRow) =>
+  `The second account stays blocked: ${held.ref} settled it as the same person as another account.`;
 
 /** Whether one of these household members is inside a center, or on the way to one. */
 const insideNow = async (tx: RepositoryFactory, member_id: string[]): Promise<boolean> =>
@@ -510,6 +513,7 @@ export async function settleDuplicate(
     let b = await tx.repo(C.residentAccounts).require(d.b_account_id);
     const a = await tx.repo(C.residentAccounts).require(d.a_account_id);
     const closed = await closedAtTheirRequest(tx, b);
+    const held = b.blocked ? await heldBy(tx, b.id, d.id) : null;
     const kept = body.decision === 'same' ? await keptFor(tx, ctx.person, a, b) : a;
     if (body.decision === 'same' && accessLevelOf(b.status) === 'Verified')
       throw new AppError(409, 'SECOND_VERIFIED', 'The second sign-up is already verified. Revoke its verification first.');
@@ -529,7 +533,7 @@ export async function settleDuplicate(
       if (body.merge_requests || !b.user_id) merged = await mergeRequests(tx, kept, b, at);
       ({ done: joined, needsLeft } = await mergeRegistryRecord(tx, kept, b, req));
       if (!b.user_id && merged.length) joined.unshift(`${merged.length} past Tulong ${merged.length === 1 ? 'record' : 'records'}`);
-    } else if (b.blocked && !closed) {
+    } else if (b.blocked && !closed && !held) {
       b = await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
     }
     const to = kept.id === a.id ? a.resident_no : `${kept.resident_no}, the account that is kept for ${a.resident_no}`;
@@ -538,7 +542,9 @@ export async function settleDuplicate(
         ? `Settled as the same person. The second sign-up cannot be verified.${merged.length && b.user_id ? ` ${merged.length} request(s) moved to ${to}.` : ''}${joined.length ? ` From the registry record ${b.resident_no}: ${inWords(joined)} joined ${to}.` : ''}${needsLeft ? ` What ${b.resident_no} says of the family’s care needs was not copied, because the name or the date of birth is not the same: ask the family again.` : ''}`
         : closed
           ? 'Settled as different people. The second account was deleted at the resident’s request and stays closed.'
-          : 'Settled as different people. The second sign-up goes on to verification.';
+          : held
+            ? `Settled as different people. ${staysBlocked(held)}`
+            : 'Settled as different people. The second sign-up goes on to verification.';
     const updated = await tx.repo(C.duplicateCandidates).update(
       d.id,
       {
@@ -587,15 +593,19 @@ export async function reopenDuplicate(req: FastifyRequest, id: string, reason: s
     const at = clock.now().toISOString();
     const before = await staffDto(tx, d);
     // Back on hold: the block this pair set is lifted (moved requests stay where they are). An account that was deleted at the
-    // resident's request since then stays closed.
-    if (d.resolution === 'same' && b.blocked && !(await closedAtTheirRequest(tx, b)))
+    // resident's request since then stays closed, and one that another pair settled as somebody's second one stays blocked.
+    const held = d.resolution === 'same' && b.blocked ? await heldBy(tx, b.id, d.id) : null;
+    if (d.resolution === 'same' && b.blocked && !held && !(await closedAtTheirRequest(tx, b)))
       await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
+    const stays: string[] = [];
     // What a record made by staff handed over is not taken back, so the history says it. Nothing went over when the resident
     // settled the pair ("Yes, this is me", before 26 Dec 2026).
-    const stays =
-      d.resolution === 'same' && !b.user_id && d.decided_by_user_id !== a.user_id
-        ? `${/[.!?]$/.test(reason) ? '' : '.'} Household members, care needs and past records that went over from ${b.resident_no} stay with the account that was kept: check both households.`
-        : '';
+    if (d.resolution === 'same' && !b.user_id && d.decided_by_user_id !== a.user_id)
+      stays.push(
+        `Household members, care needs and past records that went over from ${b.resident_no} stay with the account that was kept: check both households.`,
+      );
+    if (held) stays.push(staysBlocked(held));
+    const what = [`Reopened: ${reason}${stays.length && !/[.!?]$/.test(reason) ? '.' : ''}`, ...stays].join(' ');
     const updated = await tx.repo(C.duplicateCandidates).update(
       d.id,
       {
@@ -604,7 +614,7 @@ export async function reopenDuplicate(req: FastifyRequest, id: string, reason: s
         decided_by_user_id: null,
         decided_by: null,
         decided_at: null,
-        history: [...d.history, { what: `Reopened: ${reason}${stays}`, by: ctx.actor.name, at }],
+        history: [...d.history, { what, by: ctx.actor.name, at }],
       },
       d.version,
     );

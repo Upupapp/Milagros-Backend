@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { C, type VulnerabilityRow } from '../../src/data/collections.ts';
+import { scanAll } from '../../src/modules/duplicates/matcher.ts';
 import { ensureVulnerability } from '../../src/modules/residents/vulnerability.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
@@ -321,5 +322,30 @@ describe('duplicate accounts: what goes over to the account that is kept', () =>
     assert.equal(await settled(pair.id, 'same'), 'Settled as the same person. The second sign-up cannot be verified.');
     assert.deepEqual(await othersOf(), ['silong', 'Itaas']);
     assert.deepEqual(await namesOf(ligaya.accountId), ['Unica Bahay']);
+  });
+
+  it('a second account that one pair blocks stays blocked, whatever is decided about it in another pair', async () => {
+    // Rosing's second account carries the mobile number of her husband, who has an older account of his own.
+    const carlos = await signUp('Carlos', 'Dalawa', '09171240016');
+    const rosing = await verifiedCitizen(app, { first: 'Rosing', last: 'Dalawa', mobile: '09171240017', barangay: 'Tawad' });
+    const again = await signUp('Rosing', 'Dalawa', '09171240018');
+    await app.deps.store.run((tx) => tx.repo(C.residentAccounts).update(again.id, { mobile: carlos.mobile }));
+    await scanAll(app.deps.store, clock);
+    const hers = await pairOf(rosing.accountId, again.id);
+    const his = await pairOf(carlos.id, again.id);
+    const blocked = async () => (await accountOf(again.id)).blocked;
+    const stays = `The second account stays blocked: ${hers.ref} settled it as the same person as another account.`;
+
+    await settled(hers.id, 'same');
+    assert.equal(await settled(his.id, 'different'), `Settled as different people. ${stays}`);
+    assert.equal(await blocked(), true, 'Different people in the other pair');
+    // Settled as the same person there by mistake and reopened, it is still her second account.
+    await reopened(his.id);
+    await settled(his.id, 'same');
+    assert.equal(await reopened(his.id), `Reopened: Checking the two records again. ${stays}`);
+    assert.equal(await blocked(), true, 'Reopen of the other pair');
+    // The pair that blocks it lifts it.
+    assert.equal(await reopened(hers.id), 'Reopened: Checking the two records again');
+    assert.equal(await blocked(), false);
   });
 });
