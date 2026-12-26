@@ -388745,7 +388745,7 @@
         "tags": [
           "dev"
         ],
-        "description": "JSON for API clients. A browser (Accept: text/html, without application/json) gets a plain page with \"Pay (simulated)\" and \"Cancel\" buttons that complete the checkout through the signed mock webhook (E2E2-10).",
+        "description": "JSON for API clients. A browser (Accept: text/html, without application/json) gets a plain page, marked as a test payment, with \"Pay (test only)\" and \"Cancel\" buttons that complete the checkout through the signed mock webhook (E2E2-10).",
         "parameters": [
           {
             "schema": {

@@ -97,9 +97,10 @@ export const pdfLibRenderer: OutputRenderer = {
     center('Republic of the Philippines', 10);
     center('Province of Masbate', 10);
     center('Municipality of Milagros', 11, bold);
-    center(r.handled_by === 'barangay' ? `Barangay ${r.barangay}` : r.office, 11, bold);
+    const issuer = r.handled_by === 'barangay' ? `Barangay ${r.barangay}` : r.office;
+    center(issuer, 11, bold);
     y -= 4;
-    center(def.office, 9);
+    if (def.office !== issuer) center(def.office, 9);
     y -= 18;
     center((def.output?.what || r.type_name).toUpperCase(), 16, bold);
     y -= 18;
@@ -108,7 +109,10 @@ export const pdfLibRenderer: OutputRenderer = {
     para(
       `This is to certify that ${upperName(resident.name)}, a resident of ${where}, Milagros, Masbate, requested this ${r.type_name} through the Milagros Masbate app (reference ${r.reference_no}).`,
     );
-    if (r.purpose) para(`This document is issued upon the request of the above-named person for the purpose of: ${r.purpose}.`);
+    if (r.purpose)
+      para(
+        `This document is issued upon the request of the above-named person for the purpose of: ${r.purpose.trim().replace(/[.\s]+$/, '')}.`,
+      );
     // A barangay-handled document is issued at that barangay's hall, named in full (standards batch 2).
     const issuedAt = r.release?.pickup ?? (r.handled_by === 'barangay' ? `Barangay ${r.barangay} Hall` : (def.output?.pickup ?? r.office));
     para(`Issued on ${manilaLongDate(released)} at ${issuedAt}.`);

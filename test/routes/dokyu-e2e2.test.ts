@@ -216,9 +216,9 @@ describe('Dokyu E2E-2 fixes', () => {
       const html = await app.inject({ method: 'GET', url: path, headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' } });
       assert.equal(html.statusCode, 200);
       assert.match(String(html.headers['content-type']), /^text\/html/);
-      assert.match(html.body, /DEMO ONLY/);
+      assert.match(html.body, /TEST PAYMENT ONLY/);
       assert.match(html.body, /<form method="post" action="mock_[^"]+\/complete">/);
-      assert.match(html.body, /Pay ₱1,250\.00 \(simulated\)/);
+      assert.match(html.body, /Pay ₱1,250\.00 \(test only\)/);
       assert.ok(!/<script/i.test(html.body));
       // Submitting the form (urlencoded) completes the checkout: the request gets its receipt.
       const done = await app.inject({
@@ -228,7 +228,7 @@ describe('Dokyu E2E-2 fixes', () => {
         payload: 'outcome=paid',
       });
       assert.equal(done.statusCode, 200, done.body);
-      assert.match(done.body, /is recorded \(simulated\)/);
+      assert.match(done.body, /No real money was charged/);
       assert.match(done.body, /return to the Milagros app/);
       const after = await mine(r.id);
       assert.ok(after.receipt, 'the request now has its receipt');

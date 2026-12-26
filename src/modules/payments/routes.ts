@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
+import { escapeHtml as esc, testCheckoutPage } from './test-checkout-page.ts';
 import { staffGuard } from '../access/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { formatPeso } from '../../lib/format-money.ts';
@@ -375,14 +376,15 @@ export const paymentWebhookRoutes: FastifyPluginAsyncZod = async (app) => {
 };
 
 const RETURN_TEXT = 'You can close this page and return to the Milagros app.';
-const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const page = (title: string, body: string) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title></head><body><h1>${esc(title)}</h1><p><strong>DEMO ONLY.</strong> A simulated gateway: no money moves.</p>${body}</body></html>`;
 /** True when a browser asks for a page: text/html accepted and JSON not asked for. */
 const wantsHtml = (accept: string | undefined) => !!accept && /text\/html/.test(accept) && !/application\/json/.test(accept);
 
-/** Dev only: the mock gateway's checkout page and a button-press equivalent that sends a signed webhook. */
-export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
+/**
+ * The mock gateway's checkout page: what "Open GCash/Maya" in the app leads to while every online payment is a test.
+ * Served with demo sign-in and on staging with Firebase sign-in, and never in production. The link holds
+ * a random reference that only the payer is given; paying still goes through the signed webhook and its checks.
+ */
+export const testCheckoutRoutes: FastifyPluginAsyncZod = async (app) => {
   // E2E2-10: a browser opening the checkout link (the app's "Open GCash/Maya") gets a page it can finish, not raw
   // JSON. Plain HTML forms only (the API's CSP allows no script or style); API clients still get the JSON.
   app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) =>
@@ -396,7 +398,7 @@ export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'devMockCheckout',
         summary: 'Mock gateway checkout page (dev)',
         description:
-          'JSON for API clients. A browser (Accept: text/html, without application/json) gets a plain page with "Pay (simulated)" and "Cancel" buttons that complete the checkout through the signed mock webhook (E2E2-10).',
+          'JSON for API clients. A browser (Accept: text/html, without application/json) gets a plain page, marked as a test payment, with "Pay (test only)" and "Cancel" buttons that complete the checkout through the signed mock webhook (E2E2-10).',
         params: z.object({ providerRef: z.string().min(1) }),
         response: {
           200: z.object({
@@ -420,12 +422,12 @@ export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
         const action = `${encodeURIComponent(req.params.providerRef)}/complete`;
         const body =
           p.status === 'pending'
-            ? `<p>Simulated ${esc(p.method)} checkout. No money moves.</p><dl><dt>Amount</dt><dd>${esc(amount)}</dd><dt>For</dt><dd>${esc(r ? `${r.type_name} · ${r.reference_no}` : p.ref)}</dd><dt>Payment reference</dt><dd>${esc(p.ref)}</dd></dl>` +
-              `<form method="post" action="${esc(action)}"><input type="hidden" name="outcome" value="paid"><button type="submit">Pay ${esc(amount)} (simulated)</button></form>` +
+            ? `<p>This stands in for the ${esc(p.method)} page while online payments are being tested.</p><dl><dt>Amount</dt><dd>${esc(amount)}</dd><dt>For</dt><dd>${esc(r ? `${r.type_name} · ${r.reference_no}` : p.ref)}</dd><dt>Payment reference</dt><dd>${esc(p.ref)}</dd></dl>` +
+              `<form method="post" action="${esc(action)}"><input type="hidden" name="outcome" value="paid"><button type="submit" class="pay">Pay ${esc(amount)} (test only)</button></form>` +
               `<form method="post" action="${esc(action)}"><input type="hidden" name="outcome" value="failed"><button type="submit">Cancel payment</button></form>`
             : `<p>This checkout is ${esc(p.status)}. ${RETURN_TEXT}</p>`;
         // An HTML page for browsers; the JSON schema above describes the API answer.
-        return reply.type('text/html; charset=utf-8').send(page('Milagros payment (test payment)', body) as never);
+        return reply.type('text/html; charset=utf-8').send(testCheckoutPage(body) as never);
       }
       return {
         provider_ref: req.params.providerRef,
@@ -465,13 +467,16 @@ export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
         const after = await deps.store.repo(C.payments).require(p.id);
         text =
           after.status === 'paid'
-            ? `Payment ${p.ref} is recorded (simulated). Your request now shows the receipt.`
+            ? `Test payment ${p.ref} is recorded. No real money was charged. Your request now shows the receipt.`
             : `The payment was not completed (${result.outcome}). You can try again from the app.`;
       }
-      return reply.type('text/html; charset=utf-8').send(page('Milagros payment (demo)', `<p>${esc(text)}</p><p>${RETURN_TEXT}</p>`));
+      return reply.type('text/html; charset=utf-8').send(testCheckoutPage(`<p>${esc(text)}</p><p>${RETURN_TEXT}</p>`));
     },
   );
+};
 
+/** Dev only: any pending online payment, by its id or PAY- number, gets the outcome asked for. */
+export const paymentDevRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/dev/payments/:id/simulate',
     {
