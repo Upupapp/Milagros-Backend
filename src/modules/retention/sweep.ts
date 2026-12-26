@@ -2,6 +2,7 @@ import type { Deps } from '../../container.ts';
 import { C } from '../../data/collections.ts';
 import { DAY_MS, manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
+import { appendSystemAudit } from '../audit/audit.ts';
 import { STAFF_NOTICE_KEEP_DAYS } from '../staff-notices/service.ts';
 import { erasedPeople, finishErasure, unfinishedErasures } from '../support/erasure.ts';
 import { lostPapers, releaseFiles, type LostPaper } from './papers.ts';
@@ -160,9 +161,24 @@ export async function retentionSweep(deps: Deps, opts: { batch?: number } = {}):
     const ids = some.map((f) => f.id);
     r.papers_deleted += await releaseFiles(tx, ids, at);
   });
-  await unit(async (_tx, r) => {
+  await unit(async (tx, r) => {
     r.papers_without_record = lost.length - certain.length;
     r.finished = true;
+    // One line in the audit log for a night in which something went, with the counts only; none for the other nights.
+    const deleted = Object.fromEntries(Object.entries(r.deleted).filter(([, n]) => n > 0));
+    if (r.files_expired || r.staff_notices_removed || r.papers_deleted || r.profiles_cleared || Object.keys(deleted).length)
+      await appendSystemAudit(tx, {
+        action: 'retention.sweep',
+        entity: 'retention_sweep',
+        entity_id: null,
+        after: {
+          files_expired: r.files_expired,
+          staff_notices_removed: r.staff_notices_removed,
+          deleted,
+          papers_deleted: r.papers_deleted,
+          profiles_cleared: r.profiles_cleared,
+        },
+      });
   });
   return result;
 }

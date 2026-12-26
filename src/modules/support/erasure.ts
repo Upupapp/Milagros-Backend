@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { C, type PrivacyErasure, type PrivacyRequestRow } from '../../data/collections.ts';
 import type { Deps } from '../../container.ts';
 import type { CollectionSpec, RepositoryFactory, Row } from '../../ports/repository.ts';
+import { appendSystemAudit } from '../audit/audit.ts';
 import { revokeAllSessions } from '../identity/sessions.ts';
 import { releaseFiles } from '../retention/papers.ts';
 import { paymentSubjects, removeRecords, requestSubjects, savedRules, SWEPT_RECORDS } from '../retention/records.ts';
@@ -206,6 +207,8 @@ export async function eraseResident(deps: Deps, id: string): Promise<void> {
       ...(['Pending Review', 'Resubmitted'].includes(account.status) ? { status: 'Rejected' } : {}),
     });
     await tx.repo(C.privacyRequests).update(r.id, { erasure: { erased, kept: found.kept, profile_anonymised: found.clear } });
+    // The counts only, never a name.
+    await appendSystemAudit(tx, { action: 'privacy_request.erase', entity: 'privacy_request', entity_id: r.id, after: { erased } });
   });
 }
 

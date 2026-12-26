@@ -214,8 +214,14 @@ describe('the daily clean-up', () => {
       before.filter((id) => !goes.includes(id)),
     );
     assert.ok(!spy.calls.some((c) => c.method === 'all'), 'never a whole table');
+    const lines = () => app.deps.store.repo(C.auditLog).all({ action: 'retention.sweep' });
+    const [line, ...more] = await lines();
+    assert.equal(more.length, 0, 'one line for the night, with the counts only');
+    assert.equal(line!.actor_name, 'system');
+    assert.deepEqual((line!.after as { deleted: unknown }).deleted, r.deleted);
     const again = await retentionSweep(app.deps);
     assert.deepEqual(again.deleted, Object.fromEntries(SWEPT.map((k) => [k, 0])), 'nothing is left for a second run');
+    assert.equal((await lines()).length, 1, 'no line for a night in which nothing went');
   });
 
   it('the first clean-up after a change of server takes nothing under the rules saved before it, which can be stopped for 7 days', async () => {

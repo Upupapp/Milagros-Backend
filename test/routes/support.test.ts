@@ -284,6 +284,12 @@ describe('support and privacy (Sprint 26)', () => {
     assert.ok(r.erasure!.kept.some((k) => k.record === 'resident_profiles'));
     assert.ok(r.erasure!.kept.some((k) => k.record === 'audit_log'));
     assert.equal(r.erasure!.profile_anonymised, false);
+    // The audit log keeps what went as counts, without a name.
+    const lines = await app.deps.store.repo(C.auditLog).all({ entity_id: r.id, action: 'privacy_request.erase' });
+    assert.deepEqual(
+      lines.map((l) => [l.actor_name, (l.after as { erased: unknown }).erased]),
+      [['system', r.erasure!.erased]],
+    );
     const reports = (await app.deps.store.repo(C.incidents).all({ user_id: x.userId })).map((i) => i.id);
     assert.ok(!reports.includes(old.id));
     assert.deepEqual(reports, [inc.json().id], 'the open report stays');
