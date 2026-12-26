@@ -368,6 +368,8 @@ const KEPT_ON_RESIDENT_RECORDS: ReadonlySet<string> = new Set([
   'key',
   'namespace',
   // How far it is, and what was decided
+  // (`because`: a code, `account_off` or `access_changed`, when a request went back to the list by itself)
+  'because',
   'status',
   'account_status',
   'legacy_status',

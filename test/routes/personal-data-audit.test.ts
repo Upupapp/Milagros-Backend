@@ -445,6 +445,11 @@ describe('personal-data audit (item 16)', () => {
       assert.deepEqual(minimise('relief_lot', saved), saved);
     });
 
+    it('why a request went back to the list by itself is kept: a code, nobody’s words', () => {
+      const given_back = { claimed_by: null, because: 'account_off' };
+      assert.deepEqual(minimise('request', given_back), given_back);
+    });
+
     it('how many records went with an erased account is kept: the counts name nobody', () => {
       const erased = { emergency_contacts: 1, household_members: 2, profile: 1 };
       assert.deepEqual(minimise('privacy_request', { status: 'Completed', erased }), { status: 'Completed', erased });

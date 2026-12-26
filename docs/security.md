@@ -49,11 +49,14 @@
   export, output documents) is `file.url_issue`. The row holds the actor (and view-as), the record id, the time, the
   route and, for a list, the filter (free-text values such as `q` withheld); never the content. Lists are one row per
   request, not per row. Vulnerability, preparedness, coordination and the command reporter keep their own read rows.
+  A record opened by its number is filed under its id (26 Dec 2026). The question for only the number of unread chats
+  shows nobody's data and leaves no row.
 - **Residents' own writes** (`AUDITED_WRITES`): registration, profile and mobile changes, photo, household and family
   members, vulnerability, verification, duplicate answers, master file, wallet IDs, signature, uploads with a personal
   purpose, requests (create, withdraw, appeal, replace, resubmit), incident reports, evacuation assistance requests,
   relief drafts and intakes, problem reports, privacy requests and account deletion. The actor is the resident's user
-  id with `actor_name` "Resident" (their name is not copied); the row lists the field names sent, never values.
+  id with `actor_name` "Resident" (their name is not copied); the row lists the field names sent, never values. It is
+  filed under the record that changed, also when neither the address nor the answer names it (26 Dec 2026).
 - **How:** an `onSend` hook writes one insert in its own short unit of work before the response leaves (no read).
   If the row cannot be written the request answers 500, so data is never disclosed unaudited; for a resident write the
   change has already committed by then (retries are idempotent by `client_uuid` where the route has one).
@@ -63,6 +66,13 @@
   `"[withheld]"` (names, birth, contact, address, civil, ID and sector details, and on resident records free text such
   as request remarks or privacy request details). Field names, record ids, statuses, versions and the `changed` lists
   stay, so the trail still says who changed which fields of which record. Rows written before 23 Nov 2026 are unchanged.
+- **Records about residents (26 Dec 2026):** there every value is withheld unless `policy.ts` names its field as harmless
+  (`KEPT_ON_RESIDENT_RECORDS`: numbers, statuses, dates, amounts, LGU names), so a new field is private until it is named.
+  `GET /staff/audit-log` applies the same rules again to each row it sends: rows written before come out clean, and the
+  stored rows stay as they are. What staff wrote in their own words about a resident (a reason, remarks) is sent only to
+  people who may read every resident's record: the Super Admin, and whole-town staff with the Resident registry.
+- **Reading it (26 Dec 2026):** each row names its record and the resident by number, never by name (`records.ts`), and the
+  `ip` that is stored is no longer sent.
 
 ### Open question for the owner and the Data Protection Officer
 

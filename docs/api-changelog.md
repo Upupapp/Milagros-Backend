@@ -7,6 +7,36 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 - **`Access-Control-Expose-Headers`** also names `Date`, on every answer. The portal goes by it for the day a disaster starts
   or ends, so a computer whose clock is wrong no longer offers a day the server refuses.
 
+## Unreleased: the audit log answers who changed what, when (26 Dec 2026)
+
+Everything below adds to `GET /staff/audit-log`; what was asked before gets the same entries in the same order, and old page
+marks go on working. No migration, no setting, and nothing runs over the entries that are there already.
+
+- **Days:** `from` and `to` (whole days in Manila, both included). 400 `VALIDATION_FAILED` on `to` when it is before `from`.
+- **`kind`:** `looks` are entries that only say that somebody opened, listed or searched something, `changes` are all others.
+  **`actor`:** `resident` (what residents did in the app) or `system` (what the system did by itself).
+- **`entity`** takes several kinds with commas (at most 40).
+- **One record, one history:** `related=1` with one `entity` and its `entity_id` (an id or a number) also gives what is filed
+  under what belongs to it: for a resident the household, verifications, IDs and files, for a request its chat, payments and
+  files. 400 on `entity_id` without them. **`number`** does the same for the record with that number, typed in any case: a
+  resident, request, payment, incident, double account, privacy request, problem report, import or relief lot. No such number:
+  no entries and `about` null.
+- **The answer** has `filters`, the questions this server understands (an older one leaves it out), and `about`, the record that
+  was asked for. **Each entry** has `record` (`entity`, `id`, `label`, `exists`, for a request `tab`), `resident` (`id`,
+  `number`), `changed` (names of the fields that differ, on entries from now on) and `actor_role`. `label` is a number or a
+  public name, never a resident's name. `ip` is always null now, and a resident's `actor_name` is always "Resident".
+- **Short pages:** with `kind` or `actor=resident` one request looks through at most 5,000 entries, so a page can be short or
+  empty while `next_cursor` is set. Only `next_cursor` null is the end.
+- **Speed:** a page reads its own entries from the database. Until now every page read the whole log.
+- **Private data:** on a record about a resident only what is named as harmless keeps its value (numbers, statuses, dates,
+  amounts, LGU names), also in entries saved earlier: they are cleaned when they are sent. What staff wrote in their own words
+  about a resident (a reason, remarks) goes only to people who may read every resident's record.
+- **Filed under the record:** what residents change themselves (photo, signature, household, family members, needs,
+  verification) and a record opened by its number now have the record's id in `entity_id`. A family member's change is filed
+  under the household, with `member_id` in `after`. `program.window` is filed under the program's key.
+- **New `service.window_close`** by the system when a program closes because its last day has passed, with `{to}` in `after`.
+- **`GET /staff/request-chats?count_only=1`:** only `unread_total`, `items` is empty; leaves no line in the audit log.
+
 ## Unreleased: step 2 of a relief request can name an allowance that has to be published again (26 Dec 2026)
 
 - **`GET /staff/relief-operations/{id}`:** each entry of `programs` also gives `eligibility`, the program as it is now.
