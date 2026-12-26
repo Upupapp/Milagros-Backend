@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { C, type AuditLogRow } from '../../data/collections.ts';
 import type { RepositoryFactory, RowData } from '../../ports/repository.ts';
@@ -34,6 +35,45 @@ interface AuditEntry {
 /** actor_name of a resident's own audit row: the user id identifies them, the name is not copied into the audit. */
 const RESIDENT_ACTOR = 'Resident';
 
+const isPlain = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+/** A row's own bookkeeping, different after every save. */
+const NOT_A_FIELD: ReadonlySet<string> = new Set(['id', 'version', 'created_at', 'updated_at']);
+
+/** Which fields differ, by name. A household's facts are together under `info`: there the names inside it. */
+function changedFields(before: unknown, after: unknown): string[] | null {
+  if (!isPlain(after)) return null;
+  // A handler that worked it out itself says so in `changed`; for a resident's own change there are the names they sent.
+  const told = after['changed'] ?? (isPlain(before) ? undefined : after['fields']);
+  if (Array.isArray(told) && told.length && told.every((f) => typeof f === 'string')) return told;
+  if (!isPlain(before)) return null;
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])]
+    .filter((k) => !NOT_A_FIELD.has(k) && !isDeepStrictEqual(before[k] ?? null, after[k] ?? null))
+    .flatMap((k) => (k === 'info' && isPlain(before[k]) && isPlain(after[k]) ? (changedFields(before[k], after[k]) ?? []) : [k]));
+}
+
+/** A row for what the system did by itself (26 Dec 2026): nobody signed in, no request. One per run, none when it did nothing. */
+export async function appendSystemAudit(
+  tx: RepositoryFactory,
+  entry: Required<Pick<AuditEntry, 'action' | 'entity' | 'entity_id' | 'after'>>,
+): Promise<void> {
+  await tx.repo(C.auditLog).insert({
+    actor_user_id: null,
+    actor_person_id: null,
+    actor_name: 'system',
+    actor_role: null,
+    viewing_as_person_id: null,
+    viewing_as_name: null,
+    action: entry.action,
+    entity: entry.entity,
+    entity_id: entry.entity_id,
+    before: null,
+    after: minimise(entry.entity, entry.after),
+    changed: null,
+    request_id: null,
+    ip: null,
+  });
+}
+
 /**
  * Appends one audit row inside the caller's unit of work (rolled back with it). The actor is always the person who
  * signed in; while a Super Admin views as someone, that person is recorded in viewing_as_* (ACCESS_MODEL.md).
@@ -50,6 +90,8 @@ export async function appendAudit(tx: RepositoryFactory, req: FastifyRequest, en
         ? { person_id: ctx.viewingAs.person_id, name: ctx.viewingAs.display_name }
         : null;
   const resident = entry.resident ?? (!ctx && user?.kind === 'citizen' ? { user_id: user.id } : null);
+  const before: unknown = structuredClone(entry.before),
+    after: unknown = structuredClone(entry.after);
   const row: RowData<AuditLogRow> = {
     actor_user_id: resident ? resident.user_id : (user?.id ?? null),
     actor_person_id: resident ? null : (ctx?.actor.id ?? user?.person_id ?? null),
@@ -61,8 +103,9 @@ export async function appendAudit(tx: RepositoryFactory, req: FastifyRequest, en
     action: entry.action,
     entity: entry.entity,
     entity_id: entry.entity_id,
-    before: entry.before === undefined ? null : minimise(entry.entity, structuredClone(entry.before)),
-    after: entry.after === undefined ? null : minimise(entry.entity, structuredClone(entry.after)),
+    before: before === undefined ? null : minimise(entry.entity, before),
+    after: after === undefined ? null : minimise(entry.entity, after),
+    changed: changedFields(before, after),
     request_id: req.id,
     ip: req.ip ?? null,
   };

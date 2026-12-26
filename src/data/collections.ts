@@ -1094,6 +1094,12 @@ export interface AuditLogRow extends Row {
   entity_id: string | null;
   before: unknown;
   after: unknown;
+  /**
+   * Names of the fields that differ between `before` and `after` (26 Dec 2026), worked out before private values were
+   * withheld: afterwards both sides read the same. Never a value. Null when there was nothing to compare; absent on
+   * older rows and on rows the system writes.
+   */
+  changed?: string[] | null;
   request_id: string | null;
   ip: string | null;
 }

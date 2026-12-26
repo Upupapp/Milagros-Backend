@@ -1067,7 +1067,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
           action: 'household.update',
           entity: 'household',
           entity_id: h.id,
-          before,
+          before: { ...before, family_name: b.family_name === undefined ? null : (ind.family_name ?? ind.last_name) },
           after: { info: after.info, other_families: after.other_families, family_name: b.family_name ?? null },
         });
       });

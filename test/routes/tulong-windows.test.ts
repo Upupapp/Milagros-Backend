@@ -103,6 +103,12 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
     await win(sa, { window: { mode: 'dates', from: '2026-09-01', to: '2026-10-03', slots: null } }, 'tulong_burial');
     assert.deepEqual(await autoCloseWindows(app.deps), ['tulong_burial']);
     assert.deepEqual(await autoCloseWindows(app.deps), []);
+    // One line in the audit log, by the system, from the run that closed it (26 Dec 2026).
+    const lines = await app.deps.store.repo(C.auditLog).all({ action: 'service.window_close' });
+    assert.deepEqual(
+      lines.map((a) => [a.actor_name, a.actor_user_id, a.actor_person_id, a.entity, a.entity_id, a.after]),
+      [['system', null, null, 'service', 'tulong_burial', { to: '2026-10-03' }]],
+    );
     const closed = (await call('GET', '/staff/programs/tulong_burial/window', sa)).json();
     assert.deepEqual([closed.window_status, closed.closed_reason], ['Closed', 'The window closed on 3 Oct 2026.']);
     assert.equal((await win(sa, { reset: true }, 'tulong_burial')).json().window.mode, 'always');
@@ -122,7 +128,10 @@ describe('Tulong windows, slots and payouts (Sprint 18)', () => {
     assert.equal((await win(tawad1, { open: true })).statusCode, 403);
     assert.equal((await win(viewer, { open: true })).json().error.code, 'MISSING_ACTION');
     assert.equal((await call('GET', '/staff/programs', viewer)).statusCode, 200);
-    assert.ok((await app.deps.store.repo(C.auditLog).all({ action: 'program.window' })).length >= 5);
+    const dates = await app.deps.store.repo(C.auditLog).all({ action: 'program.window' });
+    assert.ok(dates.length >= 5);
+    // Under the program's key, like every other change of it: under its id the program's history missed them.
+    assert.deepEqual([...new Set(dates.map((a) => a.entity_id))].sort(), ['tulong_burial', MED].sort());
   });
 
   it('payouts: release with an ID check records the cash amount; one audit row; listed on Payouts; Dokyu refused', async () => {

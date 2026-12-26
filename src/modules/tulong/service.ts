@@ -6,7 +6,7 @@ import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can } from '../access/engine.ts';
 import { assertInScope, assertSub, requireStaff, scopeList } from '../access/service.ts';
-import { appendAudit } from '../audit/audit.ts';
+import { appendAudit, appendSystemAudit } from '../audit/audit.ts';
 import { changedOnly, markNoChange } from '../audit/no-change.ts';
 import type { ServiceDefinition } from '../catalog/portal/service-def.ts';
 import { definitionAt, liveDefinition } from '../catalog/service.ts';
@@ -162,7 +162,8 @@ export async function putProgramWindow(req: FastifyRequest, key: string, body: W
       closed: saved.closed,
       closed_reason: saved.closed_reason,
     };
-    await appendAudit(tx, req, { action: 'program.window', entity: 'service', entity_id: svc.id, before, after });
+    // Under the service's key, like every other change of it (26 Dec 2026): under its id the program's history missed it.
+    await appendAudit(tx, req, { action: 'program.window', entity: 'service', entity_id: svc.key, before, after });
     await events.emit(
       tx,
       { type: 'program.window_changed', entity: 'service', entity_id: svc.id, payload: { key, closed: saved.closed } },
@@ -207,6 +208,7 @@ export async function autoCloseWindows(deps: Deps): Promise<string[]> {
         },
         { actor_user_id: null, request_id: null },
       );
+      await appendSystemAudit(tx, { action: 'service.window_close', entity: 'service', entity_id: svc.key, after: { to: def.window.to } });
       closed.push(svc.key);
     }
     return closed;
