@@ -321,7 +321,12 @@ describe('personal-data audit (item 16)', () => {
       const save = async (rooms: number) => {
         const { res, rows } = await call('PUT', '/citizen/household', h, {
           family_name: 'Buo',
-          household: { sitio_purok: 'Purok 2', complete_address: 'Beside the old well', number_of_rooms: rooms, has_internet_access: false },
+          household: {
+            sitio_purok: 'Purok 2',
+            complete_address: 'Beside the old well',
+            number_of_rooms: rooms,
+            has_internet_access: false,
+          },
         });
         assert.equal(res.statusCode, 200, res.body);
         return one(rows, 'household.update', ['Purok 2', 'old well']);
