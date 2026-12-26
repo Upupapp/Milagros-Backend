@@ -148,10 +148,16 @@ async function tracking(req: FastifyRequest, tx: RepositoryFactory, own: z.infer
     history: [
       ...own.history
         .filter((h) => !physical?.replaced.has(h.version))
-        .map((h, i) => ({
+        .map((h, i, all) => ({
           id: h.id,
           sequence: h.version,
-          kind: h.kind === 'draft' && i > 0 ? 'need_edited' : kinds[h.kind],
+          kind:
+            h.kind === 'draft' && i > 0
+              ? 'need_edited'
+              : // Under review again is no second start of the check (26 Dec 2026: "Assessment started" stood there twice).
+                h.kind === 'under_review' && all.slice(0, i).some((x) => x.kind === 'under_review')
+                ? 'review_updated'
+                : kinds[h.kind],
           stage: h.kind,
           recorded_at: h.recorded_at,
           quantity: h.kind === 'approved' ? own.approved_quantity : null,

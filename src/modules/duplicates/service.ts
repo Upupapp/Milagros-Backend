@@ -12,6 +12,7 @@ import { maskMobile } from '../../lib/mask-mobile.ts';
 import { STATUS } from '../reference/data.ts';
 import { ensureIndividual } from '../residents/profile.ts';
 import { ensureHousehold } from '../residents/households.ts';
+import { closedAtTheirRequest } from '../support/erasure.ts';
 import { isOpen, VERIFY_REJECTIONS } from '../verification/service.ts';
 import { formatDate } from '../../lib/format-date.ts';
 import { NOT_RECORDED } from '../../lib/display-words.ts';
@@ -119,8 +120,12 @@ async function mergeRegistryRecord(tx: RepositoryFactory, a: ResidentAccountRow,
     const theirs = await tx.repo(C.familyMembers).find({ where: { family_id: family.id } });
     let position = Math.max(0, ...theirs.map((m) => m.position));
     let moved = 0;
+    // The resident may have typed their family in again after signing up: nobody is listed twice (26 Dec 2026).
+    const who = (m: { full_name: string; birthdate: string | null }) =>
+      `${m.full_name.trim().toLowerCase().replace(/\s+/g, ' ')}|${m.birthdate ?? ''}`;
+    const listed = new Set(theirs.map(who));
     for (const m of members.sort((x, y) => x.position - y.position)) {
-      if (m.linked_account_id === a.id) continue; // the kept account itself
+      if (m.linked_account_id === a.id || listed.has(who(m))) continue; // the kept account itself, or listed there already
       if (theirs.length + moved >= 30) break;
       await tx
         .repo(C.familyMembers)
@@ -233,7 +238,10 @@ export async function respondToDuplicate(req: FastifyRequest, id: string, respon
     const who = fullName(account);
     let patch: Partial<DuplicateCandidateRow>;
     let b = await tx.repo(C.residentAccounts).require(d.b_account_id);
-    if (response === 'confirmed') {
+    // A record that staff made (nobody signs in with it) waits for staff's "Same person", also after a "Yes, this is me": only
+    // that brings its household members over. Blocked here, they dropped out of the registry with it (26 Dec 2026).
+    const forStaff = response === 'confirmed' && !b.user_id;
+    if (response === 'confirmed' && !forStaff) {
       // "Yes, this is me": the duplicate stays unverified and can't be upgraded (mobile _ResolvedCard).
       b = await markSame(tx, b, at, { id: user.id, name: who });
       patch = { status: 'settled', resolution: 'same', decided_by_user_id: user.id, decided_by: `${who} (resident)`, decided_at: at };
@@ -250,8 +258,9 @@ export async function respondToDuplicate(req: FastifyRequest, id: string, respon
         history: [
           ...d.history,
           {
-            what:
-              response === 'confirmed'
+            what: forStaff
+              ? 'The verified resident confirmed the second record is theirs. Settle it as Same person to bring its household members over.'
+              : response === 'confirmed'
                 ? 'The verified resident confirmed the second account is theirs. It stays unverified.'
                 : 'The verified resident reported the second account is not theirs. Flagged for investigation.',
             by: who,
@@ -407,6 +416,13 @@ export async function settleDuplicate(
     if (d.status !== 'open') throw new AppError(409, 'ALREADY_SETTLED', `${d.ref} is already settled`, { resolution: d.resolution });
     let b = await tx.repo(C.residentAccounts).require(d.b_account_id);
     const a = await tx.repo(C.residentAccounts).require(d.a_account_id);
+    const closed = await closedAtTheirRequest(tx, b);
+    if (body.decision === 'same' && (await closedAtTheirRequest(tx, a)))
+      throw new AppError(
+        409,
+        'FIRST_ACCOUNT_DELETED',
+        'The first account was deleted at the resident’s request, so it can’t be the one that is kept. Choose Different people: the second account then goes on as usual.',
+      );
     if (body.decision === 'same' && accessLevelOf(b.status) === 'Verified')
       throw new AppError(409, 'SECOND_VERIFIED', 'The second sign-up is already verified. Revoke its verification first.');
     if (body.merge_requests && body.decision !== 'same')
@@ -421,13 +437,15 @@ export async function settleDuplicate(
       b = await markSame(tx, b, at, { id: ctx.user.id, name: ctx.actor.name });
       if (body.merge_requests) merged = await mergeRequests(tx, a, b, at);
       joined = await mergeRegistryRecord(tx, a, b);
-    } else if (b.blocked) {
+    } else if (b.blocked && !closed) {
       b = await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
     }
     const what =
       body.decision === 'same'
         ? `Settled as the same person. The second sign-up cannot be verified.${merged.length ? ` ${merged.length} request(s) moved to ${a.resident_no}.` : ''}${joined.length ? ` From the registry record ${b.resident_no}: ${joined.join(' and ')} joined ${a.resident_no}.` : ''}`
-        : 'Settled as different people. The second sign-up goes on to verification.';
+        : closed
+          ? 'Settled as different people. The second account was deleted at the resident’s request and stays closed.'
+          : 'Settled as different people. The second sign-up goes on to verification.';
     const updated = await tx.repo(C.duplicateCandidates).update(
       d.id,
       {
@@ -474,8 +492,10 @@ export async function reopenDuplicate(req: FastifyRequest, id: string, reason: s
       throw new AppError(409, 'SECOND_VERIFIED', 'A second sign-up that is already verified stays verified; this pair cannot be reopened');
     const at = clock.now().toISOString();
     const before = await staffDto(tx, d);
-    // Back on hold: the block this pair set is lifted (moved requests stay where they are).
-    if (d.resolution === 'same' && b.blocked) await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
+    // Back on hold: the block this pair set is lifted (moved requests stay where they are). An account that was deleted at the
+    // resident's request since then stays closed.
+    if (d.resolution === 'same' && b.blocked && !(await closedAtTheirRequest(tx, b)))
+      await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
     const updated = await tx.repo(C.duplicateCandidates).update(
       d.id,
       {

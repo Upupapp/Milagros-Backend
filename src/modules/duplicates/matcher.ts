@@ -3,6 +3,7 @@ import type { Clock } from '../../ports/clock.ts';
 import type { RepositoryFactory, UnitOfWork } from '../../ports/repository.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { nextReference } from '../reference/sequences.ts';
+import { closedAtTheirRequest } from '../support/erasure.ts';
 
 /**
  * Duplicate-account matcher (Sprint 11, plan §3): same name + birthdate + barangay (strong), same name + birthdate in
@@ -117,6 +118,9 @@ async function flagPair(
 ): Promise<DuplicateCandidateRow | null> {
   const m = matchOf(account, o);
   if (!m) return null;
+  // An account that was deleted at the resident's request is no second account (26 Dec 2026): "Same person" would keep the
+  // closed one and block their new record.
+  if ((await closedAtTheirRequest(tx, account)) || (await closedAtTheirRequest(tx, o))) return null;
   const [a, b] = orderPair(account, o);
   const repo = tx.repo(C.duplicateCandidates);
   if ((await repo.findOne({ a_account_id: a.id, b_account_id: b.id })) || (await repo.findOne({ a_account_id: b.id, b_account_id: a.id })))

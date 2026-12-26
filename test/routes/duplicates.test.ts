@@ -265,6 +265,107 @@ describe('duplicate accounts (Sprint 11)', () => {
     );
   });
 
+  /** The account is deleted at the resident's own request, as the hall does it. */
+  async function deleteAccount(h: H) {
+    const del = await call('DELETE', '/citizen/account', h, { reason: 'Synthetic test' });
+    assert.equal(del.statusCode, 202, del.body);
+    for (const step of ['verify', 'complete']) {
+      const done = await call('POST', `/staff/privacy-requests/${del.json().id}/${step}`, sa, { note: 'Resident ID checked at the hall' });
+      assert.equal(done.statusCode, 200, done.body);
+    }
+    await app.deps.background.drain();
+  }
+  const accountOf = (id: string) => app.deps.store.repo(C.residentAccounts).require(id);
+  const settleAs = (id: string, decision: 'same' | 'different') => call('POST', `/staff/duplicates/${id}/resolve`, sa, { decision });
+  const reopenPair = (id: string) => call('POST', `/staff/duplicates/${id}/reopen`, sa, { reason: 'Checking the two records again.' });
+
+  it('an account deleted at the resident’s request is paired with nobody: their new sign-up goes on as usual', async () => {
+    const elena = await verifiedCitizen(app, { first: 'Elena', last: 'Balik', mobile: '09171236001', barangay: 'Tawad' });
+    await deleteAccount(elena.h);
+    const old = await accountOf(elena.accountId);
+    assert.deepEqual([old.blocked, old.first_name], [true, 'Elena'], 'its ID check is still kept, so the old profile still has the name');
+    const back = await secondSignUp('Elena', 'Balik', '09171236002', 'Tawad');
+    await scanAll(app.deps.store, app.deps.clock);
+    assert.equal(await pairOf(back.account.id), null);
+  });
+
+  it('a pair flagged before one of its accounts was deleted: the closed one is never kept, and never opened again', async () => {
+    const gina = await verifiedCitizen(app, { first: 'Gina', last: 'Pares', mobile: '09171237001', barangay: 'Tawad' });
+    const newer = await secondSignUp('Gina', 'Pares', '09171237002', 'Tawad');
+    const first = await pairOf(newer.account.id);
+    await deleteAccount(gina.h);
+    const refused = await settleAs(first.id, 'same');
+    assert.deepEqual([refused.statusCode, refused.json().error?.code], [409, 'FIRST_ACCOUNT_DELETED'], refused.body);
+    assert.equal((await accountOf(newer.account.id)).blocked, false, 'the account they use now');
+    const apart = await settleAs(first.id, 'different');
+    assert.equal(apart.statusCode, 200, apart.body);
+    assert.equal((await accountOf(newer.account.id)).blocked, false);
+
+    // The other way round: the second one was deleted.
+    const hilda = await verifiedCitizen(app, { first: 'Hilda', last: 'Pares', mobile: '09171237003', barangay: 'Tawad' });
+    const spare = await secondSignUp('Hilda', 'Pares', '09171237004', 'Tawad');
+    const second = await pairOf(spare.account.id);
+    assert.equal(second.a_account_id, hilda.accountId);
+    await deleteAccount(spare.h);
+    const stays = async (what: string) => assert.equal((await accountOf(spare.account.id)).blocked, true, what);
+    const different = await settleAs(second.id, 'different');
+    assert.match(different.json().history.at(-1).what, /deleted at the resident’s request and stays closed/);
+    await stays('Different people');
+    assert.equal((await reopenPair(second.id)).statusCode, 200);
+    assert.equal((await settleAs(second.id, 'same')).statusCode, 200);
+    assert.equal((await reopenPair(second.id)).statusCode, 200);
+    await stays('Reopen after Same person');
+  });
+
+  it('a record that staff made: "Yes, this is me" leaves the pair to staff, and Same person brings each family member over once', async () => {
+    const made = await call('POST', '/staff/residents', sa, {
+      firstName: 'Imelda',
+      lastName: 'Listado',
+      birthdate: '1988-03-15',
+      sex: 'Female',
+      barangay: 'Tawad',
+      classes: [],
+    });
+    assert.equal(made.statusCode, 201, made.body);
+    const record = made.json().id as string;
+    const familyOf = async (account: string) => (await app.deps.store.repo(C.families).findOne({ owner_account_id: account }))!;
+    const list = async (account: string, full_name: string, birthdate: string) => {
+      const r = await call('POST', `/staff/households/${(await familyOf(account)).household_id}/members`, sa, {
+        relationship_to_head: 'Daughter',
+        full_name,
+        birthdate,
+      });
+      assert.equal(r.statusCode, 201, r.body);
+    };
+    await list(record, 'Bea Listado', '2015-01-02');
+    await list(record, 'Carla Listado', '2017-05-06');
+    // They sign up themselves and type one of the two in again.
+    const imelda = await verifiedCitizen(app, { first: 'Imelda', last: 'Listado', mobile: '09171238001', barangay: 'Tawad' });
+    assert.equal((await call('GET', '/citizen/household', imelda.h)).statusCode, 200);
+    await list(imelda.accountId, 'bea  listado', '2015-01-02');
+    const d = await pairOf(record);
+    assert.equal(d.a_account_id, imelda.accountId, 'their own sign-up is the one that is kept');
+
+    const own = await call('POST', `/citizen/duplicates/${d.id}/resolve`, imelda.h, { response: 'confirmed' });
+    assert.equal(own.statusCode, 200, own.body);
+    assert.deepEqual([own.json().status, own.json().citizen_response, own.json().can_respond], ['open', 'confirmed', false]);
+    assert.equal((await accountOf(record)).blocked, false, 'its family is still in the registry');
+    const again = await call('POST', `/citizen/duplicates/${d.id}/resolve`, imelda.h, { response: 'reported' });
+    assert.equal(again.json().error.code, 'ALREADY_ANSWERED');
+
+    const settled = await settleAs(d.id, 'same');
+    assert.equal(settled.statusCode, 200, settled.body);
+    assert.equal((await accountOf(record)).blocked, true);
+    const members = await app.deps.store.repo(C.familyMembers).find({ where: { family_id: (await familyOf(imelda.accountId)).id } });
+    assert.deepEqual(
+      members
+        .filter((m) => m.linked_account_id === null)
+        .map((m) => m.full_name.toLowerCase().replace(/\s+/g, ' '))
+        .sort(),
+      ['bea listado', 'carla listado'],
+    );
+  });
+
   // Last: it gives the sample viewer other rights, to run a center.
   it("Same person waits while anyone of the second account's family is inside a center; Reopen never does", async () => {
     const ana = await verifiedCitizen(app, { first: 'Ana', last: 'Reyes', mobile: '09171235001', barangay: 'Tawad' });

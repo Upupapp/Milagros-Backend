@@ -235,8 +235,7 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, saved: Intake, o
     version: row.version,
     need: row.need,
     program,
-    // A make-up pack waiting for its second approval reads as Under review to the resident.
-    stage: own && row.stage === 'make_up_pending' ? 'under_review' : effectiveStage(row, req.server.deps.clock.now()),
+    stage: own && row.stage === 'make_up_pending' ? whileMakeUpWaits(row) : effectiveStage(row, req.server.deps.clock.now()),
     capabilities: { edit: own && row.stage === 'draft', submit: own && row.stage === 'draft' },
     item,
     requested_quantity: null,
@@ -264,6 +263,11 @@ async function view(req: FastifyRequest, tx: RepositoryFactory, saved: Intake, o
     server_time: now(req),
   });
 }
+/**
+ * What the resident reads while a make-up pack waits for its second approval: Under review, or still their appeal when the pack
+ * answers one (26 Dec 2026: "Staff are looking at your appeal" had gone from the app meanwhile).
+ */
+const whileMakeUpWaits = (row: Intake) => (row.appeal ? 'appeal_under_review' : 'under_review');
 function appealView(req: FastifyRequest, row: Intake, manual: { kind: string; recorded_at: string } | null, ended: boolean) {
   if (row.appeal)
     return {
@@ -1038,7 +1042,7 @@ export async function ownEligibility(req: FastifyRequest, tx: RepositoryFactory,
     open_request: open
       ? {
           id: open.id,
-          stage: effectiveStage(open, at) === 'make_up_pending' ? 'under_review' : effectiveStage(open, at),
+          stage: effectiveStage(open, at) === 'make_up_pending' ? whileMakeUpWaits(open) : effectiveStage(open, at),
           eligible_from: open.eligible_from ?? null,
         }
       : null,

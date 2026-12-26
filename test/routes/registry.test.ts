@@ -8,6 +8,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { readTable } from '../../src/lib/xlsx-read.ts';
 import { xlsxBook, type Cell } from '../../src/lib/xlsx.ts';
+import { scanAll } from '../../src/modules/duplicates/matcher.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, verifiedCitizen, type H } from '../request-helpers.ts';
@@ -218,6 +219,10 @@ describe('registry like Esperanza', () => {
     assert.equal(again.statusCode, 201, again.body);
     assert.notEqual(again.json().resident_no, who.residentNo);
     assert.equal((await add()).json().error?.code, 'ALREADY_IN_REGISTRY', 'the new record counts from then on');
+    // Nor is the closed account paired with the new record at night: "Same person" would have blocked the new one.
+    await scanAll(app.deps.store, app.deps.clock);
+    const paired = (await app.deps.store.repo(C.duplicateCandidates).all()).flatMap((d) => [d.a_account_id, d.b_account_id]);
+    assert.equal(paired.includes(again.json().id), false);
   });
 
   it('import: fills in only what an existing record is missing, and undo empties it again', async () => {

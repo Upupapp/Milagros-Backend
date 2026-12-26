@@ -365,3 +365,65 @@ it('a refused make-up pack that is appealed can be approved once the family may 
     await app.close();
   }
 });
+
+// 26 Dec 2026: the resident read "Staff are looking at your appeal", and then an ordinary review again as soon as staff
+// answered the appeal with a make-up pack, which still waits for its second person.
+it('an appeal answered with a make-up pack still reads as an appeal to the resident until the second person approves', async () => {
+  const clock = new ManualClock('2026-12-10T02:00:00.000Z'),
+    app = await buildDemoApp({}, { clock });
+  try {
+    const f = await physicalFixture(app, { rule: ROLLING_1, stock: '20.000' });
+    const first = await f.approved();
+    await collect(f, first.id);
+    const id = await f.intake(),
+      root = '/staff/relief-operations/' + id;
+    const makeUp = async () => {
+      const d = await f.reviewed(id);
+      return f.okay('POST', root + '/decision', f.reviewer, {
+        ...f.decisionBody(d),
+        evaluation_binding: d.make_up_evaluation.binding,
+        make_up: { reason_code: 'missed_handout', note: null },
+      });
+    };
+    const told = async () => {
+      const own = await f.okay('GET', '/citizen/relief-intakes/' + id + '?contract=S07-OWN-RELIEF-1', f.citizen),
+        track = await f.okay('GET', '/citizen/relief-tracking/' + id + '?contract=S07-OWN-RELIEF-2', f.citizen),
+        can = await f.okay('GET', '/citizen/relief-eligibility?contract=' + ELIGIBILITY, f.citizen);
+      const kinds = track.history.map((h: { kind: string }) => h.kind) as string[];
+      return {
+        stages: [own.stage, track.stage, can.open_request.stage],
+        decision: own.decision,
+        sent: own.appeal?.sent_at ? 'sent' : null,
+        started: kinds.filter((k) => k === 'assessment_started').length,
+        appeals: kinds.filter((k) => k === 'appeal_sent').length,
+        last: kinds.at(-1),
+      };
+    };
+    const sent = await makeUp();
+    const waiting = { decision: null, started: 1, last: 'review_updated' };
+    assert.deepEqual(await told(), { ...waiting, stages: ['under_review', 'under_review', 'under_review'], sent: null, appeals: 0 });
+    await secondPerson(f);
+    const refused = await f.okay(
+      'POST',
+      root + '/make-up-approval',
+      f.sa,
+      approval(sent.current.intake.version, false, 'SYNTHETIC: a pack was given today'),
+    );
+    const appealed = await f.call('POST', '/citizen/relief-intakes/' + id + '/appeal', f.citizen, {
+      ...key(INTAKE),
+      expected_version: refused.intake.version,
+      reason: 'SYNTHETIC: we did not get a pack today, please check again',
+    });
+    assert.equal(appealed.statusCode, 200, appealed.body);
+
+    const answered = await makeUp();
+    assert.equal(answered.current.intake.stage, 'make_up_pending');
+    const appeal = 'appeal_under_review';
+    assert.deepEqual(await told(), { ...waiting, stages: [appeal, appeal, appeal], sent: 'sent', appeals: 1 });
+    const ok = await f.okay('POST', root + '/make-up-approval', f.sa, approval(answered.current.intake.version, true));
+    assert.equal(ok.intake.stage, 'approved');
+    assert.equal((await told()).stages[0], 'approved');
+  } finally {
+    await app.close();
+  }
+});

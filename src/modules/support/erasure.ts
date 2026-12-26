@@ -338,6 +338,10 @@ export async function finishErasure(tx: RepositoryFactory, id: string, now: Date
   return found.clear;
 }
 
+/** Whether this account was deleted at the resident's request: it stays closed, whatever staff decide about it later. */
+export const closedAtTheirRequest = async (tx: RepositoryFactory, r: { blocked: boolean; user_id: string | null }): Promise<boolean> =>
+  r.blocked && r.user_id !== null && (await erasedPeople(tx, [r.user_id])).size > 0;
+
 /** Of these people, the ones whose deletion request was completed. */
 export async function erasedPeople(tx: RepositoryFactory, userIds: string[]): Promise<Set<string>> {
   const done = await tx.repo(C.privacyRequests).find({ where: { type: 'delete', status: 'Released' }, in: { user_id: userIds } });
