@@ -640,6 +640,32 @@ it('only the name of the item changes after the approval: the pack is held, rele
   }
 });
 
+it('a passed "Check again by" of the item and the warehouse stops nothing; goods past their own expiry date still do', async () => {
+  const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
+  try {
+    const f = await physicalFixture(app),
+      before = await f.approved(),
+      past = { expires_at: '2026-10-18T00:00:00Z' };
+    const item = await app.deps.store.repo(C.reliefItems).require(f.item.id),
+      place = await app.deps.store.repo(C.reliefWarehouses).require(f.warehouse.id);
+    await app.deps.store.repo(C.reliefItems).update(item.id, { provenance: { ...item.provenance, ...past } }, item.version);
+    await app.deps.store.repo(C.reliefWarehouses).update(place.id, { provenance: { ...place.provenance, ...past } }, place.version);
+    // The one approved earlier, and one that is approved now.
+    for (const pack of [before, await f.approved()]) {
+      await f.reserve(pack.id);
+      await f.release(pack.id);
+      const done = await f.okay('POST', pack.root + '/receipts', f.reviewer, await f.receiveBody(pack.id));
+      assert.equal(done.current.intake.stage, 'received');
+    }
+    const last = await f.approved();
+    await app.deps.store.repo(C.reliefLots).update(f.lot.id, { expiry_kind: 'known', expires_on: '2026-10-18' });
+    const choice = (await f.options(last.id)).items.find((r: { lot_id: string }) => r.lot_id === f.lot.id);
+    assert.equal(choice.physical_operation.allowed, false, JSON.stringify(choice.physical_operation));
+  } finally {
+    await app.close();
+  }
+});
+
 it('a pack approved before an edit of the item still counts: the rule, not published again, gives no second one', async () => {
   const app = await buildDemoApp({}, { clock: new ManualClock('2026-10-19T00:00:00Z') });
   try {

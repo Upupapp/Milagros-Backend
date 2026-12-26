@@ -218,8 +218,8 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     // R2 (25 Dec 2026): the item may be edited (its name, its low-stock level); it must be given in the same unit and not closed.
     sameUnit(item, decision.line.unit) &&
     item.active &&
+    // Decided 26 Dec 2026: a passed "Check again by" of the item or the warehouse only warns. Expired goods still stop (lotReasons).
     Date.parse(item.provenance.checked_at) <= Date.parse(at) &&
-    Date.parse(item.provenance.expires_at) > Date.parse(at) &&
     // The operation (cycle) may be renamed or closed: approved packs can be handed out until their hold ends.
     closedButHeld(cycle, at, policy, state.reservation);
   const reasons = sourceCurrent
@@ -263,7 +263,6 @@ export async function load(req: FastifyRequest, tx: RepositoryFactory, id: strin
     !!heldWarehouse?.active &&
     heldWarehouse.office_id === officeId &&
     Date.parse(heldWarehouse.provenance.checked_at) <= Date.parse(at) &&
-    Date.parse(heldWarehouse.provenance.expires_at) > Date.parse(at) &&
     sameUnit(reserved.lot.unit, decision.line.unit) &&
     atoms(reserved.lot.balance.reserved, reserved.lot.unit.precision) >= atoms(reserved.quantity, reserved.lot.unit.precision) &&
     !lotReasons({ ...reserved.lot, balance: { ...reserved.lot.balance, available: reserved.quantity } }, decision.line.unit, quantity, at)
@@ -399,11 +398,7 @@ export async function stockOptions(req: FastifyRequest, tx: RepositoryFactory, i
   const binding = bodyHash({ context: a.context.binding, lots }),
     items = lots.map(({ id, lot, warehouse }) => {
       const failures = lotReasons(lot, a.context.approved.unit, a.context.approved.quantity, a.at);
-      if (
-        !warehouse.active ||
-        Date.parse(warehouse.provenance.checked_at) > Date.parse(a.at) ||
-        Date.parse(warehouse.provenance.expires_at) <= Date.parse(a.at)
-      )
+      if (!warehouse.active || Date.parse(warehouse.provenance.checked_at) > Date.parse(a.at))
         failures.push('WAREHOUSE_REFERENCE_CHANGED');
       return {
         id,

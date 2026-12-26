@@ -226,9 +226,9 @@ it('identity revisions and expired provenance fail closed, and failed durable co
     });
     assert.equal(edit.statusCode, 200);
     clock.advance(3600001);
-    const expired = await f.call('GET', d.path + '/review', reviewer);
-    assert.equal(expired.statusCode, 422);
-    assert.equal(expired.json().error.code, 'RELIEF_SOURCE_NOT_CURRENT');
+    // Decided 26 Dec 2026: the warehouse, item and operation are past "Check again by"; that is a reminder and stops nothing.
+    const past = await f.call('GET', d.path + '/review', reviewer);
+    assert.equal(past.statusCode, 200, past.body);
   } finally {
     await app.close();
   }

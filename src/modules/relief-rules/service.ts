@@ -15,7 +15,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { markNoChange } from '../audit/no-change.ts';
 import { atoms, positive, sameUnit } from '../relief/quantity.ts';
 import { requestsIn } from '../relief/open-requests.ts';
-import { provenance } from '../relief/service.ts';
+import { referenceChecked } from '../relief/service.ts';
 import { preview } from './preview.ts';
 import * as S from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
@@ -204,7 +204,7 @@ async function currentPreview(
     ];
     for (const ref of refs) {
       try {
-        provenance(req, ref.row.provenance);
+        referenceChecked(req, ref.row.provenance);
       } catch (e) {
         if (!(e instanceof AppError && e.code === 'RELIEF_SOURCE_NOT_CURRENT')) throw e;
         result.issues.push({ field: ref.field, code: e.code, detail: e.message, severity: 'error' });
@@ -709,7 +709,7 @@ export async function operationContext(req: FastifyRequest, tx: RepositoryFactor
   const refs = m ? [await tx.repo(C.reliefCycles).get(m.cycle.id), await tx.repo(C.reliefItems).get(m.line.item.id)] : [],
     at = req.server.deps.clock.now().getTime();
   const refsCurrent =
-    refs.length === 2 && refs.every((r) => r && Date.parse(r.provenance.checked_at) <= at && Date.parse(r.provenance.expires_at) > at);
+    refs.length === 2 && refs.every((r) => r && Date.parse(r.provenance.checked_at) <= at);
   const ev = evaluation(
     id,
     d.row.version,
@@ -793,8 +793,8 @@ export async function map(req: FastifyRequest, tx: RepositoryFactory, id: string
   const cycleRow = await tx.repo(C.reliefCycles).require(cycle.id),
     ended = operationEnded(cycleRow, now(req));
   if (!ended) {
-    provenance(req, cycleRow.provenance);
-    provenance(req, (await tx.repo(C.reliefItems).require(item.id)).provenance);
+    referenceChecked(req, cycleRow.provenance);
+    referenceChecked(req, (await tx.repo(C.reliefItems).require(item.id)).provenance);
   }
   conflict(
     cycle.version === b.expected_cycle_version &&

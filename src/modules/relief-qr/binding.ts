@@ -87,7 +87,6 @@ export async function recipientBinding(tx: RepositoryFactory, id: string, at: st
       sameUnit(item, decision.line.unit) &&
       item.active &&
       Date.parse(item.provenance.checked_at) <= Date.parse(at) &&
-      Date.parse(item.provenance.expires_at) > Date.parse(at) &&
       closedButHeld(cycle, at, policy, physicalReservation);
     // Relief plan 4.2: the code stays usable when the rule is published again for the same item and unit, or the
     // operation is renamed or closed while the pack is held, and (R2 and R3, 25 Dec 2026) when the item is edited or the

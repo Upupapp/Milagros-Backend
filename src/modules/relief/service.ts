@@ -409,16 +409,22 @@ export async function warehouseReference(
   assertInScope(ctx.person, 'sakuna', (await tx.repo(C.barangays).require(data.barangay_id)).name);
   provenance(req, data.provenance);
 }
+const notCurrent = () =>
+  new AppError(
+    422,
+    'RELIEF_SOURCE_NOT_CURRENT',
+    'Where this reference came from cannot be confirmed. Reload the page and choose it again.',
+  );
+/** The details of a record that is being saved: checked by now, and to be checked again on a later day. */
 export function provenance(req: FastifyRequest, source: { checked_at: string; expires_at: string }) {
-  const n = Date.parse(time(req));
-  if (
-    Date.parse(source.checked_at) > n ||
-    Date.parse(source.expires_at) <= n ||
-    Date.parse(source.checked_at) >= Date.parse(source.expires_at)
-  )
-    throw new AppError(
-      422,
-      'RELIEF_SOURCE_NOT_CURRENT',
-      'Where this reference came from cannot be confirmed. Reload the page and choose it again.',
-    );
+  if (Date.parse(source.expires_at) <= Date.parse(time(req)) || Date.parse(source.checked_at) >= Date.parse(source.expires_at))
+    throw notCurrent();
+  referenceChecked(req, source);
+}
+/**
+ * The details of a saved record that is being used. Decided 26 Dec 2026: a passed "Check again by" (`expires_at`) is a reminder on
+ * Upkeep and stops nothing; an operation's own dates and the expiry date of the goods still do.
+ */
+export function referenceChecked(req: FastifyRequest, source: { checked_at: string }) {
+  if (Date.parse(source.checked_at) > Date.parse(time(req))) throw notCurrent();
 }

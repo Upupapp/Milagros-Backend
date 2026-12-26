@@ -101,7 +101,9 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
     programHolds(a.policy, a.p.svc, a.p.window) &&
     m.identity_fingerprint === a.d.identity.fingerprint;
   const sourceCurrent =
-    [cycle, item].every((r) => Date.parse(r.provenance.checked_at) <= at.getTime() && Date.parse(r.provenance.expires_at) > at.getTime()) &&
+    // Decided 26 Dec 2026: a passed "Check again by" (provenance.expires_at) is a reminder on Upkeep and stops nothing. The
+    // operation's own dates, and the expiry date of the goods themselves, still do.
+    [cycle, item].every((r) => Date.parse(r.provenance.checked_at) <= at.getTime()) &&
     at.getTime() >= Date.parse(cycle.opens_at) &&
     at.getTime() <= Date.parse(cycle.closes_at);
   // 26 Dec 2026: an archived or paused program is named, so staff know what to do next.
@@ -168,8 +170,6 @@ async function evaluate(req: FastifyRequest, tx: RepositoryFactory, a: Authority
   const validUntil = new Date(
     Math.min(
       Date.parse(cycle.closes_at),
-      Date.parse(cycle.provenance.expires_at),
-      Date.parse(item.provenance.expires_at),
       (Math.floor(at.getTime() / 60000) + 1) * 60000,
     ),
   ).toISOString();

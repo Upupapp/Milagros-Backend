@@ -2,6 +2,18 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: a reminder date stops nothing, and a corrected phone number keeps a center open (26 Dec 2026)
+
+No new field.
+
+- **Relief: `provenance.expires_at` ("Check again by") of an item, a warehouse or an operation is a reminder.** A request can be
+  matched, approved, held and handed out after that day; before, each step answered `RELIEF_SOURCE_NOT_CURRENT`,
+  `MAPPING_OR_PUBLICATION_CHANGED` or `APPROVED_SOURCE_CHANGED`. Saving a record still needs a later day (422
+  `RELIEF_SOURCE_NOT_CURRENT`). The operation's own dates, and the expiry date of the goods, stop as they did.
+- **`PATCH /staff/centre-profiles/{id}` keeps `content_revision`** when only the name, `manager`, `contact`, `source_evidence` or the
+  map pin changes, so the setup stays linked and the readiness approval stays in force. Another barangay, address, number of people,
+  status or help offered raises it as before. Sharing with residents still ends with every edit.
+
 ## Unreleased: relief with one role, a family's needs at a center, and new families at the door (26 Dec 2026)
 
 Answers only get one new field, and nothing an older portal or app sends is refused.

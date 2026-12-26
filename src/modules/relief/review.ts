@@ -3,7 +3,7 @@ import { NotFoundError, type RepositoryFactory } from '../../ports/repository.ts
 import { C } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
-import { access, scoped, projectStaff, provenance } from './service.ts';
+import { access, scoped, projectStaff, referenceChecked } from './service.ts';
 import { can } from '../access/engine.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
@@ -43,7 +43,7 @@ async function detail(req: FastifyRequest, tx: RepositoryFactory, id: string, ac
     c = await tx.repo(C.reliefCycles).require(row.cycle_id);
   for (const ref of [w, i, c]) {
     if (!ref.active) throw new AppError(409, 'RELIEF_REVIEW_REFERENCE_UNAVAILABLE', 'Current active references required');
-    provenance(req, ref.provenance);
+    referenceChecked(req, ref.provenance);
   }
   const family = await tx.repo(C.families).require(identity.family_id),
     head = await tx.repo(C.individuals).require(family.head_individual_id);

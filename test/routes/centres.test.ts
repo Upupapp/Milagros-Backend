@@ -133,6 +133,25 @@ describe('S05-A1 durable reported centre profile and explicit sharing', () => {
     const both = await save({ ...pinned, latitude: 12.2201, address: 'Another synthetic address' });
     assert.equal(both.json().content_revision, before.profile_state!.content_revision + 1);
   });
+  it('a corrected name, manager, phone number or source keeps the revision, and with it the approval; other details do not', async () => {
+    const save = async (profile: object) =>
+      f.call('PATCH', f.path, f.sa, { client_uuid: randomUUID(), expected_version: (await f.raw()).version, profile });
+    const revision = (await f.raw()).profile_state!.content_revision;
+    let profile = { ...f.profile };
+    for (const change of [
+      { contact: 'Synthetic corrected number' },
+      { manager: 'Synthetic new manager' },
+      { name: 'Synthetic corrected name' },
+      { source_evidence: 'Synthetic phone call' },
+    ]) {
+      profile = { ...profile, ...change };
+      const r = await save(profile);
+      assert.equal(r.statusCode, 200, r.body);
+      assert.equal(r.json().content_revision, revision, JSON.stringify(change));
+    }
+    const people = await save({ ...profile, contact: 'Synthetic other number', reported_capacity: 11 });
+    assert.equal(people.json().content_revision, revision + 1, 'the number of people is what was approved');
+  });
   it('immutable receipts/no-op/current GET remain separate; stale and changed UUID fail', async () => {
     const replay = await f.call('POST', f.base, f.sa, f.body);
     assert.equal(replay.statusCode, 200, replay.body);
