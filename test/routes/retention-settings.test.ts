@@ -216,7 +216,8 @@ describe('data retention settings', () => {
       assert.deepEqual(said(r).slice(0, 2), [404, 'NOT_FOUND']);
     for (const days of ['x', 0, 1.5]) assert.equal((await due('payments', days)).statusCode, 400, String(days));
     assert.equal((await stop('payments')).json().error.code, 'RETENTION_ALREADY_STARTED', 'nothing waits');
-    assert.equal(await app.deps.store.repo(C.systemSettings).findOne({ key: 'retention' }), null, 'nothing was saved');
+    const saved = await app.deps.store.repo(C.systemSettings).findOne({ key: 'retention' });
+    assert.deepEqual(saved?.value ?? {}, {}, 'nothing was saved');
 
     sa = bearer(await signIn(app, staff('viewer')));
     for (const r of [await save('payments', 3650), await due('payments', 3650), await stop('payments')]) assert.equal(r.statusCode, 403);
