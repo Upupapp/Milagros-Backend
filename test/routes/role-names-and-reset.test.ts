@@ -139,6 +139,43 @@ describe('roles: one name each, and back to how a built-in role came', () => {
     );
   });
 
+  it('a title typed for one person, which the role never had, stays: at a start and when the role gets a new name', async () => {
+    const id = await member('Sample Encoder 3', 'encoder3@milagros-admin.test');
+    assert.equal((await call('POST', `/staff/users/${id}/apply-role`, sa, { role_key: 'relief-encoder' })).statusCode, 200);
+    // Until 19 Dec 2026 somebody given another title kept the role.
+    const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: id }))!;
+    await app.deps.store.repo(C.staffProfiles).update(profile.id, { role_title: 'Relief focal person' });
+    assert.deepEqual(await followRoleTitles(app.deps.store), []);
+    const renamed = await call('PATCH', '/staff/roles/relief-encoder', sa, { title: 'Relief Records Encoder' });
+    assert.equal(renamed.statusCode, 200, renamed.body);
+    assert.deepEqual(await followRoleTitles(app.deps.store), []);
+    const now = await person(id);
+    assert.deepEqual([now.role, now.role_key], ['Relief focal person', 'relief-encoder']);
+    // The others were called by its last name, or by an earlier one.
+    const others = (await role('relief-encoder')).holders.filter((h) => h !== id);
+    assert.equal(others.length, 3);
+    for (const other of others) assert.equal((await person(other)).role, 'Relief Records Encoder', other);
+  });
+
+  it('a built-in role that a new version of the server calls something else: the log keeps the old name, and its people follow', async () => {
+    const { title } = await role('peso-staff');
+    const id = await member('Sample Encoder 4', 'encoder4@milagros-admin.test');
+    assert.equal((await call('POST', `/staff/users/${id}/apply-role`, sa, { role_key: 'peso-staff' })).statusCode, 200);
+    // As the version before had it.
+    const profile = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: id }))!;
+    await app.deps.store.repo(C.roles).update((await row('peso-staff')).id, { title: 'PESO office staff' });
+    await app.deps.store.repo(C.staffProfiles).update(profile.id, { role_title: 'PESO office staff' });
+    await seedReference(app.deps.store);
+    assert.equal((await role('peso-staff')).title, title);
+    const written = await app.deps.store.repo(C.auditLog).all({ entity_id: 'peso-staff', action: 'role.update' });
+    assert.deepEqual(
+      written.map((l) => [l.actor_name, l.before, l.after]),
+      [['system', { title: 'PESO office staff' }, { title }]],
+    );
+    assert.deepEqual(await followRoleTitles(app.deps.store), [id]);
+    assert.equal((await person(id)).role, title);
+  });
+
   it('a built-in role changed here says what it was, and goes back to it; its people keep what they have', async () => {
     const was = await role('mswdo-staff');
     assert.equal(was.shipped, null, 'unchanged');

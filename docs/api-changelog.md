@@ -28,7 +28,7 @@ One new route (`POST /staff/roles/{key}/reset`) and a few new fields. No migrati
   `DUPLICATE` with `details: { field: "title" | "key", role: { key, title, deleted } }`; `POST /staff/roles/{key}/restore` can
   answer 409 now. Two long titles with the same first 60 letters get two keys.
 - **A new title reaches the people who hold the role** (`role` of a staff account), at once, and at the start of the server for
-  roles renamed earlier. What they can do stays.
+  roles renamed earlier. What they can do stays, and so does a title of their own that the role never had.
 - **Back to the built-in role.** New `POST /staff/roles/{key}/reset` `{expected_version?}`: a built-in role that was changed here
   goes back to how it came, which `shipped` on a role shows (null: not changed, or made here). Needs Grant, and Revoke when
   something comes off. The people who hold it keep what they can do. Deleting a built-in role and putting it back no longer

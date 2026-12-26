@@ -616,25 +616,40 @@ async function newRoleKey(tx: RepositoryFactory, title: string, sent: string | u
   return `${wanted.slice(0, 56)}-${n}`;
 }
 
-/** What a role is called is not access: its new name shows at once for the people who hold it, who keep everything else. */
-async function retitleHolders(tx: RepositoryFactory, key: string, title: string) {
-  for (const p of await tx.repo(C.staffProfiles).all({ role_key: key }))
-    if (p.role_title !== title) await tx.repo(C.staffProfiles).update(p.id, { role_title: title });
+/** What a role is and was called: the audit log keeps each change of it, with its title before and after. */
+async function titlesOf(tx: RepositoryFactory, role: RoleRow): Promise<Set<string | undefined>> {
+  const lines = await tx.repo(C.auditLog).all({ entity: 'role', entity_id: role.key, action: 'role.update' });
+  return new Set([role.title, ...lines.flatMap((l) => [l.before, l.after]).map((r) => (r as { title?: string } | null)?.title)]);
 }
 
 /**
- * At start: people whose role got another name without them (renamed before 26 Dec 2026, or a built-in title that an update
- * of the server changed). The sample people keep the titles they came with. Idempotent. Returns who it changed.
+ * What a role is called is not access: its new name shows at once for the people who are called by a name of it, who keep
+ * everything else. A title the role never had was typed for one person (until 19 Dec 2026 that kept the role), and stays.
+ */
+async function retitleHolders(tx: RepositoryFactory, role: RoleRow, title: string) {
+  if (role.title === title) return;
+  const had = await titlesOf(tx, role);
+  for (const p of await tx.repo(C.staffProfiles).all({ role_key: role.key }))
+    if (p.role_title !== title && had.has(p.role_title)) await tx.repo(C.staffProfiles).update(p.id, { role_title: title });
+}
+
+/**
+ * At start: people who are still called by an earlier name of their role (renamed before 26 Dec 2026, or a built-in title
+ * that an update of the server changed: seed/reference.ts). A title typed for one person stays, and the sample people keep
+ * the titles they came with. Idempotent. Returns who it changed.
  */
 export async function followRoleTitles(store: DataStore): Promise<string[]> {
   return store.run(async (tx) => {
-    const titles = new Map((await tx.repo(C.roles).all()).filter((r) => !r.deleted_at).map((r) => [r.key, r.title]));
+    const roles = new Map((await tx.repo(C.roles).all()).filter((r) => !r.deleted_at).map((r) => [r.key, r]));
+    const had = new Map<string, Set<string | undefined>>();
     const changed: string[] = [];
     for (const p of await tx.repo(C.staffProfiles).all()) {
-      const title = titles.get(p.role_key ?? '');
-      if (!title || title === p.role_title || (await tx.repo(C.users).get(p.user_id))?.demo) continue;
-      await tx.repo(C.staffProfiles).update(p.id, { role_title: title });
-      await systemAudit(tx, 'staff_user.update', 'staff_user', p.person_id, { role: p.role_title }, { role: title });
+      const role = roles.get(p.role_key ?? '');
+      if (!role || role.title === p.role_title) continue;
+      if (!had.has(role.key)) had.set(role.key, await titlesOf(tx, role));
+      if (!had.get(role.key)!.has(p.role_title) || (await tx.repo(C.users).get(p.user_id))?.demo) continue;
+      await tx.repo(C.staffProfiles).update(p.id, { role_title: role.title });
+      await systemAudit(tx, 'staff_user.update', 'staff_user', p.person_id, { role: p.role_title }, { role: role.title });
       changed.push(p.person_id);
     }
     return changed;
@@ -710,7 +725,7 @@ export async function updateRole(req: FastifyRequest, key: string, body: RoleInp
       meta: { customized_at: req.server.deps.clock.now().toISOString() },
       audit: (saved) => ({ action: 'role.update', entity: 'role', entity_id: key, before: role, after: saved }),
     });
-    if (saved.title !== role.title) await retitleHolders(tx, key, saved.title);
+    await retitleHolders(tx, role, saved.title);
     return saved;
   });
 }
@@ -775,7 +790,7 @@ export async function resetRole(req: FastifyRequest, key: string, expectedVersio
     }
     if (foldText(shipped.title) !== foldText(role.title)) await assertTitleFree(tx, shipped.title, key);
     const after = await tx.repo(C.roles).update(role.id, { ...shipped, contacts: null, offices: null, customized_at: null }, role.version);
-    await retitleHolders(tx, key, after.title);
+    await retitleHolders(tx, role, after.title);
     await appendAudit(tx, req, { action: 'role.reset', entity: 'role', entity_id: key, before: role, after });
     return after;
   });
