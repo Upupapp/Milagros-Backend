@@ -2,6 +2,26 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: duplicate accounts, what goes over to the account that is kept (26 Dec 2026)
+
+No new field and no migration. `POST /staff/duplicates/{id}/resolve` takes and answers what it did before.
+
+- **A record that staff made (nobody signs in with it) hands over its past Tulong records** when it is settled as `same`, each with its
+  payout, also without `merge_requests`. The kept account then answers 409 `TULONG_RECEIVED` to the same program. A past record
+  keeps its barangay. Requests that a second sign-up sent itself still move only with `merge_requests`.
+- **Everything goes to the account that is really kept.** When the first account was itself settled as somebody's second one, that
+  is the first account of the other pair; the history names it. New 409 `FIRST_PAIR_OPEN` (`details.ref`) while a pair that asks
+  whether the first account is a second one is still open. `FIRST_ACCOUNT_DELETED` also when the account kept there was deleted
+  at the resident's request. New 409 `SECOND_ACCOUNT_KEPT` when the second account is the one that is kept already.
+- **Family members listed on both records** keep the sector marks, numbers and other details of both, and the link to their own
+  account (not while they are inside a center). A note under "Not sure" in the care needs is no longer lost.
+- **Care needs** are copied only when the name and the birth date of both records are the same. If they are not, the history says
+  so. The other families of the house come over once.
+- **`reopen` takes nothing back, and the history says so**; it was silent. With `different` or `reopen`, a block that another pair
+  set stays on the second account, and the history names that pair.
+- **The resident import and `POST /staff/residents`** no longer stop at a record that was settled as a copy: the household joins the
+  account that was kept, and `ALREADY_IN_REGISTRY` names its number.
+
 ## Unreleased: data retention deletes safely, and can be counted and stopped (26 Dec 2026)
 
 Answers only get new fields, and what an older portal sends still works.

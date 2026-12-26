@@ -170,7 +170,7 @@ export const duplicateRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'settleDuplicate',
         summary: 'Same person (keep the verified account) or different people (needs Verify)',
         description:
-          "Same person: the second sign-up is blocked and its open verification rejected as a duplicate; with `merge_requests` its requests move to the kept account in the same unit of work. Refused while the second account's family is inside an evacuation center or on the way to one (409 `DUPLICATE_STILL_INSIDE`). Different people: it goes on to verification. Neither account is deleted.",
+          "Same person: the second sign-up is blocked and its open verification rejected as a duplicate; with `merge_requests` its requests move to the kept account in the same unit of work. A record that staff made (nobody signs in with it) always hands over its household members, care needs and past Tulong records; when the first account was itself settled as a second one, they go to the account that is kept there, and 409 `FIRST_PAIR_OPEN` while a pair that asks this is still open. Refused while the second account's family is inside an evacuation center or on the way to one (409 `DUPLICATE_STILL_INSIDE`). Different people: it goes on to verification. Neither account is deleted.",
         security: bearer,
         params: z.object({ id: z.string().min(1) }),
         body: z.object({
