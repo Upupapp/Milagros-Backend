@@ -709,7 +709,7 @@ async function releaseClaims(tx: RepositoryFactory, userId: string, person: Pers
   for (const r of back) await repo.update(r.id, { claimed_by_user_id: null, claimed_by_name: null }, r.version);
   return back;
 }
-/** Each request says in its own history who had it, and why it went back: the account is off, or their access changed. */
+/** The audit log says for each request who had it, and why it went back: the account is off, or their access changed. */
 const releasedAudit = (r: RequestRow, person: Person | null) =>
   [{ claimed_by: r.claimed_by_name }, { claimed_by: null, because: person ? 'access_changed' : 'account_off' }] as const;
 
