@@ -56,7 +56,14 @@ export const PURPOSES: Record<FilePurpose, PurposeRule> = {
     public: false,
   },
   incident_photo: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['citizen'], staffTabs: ['sakuna'], public: false },
-  post_media: { mimes: [...IMAGES, MIME.mp4], maxBytes: 50 * MB, uploaders: ['staff'], staffTabs: ['balita'], public: true },
+  /** Photos, videos and documents (PDF, Word) of a Balita post. */
+  post_media: {
+    mimes: [...IMAGES, MIME.mp4, MIME.pdf, MIME.docx],
+    maxBytes: 50 * MB,
+    uploaders: ['staff'],
+    staffTabs: ['balita'],
+    public: true,
+  },
   banner: {
     mimes: IMAGES,
     maxBytes: 10 * MB,

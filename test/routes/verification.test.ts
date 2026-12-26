@@ -276,7 +276,8 @@ describe('registration verification (Sprint 9)', () => {
     const audit = await app.deps.store.repo(C.auditLog).all({ entity_id: queued[0].id });
     assert.deepEqual(
       audit.map((a) => a.action),
-      ['verification.approve'],
+      // The resident's own second attempt, then the decision on it (never the first attempt's line).
+      ['verification_submission.submit', 'verification.approve'],
     );
   });
 

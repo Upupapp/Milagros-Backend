@@ -574,6 +574,28 @@ const comment = ({ app }: Ctx) =>
       })
     ).id;
   });
+/** A comment with one reply, `r`; its version is 2. */
+const replied = async (c: Ctx) => {
+  const id = await comment(c);
+  const reply = {
+    id: 'r',
+    body: 'Audit reply',
+    by_user_id: 'u',
+    by_name: 'Audit',
+    at: '2026-10-01T00:00:00.000Z',
+    edited_by_user_id: null,
+    edited_by: null,
+    edited_at: null,
+  };
+  await c.app.deps.store.repo(C.postComments).update(id, { reply, replies: [reply] });
+  return id;
+};
+/** The LGU's own comment; its version is 2. */
+const lguComment = async (c: Ctx) => {
+  const id = await comment(c);
+  await c.app.deps.store.repo(C.postComments).update(id, { by_lgu: true });
+  return id;
+};
 
 /** App content fixtures (S23): a fresh row per case. */
 let acN = 0;
@@ -2889,6 +2911,34 @@ const CASES: Record<string, Case> = {
       .update(id, { reply: { ...reply, edited_by_user_id: null, edited_by: null, edited_at: null } });
     return { method: 'DELETE', url: `/staff/comments/${id}/reply?expected_version=2` };
   },
+  'POST /staff/comments/{id}/replies': async (c) => ({
+    method: 'POST',
+    url: `/staff/comments/${await comment(c)}/replies`,
+    payload: { body: 'Audit reply', expected_version: 1 },
+  }),
+  'PUT /staff/comments/{id}/replies/{replyId}': async (c) => ({
+    method: 'PUT',
+    url: `/staff/comments/${await replied(c)}/replies/r`,
+    payload: { body: 'Audit edited', expected_version: 2 },
+  }),
+  'DELETE /staff/comments/{id}/replies/{replyId}': async (c) => ({
+    method: 'DELETE',
+    url: `/staff/comments/${await replied(c)}/replies/r?expected_version=2`,
+  }),
+  'POST /staff/posts/{id}/comments': async (c) => ({
+    method: 'POST',
+    url: `/staff/posts/${(await c.app.deps.store.repo(C.postComments).get(await comment(c)))!.post_id}/comments`,
+    payload: { body: 'Audit LGU comment' },
+  }),
+  'PUT /staff/comments/{id}': async (c) => ({
+    method: 'PUT',
+    url: `/staff/comments/${await lguComment(c)}`,
+    payload: { body: 'Audit edited', expected_version: 2 },
+  }),
+  'DELETE /staff/comments/{id}': async (c) => ({
+    method: 'DELETE',
+    url: `/staff/comments/${await lguComment(c)}?expected_version=2`,
+  }),
   'POST /staff/events': async () => ({
     method: 'POST',
     url: '/staff/events',
@@ -3356,6 +3406,7 @@ const WRITE_NOT_AUDITED: Record<string, string> = {
   'DELETE /files/:id': 'An unattached upload only, which the orphan sweep would remove; its upload was audited',
   'POST /posts/:id/comments': 'Public Balita comment, moderated by staff (audited there)',
   'DELETE /posts/:id/comments/:commentId': 'Own public Balita comment',
+  'POST /posts/:id/share': 'Balita share count',
   'POST /posts/:id/like': 'Balita reaction',
   'DELETE /posts/:id/like': 'Balita reaction',
   'POST /posts/:id/save': 'Balita bookmark',

@@ -40,7 +40,9 @@ describe('dashboard, work queue, search and exports (Sprint 27)', () => {
   after(async () => app.close());
 
   it('shows scoped counts only for the tabs a person can open', async () => {
-    assert.equal((await call('GET', '/staff/dashboard', tawad1)).statusCode, 403, 'tawad1 has My work queue only');
+    // Every role opens the overview since 26 Dec 2026; without it the page is refused.
+    tawad1 = await grant('tawad1', 'dashboard', ['my-work-queue'], { 'My work queue': ['View'] });
+    assert.equal((await call('GET', '/staff/dashboard', tawad1)).statusCode, 403, 'My work queue only');
     const all = (await call('GET', '/staff/dashboard', sa)).json();
     assert.equal(all.figures, 'live');
     const v = (c: { cards: Array<{ tab: string; key: string; value: number }> }, tab: string, key: string) =>

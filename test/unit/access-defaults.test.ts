@@ -118,14 +118,12 @@ describe('default grants after the P1-PRE-02 re-vendor', () => {
     const proposed = ['role mdrrmo', 'role mdrrmo-staff', 'sample mdrrmo-head', 'sample mdrrmo1'];
     for (const who of proposed) assert.ok(vendored[who]!['sakuna']!.subs.includes('command-and-response'), who);
     // Sakuna step 7 (Kim, 20 Nov 2026): Barangay updates by explicit role lines: the barangay hall sends, the Civil
-    // Registrar (head and staff) and the MPDC (head approves moves, staff read) review.
+    // Registrar (head and staff) reviews.
     const updates = [
       'role punong-barangay',
       'role barangay-secretary',
       'role civil-registrar',
       'role civil-registrar-staff',
-      'role mpdc',
-      'role mpdc-staff',
       'sample tawad1',
     ];
     assert.deepEqual(

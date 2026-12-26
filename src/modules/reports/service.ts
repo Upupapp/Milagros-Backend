@@ -37,6 +37,7 @@ import { fullName, sortedName } from '../../lib/format-name.ts';
 import { OPEN_REQUEST_STATUSES, isOpenRequest } from '../requests/dto.ts';
 import { isCashier } from '../payments/cashier.ts';
 import { refundDue, withReceipt } from '../payments/rows.ts';
+import { ownRejection } from '../requests/appeals.ts';
 import { nextSteps } from '../requests/portal/workflow.ts';
 import { wrongLevel } from '../requests/staff.ts';
 import { didYouMean, highlight, index, search, type Entry } from './search-text.ts';
@@ -74,10 +75,10 @@ const REQUEST_FIELDS = [
   'appeal',
 ] as const;
 type RequestView = Pick<RequestRow, (typeof REQUEST_FIELDS)[number]>;
-/** The next step this person may take on a request. An open appeal waits for an approver other than whoever rejected it (requests/appeals.ts). */
+/** The next step this person may take on a request. An open appeal waits for an approver other than whoever rejected it, or a Super Admin (requests/appeals.ts). */
 const myStep = (p: Person, userId: string, r: RequestView): { action: string } | undefined =>
   r.appeal?.state === 'open'
-    ? can(p, r.kind, r.item, 'Approve') && r.appeal.rejected_by_user_id !== userId
+    ? can(p, r.kind, r.item, 'Approve') && !ownRejection(p, r.appeal, userId)
       ? { action: 'Approve' }
       : undefined
     : nextSteps(r.kind, r.status).find((s) => can(p, r.kind, r.item, s.action));

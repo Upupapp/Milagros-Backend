@@ -69,6 +69,8 @@ export interface OfficeSpec {
   staffNote?: string;
   /** Lines only the head of the office gets; its staff role leaves them out entirely (sub function and all). */
   headLines?: Line[];
+  /** An office of the LGU nobody signs in for: it stays in the list of offices, without a role for its head or staff. */
+  officeOnly?: boolean;
 }
 
 /**
@@ -248,9 +250,9 @@ const BARANGAY_DOCS = roleDefaultItems('dokyu')![0]!.items;
 const MSWDO_STAFF_KEEPS: readonly string[] = ['Approve'];
 /**
  * Sakuna step 7 (Kim, 20 Nov 2026; decided on the owner's behalf): barangay updates. The barangay hall sends births,
- * deaths and moves for its own barangay; the Municipal Civil Registrar's office (head and staff) approves births and
- * deaths, the MPDC head approves moves, and MPDC staff read them. Neither approving action is in DECIDING, so the Civil
- * Registrar's staff keep theirs; the MPDC's sits in its headLines.
+ * deaths and moves for its own barangay; the Municipal Civil Registrar's office (head and staff) approves all of them.
+ * Moves were the planning office's until 27 Dec 2026, when Kim removed the planning roles and gave moves to the Civil
+ * Registrar. Neither approving action is in DECIDING, so the Civil Registrar's staff keep both.
  */
 const BARANGAY_UPDATES_SEND: Line = ['residents', ['Barangay updates'], '*', ['View', 'Submit barangay updates']];
 const LGC_A = 'RA 7160, Sec. 443(a): mandatory';
@@ -331,14 +333,9 @@ export const OFFICES: OfficeSpec[] = [
     office: "Municipal Planning & Development Coordinator's Office",
     head: 'Municipal Planning and Development Coordinator',
     basis: LGC_A,
-    staff: 'Planning office staff',
-    lines: [
-      ['dashboard', ['Overview', 'Reports & exports'], '*', ['View', 'Export']],
-      ['residents', ['Resident registry', 'Households'], '*', ['View', 'Export']],
-      ['settings', ['Barangays'], '*', ['View']],
-      ['residents', ['Barangay updates'], '*', ['View']],
-    ],
-    headLines: [['residents', ['Barangay updates'], '*', ['View', 'Approve moves']]],
+    // Kim, 27 Dec 2026: no planning officers in the portal. The office itself stays: residents deal with it.
+    officeOnly: true,
+    lines: [],
   },
 
   // ---- Finance
@@ -413,7 +410,7 @@ export const OFFICES: OfficeSpec[] = [
       ['dokyu', ['Request queue', 'Services catalogue', 'Release & pickup'], CIVIL, ['View', 'Process', 'Approve', 'Release']],
       ['residents', ['Resident registry'], '*', ['View']],
       ['dashboard', ['My work queue'], '*', ['View']],
-      ['residents', ['Barangay updates'], '*', ['View', 'Approve births and deaths']],
+      ['residents', ['Barangay updates'], '*', ['View', 'Approve births and deaths', 'Approve moves']],
     ],
   },
   {
@@ -721,8 +718,14 @@ function grantOf(lines: Line[], drop: string[]): Record<string, TabGrant> {
   return out;
 }
 
+/**
+ * Every role opens the Dashboard overview (Kim, 26 Dec 2026: "everyone should have their dashboard"). It shows only the areas,
+ * items and barangays the person's own access holds.
+ */
+const EVERYONE: Line[] = [['dashboard', ['Overview'], '*', ['View']]];
+
 /** Every role: the head of each office, and its staff where the office has frontline work. */
-export const ROLES: RoleDef[] = OFFICES.flatMap((o): RoleDef[] => {
+export const ROLES: RoleDef[] = OFFICES.filter((o) => !o.officeOnly).flatMap((o): RoleDef[] => {
   const base = {
     group: o.group,
     office: o.office,
@@ -736,7 +739,7 @@ export const ROLES: RoleDef[] = OFFICES.flatMap((o): RoleDef[] => {
     key: o.key,
     title: o.head,
     level: o.level ?? 'Head',
-    grant: grantOf([...o.lines, ...(o.headLines ?? [])], []),
+    grant: grantOf([...o.lines, ...(o.headLines ?? []), ...EVERYONE], []),
   };
   const drop = DECIDING.filter((a) => !o.staffKeeps?.includes(a));
   return o.staff
@@ -747,7 +750,7 @@ export const ROLES: RoleDef[] = OFFICES.flatMap((o): RoleDef[] => {
           key: o.key + '-staff',
           title: o.staff,
           level: 'Staff',
-          grant: grantOf(o.lines, drop),
+          grant: grantOf([...o.lines, ...EVERYONE], drop),
           note: o.staffNote ?? 'Does the work up to the decision; the head of the office approves, publishes or refunds.',
         },
       ]

@@ -184,6 +184,19 @@ describe('E2E 24 Dec 2026 process gaps (fixed 25 Dec)', () => {
     assert.deepEqual((await v1(LIVE_BIRTH)).definition['process'], NEW_STEPS);
     assert.deepEqual((await v1(DEATH)).definition['process'], own);
 
+    // The grade level was free text until 27 Dec 2026: the question becomes the list of choices, the rest of the form stays.
+    type Form = { steps: Array<{ fields: Array<{ key: string; type: string; options?: string[] }> }> };
+    const level = (d: Record<string, unknown>) =>
+      (d['formSpec'] as Form).steps.flatMap((s) => s.fields).find((f) => f.key === 'year_or_grade_level')!;
+    const asText = structuredClone((await v1('tulong_educational')).definition);
+    const whole = structuredClone(asText);
+    level(asText).type = 'text';
+    delete level(asText).options;
+    await store.repo(C.serviceVersions).update(edu.id, { definition: asText });
+    await seedCatalog(store);
+    assert.equal(level((await v1('tulong_educational')).definition).options?.length, 17);
+    assert.deepEqual((await v1('tulong_educational')).definition, whole);
+
     // A service with a second version (staff published an edit) is never reworded.
     await store.repo(C.serviceVersions).update(edu.id, { definition: { ...edu.definition, office: 'Office of the Mayor' } });
     const extra = await store.repo(C.serviceVersions).insert({

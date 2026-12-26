@@ -1,5 +1,5 @@
 // Sakuna restructure step 7 (Kim, 20 Nov 2026): barangay updates. The Tawad barangay secretary (tawad1) sends births,
-// deaths and moves for Tawad; the Civil Registrar staff (mcr1) decides births and deaths, the MPDC head (mpdc1) moves.
+// deaths and moves for Tawad; the Civil Registrar (mcr1 staff, mcr-head) decides all of them.
 // Synthetic residents only (registered here, in Tawad and Matanglad).
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +18,7 @@ describe('Sakuna step 7: barangay updates', () => {
   let sa: H;
   let tawad1: H;
   let mcr1: H;
-  let mpdc1: H;
+  let mcrHead: H;
   let tawadId: string;
   let matangladId: string;
   let n = 0;
@@ -70,33 +70,32 @@ describe('Sakuna step 7: barangay updates', () => {
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
     mcr1 = bearer(await signIn(app, staff('mcr1')));
-    mpdc1 = bearer(await signIn(app, staff('mpdc1')));
+    mcrHead = bearer(await signIn(app, staff('mcr-head')));
     tawadId = (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!.id;
     matangladId = (await app.deps.store.repo(C.barangays).findOne({ name: 'Matanglad' }))!.id;
   });
   after(() => app.close());
 
-  it('gives the page to the barangay hall, the Civil Registrar and the MPDC by role, and not to the broad defaults', () => {
+  it('gives the page to the barangay hall and the Civil Registrar by role, and not to the broad defaults', () => {
     const items = (key: string) => roleByKey(key)!.grant['residents']?.items['Barangay updates'];
     assert.deepEqual(items('barangay-secretary'), ['View', 'Submit barangay updates']);
     assert.deepEqual(items('punong-barangay'), ['View', 'Submit barangay updates']);
-    assert.deepEqual(items('civil-registrar'), ['View', 'Approve births and deaths']);
-    assert.deepEqual(items('civil-registrar-staff'), ['View', 'Approve births and deaths']);
-    assert.deepEqual(items('mpdc'), ['View', 'Approve moves']);
-    assert.deepEqual(items('mpdc-staff'), ['View']);
+    assert.deepEqual(items('civil-registrar'), ['View', 'Approve births and deaths', 'Approve moves']);
+    assert.deepEqual(items('civil-registrar-staff'), ['View', 'Approve births and deaths', 'Approve moves']);
+    for (const key of ['mpdc', 'mpdc-staff']) assert.equal(roleByKey(key), undefined, key);
     for (const key of ['mayor', 'administrator', 'auditor', 'kagawad', 'mswdo']) assert.equal(items(key), undefined, key);
     const ruling = ROLE_RULINGS.find((r) => r.id === 'barangay_updates')!;
     assert.deepEqual(Object.keys(ruling.adds).sort(), [
       'barangay-secretary',
       'civil-registrar',
       'civil-registrar-staff',
-      'mpdc',
-      'mpdc-staff',
       'punong-barangay',
     ]);
-    assert.deepEqual(ruling.adds['mpdc'], {
-      residents: { subs: ['barangay-updates'], items: { 'Barangay updates': ['View', 'Approve moves'] } },
-    });
+    const moves = ROLE_RULINGS.find((r) => r.id === 'moves_to_civil_registrar')!;
+    for (const key of ['civil-registrar', 'civil-registrar-staff'])
+      assert.deepEqual(moves.adds[key], {
+        residents: { subs: ['barangay-updates'], items: { 'Barangay updates': ['View', 'Approve moves'] } },
+      });
   });
 
   it('the pickers list the barangay’s people (members with an account once) and families, for staff who send updates', async () => {
@@ -299,15 +298,15 @@ describe('Sakuna step 7: barangay updates', () => {
     assert.equal(later.json().error.code, 'ALREADY_DECIDED');
   });
 
-  it('moves go to the MPDC: the Civil Registrar cannot decide one; the MPDC head approves a move out', async () => {
+  it('moves go to the Civil Registrar, head and staff; the barangay that sent one cannot decide it', async () => {
     const f = await fixture();
     const r = await send(tawad1, { kind: 'moved_out', person: { kind: 'individual', id: f.accountId }, moved_to: 'Masbate City' });
     assert.equal(r.statusCode, 201, r.body);
-    const refused = await decide(mcr1, r.json(), 'approve');
+    const refused = await decide(tawad1, r.json(), 'approve');
     assert.equal(refused.statusCode, 403);
     assert.equal(refused.json().error.code, 'MISSING_ACTION');
     assert.match(refused.json().error.message, /Approve moves/);
-    const ok = await decide(mpdc1, r.json(), 'approve');
+    const ok = await decide(mcr1, r.json(), 'approve');
     assert.equal(ok.statusCode, 200, ok.body);
     assert.equal(ok.json().effect, 'Marked as moved out on 18 Nov 2026, to Masbate City.');
     const ind = (await app.deps.store.repo(C.individuals).findOne({ account_id: f.accountId }))!;
@@ -318,7 +317,7 @@ describe('Sakuna step 7: barangay updates', () => {
     // An arrival is recorded only.
     const families = await app.deps.store.repo(C.families).count();
     const a = await send(tawad1, { kind: 'moved_in', arrival: { head_name: 'Arrival Sample', people: 3, came_from: 'Mandaon' } });
-    const rec = await decide(mpdc1, a.json(), 'approve');
+    const rec = await decide(mcrHead, a.json(), 'approve');
     assert.equal(rec.statusCode, 200, rec.body);
     assert.equal(
       rec.json().effect,
@@ -338,7 +337,7 @@ describe('Sakuna step 7: barangay updates', () => {
       proof_file_ids: [await proof()],
     });
     assert.equal(r.statusCode, 201, r.body);
-    assert.equal((await decide(mpdc1, r.json(), 'approve')).json().error.code, 'MISSING_ACTION', 'births are the Civil Registrar’s');
+    assert.equal((await decide(tawad1, r.json(), 'approve')).json().error.code, 'MISSING_ACTION', 'births are the Civil Registrar’s');
     const ok = await decide(mcr1, r.json(), 'approve');
     assert.equal(ok.statusCode, 200, ok.body);
     assert.equal(ok.json().effect, `Added Newborn Sample to the ${f.familyName} family, born 19 Nov 2026.`);
@@ -375,7 +374,7 @@ describe('Sakuna step 7: barangay updates', () => {
     const self = await decide(sa, own.json(), 'approve');
     assert.equal(self.statusCode, 403);
     assert.equal(self.json().error.code, 'SELF_REVIEW');
-    assert.equal((await decide(mpdc1, own.json(), 'approve')).statusCode, 200);
+    assert.equal((await decide(mcrHead, own.json(), 'approve')).statusCode, 200);
   });
 
   it('lists newest first with kind and status filters and per-kind counts, limited to the reader’s barangays', async () => {
@@ -391,7 +390,7 @@ describe('Sakuna step 7: barangay updates', () => {
       moved_to: 'Mobo',
     });
     assert.equal(m.statusCode, 201, m.body);
-    const all = (await call('GET', '/staff/barangay-updates?limit=200', mpdc1)).json();
+    const all = (await call('GET', '/staff/barangay-updates?limit=200', mcrHead)).json();
     assert.ok(all.items.some((u: { barangay: string }) => u.barangay === 'Matanglad'));
     assert.equal(all.counts.all, all.items.length);
     assert.equal(all.counts.all, all.counts.born + all.counts.died + all.counts.moved_in + all.counts.moved_out);

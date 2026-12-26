@@ -182,7 +182,7 @@ function mdrrmoSakuna(head: boolean): TabGrant {
 const mdrrmoTabs = (head: boolean): Record<string, TabGrant> => ({
   sakuna: mdrrmoSakuna(head),
   notifications: grant('notifications', ['Broadcasts', 'Delivery log'], each(['Broadcasts', 'Delivery log'], ['View', 'Send'])),
-  dashboard: grant('dashboard', ['My work queue'], each(['My work queue'], ['View'])),
+  dashboard: grant('dashboard', ['Overview', 'My work queue'], each(['Overview', 'My work queue'], ['View'])),
 });
 
 /**
@@ -208,7 +208,7 @@ export const PEOPLE: Person[] = [
       // Kim, 25 Dec 2026: civil registry documents are the Civil Registrar's, not the MSWDO's (FE-19 of 17 Nov reversed), so
       // MSWDO staff have no Dokyu work here.
       residents: grant('residents', ['Resident registry', 'Households'], each(['Resident registry', 'Households'], ['View'])),
-      dashboard: grant('dashboard', ['My work queue'], each(['My work queue'], ['View'])),
+      dashboard: grant('dashboard', ['Overview', 'My work queue'], each(['Overview', 'My work queue'], ['View'])),
     },
   },
   {
@@ -223,7 +223,7 @@ export const PEOPLE: Person[] = [
       tulong: all(t('tulong'), ['View', 'Process', 'Approve', 'Release', 'Import past records']),
       dokyu: grant('dokyu', ['Request queue', 'Release & pickup'], each(['Senior Citizen ID'], ['View', 'Process', 'Approve', 'Release'])),
       residents: grant('residents', ['Resident registry', 'Households'], each(['Resident registry', 'Households'], ['View'])),
-      dashboard: grant('dashboard', ['My work queue'], each(['My work queue'], ['View'])),
+      dashboard: grant('dashboard', ['Overview', 'My work queue'], each(['Overview', 'My work queue'], ['View'])),
     },
   },
   {
@@ -241,7 +241,7 @@ export const PEOPLE: Person[] = [
       }),
       dokyu: grant('dokyu', ['Request queue', 'Release & pickup'], each(TAB_ITEMS['dokyu']![0]!.items, ['View', 'Process', 'Release'])),
       sakuna: grant('sakuna', ['Incident reports'], each(['Incident reports'], ['View', 'Respond'])),
-      dashboard: grant('dashboard', ['My work queue'], each(['My work queue'], ['View'])),
+      dashboard: grant('dashboard', ['Overview', 'My work queue'], each(['Overview', 'My work queue'], ['View'])),
     },
   },
   {
@@ -252,7 +252,11 @@ export const PEOPLE: Person[] = [
     superAdmin: false,
     scope: 'lgu',
     // FE-21 (QA-03 L3): the Content editor role (MIO staff) writes and edits but does not publish; the head does.
-    tabs: { balita: all(t('balita'), ['View', 'Write']), 'app-content': all(t('app-content'), ['View', 'Edit']) },
+    tabs: {
+      balita: all(t('balita'), ['View', 'Write']),
+      'app-content': all(t('app-content'), ['View', 'Edit']),
+      dashboard: grant('dashboard', ['Overview'], each(['Overview'], ['View'])),
+    },
   },
   {
     id: 'viewer',

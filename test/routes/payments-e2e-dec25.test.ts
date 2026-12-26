@@ -204,9 +204,6 @@ describe('payments: full test of 25 Dec 2026', () => {
     });
     assert.equal(appeal.statusCode, 200, appeal.body);
     assert.equal((await pendingOf(r.id)).length, 1);
-    // The person who rejected it cannot decide the appeal, so the rejection is moved to another officer here.
-    const row = await app.deps.store.repo(C.requests).require(r.id);
-    await app.deps.store.repo(C.requests).update(r.id, { appeal: { ...row.appeal!, rejected_by_user_id: randomUUID() } }, row.version);
     const granted = await move(r.id, { to: 'Under Verification', reason: 'The proof is acceptable after all.' });
     assert.ok(granted.requirements.every((q: { flag: unknown }) => q.flag === null));
     const tick = await call('POST', `/staff/requests/${r.id}/requirements`, sa, { requirement: ID, received: true });
@@ -214,7 +211,7 @@ describe('payments: full test of 25 Dec 2026', () => {
     assert.equal((await pendingOf(r.id)).length, 1, 'still one, not two');
   });
 
-  it("an Official Receipt number is refused on another resident's payment, and allowed on the same resident's", async () => {
+  it("an Official Receipt number is used once: refused on another payment, the same resident's too, however it is typed", async () => {
     const ready = async (who: H) => {
       const r = await file({ service_key: 'dokyu_cedula', form_fields: {}, payment_method: 'Onsite' }, who);
       await call('POST', `/staff/requests/${r.id}/fee`, sa, { amount: 100 });
@@ -227,13 +224,21 @@ describe('payments: full test of 25 Dec 2026', () => {
     assert.deepEqual([dup.statusCode, dup.json().error.code], [409, 'OR_NUMBER_USED'], dup.body);
     assert.match(dup.json().error.message, new RegExp(first.ref));
     assert.equal((await app.deps.store.repo(C.payments).require(other.id)).status, 'pending');
-    await markPaid((await ready(perlita)).id, { or_number: 'OR 9001' });
+    // Kim, 27 Dec 2026: the same resident's next payment has its own receipt.
+    const again = await ready(perlita);
+    for (const or_number of ['OR 9001', '9001', 'OR-9001', 'or no. 9001']) {
+      const same = await call('POST', `/staff/payments/${again.id}/mark-paid`, sa, { or_number });
+      assert.deepEqual([same.statusCode, same.json().error.code], [409, 'OR_NUMBER_USED'], or_number);
+    }
+    const counter = await call('POST', `/staff/requests/${again.request_id}/payment`, sa, { method: 'Onsite', or_number: '9001' });
+    assert.equal(counter.json().error.code, 'OR_NUMBER_USED', 'from the request page too');
+    await markPaid(again.id, { or_number: 'OR 9002' });
   });
 
   it('payments are found by payment, request or receipt number and by name; the paid total covers the whole list', async () => {
     const list = async (q: string) => (await call('GET', `/staff/payments?${q}`, sa)).json();
     const found = await list('q=9001');
-    assert.equal(found.total, 2);
+    assert.equal(found.total, 1);
     assert.equal((await list(`q=${found.items[0].request_reference}`)).items[0].request_reference, found.items[0].request_reference);
     assert.ok((await list('q=perlita%20quiambao')).total > 1);
     assert.equal((await list('q=nobody-here')).total, 0);

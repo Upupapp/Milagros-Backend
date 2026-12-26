@@ -4,12 +4,16 @@ import { errorResponses } from '../../lib/errors.ts';
 import { ExpectedVersion, ExpectedVersionQuery, NextCursor, PageQuery } from '../../lib/http-schemas.ts';
 import {
   addComment,
+  addLguComment,
+  addReply,
   createCategory,
   createEvent,
   createPost,
   deleteEvent,
   deleteMyComment,
   deletePost,
+  editLguComment,
+  editReply,
   feed,
   getEvent,
   getPost,
@@ -18,8 +22,11 @@ import {
   moderateComment,
   POST_KINDS,
   publicCategories,
+  recordShare,
   recordView,
   removeCommentReply,
+  removeLguComment,
+  removeReply,
   replyToComment,
   setEventStatus,
   setInterest,
@@ -59,7 +66,11 @@ const Comment = z.object({
   reply: z
     .object({ author: z.string(), body: z.string(), time: z.string() })
     .nullable()
-    .meta({ description: "B14: the LGU's reply, from the post's source (no staff name); null without one and on a hidden comment" }),
+    .meta({ description: "B14: the LGU's first reply, from the post's source (no staff name); null without one and on a hidden comment" }),
+  replies: z
+    .array(z.object({ author: z.string(), body: z.string(), time: z.string() }))
+    .meta({ description: 'Every reply by the LGU, oldest first; empty on a hidden comment' }),
+  official: z.boolean().meta({ description: "The LGU's own comment; the author is the post's source" }),
 });
 const Post = z
   .object({
@@ -74,13 +85,22 @@ const Post = z
     media: z
       .object({ path: z.string(), type: z.enum(['image', 'video']), isAsset: z.boolean(), fileName: z.string().nullable() })
       .nullable(),
-    gallery: z.array(z.object({ path: z.string(), type: z.enum(['image', 'video']) })),
+    gallery: z.array(
+      z.object({
+        path: z.string(),
+        type: z.enum(['image', 'video']),
+        name: z.string().optional().meta({ description: 'Videos only' }),
+      }),
+    ),
+    documents: z
+      .array(z.object({ path: z.string(), name: z.string(), size: z.number().int() }))
+      .meta({ description: 'PDF and Word files on the post; never in `media` or `gallery`' }),
     likes: z.number().int(),
     liked: z.boolean(),
-    shares: z.number().int(),
+    shares: z.number().int().meta({ description: 'Shares by residents, as POST /posts/{id}/share counts them' }),
     viewCount: z.number().int(),
     sample: z.boolean(),
-    commentTotal: z.number().int(),
+    commentTotal: z.number().int().meta({ description: "Visible comments and the LGU's replies to them" }),
     comments: z.array(Comment),
     category: z.string().nullable(),
     saved: z.boolean(),
@@ -123,7 +143,14 @@ const StaffPost = z
     author: z.string(),
     barangay: z.string().nullable(),
     category: z.string().nullable(),
-    media: z.array(z.object({ file_id: z.string(), type: z.enum(['image', 'video']) })),
+    media: z.array(
+      z.object({
+        file_id: z.string(),
+        type: z.enum(['image', 'video', 'document']),
+        name: z.string().optional().meta({ description: 'Videos and documents only' }),
+        size: z.number().int().optional().meta({ description: 'Videos and documents only, in bytes' }),
+      }),
+    ),
     status: Status,
     published_at: z.string().nullable(),
     published_by: z.string().nullable(),
@@ -132,7 +159,11 @@ const StaffPost = z
     created_at: z.string(),
     updated_at: z.string(),
     version: z.number().int(),
-    comment_count: z.number().int().meta({ description: 'BL-01: visible comments (hidden ones are not counted)' }),
+    comment_count: z
+      .number()
+      .int()
+      .meta({ description: "BL-01: visible comments and the LGU's replies to them (hidden ones are not counted)" }),
+    share_count: z.number().int().meta({ description: 'Shares by residents' }),
     like_count: z.number().int(),
     view_count: z.number().int().meta({ description: 'Daily-deduplicated views, as the app counts them' }),
     allow_comments: z.boolean().meta({ description: 'BL-23: residents may comment (true unless turned off)' }),
@@ -182,6 +213,14 @@ const ReplyVersion = z
   .int()
   .min(0)
   .meta({ description: "The comment's `version` you last read; 409 VERSION_CONFLICT if the comment moved on" });
+const StaffReply = z.object({
+  id: z.string(),
+  body: z.string(),
+  by: z.string(),
+  at: z.string(),
+  edited_by: z.string().nullable(),
+  edited_at: z.string().nullable(),
+});
 const StaffComment = z
   .object({
     id: z.string(),
@@ -195,16 +234,13 @@ const StaffComment = z
     moderated_at: z.string().nullable(),
     moderation_reason: z.string().nullable(),
     version: z.number().int().meta({ description: 'B14: send it back as `expected_version` when replying; hiding moves it too' }),
-    reply: z
-      .object({
-        body: z.string(),
-        by: z.string(),
-        at: z.string(),
-        edited_by: z.string().nullable(),
-        edited_at: z.string().nullable(),
-      })
-      .nullable()
-      .meta({ description: "B14: the LGU's one reply. The names are for staff only; residents see the post's source" }),
+    by_lgu: z.boolean().meta({ description: "The LGU's own comment; `author` is the staff member, for staff only" }),
+    edited_by: z.string().nullable(),
+    edited_at: z.string().nullable(),
+    reply: StaffReply.nullable().meta({ description: 'B14: the first of `replies`' }),
+    replies: z
+      .array(StaffReply)
+      .meta({ description: "Every reply by the LGU, oldest first. The names are for staff only; residents see the post's source" }),
   })
   .meta({ id: 'StaffComment' });
 const Filters = {
@@ -266,7 +302,7 @@ const PostBody = z.object({
   barangay: z.string().nullable().optional(),
   category: z.string().nullable().optional(),
   media: z
-    .array(z.object({ file_id: z.string().min(1), type: z.enum(['image', 'video']).optional() }))
+    .array(z.object({ file_id: z.string().min(1), type: z.enum(['image', 'video', 'document']).optional() }))
     .max(10)
     .optional(),
 });
@@ -287,6 +323,9 @@ const EventBody = z.object({
   ended_detail: z.string().max(300).nullable().optional(),
 });
 const Deleted = z.object({ deleted: z.literal(true) });
+const ReplyParams = Params.extend({ replyId: z.string().min(1) });
+const WordsBody = z.object({ body: z.string().trim().min(1, 'Write something').max(1000), expected_version: ReplyVersion });
+const VersionQuery = z.object({ expected_version: z.coerce.number().pipe(ReplyVersion) });
 const PageQ = { cursor: z.string().max(400).optional(), limit: z.coerce.number().int().min(1).max(50).optional() };
 const Bool = z.enum(['true', 'false']).transform((v) => v === 'true');
 
@@ -463,6 +502,20 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => recordView(req, req.params.id),
+  );
+  app.post(
+    '/posts/:id/share',
+    {
+      schema: {
+        tags,
+        operationId: 'recordPostShare',
+        summary: 'Count a share by the signed-in resident',
+        security: bearer,
+        params: Params,
+        response: { 200: z.object({ shares: z.number().int() }), ...errorResponses(401, 403, 404) },
+      },
+    },
+    async (req) => recordShare(req, req.params.id),
   );
   app.post(
     '/posts/:id/comments',
@@ -810,7 +863,7 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'replyToComment',
         summary: 'Reply to a comment as the LGU, or edit the reply (Publish on Balita posts)',
         description:
-          "B14: one reply per comment. The app shows it under the comment, from the post's source. The author of the comment is told of the first reply only. The same text again changes nothing. 409: VERSION_CONFLICT, COMMENT_HIDDEN, POST_NOT_PUBLISHED.",
+          "B14: from when a comment had one reply; it writes or edits the first (POST /staff/comments/{id}/replies adds more). The app shows it under the comment, from the post's source. The author of the comment is told of the first reply only. The same text again changes nothing. 409: VERSION_CONFLICT, COMMENT_HIDDEN, POST_NOT_PUBLISHED.",
         security: bearer,
         params: Params,
         body: z.object({ body: z.string().trim().min(1, 'Write the reply').max(1000), expected_version: ReplyVersion }),
@@ -834,6 +887,102 @@ export const contentRoutes: FastifyPluginAsyncZod = async (app) => {
       },
     },
     async (req) => removeCommentReply(req, req.params.id, req.query.expected_version),
+  );
+
+  app.post(
+    '/staff/comments/:id/replies',
+    {
+      schema: {
+        tags,
+        operationId: 'addCommentReply',
+        summary: 'Add a reply to a comment as the LGU (Publish on Balita posts)',
+        description:
+          "A comment takes any number of replies, shown oldest first, from the post's source. The author of the comment is told of each. 409: VERSION_CONFLICT, COMMENT_HIDDEN, POST_NOT_PUBLISHED.",
+        security: bearer,
+        params: Params,
+        body: WordsBody,
+        response: { 201: StaffComment, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req, reply) => reply.code(201).send(await addReply(req, req.params.id, req.body)),
+  );
+  app.put(
+    '/staff/comments/:id/replies/:replyId',
+    {
+      schema: {
+        tags,
+        operationId: 'editCommentReply',
+        summary: "Edit one of the LGU's replies (Publish on Balita posts)",
+        security: bearer,
+        params: ReplyParams,
+        body: WordsBody,
+        response: { 200: StaffComment, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req) => editReply(req, req.params.id, req.params.replyId, req.body),
+  );
+  app.delete(
+    '/staff/comments/:id/replies/:replyId',
+    {
+      schema: {
+        tags,
+        operationId: 'removeOneCommentReply',
+        summary: "Remove one of the LGU's replies; the comment stays (Publish on Balita posts)",
+        security: bearer,
+        params: ReplyParams,
+        querystring: VersionQuery,
+        response: { 200: StaffComment, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req) => removeReply(req, req.params.id, req.params.replyId, req.query.expected_version),
+  );
+  app.post(
+    '/staff/posts/:id/comments',
+    {
+      schema: {
+        tags,
+        operationId: 'addLguComment',
+        summary: 'Comment on a published post as the LGU (Publish on Balita posts)',
+        description: "Residents see it from the post's source. 409: POST_NOT_PUBLISHED, COMMENTS_OFF.",
+        security: bearer,
+        params: Params,
+        body: WordsBody.pick({ body: true }),
+        response: { 201: StaffComment, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req, reply) => reply.code(201).send(await addLguComment(req, req.params.id, req.body.body)),
+  );
+  app.put(
+    '/staff/comments/:id',
+    {
+      schema: {
+        tags,
+        operationId: 'editLguComment',
+        summary: "Edit the LGU's own comment (Publish on Balita posts)",
+        description: "409 NOT_LGU_COMMENT on a resident's comment.",
+        security: bearer,
+        params: Params,
+        body: WordsBody,
+        response: { 200: StaffComment, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req) => editLguComment(req, req.params.id, req.body),
+  );
+  app.delete(
+    '/staff/comments/:id',
+    {
+      schema: {
+        tags,
+        operationId: 'removeLguComment',
+        summary: "Remove the LGU's own comment with its replies (Publish on Balita posts)",
+        description: "409 NOT_LGU_COMMENT on a resident's comment: hide it instead.",
+        security: bearer,
+        params: Params,
+        querystring: VersionQuery,
+        response: { 200: Deleted, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req) => removeLguComment(req, req.params.id, req.query.expected_version),
   );
 
   // ---- staff: events

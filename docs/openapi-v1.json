@@ -9357,6 +9357,10 @@
                     "image",
                     "video"
                   ]
+                },
+                "name": {
+                  "description": "Videos only",
+                  "type": "string"
                 }
               },
               "required": [
@@ -9365,6 +9369,32 @@
               ],
               "additionalProperties": false
             }
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "path",
+                "name",
+                "size"
+              ],
+              "additionalProperties": false
+            },
+            "description": "PDF and Word files on the post; never in `media` or `gallery`"
           },
           "likes": {
             "type": "integer",
@@ -9377,7 +9407,8 @@
           "shares": {
             "type": "integer",
             "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Shares by residents, as POST /posts/{id}/share counts them"
           },
           "viewCount": {
             "type": "integer",
@@ -9390,7 +9421,8 @@
           "commentTotal": {
             "type": "integer",
             "minimum": -9007199254740991,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "Visible comments and the LGU's replies to them"
           },
           "comments": {
             "type": "array",
@@ -9439,7 +9471,35 @@
                       "type": "null"
                     }
                   ],
-                  "description": "B14: the LGU's reply, from the post's source (no staff name); null without one and on a hidden comment"
+                  "description": "B14: the LGU's first reply, from the post's source (no staff name); null without one and on a hidden comment"
+                },
+                "replies": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "author": {
+                        "type": "string"
+                      },
+                      "body": {
+                        "type": "string"
+                      },
+                      "time": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "author",
+                      "body",
+                      "time"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Every reply by the LGU, oldest first; empty on a hidden comment"
+                },
+                "official": {
+                  "type": "boolean",
+                  "description": "The LGU's own comment; the author is the post's source"
                 }
               },
               "required": [
@@ -9448,7 +9508,9 @@
                 "body",
                 "time",
                 "hidden",
-                "reply"
+                "reply",
+                "replies",
+                "official"
               ],
               "additionalProperties": false
             }
@@ -9484,6 +9546,7 @@
           "time",
           "media",
           "gallery",
+          "documents",
           "likes",
           "liked",
           "shares",
@@ -9658,8 +9721,19 @@
                   "type": "string",
                   "enum": [
                     "image",
-                    "video"
+                    "video",
+                    "document"
                   ]
+                },
+                "name": {
+                  "description": "Videos and documents only",
+                  "type": "string"
+                },
+                "size": {
+                  "description": "Videos and documents only, in bytes",
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -9710,7 +9784,13 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
-            "description": "BL-01: visible comments (hidden ones are not counted)"
+            "description": "BL-01: visible comments and the LGU's replies to them (hidden ones are not counted)"
+          },
+          "share_count": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Shares by residents"
           },
           "like_count": {
             "type": "integer",
@@ -9760,6 +9840,7 @@
           "updated_at",
           "version",
           "comment_count",
+          "share_count",
           "like_count",
           "view_count",
           "allow_comments",
@@ -9993,11 +10074,30 @@
             "maximum": 9007199254740991,
             "description": "B14: send it back as `expected_version` when replying; hiding moves it too"
           },
+          "by_lgu": {
+            "type": "boolean",
+            "description": "The LGU's own comment; `author` is the staff member, for staff only"
+          },
+          "edited_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "edited_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reply": {
             "anyOf": [
               {
                 "type": "object",
                 "properties": {
+                  "id": {
+                    "type": "string"
+                  },
                   "body": {
                     "type": "string"
                   },
@@ -10021,6 +10121,7 @@
                   }
                 },
                 "required": [
+                  "id",
                   "body",
                   "by",
                   "at",
@@ -10033,7 +10134,49 @@
                 "type": "null"
               }
             ],
-            "description": "B14: the LGU's one reply. The names are for staff only; residents see the post's source"
+            "description": "B14: the first of `replies`"
+          },
+          "replies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "by": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "edited_by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "edited_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "body",
+                "by",
+                "at",
+                "edited_by",
+                "edited_at"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Every reply by the LGU, oldest first. The names are for staff only; residents see the post's source"
           }
         },
         "required": [
@@ -10048,7 +10191,11 @@
           "moderated_at",
           "moderation_reason",
           "version",
-          "reply"
+          "by_lgu",
+          "edited_by",
+          "edited_at",
+          "reply",
+          "replies"
         ],
         "additionalProperties": false
       },
@@ -29790,7 +29937,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Births and deaths need Approve births and deaths (the Municipal Civil Registrar’s Office); moves need Approve moves (the MPDC head). 403 SELF_REVIEW for an update you sent; 409 when it is no longer Pending Review or the person is already recorded as deceased or moved out. Rejecting needs a `reason` (400 REASON_REQUIRED) and changes nothing. Approving: died → the person’s `deceased_on`; moved_out → `moved_out_on` and `moved_to`; born → a new household member (born on `event_on`); moved_in → recorded only. Audited (barangay_update.decide, with the registry change).",
+        "description": "Births and deaths need Approve births and deaths, moves need Approve moves (both the Municipal Civil Registrar’s Office). 403 SELF_REVIEW for an update you sent; 409 when it is no longer Pending Review or the person is already recorded as deceased or moved out. Rejecting needs a `reason` (400 REASON_REQUIRED) and changes nothing. Approving: died → the person’s `deceased_on`; moved_out → `moved_out_on` and `moved_to`; born → a new household member (born on `event_on`); moved_in → recorded only. Audited (barangay_update.decide, with the registry change).",
         "requestBody": {
           "required": true,
           "content": {
@@ -347560,7 +347707,7 @@
         "tags": [
           "requests"
         ],
-        "description": "Follows the portal workflow (nextSteps): Submitted/Pending Review/Resubmitted → Under Verification (Process); Under Verification → Approved (Approve) or Under Review (Process, flag a requirement); Under Review → Resubmitted (Process) or Under Review (flag another); Approved → Mark to Release (Process); Mark to Release → Released (Release); any of these → Rejected (Approve). 409 ILLEGAL_TRANSITION for any other move; 403 MISSING_ACTION \"Needs the X action on <item>\"; 403 WRONG_LEVEL for barangay staff on a municipal service; 409 STEP_BLOCKED when the portal would block it (every requirement received before Approved; paid before Mark to Release). Rejected needs `reason` (≥10 chars) and takes `guidance`; Under Review needs `requirement` and `reason` (≥5). Mark to Release issues the claim code (sent to the resident, never shown to staff). Released needs `released_to` and pickup verification: the `claim_code` (422 CLAIM_CODE_MISMATCH / CLAIM_CODE_EXPIRED), or an ID check with `id_type` and `last4` (v1.1.3; exactly the last 4 digits). A full ID number anywhere (last4, remarks, released_to) is 400 FULL_ID_NOT_ALLOWED. Deprecated: `id_checked: true` with remarks (≥10 chars, no ID number) is still accepted until v1.2.0, which removes it. Appeals: a rejection within 30 days can be recorded (to Under Review, `grounds`); an open appeal is granted (to Under Verification) or denied (to Rejected, final) with `reason`, by someone other than the person who rejected it.",
+        "description": "Follows the portal workflow (nextSteps): Submitted/Pending Review/Resubmitted → Under Verification (Process); Under Verification → Approved (Approve) or Under Review (Process, flag a requirement); Under Review → Resubmitted (Process) or Under Review (flag another); Approved → Mark to Release (Process); Mark to Release → Released (Release); any of these → Rejected (Approve). 409 ILLEGAL_TRANSITION for any other move; 403 MISSING_ACTION \"Needs the X action on <item>\"; 403 WRONG_LEVEL for barangay staff on a municipal service; 409 STEP_BLOCKED when the portal would block it (every requirement received before Approved; paid before Mark to Release). Rejected needs `reason` (≥10 chars) and takes `guidance`; Under Review needs `requirement` and `reason` (≥5). Mark to Release issues the claim code (sent to the resident, never shown to staff). Released needs `released_to` and pickup verification: the `claim_code` (422 CLAIM_CODE_MISMATCH / CLAIM_CODE_EXPIRED), or an ID check with `id_type` and `last4` (v1.1.3; exactly the last 4 digits). A full ID number anywhere (last4, remarks, released_to) is 400 FULL_ID_NOT_ALLOWED. Deprecated: `id_checked: true` with remarks (≥10 chars, no ID number) is still accepted until v1.2.0, which removes it. Appeals: a rejection within 30 days can be recorded (to Under Review, `grounds`); an open appeal is granted (to Under Verification) or denied (to Rejected, final) with `reason`, by someone other than the person who rejected it, or by a Super Admin.",
         "requestBody": {
           "required": true,
           "content": {
@@ -348794,7 +348941,7 @@
         "tags": [
           "requests"
         ],
-        "description": "The request reads Under Review while the appeal is open; an officer other than the one who rejected it decides. 409 NOT_REJECTED / APPEAL_USED / APPEAL_CLOSED (after `appeal_until`); 400 GROUNDS_REQUIRED (under 10 characters).",
+        "description": "The request reads Under Review while the appeal is open; an officer other than the one who rejected it, or a Super Admin, decides. 409 NOT_REJECTED / APPEAL_USED / APPEAL_CLOSED (after `appeal_until`); 400 GROUNDS_REQUIRED (under 10 characters).",
         "requestBody": {
           "required": true,
           "content": {
@@ -365321,7 +365468,35 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "B14: the LGU's reply, from the post's source (no staff name); null without one and on a hidden comment"
+                            "description": "B14: the LGU's first reply, from the post's source (no staff name); null without one and on a hidden comment"
+                          },
+                          "replies": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "author": {
+                                  "type": "string"
+                                },
+                                "body": {
+                                  "type": "string"
+                                },
+                                "time": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "author",
+                                "body",
+                                "time"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "description": "Every reply by the LGU, oldest first; empty on a hidden comment"
+                          },
+                          "official": {
+                            "type": "boolean",
+                            "description": "The LGU's own comment; the author is the post's source"
                           },
                           "mine": {
                             "type": "boolean",
@@ -365335,6 +365510,8 @@
                           "time",
                           "hidden",
                           "reply",
+                          "replies",
+                          "official",
                           "mine"
                         ],
                         "additionalProperties": false
@@ -365479,7 +365656,35 @@
                           "type": "null"
                         }
                       ],
-                      "description": "B14: the LGU's reply, from the post's source (no staff name); null without one and on a hidden comment"
+                      "description": "B14: the LGU's first reply, from the post's source (no staff name); null without one and on a hidden comment"
+                    },
+                    "replies": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "author": {
+                            "type": "string"
+                          },
+                          "body": {
+                            "type": "string"
+                          },
+                          "time": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "author",
+                          "body",
+                          "time"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Every reply by the LGU, oldest first; empty on a hidden comment"
+                    },
+                    "official": {
+                      "type": "boolean",
+                      "description": "The LGU's own comment; the author is the post's source"
                     },
                     "mine": {
                       "type": "boolean"
@@ -365492,6 +365697,8 @@
                     "time",
                     "hidden",
                     "reply",
+                    "replies",
+                    "official",
                     "mine"
                   ],
                   "additionalProperties": false
@@ -366326,6 +366533,84 @@
         }
       }
     },
+    "/api/v1/posts/{id}/share": {
+      "post": {
+        "operationId": "recordPostShare",
+        "summary": "Count a share by the signed-in resident",
+        "tags": [
+          "balita"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "shares": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "shares"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/posts/{id}/comments/{commentId}": {
       "delete": {
         "operationId": "deleteMyPostComment",
@@ -366687,7 +366972,8 @@
                           "type": "string",
                           "enum": [
                             "image",
-                            "video"
+                            "video",
+                            "document"
                           ]
                         }
                       },
@@ -367346,7 +367632,8 @@
                           "type": "string",
                           "enum": [
                             "image",
-                            "video"
+                            "video",
+                            "document"
                           ]
                         }
                       },
@@ -368047,11 +368334,30 @@
                             "maximum": 9007199254740991,
                             "description": "B14: send it back as `expected_version` when replying; hiding moves it too"
                           },
+                          "by_lgu": {
+                            "type": "boolean",
+                            "description": "The LGU's own comment; `author` is the staff member, for staff only"
+                          },
+                          "edited_by": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "edited_at": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
                           "reply": {
                             "anyOf": [
                               {
                                 "type": "object",
                                 "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
                                   "body": {
                                     "type": "string"
                                   },
@@ -368075,6 +368381,7 @@
                                   }
                                 },
                                 "required": [
+                                  "id",
                                   "body",
                                   "by",
                                   "at",
@@ -368087,7 +368394,49 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "B14: the LGU's one reply. The names are for staff only; residents see the post's source"
+                            "description": "B14: the first of `replies`"
+                          },
+                          "replies": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "body": {
+                                  "type": "string"
+                                },
+                                "by": {
+                                  "type": "string"
+                                },
+                                "at": {
+                                  "type": "string"
+                                },
+                                "edited_by": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "edited_at": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "body",
+                                "by",
+                                "at",
+                                "edited_by",
+                                "edited_at"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "description": "Every reply by the LGU, oldest first. The names are for staff only; residents see the post's source"
                           },
                           "post_status": {
                             "anyOf": [
@@ -368118,7 +368467,11 @@
                           "moderated_at",
                           "moderation_reason",
                           "version",
+                          "by_lgu",
+                          "edited_by",
+                          "edited_at",
                           "reply",
+                          "replies",
                           "post_status"
                         ],
                         "additionalProperties": false
@@ -368299,7 +368652,7 @@
         "tags": [
           "balita"
         ],
-        "description": "B14: one reply per comment. The app shows it under the comment, from the post's source. The author of the comment is told of the first reply only. The same text again changes nothing. 409: VERSION_CONFLICT, COMMENT_HIDDEN, POST_NOT_PUBLISHED.",
+        "description": "B14: from when a comment had one reply; it writes or edits the first (POST /staff/comments/{id}/replies adds more). The app shows it under the comment, from the post's source. The author of the comment is told of the first reply only. The same text again changes nothing. 409: VERSION_CONFLICT, COMMENT_HIDDEN, POST_NOT_PUBLISHED.",
         "requestBody": {
           "required": true,
           "content": {
@@ -368444,6 +368797,675 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StaffComment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/comments/{id}/replies": {
+      "post": {
+        "operationId": "addCommentReply",
+        "summary": "Add a reply to a comment as the LGU (Publish on Balita posts)",
+        "tags": [
+          "balita"
+        ],
+        "description": "A comment takes any number of replies, shown oldest first, from the post's source. The author of the comment is told of each. 409: VERSION_CONFLICT, COMMENT_HIDDEN, POST_NOT_PUBLISHED.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "The comment's `version` you last read; 409 VERSION_CONFLICT if the comment moved on"
+                  }
+                },
+                "required": [
+                  "body",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffComment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/comments/{id}/replies/{replyId}": {
+      "put": {
+        "operationId": "editCommentReply",
+        "summary": "Edit one of the LGU's replies (Publish on Balita posts)",
+        "tags": [
+          "balita"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "The comment's `version` you last read; 409 VERSION_CONFLICT if the comment moved on"
+                  }
+                },
+                "required": [
+                  "body",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "replyId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffComment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeOneCommentReply",
+        "summary": "Remove one of the LGU's replies; the comment stays (Publish on Balita posts)",
+        "tags": [
+          "balita"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "number"
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "replyId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffComment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/posts/{id}/comments": {
+      "post": {
+        "operationId": "addLguComment",
+        "summary": "Comment on a published post as the LGU (Publish on Balita posts)",
+        "tags": [
+          "balita"
+        ],
+        "description": "Residents see it from the post's source. 409: POST_NOT_PUBLISHED, COMMENTS_OFF.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  }
+                },
+                "required": [
+                  "body"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffComment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/comments/{id}": {
+      "put": {
+        "operationId": "editLguComment",
+        "summary": "Edit the LGU's own comment (Publish on Balita posts)",
+        "tags": [
+          "balita"
+        ],
+        "description": "409 NOT_LGU_COMMENT on a resident's comment.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "body": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "The comment's `version` you last read; 409 VERSION_CONFLICT if the comment moved on"
+                  }
+                },
+                "required": [
+                  "body",
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffComment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeLguComment",
+        "summary": "Remove the LGU's own comment with its replies (Publish on Balita posts)",
+        "tags": [
+          "balita"
+        ],
+        "description": "409 NOT_LGU_COMMENT on a resident's comment: hide it instead.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "number"
+            },
+            "in": "query",
+            "name": "expected_version",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "deleted": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "deleted"
+                  ],
+                  "additionalProperties": false
                 }
               }
             }
@@ -369989,7 +371011,7 @@
     "/api/v1/public-files/{id}": {
       "get": {
         "operationId": "getPublicFile",
-        "summary": "Bytes of a published picture (banners, posters, Balita media); no token",
+        "summary": "Bytes of a published picture, video or document (banners, posters, Balita media); no token",
         "tags": [
           "app-content"
         ],
@@ -370015,6 +371037,16 @@
               }
             }
           },
+          "206": {
+            "description": "The bytes asked for with a Range header (videos)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The bytes asked for with a Range header (videos)"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Default Response",
             "content": {
@@ -370024,6 +371056,9 @@
                 }
               }
             }
+          },
+          "416": {
+            "description": "The range starts after the end of the file"
           }
         }
       }

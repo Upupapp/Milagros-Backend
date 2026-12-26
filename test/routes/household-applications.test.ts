@@ -22,7 +22,7 @@ type Item = {
 describe('household applications (household page charts)', () => {
   let app: FastifyInstance;
   let call: ReturnType<typeof caller>;
-  let sa: H, tawad1: H, mswdo2: H, mpdc1: H, editor1: H;
+  let sa: H, tawad1: H, mswdo2: H, reader: H, editor1: H;
   let hid = '';
   let headNo = '';
   let headId = '',
@@ -90,7 +90,12 @@ describe('household applications (household page charts)', () => {
     sa = bearer(await signIn(app, staff('sa')));
     tawad1 = bearer(await signIn(app, staff('tawad1')));
     mswdo2 = bearer(await signIn(app, staff('mswdo2')));
-    mpdc1 = bearer(await signIn(app, staff('mpdc1')));
+    // Someone who reads households and has neither Dokyu nor Tulong: no built-in role does since the planning ones went.
+    const mio = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'miostaff1' }))!;
+    await app.deps.store
+      .repo(C.staffGrants)
+      .insert({ staff_id: mio.id, tab: 'residents', subs: ['households'], items: { Households: ['View'] } });
+    reader = bearer(await signIn(app, staff('miostaff1')));
     editor1 = bearer(await signIn(app, staff('editor1')));
     const head = await verifiedCitizen(app, { first: 'Hhhead', last: 'Sample', mobile: '09171239001', barangay: 'Tawad' });
     const mem = await verifiedCitizen(app, { first: 'Hhmember', last: 'Sample', mobile: '09171239002', barangay: 'Tawad' });
@@ -206,7 +211,7 @@ describe('household applications (household page charts)', () => {
     assert.ok(m.items.every((i: Item) => (i.member as { account_id: string }).account_id !== farId));
     assert.deepEqual(m.counts.tulong, { 'Pending Review': 1, Released: 1 });
     // Households without the Dokyu and Tulong tabs: nothing of either kind.
-    const p = (await call('GET', `/staff/households/${hid}/applications`, mpdc1)).json();
+    const p = (await call('GET', `/staff/households/${hid}/applications`, reader)).json();
     assert.deepEqual(p.withheld, ['dokyu', 'tulong']);
     assert.deepEqual(p.items, []);
     assert.deepEqual(p.counts, { dokyu: null, tulong: null });

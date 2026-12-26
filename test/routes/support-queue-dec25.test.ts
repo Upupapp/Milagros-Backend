@@ -71,7 +71,11 @@ describe('Support, work queue, search and directory (full test, 25 Dec 2026)', (
 
   it('dash-03, SUP-02: those who answer reports and privacy requests have My work queue, existing holders too, once', async () => {
     for (const key of ['information', 'information-staff', 'dpo'])
-      assert.deepEqual(roleByKey(key)!.grant['dashboard'], { subs: ['my-work-queue'], items: { 'My work queue': ['View'] } }, key);
+      assert.deepEqual(
+        roleByKey(key)!.grant['dashboard'],
+        { subs: ['overview', 'my-work-queue'], items: { Overview: ['View'], 'My work queue': ['View'] } },
+        key,
+      );
     const r = await report(nicanor);
     for (const h of [mio, mioStaff]) {
       const item = (await queue(h)).items.find((i) => i.id === r.id)!;

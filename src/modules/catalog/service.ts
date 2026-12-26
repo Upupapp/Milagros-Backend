@@ -115,16 +115,36 @@ const SEED_REWORDS: ReadonlyArray<{ key: string; field: 'office' | 'process'; wa
   { key: 'dokyu_mcro_live_birth', field: 'process', was: OLD_DOKYU_STEPS },
   { key: 'dokyu_mcro_death_certificate', field: 'process', was: OLD_DOKYU_STEPS },
 ];
+/** Questions that were free text and are a list of choices now (Kim, 27 Dec 2026), for existing data in the same way. */
+const SEED_CHOICES: ReadonlyArray<{ key: string; question: string }> = [{ key: 'tulong_educational', question: 'year_or_grade_level' }];
+/** The seed's own single version of a service nobody edited; null for any other. */
+async function untouchedSeed(store: DataStore, key: string) {
+  const svc = await store.repo(C.services).findOne({ key });
+  if (!svc || svc.created_by_user_id !== null || svc.published_version !== 1 || svc.draft_version !== null) return null;
+  if ((await store.repo(C.serviceVersions).count({ service_key: key })) !== 1) return null;
+  const v1 = await store.repo(C.serviceVersions).findOne({ service_key: key, number: 1 });
+  return v1?.published_by === 'Seed' ? v1 : null;
+}
 async function rewordSeededServices(store: DataStore): Promise<void> {
   const seeded = new Map(seedDefinitions().map(({ def }) => [def.key, def]));
   for (const { key, field, was } of SEED_REWORDS) {
     const seed = seeded.get(key);
-    const svc = await store.repo(C.services).findOne({ key });
-    if (!seed || !svc || svc.created_by_user_id !== null || svc.published_version !== 1 || svc.draft_version !== null) continue;
-    if ((await store.repo(C.serviceVersions).count({ service_key: key })) !== 1) continue;
-    const v1 = await store.repo(C.serviceVersions).findOne({ service_key: key, number: 1 });
-    if (!v1 || v1.published_by !== 'Seed' || !isDeepStrictEqual(v1.definition[field], was)) continue;
+    const v1 = await untouchedSeed(store, key);
+    if (!seed || !v1 || !isDeepStrictEqual(v1.definition[field], was)) continue;
     await store.repo(C.serviceVersions).update(v1.id, { definition: { ...v1.definition, [field]: structuredClone(seed[field]) } });
+  }
+  for (const { key, question } of SEED_CHOICES) {
+    const now = seeded
+      .get(key)
+      ?.formSpec.steps.flatMap((s) => s.fields)
+      .find((f) => f.key === question);
+    const v1 = await untouchedSeed(store, key);
+    if (!now || !v1) continue;
+    const formSpec = structuredClone(v1.definition['formSpec']) as ServiceDefinition['formSpec'];
+    const step = formSpec.steps.find((s) => s.fields.some((f) => f.key === question && f.type === 'text'));
+    if (!step) continue;
+    step.fields = step.fields.map((f) => (f.key === question ? structuredClone(now) : f));
+    await store.repo(C.serviceVersions).update(v1.id, { definition: { ...v1.definition, formSpec } });
   }
 }
 
