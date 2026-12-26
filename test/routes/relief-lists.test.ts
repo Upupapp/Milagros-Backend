@@ -300,7 +300,7 @@ describe('relief by list', () => {
     });
     f.reviewer = bearer(await signIn(app, staff('viewer')));
     const seen = await f.okay('GET', '/staff/relief-lists/' + p.list.id, f.reviewer);
-    assert.deepEqual(seen.can, { make: false, approve: false, hand_out: false });
+    assert.deepEqual(seen.can, { make: false, approve: false, approve_needs: null, hand_out: false });
     assert.deepEqual(seen.batches, []);
     refused(await make({ sources: [] }), 403, 'MISSING_ACTION');
     refused(await handOut(p), 403, 'MISSING_ACTION');

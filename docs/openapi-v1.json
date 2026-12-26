@@ -52028,12 +52028,28 @@
                         },
                         "hand_out": {
                           "type": "boolean"
+                        },
+                        "approve_needs": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "WHOLE_TOWN",
+                                "ASSIGNMENT"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Somebody with Approve relief who still can’t approve this list: they cover only some barangays, or are not assigned to the program. Otherwise null"
                         }
                       },
                       "required": [
                         "make",
                         "approve",
-                        "hand_out"
+                        "hand_out",
+                        "approve_needs"
                       ],
                       "additionalProperties": false
                     },
@@ -52507,12 +52523,28 @@
                         },
                         "hand_out": {
                           "type": "boolean"
+                        },
+                        "approve_needs": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "WHOLE_TOWN",
+                                "ASSIGNMENT"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Somebody with Approve relief who still can’t approve this list: they cover only some barangays, or are not assigned to the program. Otherwise null"
                         }
                       },
                       "required": [
                         "make",
                         "approve",
-                        "hand_out"
+                        "hand_out",
+                        "approve_needs"
                       ],
                       "additionalProperties": false
                     },
@@ -53013,12 +53045,28 @@
                         },
                         "hand_out": {
                           "type": "boolean"
+                        },
+                        "approve_needs": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "WHOLE_TOWN",
+                                "ASSIGNMENT"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Somebody with Approve relief who still can’t approve this list: they cover only some barangays, or are not assigned to the program. Otherwise null"
                         }
                       },
                       "required": [
                         "make",
                         "approve",
-                        "hand_out"
+                        "hand_out",
+                        "approve_needs"
                       ],
                       "additionalProperties": false
                     },
@@ -53942,12 +53990,28 @@
                         },
                         "hand_out": {
                           "type": "boolean"
+                        },
+                        "approve_needs": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "WHOLE_TOWN",
+                                "ASSIGNMENT"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Somebody with Approve relief who still can’t approve this list: they cover only some barangays, or are not assigned to the program. Otherwise null"
                         }
                       },
                       "required": [
                         "make",
                         "approve",
-                        "hand_out"
+                        "hand_out",
+                        "approve_needs"
                       ],
                       "additionalProperties": false
                     },
@@ -55008,12 +55072,28 @@
                         },
                         "hand_out": {
                           "type": "boolean"
+                        },
+                        "approve_needs": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "WHOLE_TOWN",
+                                "ASSIGNMENT"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Somebody with Approve relief who still can’t approve this list: they cover only some barangays, or are not assigned to the program. Otherwise null"
                         }
                       },
                       "required": [
                         "make",
                         "approve",
-                        "hand_out"
+                        "hand_out",
+                        "approve_needs"
                       ],
                       "additionalProperties": false
                     },
@@ -55508,12 +55588,28 @@
                         },
                         "hand_out": {
                           "type": "boolean"
+                        },
+                        "approve_needs": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "WHOLE_TOWN",
+                                "ASSIGNMENT"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Somebody with Approve relief who still can’t approve this list: they cover only some barangays, or are not assigned to the program. Otherwise null"
                         }
                       },
                       "required": [
                         "make",
                         "approve",
-                        "hand_out"
+                        "hand_out",
+                        "approve_needs"
                       ],
                       "additionalProperties": false
                     },
@@ -56008,12 +56104,28 @@
                         },
                         "hand_out": {
                           "type": "boolean"
+                        },
+                        "approve_needs": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "WHOLE_TOWN",
+                                "ASSIGNMENT"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Somebody with Approve relief who still can’t approve this list: they cover only some barangays, or are not assigned to the program. Otherwise null"
                         }
                       },
                       "required": [
                         "make",
                         "approve",
-                        "hand_out"
+                        "hand_out",
+                        "approve_needs"
                       ],
                       "additionalProperties": false
                     },

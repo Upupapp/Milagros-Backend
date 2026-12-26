@@ -135,13 +135,27 @@ describe('default grants after the P1-PRE-02 re-vendor', () => {
         .sort(),
       [...updates].sort(),
     );
-    // S9 of the Sakuna review (26 Dec 2026): the MSWDO head approves relief, by an explicit role line too.
-    const relief = ['role mswdo', 'sample mswdo-head'];
-    for (const who of relief) assert.deepEqual(vendored[who]!['sakuna']!.items['Relief & logistics'], ['View', 'Approve relief'], who);
+    // Decided 26 Dec 2026, by explicit role lines too: the MSWDO head approves relief (S9) and certifies the missing (S15), the
+    // Municipal Health Officer checks the dead and the injured (S15), and the barangay hall sends its first damage report (S14).
+    const mswdo = {
+        'Relief & logistics': ['View', 'Approve relief'],
+        'Reports & executive': ['View', 'Certify missing people', 'View casualty names'],
+      },
+      damage = { 'Damage & needs': ['View', 'Edit assessment', 'Submit assessment'] };
+    const decided: Record<string, Record<string, string[]>> = {
+      'role mswdo': mswdo,
+      'sample mswdo-head': mswdo,
+      'role health': { 'Reports & executive': ['View', 'Check dead and injured', 'View casualty names'] },
+      'role punong-barangay': damage,
+      'role barangay-secretary': damage,
+    };
+    for (const [who, items] of Object.entries(decided))
+      for (const [item, actions] of Object.entries(items))
+        assert.deepEqual(vendored[who]!['sakuna']!.items[item], actions, `${who} › ${item}`);
     for (const [who, tabs] of Object.entries(vendored).filter(([w]) => !proposed.includes(w))) {
       for (const w of withheld) {
         if (w.label === 'Barangay updates' && updates.includes(who)) continue;
-        if (w.label === 'Relief & logistics' && relief.includes(who)) continue;
+        if (w.tab === 'sakuna' && decided[who]?.[w.label]) continue;
         const t = tabs[w.tab];
         if (!t) continue;
         assert.ok(!t.subs.includes(w.slug!), `${who} opens ${w.tab} › ${w.label}`);
