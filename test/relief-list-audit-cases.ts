@@ -31,6 +31,7 @@ async function setup(app: FastifyInstance, upTo: 'draft' | 'approved' | 'given' 
         name: 'Relief list audit ' + sequence,
         hazard: 'typhoon',
         level: 'signal_2',
+        state: 'active',
         started_on: manilaDate(app.deps.clock.now()),
       },
       f.sa,
@@ -41,9 +42,8 @@ async function setup(app: FastifyInstance, upTo: 'draft' | 'approved' | 'given' 
     make = { client_uuid: randomUUID(), program_key: f.svc.key, sources: [] },
     empty = await ok(lists, make),
     add = { family_id: family, reason: 'Isolated by the flood' };
-  let page = empty;
   const path = '/staff/relief-lists/' + empty.list.id;
-  page = await ok(path + '/families', add);
+  let page = await ok(path + '/families', add);
   const row = '/staff/relief-list-families/' + page.families[0].id;
   if (upTo !== 'draft') page = await ok(path + '/approve', { expected_version: page.list.version, families: 1 });
   const counter = await f.okay('GET', row, f.reviewer),

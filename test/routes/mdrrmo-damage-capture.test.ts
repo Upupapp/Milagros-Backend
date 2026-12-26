@@ -55,15 +55,21 @@ describe('Owner ruling of 17 Dec 2026: MDRRMO staff record and send damage asses
   };
   const officesOf = async (person_id: string) => (await app.deps.store.repo(C.damageAccess).findOne({ person_id }))?.office_ids ?? null;
 
-  it('a new setup starts with it: both roles, the sample people and their offices; no other role gains it', async () => {
+  it('a new setup starts with it: both roles, the sample people and their offices; of the others only two barangay roles send', async () => {
     const offices = await app.deps.store.repo(C.offices).find({});
     assert.deepEqual(await roleActions('mdrrmo-staff'), STAFF);
     assert.deepEqual(await roleActions('mdrrmo'), HEAD);
     assert.deepEqual(await actionsOf('mdrrmo1'), STAFF);
     assert.deepEqual(await actionsOf('mdrrmo-head'), HEAD);
     for (const id of ['mdrrmo1', 'mdrrmo-head']) assert.equal((await officesOf(id))!.length, offices.length, id);
-    for (const r of await app.deps.store.repo(C.roles).all())
-      if (!r.key.startsWith('mdrrmo')) assert.ok(!r.grant['sakuna']?.items[ITEM]?.includes('Edit assessment'), r.key);
+    // 27 Dec 2026: the Punong Barangay and the Secretary send the first report too; the MDRRMO checks it.
+    const barangay = ['barangay-secretary', 'punong-barangay'];
+    for (const r of await app.deps.store.repo(C.roles).all()) {
+      if (r.key.startsWith('mdrrmo')) continue;
+      const has = r.grant['sakuna']?.items[ITEM] ?? [];
+      assert.equal(has.includes('Edit assessment'), barangay.includes(r.key), r.key);
+      if (barangay.includes(r.key)) assert.deepEqual([...has].sort(), ['Edit assessment', 'Submit assessment', 'View'], r.key);
+    }
   });
 
   it('everything the staff can do, the head can; the deciding actions are the head’s only', () => {

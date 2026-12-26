@@ -174,7 +174,7 @@ describe('a forgotten password', () => {
       assert.equal(other.statusCode, 403, other.body);
       assert.equal((await call('POST', `/staff/users/sa/${what}`, sa)).json().error.code, 'SELF_EDIT');
       const viewing = await call('POST', `/staff/users/mswdo2/${what}`, { ...sa, 'x-view-as': 'viewer' });
-      assert.equal(viewing.json().error.code, 'VIEW_AS_FORBIDDEN');
+      assert.equal(viewing.json().error.code, 'VIEW_AS_READ_ONLY');
     }
     assert.equal((await call('PATCH', '/staff/users/mswdo2', sa, { disabled: true })).statusCode, 200);
     assert.equal((await call('POST', '/staff/users/mswdo2/one-time-password', sa)).json().error.code, 'ACCOUNT_OFF');

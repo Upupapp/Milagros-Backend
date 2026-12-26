@@ -13,7 +13,7 @@
  * No name is kept in a list: names are read from the household records, so a deleted or corrected record needs nothing here.
  */
 import type { FastifyRequest } from 'fastify';
-import { z } from 'zod';
+import type { z } from 'zod';
 import { C, type ReliefListFamilyRow, type ReliefListHandoutRow, type ReliefListRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { formatDate } from '../../lib/format-date.ts';
@@ -58,7 +58,7 @@ async function operation(req: FastifyRequest, tx: RepositoryFactory, ctx: Access
   const cycle = await tx.repo(C.reliefCycles).require(id);
   office(ctx, cycle.office_id);
   const event = cycle.event_id ? await tx.repo(C.damageEvents).require(cycle.event_id) : null;
-  const why = !event
+  const why: 'NO_DISASTER' | 'DISASTER_ENDED' | 'OPERATION_NOT_OPEN' | null = !event
     ? 'NO_DISASTER'
     : (event.state ?? 'active') === 'completed'
       ? 'DISASTER_ENDED'
@@ -69,11 +69,11 @@ async function operation(req: FastifyRequest, tx: RepositoryFactory, ctx: Access
 }
 /** The programs whose published allowance names this operation and is counted per family. */
 async function programsOf(tx: RepositoryFactory, cycleId: string, officeId: string) {
-  const heads = (await tx.repo(C.reliefRuleHeads).find({})).filter((h) => h.active?.material.material.cycle_id === cycleId),
+  const heads = (await tx.repo(C.reliefRuleHeads).find({})).filter((h) => h.active?.material.cycle_id === cycleId),
     out = [];
   for (const h of heads) {
     const pub = h.active!,
-      policy = pub.material.material,
+      policy = pub.material,
       line = policy.items[0],
       svc = await tx.repo(C.services).findOne({ kind: 'tulong', key: h.program_key });
     if (!svc || svc.published_version === null || svc.status !== 'Published' || policy.coverage.unit !== 'canonical_family') continue;
@@ -289,7 +289,7 @@ async function askForApproval(req: FastifyRequest, tx: RepositoryFactory, ctx: A
     heads = await activeStaff(tx, (p) => !p.superAdmin && p.scope === 'lgu' && can(p, 'sakuna', ITEM, 'Approve relief'));
   await notifyStaff(
     tx,
-    heads.filter((s) => acl.get(s.person_id)?.office_ids.includes(list.office_id) && s.user_id !== ctx.user.id).map((s) => s.user_id),
+    heads.filter((s) => acl.get(s.person.id)?.office_ids.includes(list.office_id) && s.user_id !== ctx.user.id).map((s) => s.user_id),
     {
       category: 'sakuna',
       level: 'warning',
@@ -360,7 +360,7 @@ async function batches(req: FastifyRequest, tx: RepositoryFactory, ctx: Access, 
         });
     } catch (e) {
       // A warehouse of another office or barangay: not this person's to hand out from.
-      if (!(e instanceof AppError) || e.status !== 403) throw e;
+      if (!(e instanceof AppError) || e.statusCode !== 403) throw e;
     }
   }
   return out.sort(
@@ -467,7 +467,7 @@ export async function approve(req: FastifyRequest, tx: RepositoryFactory, id: st
     acl = new Map((await tx.repo(C.reliefAccess).find({})).map((a) => [a.person_id, a]));
   await notifyStaff(
     tx,
-    counters.filter((s) => acl.get(s.person_id)?.office_ids.includes(list.office_id) && s.user_id !== ctx.user.id).map((s) => s.user_id),
+    counters.filter((s) => acl.get(s.person.id)?.office_ids.includes(list.office_id) && s.user_id !== ctx.user.id).map((s) => s.user_id),
     {
       category: 'sakuna',
       level: 'info',

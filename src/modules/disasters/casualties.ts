@@ -674,7 +674,9 @@ export const casualtyRoutes: FastifyPluginAsyncZod = async (app) => {
       if (!seesNames(ctx.person)) throw new AppError(403, 'NO_ACCESS', `You need View casualty names on ${SUB} for this`);
       const rows = await store.repo(C.casualtyHistory).find({ where: { casualty_id: row.id } });
       return {
-        items: rows.sort((a, b) => a.at.localeCompare(b.at)).map((h) => ({ action: h.action, note: h.note, by: h.by_name, at: h.at })),
+        items: rows
+          .sort((a, b) => a.at.localeCompare(b.at) || a.snapshot.version - b.snapshot.version)
+          .map((h) => ({ action: h.action, note: h.note, by: h.by_name, at: h.at })),
       };
     },
   );

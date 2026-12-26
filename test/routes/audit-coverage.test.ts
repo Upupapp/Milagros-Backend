@@ -765,6 +765,7 @@ async function casualtyAudit(app: FastifyInstance, sa: Record<string, string>) {
       name: `Casualty audit ${n}`,
       hazard: 'typhoon',
       level: 'signal_2',
+      state: 'active',
       started_on: manilaDate(app.deps.clock.now()),
     });
   assert.equal(made.statusCode, 201, made.body);
@@ -802,9 +803,9 @@ const CASES: Record<string, Case> = {
   'POST /staff/users/{id}/password-link': async ({ app }) => {
     app.deps.mail = new LogMail();
     app.config.PORTAL_URL = 'https://portal.example.ph';
-    return { method: 'POST', url: '/staff/users/mswdo2/password-link' };
+    return { method: 'POST', url: '/staff/users/mswdo-head/password-link' };
   },
-  'POST /staff/users/{id}/one-time-password': async () => ({ method: 'POST', url: '/staff/users/mswdo2/one-time-password' }),
+  'POST /staff/users/{id}/one-time-password': async () => ({ method: 'POST', url: '/staff/users/mswdo-head/one-time-password' }),
   'POST /staff/disasters/{id}/casualties': async ({ app, sa }) => {
     const f = await casualtyAudit(app, sa);
     return {

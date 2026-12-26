@@ -37,6 +37,7 @@ describe('the dead, injured and missing people of a disaster', () => {
       name: 'Typhoon Sample',
       hazard: 'typhoon',
       level: 'signal_2',
+      state: 'active',
       started_on: '2026-12-24',
     });
     assert.equal(made.statusCode, 201, made.body);

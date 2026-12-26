@@ -31,6 +31,7 @@ describe('relief by list', () => {
       name: 'Typhoon Sample',
       hazard: 'typhoon',
       level: 'signal_2',
+      state: 'active',
       started_on: '2026-12-24',
     });
     assert.equal(made.statusCode, 201, made.body);
@@ -126,7 +127,7 @@ describe('relief by list', () => {
 
   it('takes the families of an approved damage report of the same disaster only', async () => {
     refused(await make({ sources: ['damage'] }), 409, 'RELIEF_LIST_EMPTY');
-    const d = await damageFixture(app, f.sa, 'validated', { family_ids: [family.id] });
+    const d = await damageFixture(app, f.sa, 'validated', { family_ids: [family.id] }, family.barangay);
     refused(await make({ sources: ['damage'] }), 409, 'RELIEF_LIST_EMPTY');
     await setEvent(d.event.id);
     const p = await page(await make({ sources: ['centers', 'damage'] }), 201);
@@ -169,7 +170,7 @@ describe('relief by list', () => {
     const c = await counter(p.families[0].id);
     assert.equal(c.last_pack.quantity, '10.000');
     const eligibility = await f.okay('GET', '/citizen/relief-eligibility?contract=' + ELIGIBILITY, f.citizen);
-    const mine = eligibility.programs.find((x: { program_key?: string; key?: string }) => (x.program_key ?? x.key) === f.svc.key);
+    const mine = eligibility.programs.find((x: { program: { key: string } }) => x.program.key === f.svc.key);
     assert.equal(mine.last_pack_date, '2026-12-26');
   });
 

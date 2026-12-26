@@ -21,6 +21,7 @@ export async function damageFixture(
   sa: Record<string, string>,
   stage: 'draft' | 'submitted' | 'validated' = 'draft',
   patch: Partial<ContentType> = {},
+  place = 'Tawad',
 ) {
   const call = async (method: 'POST' | 'GET', url: string, payload?: unknown, headers = sa) => {
     const r = await app.inject({ method, url: `/api/v1${url}`, headers, ...(payload ? { payload } : {}) });
@@ -33,7 +34,7 @@ export async function damageFixture(
     started_on: manilaDate(app.deps.clock.now()),
     source: 'Synthetic audit fixture',
   });
-  const barangay = (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!;
+  const barangay = (await app.deps.store.repo(C.barangays).findOne({ name: place }))!;
   const office = (await app.deps.store.repo(C.offices).find({ limit: 1 }))[0]!;
   const user =
     (await app.deps.store.repo(C.users).findOne({ email: 'sa@milagros.local' })) ??
