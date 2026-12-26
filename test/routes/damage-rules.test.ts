@@ -62,6 +62,9 @@ describe('Damage reports: a second person decides, and an ended disaster takes n
     const sent = await act(await damageSender(app), f.path, 'submit', f.b);
     assert.equal(sent.statusCode, 200, sent.body);
     const later = await damageFixture(app, sa, 'draft', { needs: [{ ...need, owner_person_id: gone }] });
+    // An account that is turned off can't follow up anything either.
+    assert.equal((await call('PATCH', `/staff/users/${gone}`, sa, { disabled: true })).statusCode, 200);
+    assert.equal((await act(await damageSender(app), later.path, 'submit', later.b)).json().error.code, 'INVALID_DAMAGE_CONTENT');
     assert.equal((await call('DELETE', `/staff/users/${gone}`, sa)).statusCode, 204);
 
     // Sent before they left: the approver can't change it, and can still decide it.
@@ -80,6 +83,55 @@ describe('Damage reports: a second person decides, and an ended disaster takes n
     });
     assert.equal(chosen.statusCode, 200, chosen.body);
     assert.equal((await act(await damageSender(app), later.path, 'submit', chosen.json())).statusCode, 200);
+  });
+
+  it('approved with a need whose person has left: its office hears that nobody follows it up, or the Super Admins if nobody is there', async () => {
+    const store = app.deps.store;
+    const made = await call('POST', '/staff/users', sa, { name: 'MDRRMO Staff 9', email: 'mdrrmo9@milagros-admin.test' });
+    assert.equal(made.statusCode, 201, made.body);
+    const gone = made.json().person.id as string;
+    const office = (await store.repo(C.offices).find({ limit: 1 }))[0]!;
+    const access = await call('PUT', `/staff/damage-office-access/${gone}`, sa, { expected_version: 0, office_ids: [office.id] });
+    assert.equal(access.statusCode, 200, access.body);
+    const need = (description: string, owner_person_id: string) => ({
+      description,
+      quantity: '40',
+      unit: 'packs' as const,
+      owner_person_id,
+      proposed_resource_ref: null,
+    });
+    const one = await damageFixture(app, sa, 'submitted', { needs: [need('Rice for 40 families', gone), need('Water', 'sa')] });
+    const two = await damageFixture(app, sa, 'submitted', { needs: [need('Rice for 40 families', gone), need('Tarpaulins', gone)] });
+    const fine = await damageFixture(app, sa, 'submitted', { needs: [need('Water', 'sa')] });
+    assert.equal((await call('DELETE', `/staff/users/${gone}`, sa)).statusCode, 204);
+    const writer = await damageSender(app);
+    const told = async (as: Record<string, string>) =>
+      ((await call('GET', '/staff/notices', as)).json().items as { title: string; detail: string; link: string }[]).filter((n) =>
+        /nobody to follow/.test(n.title),
+      );
+    const approve = async (f: typeof one) => {
+      const r = await act(sa, f.path, 'validate', f.b);
+      assert.equal(r.statusCode, 200, r.body);
+    };
+
+    await approve(fine);
+    assert.deepEqual(await told(writer), [], 'everybody named there is still here');
+    await approve(one);
+    const [notice, ...more] = await told(writer);
+    assert.deepEqual(more, []);
+    assert.equal(notice!.title, 'A need in Tawad has nobody to follow it up');
+    assert.equal(notice!.link, `/sakuna/damage-and-needs/review/${one.b.assessment.id}`);
+    assert.ok(!/Rice/.test(notice!.title + notice!.detail), 'what is needed stays in the report');
+    assert.deepEqual(await told(sa), []);
+
+    // Nobody writes damage reports for that office any more.
+    for (const a of await store.repo(C.damageAccess).all()) await store.repo(C.damageAccess).delete(a.id);
+    await approve(two);
+    assert.deepEqual(
+      (await told(sa)).map((n) => n.title),
+      ['2 needs in Tawad have nobody to follow them up'],
+    );
+    assert.equal((await told(writer)).length, 1);
   });
 
   // 25 Dec 2026: on an office laptop five minutes fast, every new damage report and report was refused as later than now.

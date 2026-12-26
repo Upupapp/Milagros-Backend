@@ -7,7 +7,11 @@ import { objectIntact, readObject } from '../../lib/unit-objects.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { attachFile } from '../files/service.ts';
+import { can, canOpenSub, inScope } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
 import { requireStaff } from '../access/service.ts';
+import { activeStaff, notifyStaff } from '../staff-notices/service.ts';
+import { guard } from './access.ts';
 import type { ContentType } from './schemas.ts';
 
 export const hash = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
@@ -63,24 +67,60 @@ export async function identity(tx: RepositoryFactory, data: ContentType, baranga
     throw invalid('Complete coverage requires exact family/person counts and the entire selected canonical roster');
   return { fingerprint: hash(fingerprint), keys: keys.sort() };
 }
+/** Whether this person can follow up a need of the report: still here, account on, and working for its office and barangay. */
+async function canFollowUp(tx: RepositoryFactory, row: DamageRow, personId: string): Promise<boolean> {
+  const owner = await tx.repo(C.staffProfiles).findOne({ person_id: personId });
+  if (!owner || (owner.scope !== 'lgu' && !owner.scope.includes(row.barangay))) return false;
+  if ((await tx.repo(C.users).get(owner.user_id))?.disabled_at) return false;
+  return owner.super_admin || !!(await tx.repo(C.damageAccess).findOne({ person_id: personId }))?.office_ids.includes(row.office_id);
+}
 /**
  * Each need names somebody who can follow it up. Asked of whoever writes or sends the report, not when it is decided: the
- * approver can't change it, so somebody who left since must not hold up the approval.
+ * approver can't change it, so somebody who left since must not hold up the approval (noticeNeedsLeftBehind).
  */
 export async function assertNeedOwners(tx: RepositoryFactory, row: DamageRow): Promise<void> {
-  for (const [i, need] of row.data.needs.entries()) {
-    const owner = await tx.repo(C.staffProfiles).findOne({ person_id: need.owner_person_id });
-    const acl = owner ? await tx.repo(C.damageAccess).findOne({ person_id: owner.person_id }) : null;
-    if (
-      !owner ||
-      (!owner.super_admin && !acl?.office_ids.includes(row.office_id)) ||
-      (owner.scope !== 'lgu' && !owner.scope.includes(row.barangay))
-    )
+  for (const [i, need] of row.data.needs.entries())
+    if (!(await canFollowUp(tx, row, need.owner_person_id)))
       throw invalid(
         `Choose somebody else to follow up “${need.description}”. The person named there has left, or doesn’t work for this office and barangay.`,
         { field: 'needs', need: i },
       );
-  }
+}
+/**
+ * A report was approved, and somebody who follows up a need left after it was sent: the people who write damage reports for
+ * its office hear that nobody does it now (nobody there: the Super Admins). The need itself is only in the report.
+ */
+export async function noticeNeedsLeftBehind(tx: RepositoryFactory, row: DamageRow): Promise<void> {
+  let left = 0;
+  for (const need of row.data.needs) if (!(await canFollowUp(tx, row, need.owner_person_id))) left++;
+  if (!left) return;
+  const event = await tx.repo(C.damageEvents).require(row.event_id),
+    offices = new Map((await tx.repo(C.damageAccess).find({})).map((a) => [a.person_id, a.office_ids])),
+    staff = await activeStaff(tx),
+    writers = staff.filter(
+      ({ person: p }) =>
+        !!offices.get(p.id)?.includes(row.office_id) &&
+        canOpenSub(p, guard.tab, subSlug(guard.item)) &&
+        can(p, guard.tab, guard.item, 'Edit assessment') &&
+        inScope(p, guard.tab, row.barangay),
+    );
+  const to = writers.length ? writers : staff.filter((s) => s.person.superAdmin);
+  await notifyStaff(
+    tx,
+    to.map((s) => s.user_id),
+    {
+      category: 'sakuna',
+      level: 'warning',
+      title:
+        left === 1
+          ? `A need in ${row.barangay} has nobody to follow it up`
+          : `${left} needs in ${row.barangay} have nobody to follow them up`,
+      detail: `The damage report for ${event.name} is approved, but whoever was named there has left, or no longer works for this office and barangay. Choose somebody else. To change the name in the report, ask whoever approves damage reports to return it for correction.`,
+      link: `/sakuna/damage-and-needs/review/${row.id}`,
+      link_label: 'Open the report',
+      key: `damage:${row.id}:needs:${row.version}`,
+    },
+  );
 }
 export async function validateContent(req: FastifyRequest, tx: RepositoryFactory, row: DamageRow, complete = false) {
   const event = await tx.repo(C.damageEvents).require(row.event_id);

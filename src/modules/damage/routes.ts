@@ -31,6 +31,7 @@ import {
   hash,
   history,
   identity,
+  noticeNeedsLeftBehind,
   startsTooEarly,
   validateContent,
 } from './service.ts';
@@ -176,6 +177,7 @@ async function execute(
     saved = await tx.repo(C.damageAssessments).update(id, patch, row.version);
     await history(req, tx, saved, action, source || saved.data.source);
     await appendAudit(tx, req, { action: `damage.${action}`, entity: 'damage_assessment', entity_id: id, before: row, after: saved });
+    if (action === 'validate') await noticeNeedsLeftBehind(tx, saved);
   }
   await tx
     .repo(C.damageCommands)
