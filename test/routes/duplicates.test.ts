@@ -44,7 +44,11 @@ describe('duplicate accounts (Sprint 11)', () => {
     const account = (await app.deps.store.repo(C.residentAccounts).findOne({ user_id: userId }))!;
     return { h, userId, account };
   }
-  const pairOf = async (bAccountId: string) => (await app.deps.store.repo(C.duplicateCandidates).findOne({ b_account_id: bAccountId }))!;
+  /** A sign-up is matched in the background, so what waits there is finished first. */
+  const pairOf = async (bAccountId: string) => {
+    await app.deps.background.drain();
+    return (await app.deps.store.repo(C.duplicateCandidates).findOne({ b_account_id: bAccountId }))!;
+  };
 
   before(async () => {
     app = await buildDemoApp({}, { clock });
@@ -178,9 +182,10 @@ describe('duplicate accounts (Sprint 11)', () => {
       'ALREADY_SETTLED',
     );
     const audit = await app.deps.store.repo(C.auditLog).all({ entity_id: d.id });
-    // Item 16: the resident's answer is audited too (by user id, as "Resident"); staff reads are audited under the id they used.
-    // Both rows carry the test clock's one time, so their stored order is by id: compare without order.
-    assert.deepEqual(audit.map((a) => a.action).sort(), ['duplicate.settle', 'duplicate_candidate.answer']);
+    // Item 16: the resident's answer is audited too (by user id, as "Resident"). A pair that staff opened by its number is filed
+    // under the pair itself (26 Dec 2026). The rows carry the test clock's one time, so their stored order is by id: compare
+    // without order.
+    assert.deepEqual(audit.map((a) => a.action).sort(), ['duplicate.settle', 'duplicate_candidate.answer', 'duplicate_candidate.read']);
     const answer = audit.find((a) => a.action === 'duplicate_candidate.answer')!;
     assert.deepEqual([answer.actor_user_id, answer.actor_name], [lina.userId, 'Resident']);
   });
