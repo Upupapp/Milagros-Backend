@@ -2098,6 +2098,69 @@
         "additionalProperties": false,
         "description": "Which emergency contacts people given the role see. The portal copies it to a person who has no contacts area yet."
       },
+      "ShippedRole": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "office": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "Head",
+              "Staff",
+              "Elected"
+            ]
+          },
+          "basis": {
+            "type": "string"
+          },
+          "listed": {
+            "type": "boolean"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "lgu",
+              "barangay"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "grant": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TabGrant"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "office",
+          "group",
+          "level",
+          "basis",
+          "listed",
+          "scope",
+          "note",
+          "grant"
+        ],
+        "additionalProperties": false,
+        "description": "A built-in role as this version of the server brings it"
+      },
       "Role": {
         "type": "object",
         "properties": {
@@ -2180,6 +2243,17 @@
               "null"
             ]
           },
+          "shipped": {
+            "description": "26 Dec 2026: what this built-in role was before staff changed it (null: unchanged, or made here), to show what differs. When it is there, POST /staff/roles/{key}/reset puts it back.",
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShippedRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "contacts": {
             "description": "Which emergency contacts people given the role see (null = not set)",
             "anyOf": [
@@ -2218,6 +2292,45 @@
         ],
         "additionalProperties": false
       },
+      "AuditRecord": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "type": "string",
+            "description": "The kind of record, one name for kinds that are the same to staff ('damage_event' is 'disaster', a chat is its 'request', a person's access is their 'staff_user')"
+          },
+          "id": {
+            "type": "string",
+            "description": "Its id; for a service or a role its key, for a staff account the person id"
+          },
+          "label": {
+            "description": "Its number or its public name; null when it has none. Never a resident's name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "exists": {
+            "type": "boolean",
+            "description": "False when it was deleted or removed: it has no page to open"
+          },
+          "tab": {
+            "description": "Only for a request: its section",
+            "type": "string",
+            "enum": [
+              "dokyu",
+              "tulong"
+            ]
+          }
+        },
+        "required": [
+          "entity",
+          "id",
+          "label",
+          "exists"
+        ],
+        "additionalProperties": false
+      },
       "AuditEntry": {
         "type": "object",
         "properties": {
@@ -2240,7 +2353,15 @@
             ]
           },
           "actor_name": {
-            "type": "string"
+            "type": "string",
+            "description": "'Resident' for what a resident did in the app, never their name"
+          },
+          "actor_role": {
+            "description": "The role the person had then; null for a resident, for the system and on entries from before 8 Dec 2026",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "viewing_as_person_id": {
             "type": [
@@ -2272,6 +2393,56 @@
           },
           "before": {},
           "after": {},
+          "changed": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Names of the fields that differ between before and after, or that a resident sent; null when nothing was compared, and on entries from before 26 Dec 2026"
+          },
+          "record": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuditRecord"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The record staff would open for this entry; null for a list or a search"
+          },
+          "resident": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "Resident account id"
+                  },
+                  "number": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "number"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The resident the record belongs to (the head of a household), by number; null when there is none"
+          },
           "request_id": {
             "type": [
               "string",
@@ -2279,6 +2450,7 @@
             ]
           },
           "ip": {
+            "description": "Always null since 26 Dec 2026: nobody needs the address to read the log",
             "type": [
               "string",
               "null"
@@ -2295,6 +2467,7 @@
           "actor_user_id",
           "actor_person_id",
           "actor_name",
+          "actor_role",
           "viewing_as_person_id",
           "viewing_as_name",
           "actor_label",
@@ -2303,6 +2476,9 @@
           "entity_id",
           "before",
           "after",
+          "changed",
+          "record",
+          "resident",
           "request_id",
           "ip"
         ],
@@ -3453,6 +3629,10 @@
             "type": "boolean",
             "description": "W11: staff can change their own password (POST /staff/me/password)"
           },
+          "staff_accounts": {
+            "type": "boolean",
+            "description": "POST /staff/users can make a new staff sign-in on this server. false: the system administrator makes sign-ins outside the portal, and POST /staff/users answers 501 NOT_SUPPORTED"
+          },
           "dev_accounts": {
             "description": "v1.1.5: the seeded demo users, for dev sign-in pickers. Present ONLY with AUTH_PROVIDER=mock and NODE_ENV other than production; never in production. No passwords: `note` says every demo password is \"demo\".",
             "type": "object",
@@ -3479,7 +3659,8 @@
           "password",
           "phone_otp",
           "refresh",
-          "password_change"
+          "password_change",
+          "staff_accounts"
         ],
         "additionalProperties": false
       },
@@ -10821,12 +11002,6 @@
       "RetentionRule": {
         "type": "object",
         "properties": {
-          "record": {
-            "type": "string"
-          },
-          "label": {
-            "type": "string"
-          },
           "keep_days": {
             "anyOf": [
               {
@@ -10845,7 +11020,8 @@
               "archive",
               "delete",
               "keep"
-            ]
+            ],
+            "description": "`archive` is not sent since 26 Dec 2026: it never did anything, so it is saved and answered as `keep`"
           },
           "basis": {
             "type": [
@@ -10872,23 +11048,140 @@
               "null"
             ]
           },
+          "record": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
           "version": {
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991,
             "description": "v1.1.5: 0 = never set; send it back as `expected_version`"
+          },
+          "min_days": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The shortest `keep_days` a `delete` rule may have; null when there is none (26 Dec 2026)"
+          },
+          "starts_at": {
+            "description": "When a new or shorter `delete` rule starts; null once it has started. Until then it can be stopped (26 Dec 2026)",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "previous": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "keep_days": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "archive",
+                      "delete",
+                      "keep"
+                    ],
+                    "description": "`archive` is not sent since 26 Dec 2026: it never did anything, so it is saved and answered as `keep`"
+                  },
+                  "basis": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "To be set",
+                      "Set"
+                    ]
+                  },
+                  "set_by": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "set_at": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "keep_days",
+                  "action",
+                  "basis",
+                  "status",
+                  "set_by",
+                  "set_at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rule that still counts until `starts_at`; null when nothing waits (26 Dec 2026)"
+          },
+          "total": {
+            "description": "In the list only: how many of these records there are today, finished or not; null = not counted (26 Dec 2026)",
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "oldest_at": {
+            "description": "In the list only: the day the oldest of them was filed; null when there is none (26 Dec 2026)",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
-          "record",
-          "label",
           "keep_days",
           "action",
           "basis",
           "status",
           "set_by",
           "set_at",
-          "version"
+          "record",
+          "label",
+          "version",
+          "min_days",
+          "starts_at",
+          "previous"
         ],
         "additionalProperties": false
       },
@@ -16672,6 +16965,53 @@
         ],
         "additionalProperties": false
       },
+      "RetentionDue": {
+        "type": "object",
+        "properties": {
+          "record": {
+            "type": "string"
+          },
+          "keep_days": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Records the first clean-up would delete"
+          },
+          "oldest_at": {
+            "description": "The day the oldest of them was finished",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kept_back": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Old enough, but staying for a while: an appeal is still possible, or money is not settled"
+          }
+        },
+        "required": [
+          "record",
+          "keep_days",
+          "starts_at",
+          "count",
+          "oldest_at",
+          "kept_back"
+        ],
+        "additionalProperties": false
+      },
       "DevOtpStartResponse": {
         "type": "object",
         "properties": {
@@ -17487,7 +17827,7 @@
         "tags": [
           "identity"
         ],
-        "description": "Starts a new session: an access token plus a single-use refresh token. `method: \"password\"` takes `identifier` (email or PH mobile) and `password`; `method: \"otp\"` takes the `challenge_id` from POST /auth/otp/start and the 6-digit `code` (first use of a number creates the identity; register next). Wrong credentials are 401 INVALID_CREDENTIALS (no hint whether the account exists). The /dev/auth/* routes stay for local tooling.",
+        "description": "Starts a new session: an access token plus a single-use refresh token. `method: \"password\"` takes `identifier` (email or PH mobile) and `password`; `method: \"otp\"` takes the `challenge_id` from POST /auth/otp/start and the 6-digit `code` (first use of a number creates the identity; register next). Wrong credentials are 401 INVALID_CREDENTIALS (no hint whether the account exists). The right password of an account that is turned off is 401 ACCOUNT_DISABLED. The /dev/auth/* routes stay for local tooling.",
         "requestBody": {
           "required": true,
           "content": {
@@ -17888,7 +18228,7 @@
         "tags": [
           "access"
         ],
-        "description": "Catalog is not an assignment. All barangay references are included up to the explicit local bound of 500; overflow fails closed rather than truncating. Target discovery retains the separate Admin users View guard.",
+        "description": "Catalog is not an assignment. `item_groups` also list the programs and documents the LGU published itself (`item_labels` has the name one has now, and says when it is archived). All barangay references are included up to the explicit local bound of 500; overflow fails closed rather than truncating. Target discovery retains the separate Admin users View guard.",
         "security": [
           {
             "bearerAuth": []
@@ -18208,7 +18548,7 @@
         "tags": [
           "access"
         ],
-        "description": "Creates the user, a staff profile with no access yet, and a mock-auth identity (password `demo` unless given). Names must be unique so the audit log is clear.",
+        "description": "Creates the user, a staff profile with no access yet, and a mock-auth identity (password `demo` unless given). Names must be unique so the audit log is clear (409 NAME_TAKEN; several spaces in a row count as one). An email that already has an account is 409 DUPLICATE with `details: { field: \"email\", account }`: `account` is `staff` (also one that is turned off), `deleted` (a staff account that was deleted) or `resident`. Where the server cannot make sign-ins (`staff_accounts` false in GET /auth/methods) it answers 501 NOT_SUPPORTED.",
         "requestBody": {
           "required": true,
           "content": {
@@ -19039,6 +19379,121 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/roles/{key}/reset": {
+      "post": {
+        "operationId": "resetRole",
+        "summary": "Put a built-in role that was changed here back to how it came (needs Grant; Revoke too when access comes off it)",
+        "tags": [
+          "access"
+        ],
+        "description": "26 Dec 2026. Its title, office, note, access, offices and contacts become what `shipped` shows, and later updates of the server reach it again. Holders keep their current access. 404 for a role made here or a removed one; a role that is as it came answers 200 and changes nothing. Audited (`role.reset`).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "key",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }
@@ -19423,6 +19878,7 @@
         "tags": [
           "access"
         ],
+        "description": "Every question given applies. With `kind` or `actor=resident` a page can be short or empty while `next_cursor` is set (one request looks through at most 5,000 rows): only `next_cursor` null is the end.",
         "parameters": [
           {
             "schema": {
@@ -19448,7 +19904,8 @@
             },
             "in": "query",
             "name": "entity",
-            "required": false
+            "required": false,
+            "description": "One kind of record, or several with commas (at most 40)"
           },
           {
             "schema": {
@@ -19457,6 +19914,29 @@
             "in": "query",
             "name": "entity_id",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "in": "query",
+            "name": "related",
+            "required": false,
+            "description": "With one `entity` and its `entity_id` (id or number): the whole history of that record, also what is filed under what belongs to it (a resident: household, verifications, IDs, their files; a request: chat, payments, files). 400 without them."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "in": "query",
+            "name": "number",
+            "required": false,
+            "description": "The whole history of the record with this number, in any case: a resident, request, payment, incident, double account, privacy request, problem report, import or relief lot. No such number: no entries and `about` null. `entity` and `entity_id` are passed over."
           },
           {
             "schema": {
@@ -19473,6 +19953,54 @@
             "in": "query",
             "name": "action",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "description": "First day (Manila), included"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "description": "Last day (Manila), included"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "changes",
+                "looks"
+              ]
+            },
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "description": "`looks`: rows that only say that somebody opened, listed or searched something; `changes`: all others"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "resident",
+                "system"
+              ]
+            },
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "description": "`resident`: what residents did in the app; `system`: what the system did by itself"
           }
         ],
         "security": [
@@ -19499,11 +20027,31 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "filters": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "The questions this server understands (`entities`: several kinds in `entity`). An older server leaves this out."
+                    },
+                    "about": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/AuditRecord"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "The record that was asked for by one kind and its id, or by its number, also when it has no entries; else null"
                     }
                   },
                   "required": [
                     "items",
-                    "next_cursor"
+                    "next_cursor",
+                    "filters",
+                    "about"
                   ],
                   "additionalProperties": false
                 }
@@ -143286,7 +143834,7 @@
     "/api/v1/staff/coordination-access/{id}": {
       "get": {
         "operationId": "getCoordinationObjectScope",
-        "summary": "Existing access Permissions View protects explicit contact object assignments; read audited",
+        "summary": "Existing access Permissions View protects explicit contact object assignments",
         "tags": [
           "directory"
         ],
@@ -349027,6 +349575,18 @@
             "in": "query",
             "name": "office",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "in": "query",
+            "name": "count_only",
+            "required": false,
+            "description": "Only the number: `items` is empty and `unread_total` counts what the same question without it would list. Leaves no line in the audit log, because it shows nobody’s data"
           }
         ],
         "security": [
@@ -374133,10 +374693,11 @@
     "/api/v1/staff/settings/barangays": {
       "get": {
         "operationId": "settingsBarangays",
-        "summary": "The 27 barangays with resident and staff counts (read-only)",
+        "summary": "The 27 barangays with resident, staff and evacuation center counts (read-only)",
         "tags": [
           "settings"
         ],
+        "description": "`residents` is every registry record; `residents_in_app` those who can sign in to the app. `scoped_staff` counts staff who can sign in and whose work is limited to barangays that include this one.",
         "security": [
           {
             "bearerAuth": []
@@ -374156,6 +374717,12 @@
                     "note": {
                       "type": "string"
                     },
+                    "whole_lgu_staff": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "Staff who can sign in and are not limited to barangays, Super Admins included (26 Dec 2026)"
+                    },
                     "items": {
                       "type": "array",
                       "items": {
@@ -374170,6 +374737,7 @@
                   "required": [
                     "editable",
                     "note",
+                    "whole_lgu_staff",
                     "items"
                   ],
                   "additionalProperties": false
@@ -374440,6 +375008,10 @@
                     "note": {
                       "type": "string"
                     },
+                    "safe_delete": {
+                      "type": "boolean",
+                      "description": "This server deletes safely (26 Dec 2026): counted from the day a record was finished, never before its appeal days are over or its money is settled, with its papers, and 7 days after the rule was saved. Missing: do not offer `delete`."
+                    },
                     "items": {
                       "type": "array",
                       "items": {
@@ -374453,6 +375025,10 @@
                           "properties": {
                             "at": {
                               "type": "string"
+                            },
+                            "finished": {
+                              "description": "false: it is running, or it broke off and the next run goes on",
+                              "type": "boolean"
                             },
                             "files_expired": {
                               "type": "integer",
@@ -374479,6 +375055,34 @@
                               "items": {
                                 "type": "string"
                               }
+                            },
+                            "kept_back": {
+                              "description": "Old enough, but staying for a while: an appeal is still possible, or money is not settled",
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            },
+                            "papers_deleted": {
+                              "description": "Uploads that went with their records",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "papers_without_record": {
+                              "description": "Uploads whose record is gone, left alone because it is not certain that they have to go",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "profiles_cleared": {
+                              "description": "Completed deletion requests whose profile could be cleared in this run",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
                             }
                           },
                           "required": [
@@ -374492,11 +375096,13 @@
                         {
                           "type": "null"
                         }
-                      ]
+                      ],
+                      "description": "The last daily clean-up: once per day at midnight (Manila), or right after a start when it was missed"
                     }
                   },
                   "required": [
                     "note",
+                    "safe_delete",
                     "items",
                     "last_sweep"
                   ],
@@ -374535,6 +375141,7 @@
         "tags": [
           "settings"
         ],
+        "description": "A new or shorter `delete` rule starts 7 days after it is saved (`starts_at`); until then the rule in `previous` counts, and `POST …/stop` puts it back. Refusals: 400 `RETENTION_PERIOD_TOO_SHORT` (below `min_days`), 400 `RETENTION_NOT_DELETED` (the audit log), 400 `BASIS_REQUIRED`, 409 `VERSION_CONFLICT`.",
         "requestBody": {
           "required": true,
           "content": {
@@ -374578,6 +375185,200 @@
                   "action",
                   "basis"
                 ]
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "record",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionRule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/settings/retention/{record}/due": {
+      "get": {
+        "operationId": "getRetentionDue",
+        "summary": "How many records a `delete` rule with this period would take (Edit; changes nothing)",
+        "tags": [
+          "settings"
+        ],
+        "description": "Counted for the day the rule would start (`starts_at`, null = at once), by the same rule as the daily clean-up. 400 `RETENTION_PERIOD_TOO_SHORT` below `min_days`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 36500
+            },
+            "in": "query",
+            "name": "keep_days",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "record",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionDue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/settings/retention/{record}/stop": {
+      "post": {
+        "operationId": "stopRetention",
+        "summary": "Stop a `delete` rule that has not started: the rule in `previous` comes back (Edit)",
+        "tags": [
+          "settings"
+        ],
+        "description": "409 `RETENTION_ALREADY_STARTED` when nothing is waiting any more.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "description": "v1.1.3: the `version` you last read; 409 VERSION_CONFLICT if the record moved on (0 is checked too)",
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                }
               }
             }
           }
