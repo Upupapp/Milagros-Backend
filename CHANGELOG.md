@@ -5,6 +5,26 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: after the end-to-end test (11 Dec 2026)
 
+- **An Official Receipt number is used once, by anyone** (Kim, 27 Dec 2026). Two payments of the same resident could carry the
+  same number. `assertOrNumberFree()` in `src/modules/payments/rows.ts`; tested in `test/routes/payments-e2e-dec25.test.ts`.
+- **A Super Admin may decide the appeal of a request they rejected** (Kim, 27 Dec 2026). Everyone else is still held to the
+  rule (`ownRejection()` in `src/modules/requests/appeals.ts`). Tested in `test/routes/services-e2e-dec25.test.ts`.
+- **A resident's new verification attempt is always logged on that attempt**, also when two were sent in the same instant
+  (`ownRecord()` in `src/modules/audit/personal.ts`).
+- **Year / Grade Level is a list of choices on Educational Assistance** (Kim, 27 Dec 2026): Grade 1 to 12 and 1st to 5th Year
+  College. The app's catalogue is imported again, and a service nobody edited gets the choices at boot
+  (`src/modules/catalog/service.ts`). Tested in `test/routes/e2e-1224-gaps.test.ts`.
+- **No planning officers; the Civil Registrar approves moves** (Kim, 27 Dec 2026). The roles `mpdc` and `mpdc-staff` and the
+  sample account `mpdc1` are gone; the planning office stays in the list of offices. Ruling `moves_to_civil_registrar`
+  (`src/modules/access/role-rulings.ts`) gives Approve moves to the Civil Registrar roles and the people who hold them, and
+  marks a stored planning role as removed when nobody holds it. Tested in `test/routes/planning-roles-retired.test.ts`.
+- **Balita: several replies, comments by the LGU, shares, videos and documents** (Kim, 26 Dec 2026).
+  `src/modules/content/service.ts`, `balita-overview.ts`, `src/modules/files/purposes.ts` and `Range` on
+  `/public-files` (`src/modules/appcontent/routes.ts`). Tested in `test/routes/balita-replies-media.test.ts`; see
+  `docs/api-changelog.md`.
+- **Everyone has the Dashboard overview** (Kim, 26 Dec 2026). Every built-in role holds View on Dashboard › Overview, and the
+  ruling `everyone_overview` (`src/modules/access/role-rulings.ts`) gives it once to every stored role and to every person
+  who holds any access. The figures stay limited to each person's own access. Tested in `test/routes/everyone-overview.test.ts`.
 - **Role and barangays in one save; gone roles and accounts marked in the audit log** (approved by Paul, 19 Dec 2026).
   `applyRole` (`src/modules/access/admin.ts`) takes `barangays` and writes them with the role, so the portal's Create
   staff account and Change role no longer save in two requests; `GET /staff/audit-log` adds `entity_deleted` to role and

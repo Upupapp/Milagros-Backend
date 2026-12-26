@@ -35,7 +35,9 @@ export async function damageFixture(
     source: 'Synthetic audit fixture',
   });
   const barangay = (await app.deps.store.repo(C.barangays).findOne({ name: place }))!;
-  const office = (await app.deps.store.repo(C.offices).find({ limit: 1 }))[0]!;
+  // An office with a role of its own: the planning office has none (Kim, 27 Dec 2026).
+  const staffed = new Set((await app.deps.store.repo(C.roles).all({})).map((r) => r.office));
+  const office = (await app.deps.store.repo(C.offices).all({})).find((o) => staffed.has(o.name))!;
   const user =
     (await app.deps.store.repo(C.users).findOne({ email: 'sa@milagros.local' })) ??
     (await app.deps.store

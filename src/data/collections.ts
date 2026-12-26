@@ -1914,6 +1914,12 @@ export interface PostCategoryRow extends Row {
   status: 'Active' | 'Hidden';
   sort: number;
 }
+export interface PostMedia {
+  file_id: string;
+  type: 'image' | 'video' | 'document';
+  name?: string | undefined;
+  size?: number | undefined;
+}
 export interface PostRow extends Row {
   /** Feed chip on the app: Abiso, Programa or Barangay. */
   kind: 'Abiso' | 'Programa' | 'Barangay';
@@ -1924,7 +1930,8 @@ export interface PostRow extends Row {
   author: string;
   barangay: string | null;
   category_key: string | null;
-  media: { file_id: string; type: 'image' | 'video' }[];
+  /** Kim, 26 Dec 2026: photos, videos and documents. A document keeps the name and size residents see. */
+  media: PostMedia[];
   status: ContentStatus;
   published_at: string | null;
   published_by: string | null;
@@ -1949,6 +1956,8 @@ interface PostViewRow extends Row {
   post_id: string;
   day: string;
   count: number;
+  /** Times residents shared the post that day (missing: none). */
+  shares?: number;
 }
 interface PostViewerRow extends Row {
   post_id: string;
@@ -1956,7 +1965,7 @@ interface PostViewerRow extends Row {
   day: string;
 }
 export type CommentStatus = 'Visible' | 'Hidden';
-/** B14: the LGU's one reply to a comment. Residents get the text and the time only, never the staff names. */
+/** B14: a reply by the LGU to a comment. Residents get the text and the time only, never the staff names. */
 export interface PostCommentReply {
   id: string;
   body: string;
@@ -1976,8 +1985,14 @@ export interface PostCommentRow extends Row {
   moderated_by: string | null;
   moderated_at: string | null;
   moderation_reason: string | null;
-  /** Missing on comments made before B14: no reply. Kept while the comment is hidden. */
+  /** Missing on comments made before B14: no reply. Kept while the comment is hidden. With `replies`, the first of them. */
   reply?: PostCommentReply | null;
+  /** Kim, 26 Dec 2026: every reply by the LGU, oldest first. Missing on comments answered before that: `reply` is the only one. */
+  replies?: PostCommentReply[];
+  /** The LGU's own comment on its post: `user_id` and `author_name` are the staff member, whom residents never see. */
+  by_lgu?: boolean;
+  edited_by?: string | null;
+  edited_at?: string | null;
 }
 export interface EventRow extends Row {
   title: string;
@@ -2318,7 +2333,7 @@ export interface RequestAppealRow {
   decided_by: string | null;
   /** Who filed it: 'Citizen' in the app, or the staff member who recorded it at the counter. */
   filed_by: string;
-  /** The officer who rejected the request; they may not decide the appeal. */
+  /** The officer who rejected the request; they may not decide the appeal, unless they are a Super Admin. */
   rejected_by: string;
   rejected_by_user_id: string | null;
 }

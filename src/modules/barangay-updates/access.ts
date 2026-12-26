@@ -18,7 +18,7 @@ export const APPROVE_VITAL = 'Approve births and deaths';
 const APPROVE_MOVES = 'Approve moves';
 export const guard = { tab: TAB, sub: SUB, item: SUB, action: 'View' } as const;
 
-/** The action that decides an update of this kind: births and deaths go to the Civil Registrar, moves to the MPDC. */
+/** The action that decides an update of this kind: births and deaths need one action, moves another. The Civil Registrar holds both. */
 export const decidingAction = (kind: BarangayUpdateKind) => (kind === 'born' || kind === 'died' ? APPROVE_VITAL : APPROVE_MOVES);
 export const canSubmit = (p: Person) => can(p, TAB, SUB, SUBMIT);
 export const canDecideKind = (p: Person, kind: BarangayUpdateKind) => can(p, TAB, SUB, decidingAction(kind));

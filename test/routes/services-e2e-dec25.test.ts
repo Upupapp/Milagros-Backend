@@ -240,10 +240,32 @@ describe('Dokyu and Tulong: full test of 25 Dec 2026', () => {
     assert.equal((await queueItem(r.referenceNumber))!.action, 'Decide the appeal');
     assert.equal(await queueItem(r.referenceNumber, head), undefined, 'the person who rejected it cannot decide');
     assert.equal(await waiting(), before + 1);
+    const waitingFor = async (who: Record<string, string>) =>
+      ((await call('GET', '/staff/dashboard', who)).json().cards as { tab: string; key: string; value: number }[]).find(
+        (c) => c.tab === 'dokyu' && c.key === 'needs_attention',
+      )!.value;
+    const heads = await waitingFor(head);
     const own = await file({ service_key: BIRTH, purpose: 'Record of: Sample Person', payment_method: 'Onsite' }, ben);
     await move(own.id, { to: 'Rejected', reason: REASON });
     assert.equal((await call('POST', `/citizen/requests/${own.id}/appeal`, ben, { grounds: 'The details are complete.' })).statusCode, 200);
-    assert.equal(await waiting(), before + 1, 'the dashboard card leaves out an appeal this person may not decide');
+    assert.equal(await waitingFor(head), heads + 1, "the head may decide the Super Admin's rejection, but the card leaves out their own");
+    // Kim, 27 Dec 2026: a Super Admin may decide the appeal of a request they rejected themselves.
+    assert.equal(await waiting(), before + 2);
+    assert.equal((await queueItem(own.referenceNumber))!.action, 'Decide the appeal');
+    const steps = (await call('GET', `/staff/requests/${own.id}`, sa)).json().steps as {
+      label: string;
+      allowed: boolean;
+      blocked: string;
+    }[];
+    assert.deepEqual(
+      steps.map((s) => [s.label, s.allowed, s.blocked]),
+      [
+        ['Grant the appeal', true, ''],
+        ['Deny the appeal', true, ''],
+      ],
+    );
+    const granted = await move(own.id, { to: 'Under Verification', reason: 'The documents support the request.' });
+    assert.equal(granted.appeal.state, 'granted');
   });
 
   it('D06, X04: a walk-in needs the record details, and cash is refused while the fee is not set', async () => {

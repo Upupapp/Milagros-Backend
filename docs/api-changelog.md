@@ -150,6 +150,45 @@ Answers only get one new field, and nothing an older portal or app sends is refu
   /staff/families/{id}/vulnerability`, of which they write only `members`. Their barangays count as everywhere else, and none of it
   works while looking at the portal as someone else.
 
+## Unreleased: an Official Receipt number is used once (27 Dec 2026)
+
+409 `OR_NUMBER_USED` now also answers when the other payment is the same resident's, and `OR 1234567`, `1234-567` and `1234567`
+count as one number. A barangay's own receipts stay a series of their own. Payments already recorded are not changed.
+
+## Unreleased: a Super Admin may decide any appeal (27 Dec 2026)
+
+No new field or call. For a Super Admin, `steps[].blocked` of an open appeal is empty and the decision is accepted, also when they
+rejected the request themselves. Everyone else still gets 409 `STEP_BLOCKED`, and so does a Super Admin viewing as them.
+
+## Unreleased: Year / Grade Level is a choice (27 Dec 2026)
+
+The question `year_or_grade_level` of `tulong_educational` is `select` with 17 options (Grade 1 to 12, 1st to 5th Year College).
+`POST /citizen/requests` answers 400 `FORM_INVALID` to any other text. An older app shows the choices, as it draws the form it is
+sent. Requests already filed keep what was written.
+
+## Unreleased: the Civil Registrar approves moves, no planning office roles (27 Dec 2026)
+
+No new field, call or migration. `POST /staff/barangay-updates/{id}/decision` still needs Approve moves for a move; the roles
+`civil-registrar` and `civil-registrar-staff` hold it now. `GET /staff/roles` no longer lists `mpdc` and `mpdc-staff`, unless
+somebody still holds one: it then stays until that person has another role. The office stays in the lists of offices.
+
+## Unreleased: Balita replies, LGU comments, shares, videos and documents (26 Dec 2026)
+
+Only new fields and new calls; what an older app or portal sends still works.
+
+- **A comment takes as many replies as staff write.** `POST /staff/comments/{id}/replies`, `PUT` and `DELETE
+  /staff/comments/{id}/replies/{replyId}`. Comments answer `replies[]`, oldest first, to residents and to staff. `reply`
+  stays and is the first one; `PUT` and `DELETE /staff/comments/{id}/reply` still work, on the first one.
+- **The LGU comments on a post itself.** `POST /staff/posts/{id}/comments`, and `PUT` and `DELETE /staff/comments/{id}` for
+  those comments only (409 `NOT_LGU_COMMENT` for a resident's). Residents see them with `official: true`, from the post's
+  source; staff see `by_lgu`, `edited_by` and `edited_at`.
+- **Replies count as comments** in `commentTotal`, `comment_count`, the Balita summary and the export.
+- **Shares are counted.** `POST /posts/{id}/share` for a signed-in resident; `shares` is the real number and staff posts have
+  `share_count`.
+- **Posts take videos (MP4) and documents (PDF, Word .docx)**, up to 50 MB each and 10 files in all with the photos. Documents
+  are in `documents[]`, never in `media` or `gallery`. `GET /public-files/{id}` answers `Range` with 206 (or 416), so a
+  video can be played before all of it is there.
+
 ## Unreleased: duplicate accounts, what goes over to the account that is kept (26 Dec 2026)
 
 No new field and no migration. `POST /staff/duplicates/{id}/resolve` takes and answers what it did before.

@@ -5,7 +5,7 @@ import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { C, type RequestAppealRow, type RequestRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
-import { can } from '../access/engine.ts';
+import { can, type Person } from '../access/engine.ts';
 import { assertInScope, assertSub, requireStaff, scopeList } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { definitionAt } from '../catalog/service.ts';
@@ -110,12 +110,19 @@ function openAppeal(r: RequestRow, grounds: string, filedBy: string, at: string)
   return { appeal, closed_at: null };
 }
 
+/**
+ * Whether this person's own rejection keeps them from deciding its appeal. A Super Admin may decide it all the same (Kim,
+ * 27 Dec 2026), but not while viewing as someone who is held to the rule.
+ */
+export const ownRejection = (p: Pick<Person, 'superAdmin'>, appeal: { rejected_by_user_id: string | null }, userId: string): boolean =>
+  !p.superAdmin && appeal.rejected_by_user_id === userId;
+
 // An open appeal has its own two steps, decided by someone other than the person who rejected it; a rejection
 // still in its appeal period offers "Record an appeal" (portal request-page steps).
 addStepSource((p, r, ctx) => {
   const level = wrongLevel(p, r);
   if (r.appeal?.state === 'open') {
-    const same = r.appeal.rejected_by_user_id === ctx.actorUserId ? 'The person who rejected it cannot decide its appeal.' : '';
+    const same = ownRejection(p, r.appeal, ctx.actorUserId) ? 'The person who rejected it cannot decide its appeal.' : '';
     const allowed = !level && can(p, r.kind, r.item, 'Approve');
     return [
       { label: 'Grant the appeal', action: 'Approve', to: 'Under Verification', danger: false, allowed, blocked: same },

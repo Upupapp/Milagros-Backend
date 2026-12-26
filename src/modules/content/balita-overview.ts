@@ -57,14 +57,22 @@ export const matches = (p: Filterable, f: ResolvedFilters, skip: Array<'barangay
   (skip.includes('kind') || f.kind === undefined || p.kind === f.kind) &&
   (skip.includes('category') || f.category === undefined || p.category_key === f.category);
 
-/** Visible comments, likes and views per post (StaffPost counts, BL-01). */
+/** Every reply by the LGU to one comment, oldest first. */
+export const repliesOf = (c: Pick<PostCommentRow, 'reply' | 'replies'>) => c.replies ?? (c.reply ? [c.reply] : []);
+/** Kim, 26 Dec 2026: the LGU's replies count as comments, for staff and for residents. */
+export const commentTotal = (rows: PostCommentRow[]) => rows.reduce((n, c) => n + 1 + repliesOf(c).length, 0);
+
+/** Visible comments with their replies, likes, shares and views per post (StaffPost counts, BL-01). */
 export async function postCounts(tx: RepositoryFactory, ids: string[]) {
-  const out = new Map(ids.map((id) => [id, { comment_count: 0, like_count: 0, view_count: 0 }]));
+  const out = new Map(ids.map((id) => [id, { comment_count: 0, like_count: 0, view_count: 0, share_count: 0 }]));
   if (!ids.length) return out;
   for (const c of await tx.repo(C.postComments).find({ where: { status: 'Visible' }, in: { post_id: ids } }))
-    out.get(c.post_id)!.comment_count++;
+    out.get(c.post_id)!.comment_count += 1 + repliesOf(c).length;
   for (const l of await tx.repo(C.postLikes).find({ in: { post_id: ids } })) out.get(l.post_id)!.like_count++;
-  for (const v of await tx.repo(C.postViews).find({ in: { post_id: ids } })) out.get(v.post_id)!.view_count += v.count;
+  for (const v of await tx.repo(C.postViews).find({ in: { post_id: ids } })) {
+    out.get(v.post_id)!.view_count += v.count;
+    out.get(v.post_id)!.share_count += v.shares ?? 0;
+  }
   return out;
 }
 
@@ -152,15 +160,17 @@ export async function balitaSummary(req: FastifyRequest, q: PostFilters) {
   });
   const comments = await block(async () => {
     const ids = new Set(mine.map((p) => p.id));
-    const rows = (await store.repo(C.postComments).all({ status: 'Visible' })).filter((c: PostCommentRow) => ids.has(c.post_id));
+    const rows = (await store.repo(C.postComments).all({ status: 'Visible' }))
+      .filter((c: PostCommentRow) => ids.has(c.post_id))
+      .flatMap((c) => [c.created_at, ...repliesOf(c).map((r) => r.at)]);
     const within = (from: number, to: number) =>
       rows.filter((c) => {
-        const x = Date.parse(c.created_at);
+        const x = Date.parse(c);
         return x > from && x <= to;
       }).length;
     const perDay = new Map(lastDays(today).map((d) => [d, 0]));
     for (const c of rows) {
-      const d = manilaDate(new Date(c.created_at));
+      const d = manilaDate(new Date(c));
       if (perDay.has(d)) perDay.set(d, perDay.get(d)! + 1);
     }
     return {

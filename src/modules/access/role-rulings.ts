@@ -32,6 +32,11 @@ interface RoleRuling {
   /** Role key → the part of its (vendored) grant the ruling added. */
   adds: Record<string, Grant>;
   /**
+   * What the ruling gives every role, also the ones staff made, and every person who already holds some access. Someone with
+   * no access at all is left without.
+   */
+  everyone?: Grant;
+  /**
    * True when the items stay another office's: working them lets the role answer their chats with that office's quick
    * replies, but not edit that office's quick replies, office hours or automatic reply (request-chat/offices.ts).
    */
@@ -62,6 +67,12 @@ interface RoleRuling {
    * and each holder lose those items with all their actions; their sub functions and every other item stay.
    */
   removes?: Record<string, Record<string, readonly string[]>>;
+  /**
+   * Built-in roles that are no longer shipped. A stored one nobody holds is marked as removed, as deleting it in the portal
+   * does. One that somebody still holds stays, with their access, until a person gives them another role: a ruling never
+   * leaves staff without the role they work with.
+   */
+  retires?: readonly string[];
 }
 
 /** The two Dokyu documents the owner kept (DOKYU-TWO-SERVICES.md), by their portal item; roles.ts called them MSWDO_CIVIL. */
@@ -236,12 +247,12 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
       'hall sends births, deaths and moves for its own barangay; the municipality reviews them before the registry changes. Portal ' +
       'roles.ts: the Barangay Secretary and the Punong Barangay get Residents > Barangay updates with View and Submit barangay updates ' +
       '(their own barangay, by their existing barangay scope); the Municipal Civil Registrar and the Civil Registrar staff View and ' +
-      'Approve births and deaths; the MPDC head View and Approve moves; the Planning office staff View. The broad defaults (Mayor, ' +
+      'Approve births and deaths; the planning office (MPDC) moves, until ruling moves_to_civil_registrar. The broad defaults (Mayor, ' +
       'Administrator, auditor) do not get it (defaults.ts). Holders get the new sub function in their own scope. Additive.',
     adds: Object.fromEntries(
-      ['punong-barangay', 'barangay-secretary', 'civil-registrar', 'civil-registrar-staff', 'mpdc', 'mpdc-staff'].map((k) => [
+      ['punong-barangay', 'barangay-secretary', 'civil-registrar', 'civil-registrar-staff'].map((k) => [
         k,
-        subPart(k, 'residents', 'Barangay updates'),
+        subPart(k, 'residents', 'Barangay updates', ['View', 'Submit barangay updates', 'Approve births and deaths']),
       ]),
     ),
     officeToolsStay: false,
@@ -386,6 +397,31 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     adds: { mswdo: sakunaSubPart('mswdo', 'Relief & logistics') },
     officeToolsStay: false,
     offices: { key: 'mswdo', kinds: ['relief'] },
+  },
+  {
+    id: 'everyone_overview',
+    decided: '2026-12-26',
+    decision:
+      'Kim, 26 Dec 2026: "everyone should have their dashboard". Portal roles.ts: every role gets View on Dashboard > Overview, ' +
+      'and so does every role staff made and every person who holds any access, with or without a role. The page counts only ' +
+      "the areas, items and barangays the person's own access holds. Additive.",
+    adds: {},
+    everyone: { dashboard: { subs: [subSlug('Overview')], items: { Overview: ['View'] } } },
+    officeToolsStay: false,
+  },
+  {
+    id: 'moves_to_civil_registrar',
+    decided: '2026-12-27',
+    decision:
+      'Kim, 27 Dec 2026 ("yes, remove them and give move approvals to the civil registrar"): the portal has no planning officers. The ' +
+      'roles Municipal Planning and Development Coordinator and Planning office staff are no longer built in, and the Municipal Civil ' +
+      'Registrar and the Civil Registrar staff approve moves as they do births and deaths (portal roles.ts). A planning role nobody ' +
+      'holds is marked as removed; one somebody holds stays until they are given another role. The office stays in the list of offices.',
+    adds: Object.fromEntries(
+      ['civil-registrar', 'civil-registrar-staff'].map((k) => [k, subPart(k, 'residents', 'Barangay updates', ['View', 'Approve moves'])]),
+    ),
+    retires: ['mpdc', 'mpdc-staff'],
+    officeToolsStay: false,
   },
 ];
 
@@ -611,17 +647,18 @@ export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<
         const roles: string[] = [];
         const holders: string[] = [];
         const offices: string[] = [];
-        for (const [roleKey, add] of Object.entries(ruling.adds)) {
-          const role = await tx.repo(C.roles).findOne({ key: roleKey });
-          if (role) {
+        const bringUp = async (add: Grant, roleKey?: string) => {
+          const named = roleKey === undefined ? await tx.repo(C.roles).all() : [await tx.repo(C.roles).findOne({ key: roleKey })];
+          for (const role of named) {
+            if (!role) continue;
             const grant = mergeGrant(role.grant, add, ruling.heldItemsOnly);
             if (!isDeepStrictEqual(grant, role.grant)) {
               await tx.repo(C.roles).update(role.id, { grant });
-              await systemAudit(tx, 'role.ruling', 'role', roleKey, { grant: role.grant }, { grant, ruling: ruling.id });
-              roles.push(roleKey);
+              await systemAudit(tx, 'role.ruling', 'role', role.key, { grant: role.grant }, { grant, ruling: ruling.id });
+              roles.push(role.key);
             }
           }
-          for (const profile of await tx.repo(C.staffProfiles).all({ role_key: roleKey })) {
+          for (const profile of await tx.repo(C.staffProfiles).all(roleKey === undefined ? {} : { role_key: roleKey })) {
             if (profile.super_admin) continue;
             if (ruling.offices) {
               const changes = await assignRulingOffices(tx, ruling.offices, profile);
@@ -629,6 +666,7 @@ export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<
               if (changes.length) offices.push(profile.person_id);
             }
             const rows = await tx.repo(C.staffGrants).all({ staff_id: profile.id });
+            if (roleKey === undefined && !rows.length) continue;
             const before: Grant = Object.fromEntries(rows.map((g) => [g.tab, { subs: g.subs, items: g.items }]));
             const after = mergeGrant(before, add, ruling.heldItemsOnly);
             if (isDeepStrictEqual(after, mergeGrant(before, {}))) continue;
@@ -652,7 +690,9 @@ export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<
             );
             holders.push(profile.person_id);
           }
-        }
+        };
+        for (const [roleKey, add] of Object.entries(ruling.adds)) await bringUp(add, roleKey);
+        if (ruling.everyone) await bringUp(ruling.everyone);
         for (const [roleKey, drop] of Object.entries(ruling.removes ?? {})) {
           const role = await tx.repo(C.roles).findOne({ key: roleKey });
           if (role) {
@@ -683,6 +723,13 @@ export async function applyRoleRulings(store: DataStore, clock: Clock): Promise<
             );
             holders.push(profile.person_id);
           }
+        }
+        for (const roleKey of ruling.retires ?? []) {
+          const role = await tx.repo(C.roles).findOne({ key: roleKey });
+          if (!role || role.deleted_at || (await tx.repo(C.staffProfiles).findOne({ role_key: roleKey }))) continue;
+          const after = await tx.repo(C.roles).update(role.id, { deleted_at: clock.now().toISOString() });
+          await systemAudit(tx, 'role.ruling', 'role', roleKey, role, { ...after, ruling: ruling.id });
+          roles.push(roleKey);
         }
         const value = {
           applied_at: clock.now().toISOString(),

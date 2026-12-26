@@ -3,7 +3,7 @@
  * updates. Barangay staff (the barangay secretary, the Punong Barangay) send a birth, a death or a move in or out for
  * their own barangay; the municipality reviews it before anything in the registry changes.
  *
- * - Births and deaths are decided by the Municipal Civil Registrar's office (head and staff), moves by the MPDC head;
+ * - Births and deaths are decided by the Municipal Civil Registrar's office (head and staff), and so are moves (Kim, 27 Dec 2026);
  *   the Super Admin can do everything. Nobody decides an update they sent.
  * - A death needs proof: the registered death certificate (Municipal Form 103), or a barangay certification of death
  *   with one supporting document (a medical or hospital certificate of death, or a burial permit). Births and moves
@@ -670,7 +670,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'decideBarangayUpdate',
         summary: 'Approve or reject a barangay update; approving changes the registry in the same step',
         description:
-          'Births and deaths need Approve births and deaths (the Municipal Civil Registrar’s Office); moves need Approve moves (the MPDC head). 403 SELF_REVIEW for an update you sent; ' +
+          'Births and deaths need Approve births and deaths, moves need Approve moves (both the Municipal Civil Registrar’s Office). 403 SELF_REVIEW for an update you sent; ' +
           '409 when it is no longer Pending Review or the person is already recorded as deceased or moved out. Rejecting needs a `reason` (400 REASON_REQUIRED) and changes nothing. ' +
           'Approving: died → the person’s `deceased_on`; moved_out → `moved_out_on` and `moved_to`; born → a new household member (born on `event_on`); moved_in → recorded only. Audited (barangay_update.decide, with the registry change).',
         params: z.object({ id: z.uuid() }),

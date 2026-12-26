@@ -133,8 +133,9 @@ async function ownRecord(tx: RepositoryFactory, userId: string, own: OwnRecord):
   if (!account || own === 'account') return account?.id ?? null;
   if (own === 'household') return (await tx.repo(C.households).findOne({ owner_account_id: account.id }))?.id ?? null;
   if (own === 'needs') return (await tx.repo(C.vulnerability).findOne({ owner_account_id: account.id }))?.id ?? null;
-  const [newest] = await tx.repo(C.verificationSubmissions).find({ where: { account_id: account.id }, order: 'desc', limit: 1 });
-  return newest?.id ?? null;
+  // By attempt, not by time: two attempts can carry the same instant.
+  const sent = await tx.repo(C.verificationSubmissions).find({ where: { account_id: account.id } });
+  return sent.reduce<(typeof sent)[number] | null>((a, b) => (a && a.attempt >= b.attempt ? a : b), null)?.id ?? null;
 }
 
 /**

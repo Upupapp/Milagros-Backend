@@ -4,7 +4,7 @@ import type { AppContentKind } from '../../data/collections.ts';
 import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { ExpectedVersion, ExpectedVersionQuery, NextCursor, PageQuery } from '../../lib/http-schemas.ts';
-import { PURPOSES } from '../files/purposes.ts';
+import { MIME, PURPOSES } from '../files/purposes.ts';
 import {
   bundle,
   createContent,
@@ -146,9 +146,14 @@ export const appContentRoutes: FastifyPluginAsyncZod = async (app) => {
       schema: {
         tags,
         operationId: 'getPublicFile',
-        summary: 'Bytes of a published picture (banners, posters, Balita media); no token',
+        summary: 'Bytes of a published picture, video or document (banners, posters, Balita media); no token',
         params: Params,
-        response: { 200: z.any().meta({ description: 'The file bytes' }), ...errorResponses(404) },
+        response: {
+          200: z.any().meta({ description: 'The file bytes' }),
+          206: z.any().meta({ description: 'The bytes asked for with a Range header (videos)' }),
+          416: z.null().meta({ description: 'The range starts after the end of the file' }),
+          ...errorResponses(404),
+        },
       },
     },
     async (req, reply) => {
@@ -158,12 +163,30 @@ export const appContentRoutes: FastifyPluginAsyncZod = async (app) => {
         throw new AppError(404, 'NOT_FOUND', 'File not found');
       const data = await storage.get(file.key);
       if (!data) throw new AppError(404, 'NOT_FOUND', 'File content missing');
-      return reply
+      reply
         .header('content-type', file.mime)
-        .header('content-length', data.length)
+        .header('accept-ranges', 'bytes')
         .header('cache-control', 'public, max-age=3600')
-        .header('x-content-type-options', 'nosniff')
-        .send(data);
+        .header('x-content-type-options', 'nosniff');
+      if (file.mime === MIME.pdf || file.mime === MIME.docx)
+        reply.header(
+          'content-disposition',
+          `${file.mime === MIME.pdf ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(file.original_name ?? 'document')}`,
+        );
+      // Phones ask for a video piece by piece.
+      const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+      if (range && (range[1] || range[2])) {
+        const start = range[1] ? Number(range[1]) : Math.max(0, data.length - Number(range[2]));
+        const end = range[1] && range[2] ? Math.min(Number(range[2]), data.length - 1) : data.length - 1;
+        if (start > end) return reply.code(416).header('content-range', `bytes */${data.length}`).send(null);
+        const part = data.subarray(start, end + 1);
+        return reply
+          .code(206)
+          .header('content-range', `bytes ${start}-${end}/${data.length}`)
+          .header('content-length', part.length)
+          .send(part);
+      }
+      return reply.header('content-length', data.length).send(data);
     },
   );
 

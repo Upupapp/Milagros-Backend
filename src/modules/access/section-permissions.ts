@@ -99,7 +99,7 @@ export function registerSectionPermissions(): void {
   }
   // Sakuna step 7 (Kim, 20 Nov 2026): barangay updates (births, deaths, moves). The portal's nav.ts lists them since this
   // step, so these are no-ops there; the defaults withhold the page from the broad roles (defaults.ts), and the role
-  // lines in roles.ts give it to the barangay hall, the Civil Registrar and the MPDC (role-rulings.ts).
+  // lines in roles.ts give it to the barangay hall and the Civil Registrar (role-rulings.ts).
   if (!residents.subs.some((s) => s.slug === 'barangay-updates'))
     residents.subs.push({ label: 'Barangay updates', slug: 'barangay-updates' });
   for (const a of ['Submit barangay updates', 'Approve births and deaths', 'Approve moves'])

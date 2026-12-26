@@ -9,6 +9,7 @@ import {
   type PostCategoryRow,
   type PostCommentReply,
   type PostCommentRow,
+  type PostMedia,
   type PostRow,
 } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
@@ -27,7 +28,7 @@ import { publicFilePath } from '../appcontent/service.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { activeStaff, notifyStaff } from '../staff-notices/service.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
-import { matches, postCounts, resolveFilters, type PostFilters } from './balita-overview.ts';
+import { commentTotal, matches, postCounts, repliesOf, resolveFilters, type PostFilters } from './balita-overview.ts';
 import { formatDateRange } from '../../lib/format-date.ts';
 
 const TAB = 'balita';
@@ -171,6 +172,7 @@ interface PostStats {
   comments: PostCommentRow[];
   hidden: PostCommentRow[];
   views: number;
+  shares: number;
 }
 async function postStats(tx: RepositoryFactory, posts: PostRow[], userId: string | null): Promise<Map<string, PostStats>> {
   const ids = new Set(posts.map((p) => p.id));
@@ -181,7 +183,7 @@ async function postStats(tx: RepositoryFactory, posts: PostRow[], userId: string
     tx.repo(C.postViews).all(),
   ]);
   const m = new Map<string, PostStats>();
-  for (const id of ids) m.set(id, { likes: 0, liked: false, saved: false, comments: [], hidden: [], views: 0 });
+  for (const id of ids) m.set(id, { likes: 0, liked: false, saved: false, comments: [], hidden: [], views: 0, shares: 0 });
   for (const l of likes) {
     const s = m.get(l.post_id);
     if (s) {
@@ -196,26 +198,35 @@ async function postStats(tx: RepositoryFactory, posts: PostRow[], userId: string
   for (const c of comments) m.get(c.post_id)?.[c.status === 'Visible' ? 'comments' : 'hidden'].push(c);
   for (const v of views) {
     const s = m.get(v.post_id);
-    if (s) s.views += v.count;
+    if (s) {
+      s.views += v.count;
+      s.shares += v.shares ?? 0;
+    }
   }
   return m;
 }
 /**
  * Q-76 (BL-33): a hidden comment keeps its place as `hidden: true` with no author and no text; its words never leave the
  * server. B14: the LGU's reply reads from the post's source, never from the staff member who wrote it, and is null
- * while the comment is hidden.
+ * while the comment is hidden. `reply` is the first one, for apps from before 26 Dec 2026; `replies` has them all. A
+ * comment by the LGU itself (`official`) reads from the post's source too.
  */
-const commentDto = (c: PostCommentRow, p: PostRow) =>
-  c.status === 'Visible'
-    ? {
-        id: c.id,
-        author: c.author_name,
-        body: c.body,
-        time: c.created_at,
-        hidden: false,
-        reply: c.reply ? { author: publicSource(p).official || LGU, body: c.reply.body, time: c.reply.at } : null,
-      }
-    : { id: c.id, author: '', body: '', time: c.created_at, hidden: true, reply: null };
+const commentDto = (c: PostCommentRow, p: PostRow) => {
+  if (c.status !== 'Visible')
+    return { id: c.id, author: '', body: '', time: c.created_at, hidden: true, official: false, reply: null, replies: [] };
+  const lgu = publicSource(p).official || LGU;
+  const replies = repliesOf(c).map((r) => ({ author: lgu, body: r.body, time: r.at }));
+  return {
+    id: c.id,
+    author: c.by_lgu ? lgu : c.author_name,
+    body: c.body,
+    time: c.created_at,
+    hidden: false,
+    official: c.by_lgu ?? false,
+    reply: replies[0] ?? null,
+    replies,
+  };
+};
 
 /**
  * BE-13 (QA-03 M4): residents never see a staff member's own name as a post's source. A post saved before BE-13 may
@@ -233,7 +244,9 @@ function publicSource(p: PostRow): { official: string; author: string } {
 
 /** The app's `Announcement` keys (models/announcement.dart), plus `category`, `saved` and `publishedAt`. */
 function publicPostDto(req: FastifyRequest, p: PostRow, s: PostStats) {
-  const first = p.media[0];
+  // Documents go in their own list: an app from before them would draw one as a photo.
+  const shown = p.media.filter((m): m is typeof m & { type: 'image' | 'video' } => m.type !== 'document');
+  const first = shown[0];
   const sorted = [...s.comments, ...s.hidden].sort((a, b) => b.created_at.localeCompare(a.created_at));
   return {
     id: p.id,
@@ -244,13 +257,16 @@ function publicPostDto(req: FastifyRequest, p: PostRow, s: PostStats) {
     body: p.body,
     time: p.published_at ?? p.created_at,
     media: first ? { path: mediaUrl(req, first.file_id), type: first.type, isAsset: false, fileName: null } : null,
-    gallery: p.media.map((m) => ({ path: mediaUrl(req, m.file_id), type: m.type })),
+    gallery: shown.map((m) => ({ path: mediaUrl(req, m.file_id), type: m.type, ...(m.name ? { name: m.name } : {}) })),
+    documents: p.media
+      .filter((m) => m.type === 'document')
+      .map((m) => ({ path: mediaUrl(req, m.file_id), name: m.name ?? 'Document', size: m.size ?? 0 })),
     likes: s.likes,
     liked: s.liked,
-    shares: 0,
+    shares: s.shares,
     viewCount: s.views,
     sample: p.is_sample,
-    commentTotal: s.comments.length,
+    commentTotal: commentTotal(s.comments),
     comments: sorted.slice(0, 3).map((c) => commentDto(c, p)),
     category: p.category_key,
     saved: s.saved,
@@ -375,6 +391,20 @@ export async function recordView(req: FastifyRequest, id: string) {
     return { counted, viewCount: total };
   });
 }
+/** Counts one share by a resident (the app sends it once the phone's share sheet was used). */
+export async function recordShare(req: FastifyRequest, id: string) {
+  await requireCitizen(req);
+  const { store, clock } = req.server.deps;
+  const day = manilaDate(clock.now());
+  return store.run(async (tx) => {
+    await livePost(tx, id, await readerOf(req, tx));
+    const repo = tx.repo(C.postViews);
+    const row = await repo.findOne({ post_id: id, day });
+    if (row) await repo.update(row.id, { shares: (row.shares ?? 0) + 1 });
+    else await repo.insert({ post_id: id, day, count: 0, shares: 1 });
+    return { shares: (await repo.all({ post_id: id })).reduce((n, v) => n + (v.shares ?? 0), 0) };
+  });
+}
 export async function addComment(req: FastifyRequest, id: string, body: string) {
   const { user, account } = await requireCitizen(req);
   const text = body.trim();
@@ -441,7 +471,7 @@ export async function deleteMyComment(req: FastifyRequest, id: string, commentId
 }
 
 // ---------------------------------------------------------------- posts (staff)
-type Counts = { comment_count: number; like_count: number; view_count: number };
+type Counts = { comment_count: number; like_count: number; view_count: number; share_count: number };
 /** The post as stored (also the audit snapshot); replies add its counts (staffPostOut, the list). */
 const staffPostDto = (p: PostRow) => ({
   id: p.id,
@@ -468,7 +498,7 @@ const staffPostDto = (p: PostRow) => ({
 });
 const withCounts = (p: PostRow, c: Counts | undefined) => ({
   ...staffPostDto(p),
-  ...(c ?? { comment_count: 0, like_count: 0, view_count: 0 }),
+  ...(c ?? { comment_count: 0, like_count: 0, view_count: 0, share_count: 0 }),
 });
 /** BL-01: a post with its visible comments, likes and views (every StaffPost reply). */
 async function staffPostOut(tx: RepositoryFactory, p: PostRow) {
@@ -525,7 +555,7 @@ interface PostInput {
   author?: string | undefined;
   barangay?: string | null | undefined;
   category?: string | null | undefined;
-  media?: { file_id: string; type?: 'image' | 'video' | undefined }[] | undefined;
+  media?: { file_id: string; type?: PostMedia['type'] | undefined }[] | undefined;
 }
 /**
  * BE-13 (QA-03 M4), the portal's `officeSource` (balita-data.ts, FE-21): the source a staff member's post defaults to is
@@ -545,7 +575,11 @@ async function attachMedia(tx: RepositoryFactory, postId: string, media: NonNull
   const out: PostRow['media'] = [];
   for (const m of media) {
     const f = await attachFile(tx, m.file_id, { entity: 'post', entity_id: postId }, { purposes: ['post_media'], field: 'media' });
-    out.push({ file_id: f.id, type: f.mime.startsWith('video/') ? 'video' : 'image' });
+    if (f.mime.startsWith('image/')) out.push({ file_id: f.id, type: 'image' });
+    else {
+      const type = f.mime.startsWith('video/') ? ('video' as const) : ('document' as const);
+      out.push({ file_id: f.id, type, name: f.original_name ?? (type === 'video' ? 'Video' : 'Document'), size: f.size });
+    }
   }
   return out;
 }
@@ -776,6 +810,14 @@ export async function deletePost(req: FastifyRequest, id: string, expectedVersio
 }
 
 // ---------------------------------------------------------------- comments moderation
+const staffReplyDto = (r: PostCommentReply) => ({
+  id: r.id,
+  body: r.body,
+  by: r.by_name,
+  at: r.at,
+  edited_by: r.edited_by,
+  edited_at: r.edited_at,
+});
 const staffCommentDto = (c: PostCommentRow, title: string) => ({
   id: c.id,
   post_id: c.post_id,
@@ -788,9 +830,11 @@ const staffCommentDto = (c: PostCommentRow, title: string) => ({
   moderated_at: c.moderated_at,
   moderation_reason: c.moderation_reason,
   version: c.version,
-  reply: c.reply
-    ? { body: c.reply.body, by: c.reply.by_name, at: c.reply.at, edited_by: c.reply.edited_by, edited_at: c.reply.edited_at }
-    : null,
+  by_lgu: c.by_lgu ?? false,
+  edited_by: c.edited_by ?? null,
+  edited_at: c.edited_at ?? null,
+  reply: repliesOf(c).map(staffReplyDto)[0] ?? null,
+  replies: repliesOf(c).map(staffReplyDto),
 });
 /**
  * BL-03: newest first by (created_at, id). With `limit` it pages with a keyset cursor, so comments arriving meanwhile
@@ -871,79 +915,216 @@ async function commentFor(tx: RepositoryFactory, id: string, expected: number) {
   assertVersion('post_comment', c, expected);
   return { c, post: await tx.repo(C.posts).get(c.post_id) };
 }
+/** The replies as stored: `reply` stays the first one, for readers that know only that. */
+const withReplies = (replies: PostCommentReply[]) => ({ replies, reply: replies[0] ?? null });
+const replyIn = (c: PostCommentRow, replyId: string) => {
+  const r = repliesOf(c).find((x) => x.id === replyId);
+  if (!r) throw new AppError(404, 'NOT_FOUND', 'This comment has no such reply');
+  return r;
+};
+function assertAnswerable(c: PostCommentRow, post: PostRow | null) {
+  if (c.status === 'Hidden') throw new AppError(409, 'COMMENT_HIDDEN', 'Restore the comment before you reply.');
+  if (post?.status !== 'Published')
+    throw new AppError(409, 'POST_NOT_PUBLISHED', 'This post is not in the app, so its comments cannot be answered.');
+}
+interface ReplyInput {
+  body: string;
+  expected_version: number;
+}
+type ReplyStep = { c: PostCommentRow; post: PostRow | null; ctx: StaffContext };
+
 /**
- * B14: writes the LGU's one reply to a comment, or edits it. Residents see it under the comment, from the post's source.
- * The author of the comment hears of the first reply only (the dedupe key also covers a reply written again after it was
- * removed), whatever their Balita switch says: it answers them. Nobody is told when their account is closed.
+ * B14, Kim 26 Dec 2026: one more reply by the LGU under a comment. Residents see it from the post's source. The author of
+ * the comment hears of each new reply, whatever their Balita switch says: it answers them. The first reply keeps one
+ * dedupe key, so a reply written again after it was removed tells nobody twice. Nobody is told when their account is
+ * closed, and staff are not told of answers to the LGU's own comment.
  */
-export async function replyToComment(req: FastifyRequest, id: string, input: { body: string; expected_version: number }) {
-  const ctx = await staffFor(req, SUB.posts, 'Publish');
-  const { store, clock, ids, notifier } = req.server.deps;
-  return store.run(async (tx) => {
-    const { c, post } = await commentFor(tx, id, input.expected_version);
-    const post_title = post?.title ?? '';
-    if (c.status === 'Hidden') throw new AppError(409, 'COMMENT_HIDDEN', 'Restore the comment before you reply.');
-    if (post?.status !== 'Published')
-      throw new AppError(409, 'POST_NOT_PUBLISHED', 'This post is not in the app, so its comments cannot be answered.');
-    const old = c.reply ?? null;
-    if (old?.body === input.body) {
-      markNoChange(req);
-      return staffCommentDto(c, post_title);
-    }
-    const at = clock.now().toISOString();
-    const reply: PostCommentReply = old
-      ? { ...old, body: input.body, edited_by_user_id: ctx.user.id, edited_by: ctx.actor.name, edited_at: at }
-      : {
-          id: ids.uuid(),
-          body: input.body,
-          by_user_id: ctx.user.id,
-          by_name: ctx.actor.name,
-          at,
-          edited_by_user_id: null,
-          edited_by: null,
-          edited_at: null,
-        };
-    const saved = await tx.repo(C.postComments).update(c.id, { reply }, c.version);
-    await appendAudit(tx, req, {
-      action: old ? 'comment.reply_update' : 'comment.reply',
-      entity: 'post_comment',
-      entity_id: c.id,
-      before: { post_title, reply: old?.body ?? null },
-      after: { post_title, reply: reply.body },
+async function writeReply(tx: RepositoryFactory, req: FastifyRequest, { c, post, ctx }: ReplyStep, body: string) {
+  const { clock, ids, notifier } = req.server.deps;
+  assertAnswerable(c, post);
+  const post_title = post?.title ?? '';
+  const before = repliesOf(c);
+  const reply: PostCommentReply = {
+    id: ids.uuid(),
+    body,
+    by_user_id: ctx.user.id,
+    by_name: ctx.actor.name,
+    at: clock.now().toISOString(),
+    edited_by_user_id: null,
+    edited_by: null,
+    edited_at: null,
+  };
+  const saved = await tx.repo(C.postComments).update(c.id, withReplies([...before, reply]), c.version);
+  await appendAudit(tx, req, {
+    action: 'comment.reply',
+    entity: 'post_comment',
+    entity_id: c.id,
+    before: { post_title, reply: null },
+    after: { post_title, reply: reply.body },
+  });
+  const author = c.by_lgu ? null : await tx.repo(C.users).get(c.user_id);
+  if (author && !author.disabled_at)
+    await notifier.notify(tx, {
+      user_id: c.user_id,
+      category: 'balita',
+      kind: 'post.comment_replied',
+      level: 'info',
+      title: 'The LGU replied to your comment',
+      body: `${post_title}: ${cut(reply.body, REPLY_NOTICE_CHARS)}`,
+      deep_link: `milagros://balita/${c.post_id}`,
+      data: { post_id: c.post_id, comment_id: c.id },
+      dedupe_key: before.length ? `comment-reply:${c.id}:${reply.id}` : `comment-reply:${c.id}`,
+      requested: true,
     });
-    const author = old ? null : await tx.repo(C.users).get(c.user_id);
-    if (author && !author.disabled_at)
-      await notifier.notify(tx, {
-        user_id: c.user_id,
-        category: 'balita',
-        kind: 'post.comment_replied',
-        level: 'info',
-        title: 'The LGU replied to your comment',
-        body: `${post_title}: ${cut(reply.body, REPLY_NOTICE_CHARS)}`,
-        deep_link: `milagros://balita/${c.post_id}`,
-        data: { post_id: c.post_id, comment_id: c.id },
-        dedupe_key: `comment-reply:${c.id}`,
-        requested: true,
-      });
-    return staffCommentDto(saved, post_title);
+  return staffCommentDto(saved, post_title);
+}
+async function changeReply(tx: RepositoryFactory, req: FastifyRequest, { c, post, ctx }: ReplyStep, old: PostCommentReply, body: string) {
+  assertAnswerable(c, post);
+  const post_title = post?.title ?? '';
+  if (old.body === body) {
+    markNoChange(req);
+    return staffCommentDto(c, post_title);
+  }
+  const reply: PostCommentReply = {
+    ...old,
+    body,
+    edited_by_user_id: ctx.user.id,
+    edited_by: ctx.actor.name,
+    edited_at: req.server.deps.clock.now().toISOString(),
+  };
+  const all = repliesOf(c).map((r) => (r.id === old.id ? reply : r));
+  const saved = await tx.repo(C.postComments).update(c.id, withReplies(all), c.version);
+  await appendAudit(tx, req, {
+    action: 'comment.reply_update',
+    entity: 'post_comment',
+    entity_id: c.id,
+    before: { post_title, reply: old.body },
+    after: { post_title, reply: body },
+  });
+  return staffCommentDto(saved, post_title);
+}
+async function dropReply(tx: RepositoryFactory, req: FastifyRequest, c: PostCommentRow, post: PostRow | null, old: PostCommentReply) {
+  const post_title = post?.title ?? '';
+  const left = repliesOf(c).filter((r) => r.id !== old.id);
+  const saved = await tx.repo(C.postComments).update(c.id, withReplies(left), c.version);
+  await appendAudit(tx, req, {
+    action: 'comment.reply_remove',
+    entity: 'post_comment',
+    entity_id: c.id,
+    before: { post_title, reply: old.body },
+    after: { post_title, reply: null },
+  });
+  return staffCommentDto(saved, post_title);
+}
+export async function addReply(req: FastifyRequest, id: string, input: ReplyInput) {
+  const ctx = await staffFor(req, SUB.posts, 'Publish');
+  return req.server.deps.store.run(async (tx) =>
+    writeReply(tx, req, { ...(await commentFor(tx, id, input.expected_version)), ctx }, input.body),
+  );
+}
+export async function editReply(req: FastifyRequest, id: string, replyId: string, input: ReplyInput) {
+  const ctx = await staffFor(req, SUB.posts, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const at = await commentFor(tx, id, input.expected_version);
+    return changeReply(tx, req, { ...at, ctx }, replyIn(at.c, replyId), input.body);
   });
 }
-/** B14: takes the reply out of the app; the comment stays. Also on a hidden comment, or when the post is no longer live. */
+/** Takes one reply out of the app; the comment stays. Also on a hidden comment, or when the post is no longer live. */
+export async function removeReply(req: FastifyRequest, id: string, replyId: string, expectedVersion: number) {
+  await staffFor(req, SUB.posts, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const { c, post } = await commentFor(tx, id, expectedVersion);
+    return dropReply(tx, req, c, post, replyIn(c, replyId));
+  });
+}
+/** B14: the routes from when a comment had one reply: they write, edit and remove the first. */
+export async function replyToComment(req: FastifyRequest, id: string, input: ReplyInput) {
+  const ctx = await staffFor(req, SUB.posts, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const at = await commentFor(tx, id, input.expected_version);
+    const first = repliesOf(at.c)[0];
+    return first ? changeReply(tx, req, { ...at, ctx }, first, input.body) : writeReply(tx, req, { ...at, ctx }, input.body);
+  });
+}
 export async function removeCommentReply(req: FastifyRequest, id: string, expectedVersion: number) {
   await staffFor(req, SUB.posts, 'Publish');
   return req.server.deps.store.run(async (tx) => {
     const { c, post } = await commentFor(tx, id, expectedVersion);
-    if (!c.reply) throw new AppError(409, 'NO_REPLY', 'This comment has no reply');
-    const post_title = post?.title ?? '';
-    const saved = await tx.repo(C.postComments).update(c.id, { reply: null }, c.version);
+    const first = repliesOf(c)[0];
+    if (!first) throw new AppError(409, 'NO_REPLY', 'This comment has no reply');
+    return dropReply(tx, req, c, post, first);
+  });
+}
+
+// The LGU's own comments on its posts (Kim, 26 Dec 2026).
+export async function addLguComment(req: FastifyRequest, postId: string, body: string) {
+  const ctx = await staffFor(req, SUB.posts, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const p = await staffPost(tx, postId);
+    if (p.status !== 'Published') throw new AppError(409, 'POST_NOT_PUBLISHED', 'This post is not in the app, so it takes no comments.');
+    if (p.allow_comments === false) throw new AppError(409, 'COMMENTS_OFF', 'Comments are turned off for this post.');
+    const c = await tx.repo(C.postComments).insert({
+      post_id: p.id,
+      user_id: ctx.user.id,
+      author_name: ctx.actor.name,
+      body,
+      status: 'Visible',
+      moderated_by: null,
+      moderated_at: null,
+      moderation_reason: null,
+      by_lgu: true,
+    });
     await appendAudit(tx, req, {
-      action: 'comment.reply_remove',
+      action: 'comment.create',
       entity: 'post_comment',
       entity_id: c.id,
-      before: { post_title, reply: c.reply.body },
-      after: { post_title, reply: null },
+      before: null,
+      after: { post_title: p.title, body },
+    });
+    return staffCommentDto(c, p.title);
+  });
+}
+async function lguComment(tx: RepositoryFactory, id: string, expected: number) {
+  const at = await commentFor(tx, id, expected);
+  if (!at.c.by_lgu)
+    throw new AppError(409, 'NOT_LGU_COMMENT', "Only the LGU's own comment can be changed or removed. Hide a resident's comment instead.");
+  return at;
+}
+export async function editLguComment(req: FastifyRequest, id: string, input: ReplyInput) {
+  const ctx = await staffFor(req, SUB.posts, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const { c, post } = await lguComment(tx, id, input.expected_version);
+    const post_title = post?.title ?? '';
+    if (c.body === input.body) {
+      markNoChange(req);
+      return staffCommentDto(c, post_title);
+    }
+    const saved = await tx
+      .repo(C.postComments)
+      .update(c.id, { body: input.body, edited_by: ctx.actor.name, edited_at: req.server.deps.clock.now().toISOString() }, c.version);
+    await appendAudit(tx, req, {
+      action: 'comment.update',
+      entity: 'post_comment',
+      entity_id: c.id,
+      before: { post_title, body: c.body },
+      after: { post_title, body: input.body },
     });
     return staffCommentDto(saved, post_title);
+  });
+}
+export async function removeLguComment(req: FastifyRequest, id: string, expectedVersion: number) {
+  await staffFor(req, SUB.posts, 'Publish');
+  return req.server.deps.store.run(async (tx) => {
+    const { c, post } = await lguComment(tx, id, expectedVersion);
+    await tx.repo(C.postComments).delete(c.id);
+    await appendAudit(tx, req, {
+      action: 'comment.remove',
+      entity: 'post_comment',
+      entity_id: c.id,
+      before: { post_title: post?.title ?? '', body: c.body },
+      after: null,
+    });
+    return { deleted: true as const };
   });
 }
 

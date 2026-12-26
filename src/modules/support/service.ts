@@ -870,8 +870,10 @@ export async function collectResidentData(tx: RepositoryFactory, userId: string,
     'community.json': {
       // B14: the LGU's reply is in the copy without the staff who wrote it.
       comments: (await byUser('postComments')).map((c) => {
+        const plain = (r: PostCommentReply) => ({ body: r.body, at: r.at });
         const reply = c['reply'] as PostCommentReply | null | undefined;
-        return reply ? { ...c, reply: { body: reply.body, at: reply.at } } : c;
+        const replies = c['replies'] as PostCommentReply[] | undefined;
+        return reply ? { ...c, reply: plain(reply), ...(replies ? { replies: replies.map(plain) } : {}) } : c;
       }),
       likes: await byUser('postLikes'),
       saves: await byUser('postSaves'),

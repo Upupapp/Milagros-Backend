@@ -152,19 +152,18 @@ export async function ensureCounterPayment(
 }
 
 /**
- * A paper Official Receipt number is used once: 409 when another resident's payment already has it. The same resident may
- * have two fees on one receipt, and a barangay's receipt booklet is its own series.
+ * A paper Official Receipt number is used once: 409 when any payment already has it, the same resident's too (Kim, 27 Dec 2026),
+ * and also when that one was refunded. "OR 1234567", "1234-567" and "1234567" are one number. A barangay's receipt booklet is
+ * its own series.
  */
-export async function assertOrNumberFree(
-  tx: RepositoryFactory,
-  r: Pick<RequestRow, 'handled_by' | 'barangay' | 'applicant_account_id'>,
-  orNumber: string | null,
-) {
+export async function assertOrNumberFree(tx: RepositoryFactory, r: Pick<RequestRow, 'handled_by' | 'barangay'>, orNumber: string | null) {
   if (!orNumber) return;
-  const norm = (s: string) => s.toUpperCase().replace(/\s+/g, '');
+  const norm = (s: string) => {
+    const bare = s.toUpperCase().replace(/[^\p{L}\p{N}]/gu, '');
+    return bare.replace(/^OR(NO|NUMBER)?(?=\d)/, '') || s.trim();
+  };
   const rows = (await tx.repo(C.payments).all({})).filter((p) => p.or_number && norm(p.or_number) === norm(orNumber));
   for (const p of rows) {
-    if (p.account_id === r.applicant_account_id) continue;
     const other = await tx.repo(C.requests).get(p.request_id);
     if (!other || other.handled_by !== r.handled_by || (r.handled_by === 'barangay' && other.barangay !== r.barangay)) continue;
     throw new AppError(409, 'OR_NUMBER_USED', `Official Receipt no. ${orNumber} is already on payment ${p.ref} (${p.request_ref})`, {

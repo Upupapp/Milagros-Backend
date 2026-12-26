@@ -294,7 +294,7 @@ describe('staff notices: what writes them', () => {
     // By the names in the menu and in its order; at most three, then how many more.
     assert.equal(
       mine[0]!.detail,
-      'You can no longer open Dashboard › My work queue, Residents › Households, Tulong › Applications and 1 more. Changed by Super Admin.',
+      'You can no longer open Dashboard › Overview, Dashboard › My work queue, Residents › Households and 2 more. Changed by Super Admin.',
     );
     // The same grants again change nothing: no second notice.
     await call('PUT', '/staff/users/mswdo2/grants', sa, {
@@ -408,7 +408,7 @@ describe('staff notices: what writes them', () => {
     assert.equal(details[1], 'Emergency contacts: the whole LGU. Changed by Super Admin.');
     assert.match(
       details[2]!,
-      /^You can now open Sakuna › Relief & logistics\. You can no longer open Dashboard › My work queue, Residents › Resident registry, Residents › Verification queue and \d+ more\. Barangays: the whole LGU\. Changed by Super Admin\.$/,
+      /^You can now open Sakuna › Relief & logistics\. You can no longer open Dashboard › Overview, Dashboard › My work queue, Residents › Resident registry and \d+ more\. Barangays: the whole LGU\. Changed by Super Admin\.$/,
     );
     assert.equal(details[3], 'Relief reviews: all programs added. Changed by Super Admin.');
     assert.equal((await of('sa', 'access')).length, 0);

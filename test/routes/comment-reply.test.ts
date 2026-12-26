@@ -74,7 +74,7 @@ describe('B14 replies to comments', () => {
     const post = await ok('GET', `/posts/${postId}`, perlita);
     assert.deepEqual((await inApp(id)).reply, { author: post.official, body: 'TEST answer', time: first.reply.at });
     assert.deepEqual(post.comments.find((c: { id: string }) => c.id === id).reply, (await inApp(id)).reply);
-    assert.equal(post.commentTotal, 1, 'a reply is not a comment');
+    assert.equal(post.commentTotal, 2, 'a reply counts as a comment (Kim, 26 Dec 2026)');
     const edited = await reply(id, 'TEST answer, corrected', sa);
     assert.deepEqual([edited.reply.by, edited.reply.at], [first.reply.by, first.reply.at]);
     assert.ok(edited.reply.edited_by && edited.reply.edited_at);

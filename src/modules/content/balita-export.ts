@@ -12,7 +12,7 @@ import { requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { preparedFor } from '../overview/exports.ts';
 import { testDataReasons } from '../overview/envelope.ts';
-import { postCounts, SUB } from './balita-overview.ts';
+import { commentTotal, postCounts, repliesOf, SUB } from './balita-overview.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
 import { formatCount, formatPesoPlain } from '../../lib/format-money.ts';
 
@@ -79,7 +79,7 @@ export async function balitaExport(
   if (include.includes('summary')) {
     const live = posts.filter((p) => p.status === 'Published').length;
     const scheduled = drafts.filter((p) => p.scheduled_at).length;
-    const visible = comments.filter((c) => c.status === 'Visible').length;
+    const shown = comments.filter((c) => c.status === 'Visible');
     sections.push({
       name: 'Summary and key figures',
       columns: [
@@ -91,9 +91,9 @@ export async function balitaExport(
         ['Posts published in the period', published.length],
         ['Drafts now', drafts.length],
         ['Of them scheduled', scheduled],
-        ['Comments in the period (visible)', visible],
-        ['Comments hidden by the LGU (of those in the period)', comments.length - visible],
-        ['Comments answered', comments.filter((c) => c.reply).length],
+        ['Comments in the period (visible, with LGU replies)', commentTotal(shown)],
+        ['Comments hidden by the LGU (of those in the period)', comments.length - shown.length],
+        ['Comments answered', comments.filter((c) => repliesOf(c).length).length],
       ],
     });
   }
@@ -145,12 +145,14 @@ export async function balitaExport(
       rows: comments.map((c) => [
         stamp(c.created_at),
         titles.get(c.post_id) ?? '(deleted post)',
-        'Resident',
+        c.by_lgu ? 'LGU' : 'Resident',
         c.status === 'Visible' ? c.body : 'Hidden by the LGU',
         c.status === 'Visible'
           ? 'Visible'
           : `Hidden by ${c.moderated_by ?? 'staff'}${c.moderation_reason ? ` · ${c.moderation_reason}` : ''}`,
-        c.reply?.body ?? '',
+        repliesOf(c)
+          .map((r) => r.body)
+          .join('\n'),
       ]),
     });
   }

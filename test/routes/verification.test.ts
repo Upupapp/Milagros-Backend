@@ -276,6 +276,7 @@ describe('registration verification (Sprint 9)', () => {
     // The resident's own sending is written down in the background: wait for it, or this depends on how busy the PC is.
     await app.deps.background.drain();
     const audit = await app.deps.store.repo(C.auditLog).all({ entity_id: queued[0].id });
+    // The resident's own second attempt, then the decision on it (never the first attempt's line).
     assert.deepEqual(audit.map((a) => a.action).sort(), ['verification.approve', 'verification_submission.submit']);
   });
 

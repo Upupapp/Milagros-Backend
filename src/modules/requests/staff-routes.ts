@@ -264,7 +264,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
           '409 ILLEGAL_TRANSITION for any other move; 403 MISSING_ACTION "Needs the X action on <item>"; 403 WRONG_LEVEL for barangay staff on a municipal service;',
           '409 STEP_BLOCKED when the portal would block it (every requirement received before Approved; paid before Mark to Release). Rejected needs `reason` (≥10 chars) and takes `guidance`; Under Review needs `requirement` and `reason` (≥5).',
           'Mark to Release issues the claim code (sent to the resident, never shown to staff). Released needs `released_to` and pickup verification: the `claim_code` (422 CLAIM_CODE_MISMATCH / CLAIM_CODE_EXPIRED), or an ID check with `id_type` and `last4` (v1.1.3; exactly the last 4 digits). A full ID number anywhere (last4, remarks, released_to) is 400 FULL_ID_NOT_ALLOWED. Deprecated: `id_checked: true` with remarks (≥10 chars, no ID number) is still accepted until v1.2.0, which removes it.',
-          'Appeals: a rejection within 30 days can be recorded (to Under Review, `grounds`); an open appeal is granted (to Under Verification) or denied (to Rejected, final) with `reason`, by someone other than the person who rejected it.',
+          'Appeals: a rejection within 30 days can be recorded (to Under Review, `grounds`); an open appeal is granted (to Under Verification) or denied (to Rejected, final) with `reason`, by someone other than the person who rejected it, or by a Super Admin.',
         ].join(' '),
         security: bearer,
         params: IdParams,
@@ -527,7 +527,7 @@ export const staffRequestRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'appealMyRequest',
         summary: 'Appeal a rejection (once, within 30 days)',
         description:
-          'The request reads Under Review while the appeal is open; an officer other than the one who rejected it decides. 409 NOT_REJECTED / APPEAL_USED / APPEAL_CLOSED (after `appeal_until`); 400 GROUNDS_REQUIRED (under 10 characters).',
+          'The request reads Under Review while the appeal is open; an officer other than the one who rejected it, or a Super Admin, decides. 409 NOT_REJECTED / APPEAL_USED / APPEAL_CLOSED (after `appeal_until`); 400 GROUNDS_REQUIRED (under 10 characters).',
         security: bearer,
         params: IdParams,
         body: z.object({ grounds: z.string().max(2000) }),
