@@ -21,7 +21,11 @@ export const RULE_NOTICE_JOB = 'retention.notice';
 const mayStopIt = (p: Person) =>
   p.superAdmin || (canOpenSub(p, 'settings', subSlug('Data retention')) && can(p, 'settings', 'Data retention', 'Edit'));
 
-const inWords = (days: number) => (days % 365 ? `${days} days` : days === 365 ? '1 year' : `${days / 365} years`);
+const inWords = (days: number) => {
+  const years = days % 365 === 0;
+  const n = years ? days / 365 : days;
+  return `${n} ${years ? 'year' : 'day'}${n === 1 ? '' : 's'}`;
+};
 
 /**
  * Puts the notice that is due now in the queue, for one record type or for all: the first one, or from the day before the
