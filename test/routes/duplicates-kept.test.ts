@@ -13,13 +13,22 @@ const BORN = '1988-03-15'; // of everybody that verifiedCitizen signs up
 
 describe('duplicate accounts: what goes over to the account that is kept', () => {
   let app: FastifyInstance;
+  const clock = new ManualClock('2026-10-04T01:00:00.000Z');
   let call: ReturnType<typeof caller>;
   let sa: H;
+  let tawad1: H;
 
   before(async () => {
-    app = await buildDemoApp({}, { clock: new ManualClock('2026-10-04T01:00:00.000Z') });
+    app = await buildDemoApp({}, { clock });
     call = caller(app);
     sa = bearer(await signIn(app, staff('sa')));
+    // The Tawad secretary settles pairs of that one barangay.
+    const { tabs } = (await call('GET', '/staff/users/tawad1', sa)).json().person;
+    const { subs, items } = tabs.residents;
+    const residents = { subs: [...subs, 'duplicate-accounts'], items: { ...items, 'Duplicate accounts': ['View', 'Verify'] } };
+    const granted = await call('PUT', '/staff/users/tawad1/grants', sa, { tabs: { ...tabs, residents } });
+    assert.equal(granted.statusCode, 200, granted.body);
+    tawad1 = bearer(await signIn(app, staff('tawad1')));
   });
   after(() => app.close());
 
@@ -29,6 +38,24 @@ describe('duplicate accounts: what goes over to the account that is kept', () =>
     assert.equal(r.statusCode, 201, r.body);
     return r.json().id as string;
   }
+  /** Somebody who signs up, a minute later than the one before, with their own mobile number and e-mail address. Not verified. */
+  async function signUp(first: string, last: string, mobile: string, barangay = 'Tawad') {
+    clock.advance(60_000);
+    const email = `${first}.${last}.${mobile.slice(-4)}@example.com`.toLowerCase();
+    const who = { first_name: first, last_name: last, birthdate: BORN, sex: 'Female', mobile, email, barangay };
+    const r = await call('POST', '/citizen/register', {}, { ...who, password: 'Sample-Pass2', terms_accepted: true });
+    assert.equal(r.statusCode, 201, r.body);
+    return (await app.deps.store.repo(C.residentAccounts).findOne({ email }))!;
+  }
+  /** Listed in the household by staff. */
+  async function addMember(account: string, full_name: string, birthdate: string, more: object = {}) {
+    const household = (await app.deps.store.repo(C.households).findOne({ owner_account_id: account }))!;
+    const member = { relationship_to_head: 'Daughter', full_name, birthdate, ...more };
+    const r = await call('POST', `/staff/households/${household.id}/members`, sa, member);
+    assert.equal(r.statusCode, 201, r.body);
+  }
+  const membersOf = (account: string) => app.deps.store.repo(C.familyMembers).find({ where: { owner_account_id: account } });
+  const namesOf = async (account: string) => (await membersOf(account)).map((m) => m.full_name).sort();
   const accountOf = (id: string) => app.deps.store.repo(C.residentAccounts).require(id);
   /** The pair in which the first account is the one that is kept. */
   async function pairOf(a: string, b: string) {
@@ -37,8 +64,8 @@ describe('duplicate accounts: what goes over to the account that is kept', () =>
     assert.ok(d, 'the two records are a pair');
     return d;
   }
-  const settle = (id: string, decision: 'same' | 'different') =>
-    call('POST', `/staff/duplicates/${id}/resolve`, sa, { decision, merge_requests: false });
+  const settle = (id: string, decision: 'same' | 'different', by = sa) =>
+    call('POST', `/staff/duplicates/${id}/resolve`, by, { decision, merge_requests: false });
   /** Settles it and answers the new line in the pair's history. */
   async function settled(id: string, decision: 'same' | 'different') {
     const r = await settle(id, decision);
@@ -90,5 +117,80 @@ describe('duplicate accounts: what goes over to the account that is kept', () =>
       await withRequiredFiles(app, rogelia.h, { client_uuid: randomUUID(), service_key: 'tulong_medical' }),
     );
     assert.deepEqual([again.statusCode, again.json().error?.code], [409, 'TULONG_RECEIVED'], again.body);
+  });
+
+  it('the first account is itself a closed second one: the family goes to the account that is kept', async () => {
+    const record = await madeByStaff('Rosalia', 'Tatlo');
+    await addMember(record, 'Una Tatlo', '2015-01-02');
+    await addMember(record, 'Dalawa Tatlo', '2017-05-06');
+    const rosalia = await verifiedCitizen(app, { first: 'Rosalia', last: 'Tatlo', mobile: '09171240002', barangay: 'Tawad' });
+    const second = await signUp('Rosalia', 'Tatlo', '09171240003');
+
+    await settled((await pairOf(rosalia.accountId, second.id)).id, 'same');
+    const what = await settled((await pairOf(second.id, record)).id, 'same');
+    assert.match(
+      what,
+      new RegExp(`2 household members joined ${rosalia.residentNo}, the account that is kept for ${second.resident_no}\\.`),
+    );
+    await settled((await pairOf(rosalia.accountId, record)).id, 'same');
+    assert.deepEqual(await namesOf(rosalia.accountId), ['Dalawa Tatlo', 'Una Tatlo']);
+    assert.deepEqual(await namesOf(second.id), []);
+  });
+
+  it('while nobody has said whether the first account is kept, a record made by staff waits: that pair comes first', async () => {
+    const record = await madeByStaff('Selya', 'Tatlo');
+    await addMember(record, 'Tatlo Tatlo', '2015-01-02');
+    const first = await signUp('Selya', 'Tatlo', '09171240004');
+    const second = await signUp('Selya', 'Tatlo', '09171240005', 'Matanglad');
+    const asks = await pairOf(first.id, second.id);
+    const pair = await pairOf(second.id, record);
+    const refused = async (by: H, next: RegExp) => {
+      const r = await settle(pair.id, 'same', by);
+      assert.deepEqual([r.statusCode, r.json().error?.code], [409, 'FIRST_PAIR_OPEN'], r.body);
+      assert.match(r.json().error.message, new RegExp(`^${asks.ref} has to be settled first: `));
+      assert.match(r.json().error.message, next);
+    };
+    await refused(sa, new RegExp(`Open ${asks.ref} and settle it, then come back to this pair\\. Nothing was changed\\.$`));
+    // The secretary of Tawad can't open that pair: the second sign-up says Matanglad.
+    await refused(tawad1, /That pair belongs to Matanglad: ask somebody who handles that barangay to settle it, then come back/);
+    assert.equal((await accountOf(record)).blocked, false);
+    assert.deepEqual(await namesOf(record), ['Tatlo Tatlo']);
+
+    // They turn out to be two people: the record is the second one's.
+    await settled(asks.id, 'different');
+    const joined = await settle(pair.id, 'same', tawad1);
+    assert.equal(joined.statusCode, 200, joined.body);
+    assert.deepEqual(await namesOf(second.id), ['Tatlo Tatlo']);
+  });
+
+  it('the account that was kept has been deleted since: their new sign-up is not closed as a copy of the closed one', async () => {
+    const first = await verifiedCitizen(app, { first: 'Tomasa', last: 'Tatlo', mobile: '09171240006', barangay: 'Tawad' });
+    const copy = await signUp('Tomasa', 'Tatlo', '09171240007');
+    await settled((await pairOf(first.accountId, copy.id)).id, 'same');
+    const del = await call('DELETE', '/citizen/account', first.h, { reason: 'Synthetic test' });
+    for (const step of ['verify', 'complete']) {
+      const done = await call('POST', `/staff/privacy-requests/${del.json().id}/${step}`, sa, { note: 'Resident ID checked at the hall' });
+      assert.equal(done.statusCode, 200, done.body);
+    }
+    const back = await signUp('Tomasa', 'Tatlo', '09171240008');
+    const pair = await pairOf(copy.id, back.id);
+    const refused = await settle(pair.id, 'same');
+    assert.deepEqual([refused.statusCode, refused.json().error?.code], [409, 'FIRST_ACCOUNT_DELETED'], refused.body);
+    await settled(pair.id, 'different');
+    assert.equal((await accountOf(back.id)).blocked, false, 'the one account they can use');
+  });
+
+  it('the second account is the one that others were settled into: it is never closed as a copy of its own copy', async () => {
+    const kept = await signUp('Urduja', 'Tatlo', '09171240009');
+    const copy = await signUp('Urduja', 'Tatlo', '09171240010');
+    const { id, version: _version, created_at: _created, updated_at: _updated, ...pair } = await pairOf(kept.id, copy.id);
+    await settled(id, 'same');
+    // The two flagged the other way round: it takes three records and a verification in between.
+    const turned = { ...pair, ref: 'DUP-2026-9901', a_account_id: copy.id, b_account_id: kept.id };
+    const other = await app.deps.store.run((tx) => tx.repo(C.duplicateCandidates).insert(turned));
+    const refused = await settle(other.id, 'same');
+    assert.deepEqual([refused.statusCode, refused.json().error?.code], [409, 'SECOND_ACCOUNT_KEPT'], refused.body);
+    await settled(other.id, 'different');
+    assert.deepEqual([(await accountOf(kept.id)).blocked, (await accountOf(copy.id)).blocked], [false, true]);
   });
 });

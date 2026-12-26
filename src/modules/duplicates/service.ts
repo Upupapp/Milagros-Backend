@@ -5,6 +5,8 @@ import { optionalPageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { appendAudit } from '../audit/audit.ts';
+import { inScope } from '../access/engine.ts';
+import type { Person } from '../access/portal/types.ts';
 import { assertCan, assertInScope, requireStaff, scopeList } from '../access/service.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../../lib/format-name.ts';
@@ -17,6 +19,7 @@ import { closedAtTheirRequest } from '../support/erasure.ts';
 import { isOpen, VERIFY_REJECTIONS } from '../verification/service.ts';
 import { formatDate } from '../../lib/format-date.ts';
 import { NOT_RECORDED } from '../../lib/display-words.ts';
+import { keptAccount } from './kept.ts';
 import { matchOf } from './matcher.ts';
 
 const SUB = 'Duplicate accounts';
@@ -59,6 +62,41 @@ async function refuseWhileInside(tx: RepositoryFactory, b: ResidentAccountRow) {
       'DUPLICATE_STILL_INSIDE',
       "The second account's family is inside an evacuation center, or on the way to one. They have to be checked out first, then this pair can be settled. Nothing was changed.",
     );
+}
+
+/**
+ * "Same person": the account that is kept. The first account of the pair can itself have been settled as somebody's second one;
+ * then everything goes to the account that was kept there, not to the closed copy, where no list shows it (26 Dec 2026).
+ */
+async function keptFor(tx: RepositoryFactory, person: Person, a: ResidentAccountRow, b: ResidentAccountRow): Promise<ResidentAccountRow> {
+  const kept = await keptAccount(tx, a);
+  if (await closedAtTheirRequest(tx, kept))
+    throw new AppError(
+      409,
+      'FIRST_ACCOUNT_DELETED',
+      'The account that would be kept was deleted at the resident’s request, so it can’t be kept. Choose Different people: the second account then goes on as usual.',
+    );
+  if (kept.id === b.id)
+    throw new AppError(
+      409,
+      'SECOND_ACCOUNT_KEPT',
+      'The first account was already settled as a copy of the second one, so the second one is the account that is kept. Choose Different people to close this pair: nothing changes for either account.',
+    );
+  // What a record made by staff hands over stays with the account it went to once somebody signs in to that one. So a pair that
+  // still asks whether that account is itself a second one is settled first.
+  const first = !b.user_id && kept.user_id ? await tx.repo(C.duplicateCandidates).findOne({ b_account_id: kept.id, status: 'open' }) : null;
+  if (first)
+    throw new AppError(
+      409,
+      'FIRST_PAIR_OPEN',
+      `${first.ref} has to be settled first: it asks whether the account that would be kept here is itself a second one. ${
+        inScope(person, 'residents', first.barangay)
+          ? `Open ${first.ref} and settle it`
+          : `That pair belongs to ${first.barangay}: ask somebody who handles that barangay to settle it`
+      }, then come back to this pair. Nothing was changed.`,
+      { ref: first.ref },
+    );
+  return kept;
 }
 
 /**
@@ -438,12 +476,7 @@ export async function settleDuplicate(
     let b = await tx.repo(C.residentAccounts).require(d.b_account_id);
     const a = await tx.repo(C.residentAccounts).require(d.a_account_id);
     const closed = await closedAtTheirRequest(tx, b);
-    if (body.decision === 'same' && (await closedAtTheirRequest(tx, a)))
-      throw new AppError(
-        409,
-        'FIRST_ACCOUNT_DELETED',
-        'The first account was deleted at the resident’s request, so it can’t be the one that is kept. Choose Different people: the second account then goes on as usual.',
-      );
+    const kept = body.decision === 'same' ? await keptFor(tx, ctx.person, a, b) : a;
     if (body.decision === 'same' && accessLevelOf(b.status) === 'Verified')
       throw new AppError(409, 'SECOND_VERIFIED', 'The second sign-up is already verified. Revoke its verification first.');
     if (body.merge_requests && body.decision !== 'same')
@@ -458,15 +491,16 @@ export async function settleDuplicate(
       b = await markSame(tx, b, at, { id: ctx.user.id, name: ctx.actor.name });
       // What a second sign-up sent itself moves only when asked. Past help on a record that staff made always comes along (26 Dec
       // 2026): left on the closed record, nobody saw it, and the same help could be given again.
-      if (body.merge_requests || !b.user_id) merged = await mergeRequests(tx, a, b, at);
-      joined = await mergeRegistryRecord(tx, a, b, req);
+      if (body.merge_requests || !b.user_id) merged = await mergeRequests(tx, kept, b, at);
+      joined = await mergeRegistryRecord(tx, kept, b, req);
       if (!b.user_id && merged.length) joined.unshift(`${merged.length} past Tulong ${merged.length === 1 ? 'record' : 'records'}`);
     } else if (b.blocked && !closed) {
       b = await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
     }
+    const to = kept.id === a.id ? a.resident_no : `${kept.resident_no}, the account that is kept for ${a.resident_no}`;
     const what =
       body.decision === 'same'
-        ? `Settled as the same person. The second sign-up cannot be verified.${merged.length && b.user_id ? ` ${merged.length} request(s) moved to ${a.resident_no}.` : ''}${joined.length ? ` From the registry record ${b.resident_no}: ${inWords(joined)} joined ${a.resident_no}.` : ''}`
+        ? `Settled as the same person. The second sign-up cannot be verified.${merged.length && b.user_id ? ` ${merged.length} request(s) moved to ${to}.` : ''}${joined.length ? ` From the registry record ${b.resident_no}: ${inWords(joined)} joined ${to}.` : ''}`
         : closed
           ? 'Settled as different people. The second account was deleted at the resident’s request and stays closed.'
           : 'Settled as different people. The second sign-up goes on to verification.';
