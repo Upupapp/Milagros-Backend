@@ -21,6 +21,8 @@ No new field and no migration. `POST /staff/duplicates/{id}/resolve` takes and a
   set stays on the second account, and the history names that pair.
 - **The resident import and `POST /staff/residents`** no longer stop at a record that was settled as a copy: the household joins the
   account that was kept, and `ALREADY_IN_REGISTRY` names its number.
+- **`GET /staff/settings/barangays`** counts somebody whose two accounts were settled as `same` once, in `residents` and in
+  `residents_in_app`, as `GET /staff/registry/people` does.
 
 ## Unreleased: data retention deletes safely, and can be counted and stopped (26 Dec 2026)
 

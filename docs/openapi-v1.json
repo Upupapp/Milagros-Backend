@@ -374704,7 +374704,7 @@
         "tags": [
           "settings"
         ],
-        "description": "`residents` is every registry record; `residents_in_app` those who can sign in to the app. `scoped_staff` counts staff who can sign in and whose work is limited to barangays that include this one.",
+        "description": "`residents` is every registry record, somebody with a second account counted once; `residents_in_app` those who can sign in to the app. `scoped_staff` counts staff who can sign in and whose work is limited to barangays that include this one.",
         "security": [
           {
             "bearerAuth": []

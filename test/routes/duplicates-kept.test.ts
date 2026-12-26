@@ -348,4 +348,20 @@ describe('duplicate accounts: what goes over to the account that is kept', () =>
     assert.equal(await reopened(hers.id), 'Reopened: Checking the two records again');
     assert.equal(await blocked(), false);
   });
+
+  it('two sign-ups of one person are one resident in Settings, Barangays, as long as the pair is settled', async () => {
+    const counted = async () => {
+      const { items } = (await call('GET', '/staff/settings/barangays', sa)).json();
+      const { residents, residents_in_app } = items.find((b: { name: string }) => b.name === 'Tawad');
+      return [residents, residents_in_app] as [number, number];
+    };
+    const [residents, inApp] = await counted();
+    const first = await signUp('Isa', 'Lamang', '09171240019');
+    const pair = await pairOf(first.id, (await signUp('Isa', 'Lamang', '09171240020')).id);
+    assert.deepEqual(await counted(), [residents + 2, inApp + 2], 'nobody has said yet that it is one person');
+    await settled(pair.id, 'same');
+    assert.deepEqual(await counted(), [residents + 1, inApp + 1]);
+    await reopened(pair.id);
+    assert.deepEqual(await counted(), [residents + 2, inApp + 2]);
+  });
 });
