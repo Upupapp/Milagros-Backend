@@ -2,6 +2,41 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: data retention deletes safely, and can be counted and stopped (26 Dec 2026)
+
+Answers only get new fields, and what an older portal sends still works.
+
+- **What a `delete` rule takes, and when.** The period runs from the day a record was finished (released, cancelled, rejected,
+  decided, settled, closed), no longer from the day it was filed. A rejected request stays until its last day to appeal is
+  over. A payment stays while money is owed back, while it is not matched with the bank and while its request is open, and so
+  does the request it belongs to. A record's uploads go with it, also the replaced ones, unless another record or the
+  resident's own documents use them.
+- **Deletion requests** go by the same decision. What had to stay is looked at again in every daily clean-up: `erasure.kept`
+  gets shorter, `erasure.erased` goes up, `history` gets a line by `System`, and once nothing is kept any more the profile is
+  cleared and `erasure.profile_anonymised` turns true.
+- **The clean-up runs** once per day at midnight in Manila, or right after a start when that day's run is missing. Before, it
+  first ran 24 hours after a start, so a server that was restarted every day never cleaned up.
+- **`GET /staff/settings/retention`** also gives `safe_delete`: true when the server does all of the above. A portal offers
+  `delete` only then. Each rule also gives `min_days`, `starts_at`, `previous` (see the next line), `total` and `oldest_at` (how
+  many of these records there are today and when the oldest was filed; `total` is null for the audit log, which is not
+  counted). `last_sweep` also gives `finished`, `kept_back`, `papers_deleted`, `papers_without_record` and `profiles_cleared`.
+- **`PUT /staff/settings/retention/{record}`:** a new or shorter `delete` rule starts 7 days after it is saved (`starts_at`), and
+  until then the rule in `previous` counts. 400 `RETENTION_PERIOD_TOO_SHORT` (with `details.min_days`) below 365 days, or 30 for
+  `verification_documents`. `delete` on `audit_log` answers 400 `RETENTION_NOT_DELETED` (it was `VALIDATION_FAILED`). `archive`
+  never did anything: it is still accepted, and saved and answered as `keep`. Two rules saved in the same moment are both
+  kept. The audit entry is about that one rule, with its old and its new value: `entity_id` is `retention:<record>` (it was
+  `retention`).
+- **New `GET /staff/settings/retention/{record}/due?keep_days=`** (Edit, changes nothing): what the first clean-up would take if
+  this period were saved now, by the clean-up's own decision: `count`, `oldest_at` (the day the oldest of them was finished),
+  `kept_back` and `starts_at`.
+- **New `POST /staff/settings/retention/{record}/stop`** `{expected_version}` (Edit): takes back a rule that has not started, and
+  the rule in `previous` is what it was. 409 `RETENTION_ALREADY_STARTED` when nothing waits.
+- **A rule saved by an older server** goes on: `archive` reads as `keep`, a period below the smallest one counts as the
+  smallest one, and a `delete` rule that is less than 7 days old waits until they are over.
+- **`GET /staff/settings/barangays`:** `scoped_staff` counts only staff who can sign in and whose work is limited to barangays;
+  the others are counted once in the new `whole_lgu_staff`. Each barangay also gives `residents_in_app` (of its `residents`,
+  the ones who can sign in to the app) and `evacuation_centers`.
+
 ## Unreleased: the server's day on the portal (26 Dec 2026)
 
 - **`Access-Control-Expose-Headers`** also names `Date`, on every answer. The portal goes by it for the day a disaster starts
