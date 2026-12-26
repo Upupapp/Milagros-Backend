@@ -131,7 +131,9 @@ npm run reset                  # wipe ./data and reseed
       Whoever approves a center, when it is sent for approval, or the Super Admins when nobody who was chosen can approve
       it (link: the center's page). The people who write damage reports for an office, or the Super Admins when nobody
       does, when a report is approved with a need whose person has left (link `/sakuna/damage-and-needs/review/<id>`).
-    - **system:** Super Admin announcements.
+    - **system:** Super Admin announcements. A `delete` rule under Settings › Data retention that is going to start: the Super
+      Admins and everyone with Edit there, when it is saved (not the person who saved it) or gets its day, and again the day
+      before it starts (link `/settings/data-retention`).
 - **Dashboards (p3/dashboards, additive; shapes in `sprint-plan/API-DASHBOARDS.md`):**
   - Overview reads: `GET /staff/sakuna-analytics/{incidents,evacuation-centres,advisories,summary}`, `/staff/service-analytics?kind=`, `/staff/resident-analytics`, `/staff/payment-analytics`. Each block is a `Source<>`: show `denied` / `unavailable` / `partial` as such, never as 0. Show "Test data" when `test_data` is true and "Test payments only" when `test_data_reasons` has `MOCK_PAYMENTS`.
   - **Add household member:** send `registration_channel` (`walk_in` or `outreach`) on `POST /staff/households/:id/members`; make the choice required in the form (Q-53). The server still accepts it missing (older clients) and records "not recorded".
