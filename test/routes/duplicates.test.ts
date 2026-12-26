@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { matchOf, scanAll } from '../../src/modules/duplicates/matcher.ts';
+import { ensureVulnerability } from '../../src/modules/residents/vulnerability.ts';
 import { bearer, buildDemoApp, PERLITA, signIn } from '../helpers.ts';
 import { normalArrivalFixture } from '../normal-arrival-fixtures.ts';
 import { caller, staff, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
@@ -339,10 +340,22 @@ describe('duplicate accounts (Sprint 11)', () => {
     };
     await list(record, 'Bea Listado', '2015-01-02');
     await list(record, 'Carla Listado', '2017-05-06');
+    // At the center's door staff wrote down what each of them needs.
+    const needsOf = async (account: string, known: 'medical' | 'mobility', status: 'none' | 'required') => {
+      const family = await familyOf(account);
+      await app.deps.store.run(async (tx) => {
+        const state = await ensureVulnerability(tx, family);
+        const what = { status, help: status === 'none' ? '' : 'SYNTHETIC: insulin, kept cool' };
+        await tx.repo(C.vulnerability).update(state.id, { members: state.members.map((m) => ({ ...m, [known]: what })) });
+      });
+    };
+    await needsOf(record, 'medical', 'required');
+    await needsOf(record, 'mobility', 'required');
     // They sign up themselves and type one of the two in again.
     const imelda = await verifiedCitizen(app, { first: 'Imelda', last: 'Listado', mobile: '09171238001', barangay: 'Tawad' });
     assert.equal((await call('GET', '/citizen/household', imelda.h)).statusCode, 200);
     await list(imelda.accountId, 'bea  listado', '2015-01-02');
+    await needsOf(imelda.accountId, 'mobility', 'none');
     const d = await pairOf(record);
     assert.equal(d.a_account_id, imelda.accountId, 'their own sign-up is the one that is kept');
 
@@ -364,6 +377,16 @@ describe('duplicate accounts (Sprint 11)', () => {
         .sort(),
       ['bea listado', 'carla listado'],
     );
+    // Everyone's needs came along; what the resident's own record already knew stays.
+    const joined = (await app.deps.store.repo(C.vulnerability).findOne({ family_id: (await familyOf(imelda.accountId)).id }))!;
+    const named = new Map(members.map((m) => [m.id, m.full_name.toLowerCase().replace(/\s+/g, ' ')]));
+    assert.deepEqual(joined.members.map((m) => [named.get(m.individual_id) ?? 'the head', m.medical.status, m.mobility.status]).sort(), [
+      ['bea listado', 'required', 'none'],
+      ['carla listado', 'required', 'required'],
+      ['the head', 'required', 'none'],
+    ]);
+    assert.equal(joined.validation.state, 'needs_validation', 'staff check them once more');
+    assert.match(settled.json().history.at(-1).what, /1 household member and what was known of their needs joined/);
   });
 
   // Last: it gives the sample viewer other rights, to run a center.

@@ -12,6 +12,7 @@ import { maskMobile } from '../../lib/mask-mobile.ts';
 import { STATUS } from '../reference/data.ts';
 import { ensureIndividual } from '../residents/profile.ts';
 import { ensureHousehold } from '../residents/households.ts';
+import { takeOverNeeds } from '../residents/vulnerability.ts';
 import { closedAtTheirRequest } from '../support/erasure.ts';
 import { isOpen, VERIFY_REJECTIONS } from '../verification/service.ts';
 import { formatDate } from '../../lib/format-date.ts';
@@ -67,10 +68,15 @@ async function refuseWhileInside(tx: RepositoryFactory, b: ResidentAccountRow) {
  * Kim, 24 Nov 2026 (the registry "works flawlessly with other features"): when the second record has no sign-in (it was
  * imported or added by staff) and it is the same person as the one who signed up, the registry record joins the
  * sign-up, as Esperanza confirms a sign-up onto its registry record: its household members move to the kept account's
- * family, and the kept profile takes the details it is missing (sector marks are added, never removed). Returns what
- * moved, in words, for the pair's history.
+ * family, and the kept profile takes the details it is missing (sector marks are added, never removed). What is known of their
+ * needs goes along. Returns what moved, in words, for the pair's history.
  */
-async function mergeRegistryRecord(tx: RepositoryFactory, a: ResidentAccountRow, b: ResidentAccountRow): Promise<string[]> {
+async function mergeRegistryRecord(
+  tx: RepositoryFactory,
+  a: ResidentAccountRow,
+  b: ResidentAccountRow,
+  req: FastifyRequest,
+): Promise<string[]> {
   if (b.user_id) return [];
   const done: string[] = [];
   const ia = await ensureIndividual(tx, a);
@@ -115,6 +121,9 @@ async function mergeRegistryRecord(tx: RepositoryFactory, a: ResidentAccountRow,
   const hb = await tx.repo(C.households).findOne({ owner_account_id: b.id });
   const fb = hb ? await tx.repo(C.families).findOne({ household_id: hb.id }) : null;
   const members = fb ? await tx.repo(C.familyMembers).find({ where: { family_id: fb.id } }) : [];
+  // Read before anybody moves: a family's needs hold only who is still in it.
+  const needs = fb ? await tx.repo(C.vulnerability).findOne({ family_id: fb.id }) : null;
+  const same = new Map<string, string>();
   if (hb && (members.length || hb.other_families.length)) {
     const { household, family } = await ensureHousehold(tx, a, await ensureIndividual(tx, a));
     const theirs = await tx.repo(C.familyMembers).find({ where: { family_id: family.id } });
@@ -123,9 +132,12 @@ async function mergeRegistryRecord(tx: RepositoryFactory, a: ResidentAccountRow,
     // The resident may have typed their family in again after signing up: nobody is listed twice (26 Dec 2026).
     const who = (m: { full_name: string; birthdate: string | null }) =>
       `${m.full_name.trim().toLowerCase().replace(/\s+/g, ' ')}|${m.birthdate ?? ''}`;
-    const listed = new Set(theirs.map(who));
+    const listed = new Map(theirs.map((m) => [who(m), m.id]));
     for (const m of members.sort((x, y) => x.position - y.position)) {
-      if (m.linked_account_id === a.id || listed.has(who(m))) continue; // the kept account itself, or listed there already
+      if (m.linked_account_id === a.id) continue; // the kept account itself
+      const there = listed.get(who(m));
+      same.set(there ?? m.id, m.id);
+      if (there) continue;
       if (theirs.length + moved >= 30) break;
       await tx
         .repo(C.familyMembers)
@@ -137,6 +149,11 @@ async function mergeRegistryRecord(tx: RepositoryFactory, a: ResidentAccountRow,
         .repo(C.households)
         .update(household.id, { other_families: [...household.other_families, ...hb.other_families].slice(0, 10) });
     if (moved) done.push(`${moved} household ${moved === 1 ? 'member' : 'members'}`);
+  }
+  if (fb && needs) {
+    const { family } = await ensureHousehold(tx, a, await ensureIndividual(tx, a));
+    same.set(family.head_individual_id, fb.head_individual_id);
+    if (await takeOverNeeds(tx, needs, family, same, req)) done.push('what was known of their needs');
   }
   return done;
 }
@@ -436,7 +453,7 @@ export async function settleDuplicate(
       if (!b.blocked) await refuseWhileInside(tx, b);
       b = await markSame(tx, b, at, { id: ctx.user.id, name: ctx.actor.name });
       if (body.merge_requests) merged = await mergeRequests(tx, a, b, at);
-      joined = await mergeRegistryRecord(tx, a, b);
+      joined = await mergeRegistryRecord(tx, a, b, req);
     } else if (b.blocked && !closed) {
       b = await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
     }
