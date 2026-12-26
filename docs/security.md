@@ -16,7 +16,8 @@
   - CSV cells are neutralised against formula injection.
   - Responses to requests with a token are `no-store`.
 - **Retention (26 Dec 2026):** the daily `retention.sweep` acts only on rules the LGU has set to delete, from 7 days after they
-  were saved, and only on finished records.
+  were saved, and only on finished records. A rule saved before this version starts 7 days after its first clean-up, however
+  old the rule is, so the first start of this version deletes no record.
   - One function decides about every record: `decide` in `src/modules/retention/rules.ts`. A resident's deletion request and
     the number shown before a rule is saved ask it too, so the three cannot differ. The period runs from the day the record
     was finished. A record stays while the resident can still appeal, while money is owed back, and while a payment is not

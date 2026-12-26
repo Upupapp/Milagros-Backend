@@ -221,8 +221,11 @@ export const attachmentOf = (f: FileRow, over: Partial<RequestAttachment> = {}):
 export const put = <T extends Row>(app: FastifyInstance, spec: CollectionSpec<T>, row: T): Promise<T> =>
   app.deps.store.repo(spec).insert(row as never, { created_at: row.created_at });
 
-/** Rules that count since long ago: delete after so many days, or keep (null). They replace what was set. */
-export async function setRules(app: FastifyInstance, days: Record<string, number | null>): Promise<void> {
+/**
+ * Rules that count since long ago: delete after so many days, or keep (null). They replace what was set. With `before` they
+ * are stored as the server before 26 Dec 2026 stored them.
+ */
+export async function setRules(app: FastifyInstance, days: Record<string, number | null>, { before = false } = {}): Promise<void> {
   const value: SavedRules = {};
   for (const [record, keep_days] of Object.entries(days))
     value[record] = {
@@ -235,7 +238,7 @@ export async function setRules(app: FastifyInstance, days: Record<string, number
       set_by: 'Synthetic Staff',
       set_at: '2020-01-01T00:00:00.000Z',
       version: 1,
-      next: null,
+      ...(before ? {} : { next: null }),
     };
   const repo = app.deps.store.repo(C.systemSettings);
   const cur = await repo.findOne({ key: 'retention' });

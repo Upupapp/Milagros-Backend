@@ -106,12 +106,24 @@ export function ruleState(rules: SavedRules, record: string, now: Date): RuleSta
     const next = clean(record, saved.next);
     return waits(starts_at) ? { counts: rule, next: { ...next, starts_at }, version } : { counts: next, next: null, version };
   }
-  // A Delete rule saved by an older server waits its 7 days as well. What it replaced isn't known, so nothing goes until then.
-  if (saved.next === undefined && rule.action === 'delete' && rule.set_at) {
-    const starts_at = plusDays(rule.set_at, START_DAYS);
-    if (waits(starts_at)) return { counts: unset(record), next: { ...rule, starts_at }, version };
-  }
+  // A Delete rule of an older server, however old: nobody was shown what it takes, and that server may never have carried it
+  // out. It waits as well, 7 days from the first clean-up of this server (`withStarts`), and nothing goes until then.
+  if (saved.next === undefined && rule.action === 'delete')
+    return { counts: unset(record), next: { ...rule, starts_at: plusDays(now.toISOString(), START_DAYS) }, version };
   return { counts: rule, next: null, version };
+}
+
+/**
+ * The rules with the day written down on which each Delete rule of an older server starts. Null when there is none: every
+ * rule that this server saves has `next`. The clean-up asks this before it does anything else.
+ */
+export function withStarts(rules: SavedRules, now: Date): SavedRules | null {
+  const dated: SavedRules = {};
+  for (const [record, saved] of Object.entries(rules)) {
+    const { counts, next, version } = ruleState(rules, record, now);
+    if (saved.next === undefined && next) dated[record] = { ...counts, version, next };
+  }
+  return Object.keys(dated).length ? { ...rules, ...dated } : null;
 }
 
 /**

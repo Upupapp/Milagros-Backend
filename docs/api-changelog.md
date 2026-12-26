@@ -31,8 +31,9 @@ Answers only get new fields, and what an older portal sends still works.
   `kept_back` and `starts_at`.
 - **New `POST /staff/settings/retention/{record}/stop`** `{expected_version}` (Edit): takes back a rule that has not started, and
   the rule in `previous` is what it was. 409 `RETENTION_ALREADY_STARTED` when nothing waits.
-- **A rule saved by an older server** goes on: `archive` reads as `keep`, a period below the smallest one counts as the
-  smallest one, and a `delete` rule that is less than 7 days old waits until they are over.
+- **A rule saved by an older server** goes on: `archive` reads as `keep`, and a period below the smallest one counts as the
+  smallest one. A `delete` rule, however old, starts 7 days after the first clean-up of this server, which runs right after its
+  first start. Until then nothing is deleted under it, its number can be seen, and it can be stopped.
 - **`GET /staff/settings/barangays`:** `scoped_staff` counts only staff who can sign in and whose work is limited to barangays;
   the others are counted once in the new `whole_lgu_staff`. Each barangay also gives `residents_in_app` (of its `residents`,
   the ones who can sign in to the app) and `evacuation_centers`.

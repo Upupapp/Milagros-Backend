@@ -13,6 +13,7 @@ import {
   ruleState,
   savedAs,
   stopped,
+  withStarts,
   type RetentionRule,
   type SavedRule,
   type Subject,
@@ -71,15 +72,27 @@ describe('retention: which rule counts', () => {
       assert.equal(ruleState({ [record]: saved(rule(record, 1)) }, record, now).counts.keep_days, days, record);
   });
 
-  it('a Delete rule saved by the server before this one waits 7 days from its own day too', () => {
-    const rules = { payments: saved(rule('payments', 1, { set_at: NOW }), { next: undefined }) };
-    const waits = ruleState(rules, 'payments', new Date(shift(NOW, 7, -1)));
+  it('a Delete rule of the server before this one takes nothing until 7 days after the first clean-up here, however old it is', () => {
+    const rules = {
+      payments: saved(rule('payments', 1), { next: undefined }),
+      incident_reports: saved(rule('incident_reports', 365), { next: undefined, action: 'archive' }),
+      verification_documents: saved(rule('verification_documents', 90)),
+    };
+    for (const at of [now, new Date(shift(NOW, 900))]) {
+      const s = ruleState(rules, 'payments', at);
+      assert.deepEqual([s.counts.action, s.counts.status, s.next?.keep_days], ['keep', 'To be set', 365], 'no clean-up has run yet');
+    }
+    const dated = withStarts(rules, now)!;
+    assert.deepEqual({ ...dated, payments: null }, { ...rules, payments: null }, 'no other rule changes');
+    const waits = ruleState(dated, 'payments', new Date(shift(NOW, 7, -1)));
     assert.deepEqual(
-      [waits.counts.action, waits.counts.status, waits.next?.keep_days, waits.next?.starts_at],
-      ['keep', 'To be set', 365, shift(NOW, 7)],
+      [waits.counts.action, waits.next?.starts_at, waits.next?.set_at, waits.version],
+      ['keep', shift(NOW, 7), '2026-01-01T00:00:00.000Z', 3],
     );
-    const counts = ruleState(rules, 'payments', new Date(shift(NOW, 7)));
+    const counts = ruleState(dated, 'payments', new Date(shift(NOW, 7)));
     assert.deepEqual([counts.counts.action, counts.counts.keep_days, counts.next], ['delete', 365, null]);
+    assert.equal(withStarts(dated, new Date(shift(NOW, 3))), null, 'a later clean-up does not move the day');
+    assert.equal(withStarts({}, now), null);
   });
 
   it('a waiting rule counts from its day on, and until then the old one does', () => {

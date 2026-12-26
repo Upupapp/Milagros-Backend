@@ -44,6 +44,8 @@ interface Spy {
   calls: Call[];
   units: number;
   fail: ((c: Call) => boolean) | null;
+  /** What happens elsewhere just before each unit of work. */
+  before: (() => Promise<void>) | null;
 }
 
 /** The store as the clean-up sees it, logging every repository call (inside units of work too) and counting units. */
@@ -67,8 +69,9 @@ function spyStore(store: DataStore, spy: Spy): DataStore {
       if (p === 'repo') return factory(target).repo;
       if (p === 'read') return (fn: (tx: RepositoryFactory) => Promise<unknown>) => target.read((tx) => fn(factory(tx)));
       if (p === 'run')
-        return (fn: (tx: RepositoryFactory) => Promise<unknown>) => {
+        return async (fn: (tx: RepositoryFactory) => Promise<unknown>) => {
           spy.units++;
+          await spy.before?.();
           return target.run((tx) => fn(factory(tx)));
         };
       const v = Reflect.get(target, p, receiver) as unknown;
@@ -76,7 +79,7 @@ function spyStore(store: DataStore, spy: Spy): DataStore {
     },
   });
 }
-const newSpy = (): Spy => ({ calls: [], units: 0, fail: null });
+const newSpy = (): Spy => ({ calls: [], units: 0, fail: null, before: null });
 const depsWith = (app: FastifyInstance, spy: Spy): Deps => ({ ...app.deps, store: spyStore(app.deps.store, spy) });
 
 describe('the daily clean-up', () => {
@@ -215,6 +218,36 @@ describe('the daily clean-up', () => {
     assert.deepEqual(again.deleted, Object.fromEntries(SWEPT.map((k) => [k, 0])), 'nothing is left for a second run');
   });
 
+  it('the first clean-up after a change of server takes nothing under the rules saved before it, which can be stopped for 7 days', async () => {
+    // Records that ended more than a year ago, and Delete rules that the server before this one saved years ago.
+    for (const record of SWEPT) await finished(record, OLD);
+    await setRules(app, Object.fromEntries([...SWEPT, 'resident_profiles'].map((k) => [k, 365])), { before: true });
+    const before = await records();
+    const first = await retentionSweep(app.deps);
+    assert.deepEqual([first.deleted, first.kept_back, first.papers_deleted, first.profiles_cleared], [{}, {}, 0, 0]);
+    assert.deepEqual(await records(), before);
+
+    const read = await call('GET', '/staff/settings/retention', await superAdmin());
+    for (const r of read.json().items)
+      if (r.record !== 'audit_log')
+        assert.deepEqual(
+          [r.action, r.keep_days, r.starts_at, r.previous?.status, r.version],
+          ['delete', 365, shift(NOW, 7), 'To be set', 1],
+          r.record,
+        );
+    const due = (await call('GET', '/staff/settings/retention/payments/due?keep_days=365', await superAdmin())).json();
+    assert.deepEqual([due.starts_at, due.count], [shift(NOW, 7), 1], 'the number can be seen before anything goes');
+    const stop = await call('POST', '/staff/settings/retention/payments/stop', await superAdmin(), { expected_version: 1 });
+    assert.equal(stop.statusCode, 200, stop.body);
+
+    clock.set(shift(NOW, 7, -1));
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, {}, 'a later clean-up does not start them sooner');
+    assert.deepEqual(await records(), before);
+    clock.set(shift(NOW, 7));
+    const others = SWEPT.filter((k) => k !== 'payments');
+    assert.deepEqual((await retentionSweep(app.deps)).deleted, Object.fromEntries(others.map((k) => [k, 1])));
+  });
+
   it('goes on past the records that have to stay for a while', async () => {
     await setRules(app, { document_requests: 365 });
     // Five rejected requests whose fee was never given back, filed before the one that may go: the first pages hold nothing.
@@ -250,6 +283,29 @@ describe('the daily clean-up', () => {
     clock.set(shift(NOW, 365));
     assert.equal((await retentionSweep(app.deps)).deleted['payments'], 1);
     assert.equal(await get(C.payments, p.id), null);
+  });
+
+  it('what changes while it runs counts at once: a rule that now says keep, and a payment that was just given back', async () => {
+    await setRules(app, { document_requests: 365, payments: 365 });
+    const request = await finished('document_requests', OLD);
+    const p = await put(app, C.payments, paymentRow('paid', OLD));
+    const spy = newSpy();
+    const found = (collection: string) => spy.calls.some((c) => c.collection === collection && c.method === 'list');
+    let step = 0;
+    spy.before = async () => {
+      // Both times the clean-up has found the record already, and is about to delete it.
+      if (step === 0 && found('requests')) {
+        step = 1;
+        await setRules(app, { document_requests: null, payments: 365 });
+      } else if (step === 1 && found('payments')) {
+        step = 2;
+        await store().repo(C.payments).update(p.id, refunded(p, NOW));
+      }
+    };
+    const r = await retentionSweep(depsWith(app, spy));
+    assert.deepEqual([step, r.deleted], [2, { document_requests: 0, payments: 0 }]);
+    assert.ok(await get(C.requests, request.id));
+    assert.ok(await get(C.payments, p.id));
   });
 
   it('a unit that fails is undone alone, the numbers say what is gone, and the next run of that day goes on', async () => {

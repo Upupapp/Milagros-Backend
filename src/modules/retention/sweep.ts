@@ -6,7 +6,7 @@ import { STAFF_NOTICE_KEEP_DAYS } from '../staff-notices/service.ts';
 import { erasedPeople, finishErasure, unfinishedErasures } from '../support/erasure.ts';
 import { lostPapers, releaseFiles, type LostPaper } from './papers.ts';
 import { removeRecords, ruleNow, savedRules, scan, stillDue, SWEPT_RECORDS } from './records.ts';
-import { periodOver, ruleState } from './rules.ts';
+import { periodOver, ruleState, withStarts, type SavedRules } from './rules.ts';
 
 export interface SweepResult {
   at: string;
@@ -55,6 +55,15 @@ async function saveRun(tx: RepositoryFactory, value: SweepResult): Promise<void>
   else await repo.insert({ key: 'retention_sweep', value });
 }
 
+/** Delete rules of an older server get their starting day at the first clean-up here, which so takes nothing under them. */
+async function startOldRules(tx: RepositoryFactory, now: Date): Promise<void> {
+  const repo = tx.repo(C.systemSettings);
+  const row = await repo.findOne({ key: 'retention' });
+  if (!row) return;
+  const value = withStarts(row.value as SavedRules, now);
+  if (value) await repo.update(row.id, { value });
+}
+
 /**
  * The daily clean-up (Sprint 28; rewritten 26 Dec 2026).
  * - Generated files past `retention_until` (privacy exports, CSV exports) are soft-deleted; the hourly cleanup removes the bytes.
@@ -98,7 +107,10 @@ export async function retentionSweep(deps: Deps, opts: { batch?: number } = {}):
     for (let i = 0; i < items.length; i += size) await unit(work(items.slice(i, i + size)));
   };
 
-  await store.run((tx) => saveRun(tx, result)); // on record from its start
+  await store.run(async (tx) => {
+    await saveRun(tx, result); // on record from its start
+    await startOldRules(tx, now);
+  });
 
   await untilDone(async (tx, r) => {
     const files = await tx
