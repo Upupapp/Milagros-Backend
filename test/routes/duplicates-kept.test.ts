@@ -204,6 +204,7 @@ describe('duplicate accounts: what goes over to the account that is kept', () =>
       const done = await call('POST', `/staff/privacy-requests/${del.json().id}/${step}`, sa, { note: 'Resident ID checked at the hall' });
       assert.equal(done.statusCode, 200, done.body);
     }
+    await app.deps.background.drain();
     const back = await signUp('Tomasa', 'Tatlo', '09171240008');
     const pair = await pairOf(copy.id, back.id);
     const refused = await settle(pair.id, 'same');
