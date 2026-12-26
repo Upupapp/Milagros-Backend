@@ -43,6 +43,8 @@ describe('v1.1 production sign-in (POST /auth/sign-in, /auth/otp/start, GET /aut
         phone_otp: true,
         refresh: true,
         password_change: true,
+        password_reset: true,
+        staff_password_link: false,
         staff_accounts: true,
       });
       assert.ok(dev.items.length > 0, 'v1.1.5: dev accounts with mock auth outside production (see v115.test.ts)');

@@ -43,7 +43,7 @@ interface MockAuthOptions {
  */
 export class MockAuthProvider implements AuthProvider {
   readonly kind = 'mock' as const;
-  readonly methods = { password: true, phoneOtp: true, passwordChange: true, staffAccounts: true };
+  readonly methods = { password: true, phoneOtp: true, passwordChange: true, passwordReset: true, staffAccounts: true };
 
   constructor(
     private readonly store: DataStore,
@@ -245,6 +245,12 @@ export class MockAuthProvider implements AuthProvider {
     });
   }
 
+  async setPassword(uid: string, newPassword: string): Promise<void> {
+    const row = await this.identities.get(uid);
+    if (!row) throw new AuthError('INVALID_TOKEN', 'No such identity');
+    await this.identities.update(row.id, { password_hash: await hashPassword(newPassword, this.options.passwordCost) });
+  }
+
   async pruneRefreshTokens(now: Date, spentBefore: Date): Promise<number> {
     const nowIso = now.toISOString();
     const cutoff = spentBefore.toISOString();
@@ -308,7 +314,7 @@ export class MockAuthProvider implements AuthProvider {
 /** AUTH_PROVIDER=none: nobody can authenticate (and the dev routes are not registered). */
 export class NoAuthProvider implements AuthProvider {
   readonly kind = 'none' as const;
-  readonly methods = { password: false, phoneOtp: false, passwordChange: false, staffAccounts: false };
+  readonly methods = { password: false, phoneOtp: false, passwordChange: false, passwordReset: false, staffAccounts: false };
   async startPhoneOtp(): Promise<OtpChallenge> {
     throw new AuthError('NOT_SUPPORTED', 'No auth provider configured');
   }
@@ -342,6 +348,9 @@ export class NoAuthProvider implements AuthProvider {
   }
   async revokeSession(): Promise<void> {}
   async changePassword(): Promise<PasswordChanged> {
+    throw new AuthError('NOT_SUPPORTED', 'No auth provider configured');
+  }
+  async setPassword(): Promise<void> {
     throw new AuthError('NOT_SUPPORTED', 'No auth provider configured');
   }
   async verifyPhoneProof(): Promise<PhoneProof> {

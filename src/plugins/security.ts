@@ -22,6 +22,7 @@ const AUTH_PATHS = [
   /\/auth\/refresh$/,
   // W11: it checks the current password, so guesses are limited like sign-in (per signed-in person, and per IP).
   /\/staff\/me\/password$/,
+  /\/auth\/password-reset/,
 ];
 export function routeClass(method: string, url: string): RouteClass {
   const path = url.split('?')[0]!;

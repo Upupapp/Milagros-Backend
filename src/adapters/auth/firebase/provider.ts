@@ -38,13 +38,24 @@ export interface FirebaseGateway {
    * Firebase refuses the new one. Firebase then ends every session that started before the change.
    */
   changePassword?(uid: string, email: string, currentPassword: string, newPassword: string): Promise<void>;
+  /**
+   * Sets a password with the server's own Admin rights (needs `firebaseauth.users.update`); there only when the settings turn
+   * it on (FIREBASE_PASSWORD_RESET). Throws AuthError WEAK_PASSWORD or INVALID_TOKEN. Firebase then ends every session.
+   */
+  setPassword?(uid: string, newPassword: string): Promise<void>;
 }
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export class FirebaseAuthProvider implements AuthProvider {
   readonly kind = 'firebase' as const;
   get methods() {
-    return { password: true, phoneOtp: false, passwordChange: this.gateway.changePassword !== undefined, staffAccounts: false };
+    return {
+      password: true,
+      phoneOtp: false,
+      passwordChange: this.gateway.changePassword !== undefined,
+      passwordReset: this.gateway.setPassword !== undefined,
+      staffAccounts: false,
+    };
   }
   async enrollmentIdentity(email: string, password: string, create: boolean) {
     if (!this.gateway.enrollmentIdentity) throw new AuthError('NOT_SUPPORTED', 'Registration unavailable');
@@ -177,6 +188,10 @@ export class FirebaseAuthProvider implements AuthProvider {
         ...(sessionError ? { sessionError } : {}),
       };
     });
+  }
+  async setPassword(uid: string, newPassword: string): Promise<void> {
+    if (!this.gateway.setPassword) throw new AuthError('NOT_SUPPORTED', 'Setting a new password is unavailable');
+    await this.gateway.setPassword(uid, newPassword);
   }
   async pruneRefreshTokens(now: Date, before: Date) {
     return this.store.run(async (tx) => {

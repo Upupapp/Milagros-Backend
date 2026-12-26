@@ -1,4 +1,5 @@
 import type { FastifyRequest } from 'fastify';
+import { C } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { AuthError } from '../../ports/auth.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -14,6 +15,9 @@ import { requireStaff } from './service.ts';
 export async function changeOwnPassword(req: FastifyRequest, body: { current_password: string; new_password: string }) {
   const { user, profile, viewingAs } = await requireStaff(req);
   const { deps } = req.server;
+  const until = user.temp_password_until;
+  if (until && until <= deps.clock.now().toISOString())
+    throw new AppError(403, 'ONE_TIME_PASSWORD_EXPIRED', 'This one-time password no longer works. Ask the Super Admin for a new one.');
   if (viewingAs) throw new AppError(403, 'VIEW_AS_FORBIDDEN', 'You can change only your own password.');
   if (!deps.auth.methods.passwordChange) throw new AppError(501, 'NOT_SUPPORTED', 'Changing your password is not available on this server');
   if (body.new_password === body.current_password)
@@ -40,13 +44,14 @@ export async function changeOwnPassword(req: FastifyRequest, body: { current_pas
   for (const id of changed.otherSessionIds) await revokeSession(deps, id, user.auth_uid, 'password_change');
   if (!changed.sessionKept) req.log.warn({ err: changed.sessionError }, 'password changed, but this session could not be kept');
   const sessions_ended = changed.otherSessionIds.length;
-  await deps.store.run((tx) =>
-    appendAudit(tx, req, {
+  await deps.store.run(async (tx) => {
+    if (until) await tx.repo(C.users).update(user.id, { temp_password_until: null });
+    await appendAudit(tx, req, {
       action: 'staff_user.password_change',
       entity: 'staff_user',
       entity_id: profile.person_id,
       after: { sessions_ended },
-    }),
-  );
+    });
+  });
   return { changed: true as const, sessions_ended, session_kept: changed.sessionKept };
 }

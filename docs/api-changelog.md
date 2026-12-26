@@ -29,6 +29,26 @@ No new field.
   map pin changes, so the setup stays linked and the readiness approval stays in force. Another barangay, address, number of people,
   status or help offered raises it as before. Sharing with residents still ends with every edit.
 
+## Unreleased: a forgotten password, and the first password of a staff member (26 Dec 2026)
+
+Off by default with Firebase: nothing changes until `FIREBASE_PASSWORD_RESET=on` (`docs/production.md`).
+
+- **`GET /auth/methods`** gains `password_reset` (a resident can change a forgotten password with a code) and `staff_password_link`
+  (staff can get a link by email; it needs a mail provider and `PORTAL_URL`). Offer each only when it is `true`.
+- **A resident who forgot the password** proves the mobile number or the email on the account, as at sign-up:
+  - by text: a phone session, then `POST /auth/password-reset/phone`. 404 `NO_ACCOUNT_FOR_NUMBER` when no account has verified it.
+  - by email: `POST /auth/password-reset/email-code`, then `/email-code/verify`. It answers the same whether or not an account has
+    the address.
+  Each gives a `reset_token` for 15 minutes; `POST /auth/password-reset` sets the new password with it and ends every session.
+  A token works once: 400 `RESET_USED`, `RESET_EXPIRED` or `RESET_INVALID`. Staff accounts get no code of their own.
+- **New staff, or staff who forgot theirs**, ask the Super Admin (never for their own account):
+  - `POST /staff/users/{id}/password-link` emails a link that works once, for 24 hours. 409 `NO_MAILBOX`, 503 `MAIL_UNAVAILABLE`.
+  - `POST /staff/users/{id}/one-time-password` answers a password to read out, shown once, for 24 hours. Not for another Super
+    Admin: 409 `SUPER_ADMIN_LINK_ONLY`.
+- **403 `PASSWORD_CHANGE_REQUIRED`** on every staff call of somebody who signed in with a one-time password, until
+  `POST /staff/me/password` has set their own. After 24 hours that call answers `ONE_TIME_PASSWORD_EXPIRED`.
+- Both are in the audit log, without the password, the link or the code.
+
 ## Unreleased: relief with one role, a family's needs at a center, and new families at the door (26 Dec 2026)
 
 Answers only get one new field, and nothing an older portal or app sends is refused.

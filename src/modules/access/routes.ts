@@ -76,13 +76,15 @@ export const accessRoutes: FastifyPluginAsyncZod = async (app) => {
   app.post(
     '/staff/me/password',
     {
+      config: { temporaryPassword: true },
       schema: {
         tags: ['access'],
         operationId: 'changeMyStaffPassword',
         summary: 'Change my own password (any signed-in staff member)',
         description:
           'W11. Your other sessions are signed out (`sessions_ended`) and this one stays; `session_kept` false means you have to sign in again. ' +
-          '400: CURRENT_PASSWORD_WRONG, PASSWORD_SAME, VALIDATION_FAILED. 403 VIEW_AS_FORBIDDEN while viewing as someone else. ' +
+          '400: CURRENT_PASSWORD_WRONG, PASSWORD_SAME, VALIDATION_FAILED. 403 VIEW_AS_FORBIDDEN while viewing as someone else; ONE_TIME_PASSWORD_EXPIRED after 24 hours. ' +
+          'With a one-time password every other route answers 403 PASSWORD_CHANGE_REQUIRED until this one is used. ' +
           '501 when this server cannot change passwords (`password_change` of GET /auth/methods). Limited like sign-in.',
         security: [{ bearerAuth: [] }],
         body: z.object({

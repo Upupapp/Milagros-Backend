@@ -29,6 +29,8 @@ declare module 'fastify' {
     onboardingRegistration?: boolean;
     /** Works while the Super Admin looks at the portal as someone else, which is to look only (choosing another person). */
     viewAs?: boolean;
+    /** Open to staff who still use the one-time password the Super Admin read out: only choosing their own. */
+    temporaryPassword?: boolean;
   }
 }
 
@@ -46,6 +48,9 @@ export function registerAuth(app: FastifyInstance): void {
     if (!header) return;
     try {
       req.auth = await authenticate(app, header);
+      const { temporaryPassword, lenientAuth } = req.routeOptions.config;
+      if (req.auth.user?.temp_password_until && !temporaryPassword && !lenientAuth)
+        throw new AppError(403, 'PASSWORD_CHANGE_REQUIRED', 'Choose your own password first.');
     } catch (err) {
       if (req.routeOptions.config.lenientAuth && err instanceof AppError && err.statusCode === 401) return;
       throw err;

@@ -61,6 +61,8 @@ export interface AuthMethods {
   phoneOtp: boolean;
   /** W11: a signed-in staff member can change their own password here (POST /staff/me/password). */
   passwordChange: boolean;
+  /** `setPassword` works: a forgotten password (POST /auth/password-reset) and a staff member's first one (26 Dec 2026). */
+  passwordReset: boolean;
   /** `createIdentity` works, so POST /staff/users can make a new staff sign-in. False: they are made outside the portal. */
   staffAccounts: boolean;
 }
@@ -131,6 +133,11 @@ export interface AuthProvider {
    * is wrong; nothing changed), WEAK_PASSWORD (the provider refused the new one), NOT_SUPPORTED.
    */
   changePassword(input: PasswordChange): Promise<PasswordChanged>;
+  /**
+   * Sets a password without the current one: the caller has checked who asks (a code, a link, or the Super Admin), and ends
+   * the sessions itself. Throws AuthError: WEAK_PASSWORD, INVALID_TOKEN (no such identity), NOT_SUPPORTED.
+   */
+  setPassword(uid: string, newPassword: string): Promise<void>;
 }
 
 /** BE-23: what a phone proof says. `phone` is as the provider gives it (`+639…` from Firebase, `09…` from the mock). */
