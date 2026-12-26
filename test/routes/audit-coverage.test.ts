@@ -37,6 +37,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
+import { LogMail } from '../../src/adapters/mail/index.ts';
 import { C } from '../../src/data/collections.ts';
 import { AUDITED_READS, AUDITED_WRITES } from '../../src/modules/audit/policy.ts';
 import { notifyStaff } from '../../src/modules/staff-notices/service.ts';
@@ -753,8 +754,89 @@ const freshMember = async (c: Ctx) => {
   return { h, m };
 };
 
+/** A disaster with one injured person on its list, recorded by the viewer, so the Super Admin may check the entry. */
+let casualtyNumber = 0;
+async function casualtyAudit(app: FastifyInstance, sa: Record<string, string>) {
+  const call = caller(app),
+    n = ++casualtyNumber,
+    made = await call('POST', '/staff/disasters', sa, {
+      client_uuid: randomUUID(),
+      name: `Casualty audit ${n}`,
+      hazard: 'typhoon',
+      level: 'signal_2',
+      started_on: manilaDate(app.deps.clock.now()),
+    });
+  assert.equal(made.statusCode, 201, made.body);
+  const given = await call('PUT', '/staff/users/viewer/grants', sa, {
+    scope: 'lgu',
+    tabs: { sakuna: { subs: ['reports-and-executive'], items: { 'Reports & executive': ['View', 'Record casualties'] } } },
+  });
+  assert.equal(given.statusCode, 200, given.body);
+  const person = {
+      kind: 'injured',
+      last_name: 'Sample',
+      first_name: `Injured ${n}`,
+      middle_name: null,
+      age: 40,
+      sex: 'Male',
+      barangay_id: (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!.id,
+      happened_on: manilaDate(app.deps.clock.now()),
+      place: 'Purok 1',
+      what_happened: 'A tree fell on the house',
+      care: 'Rural Health Unit',
+      source: 'responders',
+      papers: [],
+    },
+    path = `/staff/disasters/${made.json().id}`,
+    viewer = bearer(await signIn(app, 'viewer@milagros-admin.test')),
+    first = await call('POST', path + '/casualties', viewer, { client_uuid: randomUUID(), ...person });
+  assert.equal(first.statusCode, 201, first.body);
+  const row = first.json().items[0] as { id: string; version: number };
+  return { call, path, person, row, entry: `/staff/casualties/${row.id}` };
+}
+
 const CASES: Record<string, Case> = {
   ...physicalAuditCases,
+  'POST /staff/users/{id}/password-link': async ({ app }) => {
+    app.deps.mail = new LogMail();
+    app.config.PORTAL_URL = 'https://portal.example.ph';
+    return { method: 'POST', url: '/staff/users/mswdo2/password-link' };
+  },
+  'POST /staff/users/{id}/one-time-password': async () => ({ method: 'POST', url: '/staff/users/mswdo2/one-time-password' }),
+  'POST /staff/disasters/{id}/casualties': async ({ app, sa }) => {
+    const f = await casualtyAudit(app, sa);
+    return {
+      method: 'POST',
+      url: f.path + '/casualties',
+      payload: { client_uuid: randomUUID(), ...f.person, first_name: 'Another' },
+    };
+  },
+  'PATCH /staff/casualties/{id}': async ({ app, sa }) => {
+    const f = await casualtyAudit(app, sa);
+    return { method: 'PATCH', url: f.entry, payload: { expected_version: f.row.version, ...f.person, place: 'Purok 2' } };
+  },
+  'POST /staff/casualties/{id}/check': async ({ app, sa }) => {
+    const f = await casualtyAudit(app, sa);
+    return { method: 'POST', url: f.entry + '/check', payload: { expected_version: f.row.version, decision: 'confirm' } };
+  },
+  'POST /staff/casualties/{id}/take-off': async ({ app, sa }) => {
+    const f = await casualtyAudit(app, sa);
+    return {
+      method: 'POST',
+      url: f.entry + '/take-off',
+      payload: { expected_version: f.row.version, why: 'mistake', note: 'Recorded twice' },
+    };
+  },
+  'POST /staff/disasters/{id}/casualty-lists': async ({ app, sa }) => {
+    const f = await casualtyAudit(app, sa),
+      ok = await f.call('POST', f.entry + '/check', sa, { expected_version: f.row.version, decision: 'confirm' });
+    assert.equal(ok.statusCode, 200, ok.body);
+    return {
+      method: 'POST',
+      url: f.path + '/casualty-lists',
+      payload: { client_uuid: randomUUID(), dead: 0, injured: 1, missing: 0 },
+    };
+  },
   'POST /staff/relief-distribution-references/resolve': qrResolveAuditCase,
   'POST /staff/relief-operations/{intake_id}/waiting-list': waitingListAuditCase,
   'POST /staff/relief-operations/{intake_id}/waiting-list/back-to-review': backToReviewAuditCase,
@@ -3265,25 +3347,27 @@ describe('no-change staff edits (v1.1.2)', () => {
       const first = await send(req.method, req.url, req.payload ?? {}, req.headers);
       assert.ok(first.res.statusCode < 300, `${key} first → ${first.res.statusCode} ${first.res.body}`);
       assert.equal(first.audits, 1);
-      const replayPayload = req.url.startsWith('/staff/families/')
-        ? { ...(req.payload as object), expected_version: first.res.json().state.version }
-        : req.url.startsWith('/staff/barangays/')
-          ? { ...(req.payload as object), expected_version: first.res.json().assessment.version }
-          : req.url.startsWith('/staff/disasters/') ||
-              req.url.startsWith('/staff/sitrep-schedule') ||
-              req.url.startsWith('/staff/damage-office-access/') ||
-              req.url.startsWith('/staff/report-office-access/') ||
-              req.url.startsWith('/staff/command-office-access/') ||
-              req.url.startsWith('/staff/alert-office-access/') ||
-              req.url.startsWith('/staff/evacuation-office-access/') ||
-              req.url.startsWith('/staff/relief-access/') ||
-              req.url.startsWith('/staff/coordination-access/') ||
-              req.url.startsWith('/staff/chat-quick-replies/') ||
-              req.url.startsWith('/staff/chat-settings') ||
-              req.url.startsWith('/staff/comments/') ||
-              req.url.startsWith('/staff/privacy-settings')
-            ? { ...(req.payload as object), expected_version: first.res.json().version }
-            : (req.payload ?? {});
+      const replayPayload = req.url.startsWith('/staff/casualties/')
+        ? { ...(req.payload as object), expected_version: first.res.json().items[0].version }
+        : req.url.startsWith('/staff/families/')
+          ? { ...(req.payload as object), expected_version: first.res.json().state.version }
+          : req.url.startsWith('/staff/barangays/')
+            ? { ...(req.payload as object), expected_version: first.res.json().assessment.version }
+            : req.url.startsWith('/staff/disasters/') ||
+                req.url.startsWith('/staff/sitrep-schedule') ||
+                req.url.startsWith('/staff/damage-office-access/') ||
+                req.url.startsWith('/staff/report-office-access/') ||
+                req.url.startsWith('/staff/command-office-access/') ||
+                req.url.startsWith('/staff/alert-office-access/') ||
+                req.url.startsWith('/staff/evacuation-office-access/') ||
+                req.url.startsWith('/staff/relief-access/') ||
+                req.url.startsWith('/staff/coordination-access/') ||
+                req.url.startsWith('/staff/chat-quick-replies/') ||
+                req.url.startsWith('/staff/chat-settings') ||
+                req.url.startsWith('/staff/comments/') ||
+                req.url.startsWith('/staff/privacy-settings')
+              ? { ...(req.payload as object), expected_version: first.res.json().version }
+              : (req.payload ?? {});
       const replay = await send(req.method, req.url, replayPayload, req.headers);
       assert.equal(replay.res.statusCode, 200, `${key} replay → ${replay.res.statusCode} ${replay.res.body}`);
       assert.equal(replay.audits, 0, `${key}: a no-change edit leaves no audit row`);
@@ -3351,6 +3435,10 @@ const WRITE_NOT_AUDITED: Record<string, string> = {
   'POST /citizen/register/email-code': 'Sign-up code by email: stores nothing (signed challenge), rate-limited',
   'POST /citizen/register/email-code/verify': 'Sign-up code check: stores nothing; the registration it allows is audited',
   'POST /citizen/register/phone-proof': 'Sign-up phone proof: stores nothing; the registration it allows is audited',
+  'POST /auth/password-reset/email-code': 'Forgotten password, code by email: stores nothing (signed challenge), rate-limited',
+  'POST /auth/password-reset/email-code/verify': 'Forgotten password, code check: stores nothing; the change it allows is audited',
+  'POST /auth/password-reset/phone': 'Forgotten password, phone proof: stores nothing; the change it allows is audited',
+  'POST /auth/password-reset': 'Its handler writes the row: resident.password_reset or staff_user.password_set',
   'POST /auth/refresh': 'Session rotation',
   'POST /auth/sign-out': 'Session revocation',
   'DELETE /files/:id': 'An unattached upload only, which the orphan sweep would remove; its upload was audited',

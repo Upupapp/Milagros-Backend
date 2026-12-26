@@ -10,6 +10,7 @@
  * Names, ages and what happened are read only with "View casualty names"; everybody else who can open the disaster sees counts.
  * Papers (a death certificate, a police report) are ticked as seen, never uploaded: the originals stay with their office.
  */
+import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
@@ -465,6 +466,11 @@ export const casualtyRoutes: FastifyPluginAsyncZod = async (app) => {
         const { expected_version, same_name_ok, ...b } = req.body;
         const { row, event } = await own(tx, ctx.person, req.params.id, expected_version);
         const { fields } = await checkedFields(tx, ctx.person, row.event_id, b);
+        // Saved without a change: what was checked stays checked. A returned entry sent back as it is waits for its check again.
+        if (row.status !== 'returned' && Object.entries(fields).every(([k, v]) => isDeepStrictEqual(v, row[k as keyof CasualtyRow]))) {
+          markNoChange(req);
+          return view(tx, ctx.person, ctx.user.id, row.event_id);
+        }
         const same = same_name_ok ? null : await sameName(tx, row.event_id, b, row.id);
         if (same)
           throw new AppError(409, 'CASUALTY_ALREADY_LISTED', 'Somebody with this name is already on this disaster’s list.', {

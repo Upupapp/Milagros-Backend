@@ -107,6 +107,13 @@ describe('the dead, injured and missing people of a disaster', () => {
     const ok = await check(row, checker);
     assert.equal(ok.statusCode, 200, ok.body);
     assert.deepEqual(ok.json().counts.injured, { checked: 1, waiting: 0 });
+    // Opened and saved without a change: it stays checked.
+    const same = await call('PATCH', `/staff/casualties/${row.id}`, recorder, {
+      expected_version: ok.json().items[0].version,
+      ...person(),
+    });
+    assert.equal(same.statusCode, 200, same.body);
+    assert.deepEqual(same.json().counts.injured, { checked: 1, waiting: 0 });
 
     assert.equal(code(await approve({ dead: 0, injured: 2, missing: 0 })), 'CASUALTY_LIST_CHANGED');
     assert.equal((await approve({ dead: 0, injured: 1, missing: 0 }, checker)).statusCode, 403);
