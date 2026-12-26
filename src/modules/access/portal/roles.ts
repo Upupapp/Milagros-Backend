@@ -481,6 +481,8 @@ export const OFFICES: OfficeSpec[] = [
     // Historical imports (Kim, 20 Nov 2026): the head brings in past Tulong records from a file; the staff do not.
     headLines: [
       ['tulong', ['Applications'], '*', ['View', 'Import past records']],
+      // S9, decided 26 Dec 2026: the MSWDO head approves relief, such as a list of families; handing out stays with who has the stock.
+      ['sakuna', ['Relief & logistics'], '*', ['View', 'Approve relief']],
       ['sakuna', ['Reports & executive'], '*', ['View', 'Certify missing people', 'View casualty names']],
     ],
     staffKeeps: MSWDO_STAFF_KEEPS,

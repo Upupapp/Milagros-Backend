@@ -375,6 +375,18 @@ export const ROLE_RULINGS: readonly RoleRuling[] = [
     },
     officeToolsStay: false,
   },
+  {
+    id: 'mswdo_head_approves_relief',
+    decided: '2026-12-26',
+    decision:
+      "Question S9 of the Sakuna review, decided 26 Dec 2026 on the owner's behalf: families get relief from a list that the MSWDO head " +
+      'approves once. Portal roles.ts: the Municipal Social Welfare and Development Officer gets View and Approve relief on Sakuna > ' +
+      'Relief & logistics, for the relief operations of the MSWDO; those of the MDRRMO stay with its own head, unless the Super Admin ' +
+      'assigns that office too. Handing out and warehouses are not part of it. Additive.',
+    adds: { mswdo: sakunaSubPart('mswdo', 'Relief & logistics') },
+    officeToolsStay: false,
+    offices: { key: 'mswdo', kinds: ['relief'] },
+  },
 ];
 
 /** `g` without the named items on each tab (a ruling's `removes`). */

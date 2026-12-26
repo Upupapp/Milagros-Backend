@@ -3,8 +3,8 @@
   "clients": {
     "admin": {
       "repo": "Upupapp/Milagros-Admin-Portal",
-      "commit": "384e1e31ed3863557d5485815b8d7912bd2e446d",
-      "branch": "batch5"
+      "commit": "54753d24b0127f278f7b486a2361f5a01e3962c1",
+      "branch": "batch6"
     },
     "mobile": {
       "repo": "Upupapp/Milagros-Mobile",
@@ -21,12 +21,12 @@
     "portal roles.ts": {
       "client": "admin",
       "source": "src/app/core/roles.ts",
-      "sha256": "e270a050cfa4b8728e25cc8267017e82fdfe9387520c4433d37cc410e6f697ca"
+      "sha256": "6d55dc82044a28165b688e7eb859c061e50cdeede523db118592615497b8327c"
     },
     "portal people.ts (access.ts itemsOf + PEOPLE)": {
       "client": "admin",
       "source": "src/app/core/access.ts",
-      "sha256": "d6ae8e36c51b81495849e7e3cbab20973531738f15c98f1f21d1e791802225f9"
+      "sha256": "3db060b92b29c41c8e2132e62d993ceec6704c830cd88671f13707afc1f0db4b"
     },
     "portal service-definition schema": {
       "client": "admin",

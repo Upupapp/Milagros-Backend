@@ -129,10 +129,10 @@ function mdrrmoSakuna(head: boolean): TabGrant {
         'Edit improvements',
         'Close improvements',
         'Manage disasters',
+        'Import records',
         'Record casualties',
         'Approve casualty list',
         'View casualty names',
-        'Import records',
       ]),
       'Coordination directory': keep([
         'View',
@@ -228,6 +228,11 @@ export const PEOPLE: Person[] = [
       dokyu: grant('dokyu', ['Request queue', 'Release & pickup'], each(['Senior Citizen ID'], ['View', 'Process', 'Approve', 'Release'])),
       residents: grant('residents', ['Resident registry', 'Households'], each(['Resident registry', 'Households'], ['View'])),
       dashboard: grant('dashboard', ['My work queue'], each(['My work queue'], ['View'])),
+      // Decided 26 Dec 2026: the MSWDO head certifies the missing (S15) and approves relief, such as a list of families (S9).
+      sakuna: grant('sakuna', ['Relief & logistics', 'Reports & executive'], {
+        'Relief & logistics': ['View', 'Approve relief'],
+        'Reports & executive': ['View', 'Certify missing people', 'View casualty names'],
+      }),
     },
   },
   {
