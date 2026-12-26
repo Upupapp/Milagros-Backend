@@ -263,6 +263,15 @@ const canManage = (p: Person, s: ServiceRow) =>
 // DOKYU-TWO-SERVICES.md: in Dokyu only the Super Admin adds, copies, publishes or restores (mayDokyuAdmin); Tulong unchanged.
 const canAdd = (p: Person, kind: Kind) =>
   p.superAdmin || (mayDokyuAdmin(p, kind) && Object.values(p.tabs[kind]?.items ?? {}).some((a) => a.includes('Approve')));
+function assertCanAdd(p: Person, kind: Kind) {
+  if (!canAdd(p, kind))
+    throw new AppError(
+      403,
+      'MISSING_ACTION',
+      `Adding a service needs the Approve action on something in ${kind === 'dokyu' ? 'Dokyu' : 'Tulong'}`,
+      { tab: kind, action: 'Approve' },
+    );
+}
 /** A draft is seen by its author and the Super Admin; anything else by whoever can View its item. */
 const canSee = (p: Person, s: ServiceRow) =>
   p.superAdmin || (s.published_version === null ? s.created_by_person === p.id : can(p, s.kind, s.item, 'View'));
@@ -273,7 +282,9 @@ const canSee = (p: Person, s: ServiceRow) =>
  */
 const managerMayPublish = (p: Person, s: ServiceRow) =>
   s.published_version !== null && s.status !== 'Archived' && s.status !== 'Draft' && lguWide(p, s.kind);
-const mayPublish = (p: Person, s: ServiceRow) => mayDokyuAdmin(p, s.kind) || managerMayPublish(p, s);
+/** Publishing a new service takes what adding one takes, also from the author of its draft (publishService). */
+const mayPublish = (p: Person, s: ServiceRow) =>
+  s.published_version === null ? canAdd(p, s.kind) : mayDokyuAdmin(p, s.kind) || managerMayPublish(p, s);
 /** QA6-01: Q-57's rule: an office manager who publishes for the whole LGU must have LGU-wide scope. */
 const lguWide = (p: Person, kind: string) => visibleBarangays(p, tabByKey(kind)) === null;
 /**
@@ -464,13 +475,7 @@ export async function createService(req: FastifyRequest, kind: Kind, input: Reco
   const ctx = await requireStaff(req);
   assertSub(ctx.person, kind, KIND_SUBS[kind].home);
   assertDokyuAdmin(ctx.person, kind, 'add');
-  if (!canAdd(ctx.person, kind))
-    throw new AppError(
-      403,
-      'MISSING_ACTION',
-      `Adding a service needs the Approve action on something in ${kind === 'dokyu' ? 'Dokyu' : 'Tulong'}`,
-      { tab: kind, action: 'Approve' },
-    );
+  assertCanAdd(ctx.person, kind);
   const { store } = req.server.deps;
   return store.run(async (tx) => {
     const blank = blankService(kind, ctx.actor.name, String(input['group'] ?? ''));
@@ -622,6 +627,9 @@ export async function publishService(req: FastifyRequest, key: string, expectedV
           { tab: svc.kind },
         );
     }
+    // Its first publish gives whoever does it View and Approve on it (below), so an author who lost Approve since they wrote
+    // the draft would give it back to themselves.
+    if (svc.published_version === null) assertCanAdd(ctx.person, svc.kind);
     if (svc.draft_version === null) throw new AppError(409, 'NOTHING_TO_PUBLISH', 'There is no saved draft to publish');
     const saved = await definitionAt(tx, key, svc.draft_version);
     // A draft saved before 25 Dec 2026 can hold a fee nobody could be charged from.

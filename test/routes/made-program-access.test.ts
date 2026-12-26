@@ -174,4 +174,31 @@ describe('access to a program the LGU made', () => {
     assert.equal((await call('POST', `/staff/services/${k}/publish`, as)).statusCode, 200);
     assert.equal((await user('mswdo-head')).person.tabs.tulong.items['Made while viewing'], undefined);
   });
+
+  it('an author who lost Approve since they wrote the draft can’t publish it, and gets nothing back by trying', async () => {
+    const name = 'Rice Aid 2026';
+    const before = await user('mswdo-head');
+    const draft = await make(head, name);
+    const theirs = async () => (await call('GET', `/staff/services/${draft}`, head)).json();
+    assert.equal((await theirs()).can_publish, true);
+    // They may only look now, the Programs page included.
+    const less = await call('POST', '/staff/users/mswdo-head/apply-role', sa, { role_key: 'auditor' });
+    assert.equal(less.statusCode, 200, less.body);
+    const seen = await theirs();
+    assert.deepEqual([seen.status, seen.can_manage, seen.can_publish], ['Draft', true, false]);
+    const refused = await call('POST', `/staff/services/${draft}/publish`, head);
+    assert.equal(refused.statusCode, 403, refused.body);
+    assert.equal(refused.json().error.code, 'MISSING_ACTION');
+    assert.deepEqual(refused.json().error.details, { tab: 'tulong', action: 'Approve' });
+    const now = (await user('mswdo-head')).person.tabs.tulong.items as Record<string, string[]>;
+    assert.equal(now[name], undefined);
+    assert.ok(!Object.values(now).some((actions) => actions.includes('Approve')));
+    assert.equal((await call('GET', `/staff/services/${draft}`, sa)).json().published_version, null);
+    // Given Approve again, they can.
+    const back = await call('PUT', '/staff/users/mswdo-head/grants', sa, { scope: before.scope, tabs: before.person.tabs });
+    assert.equal(back.statusCode, 200, back.body);
+    assert.equal((await theirs()).can_publish, true);
+    assert.equal((await call('POST', `/staff/services/${draft}/publish`, head)).statusCode, 200);
+    assert.deepEqual((await user('mswdo-head')).person.tabs.tulong.items[name], ['View', 'Approve']);
+  });
 });

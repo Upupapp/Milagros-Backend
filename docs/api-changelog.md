@@ -10,8 +10,9 @@ One new route (`POST /staff/roles/{key}/reset`) and a few new fields. No migrati
   documents that were published here, each in its group, and `item_labels` has the name one has now (an archived one ends in
   "(archived)"). `PUT /staff/users/{id}/grants` and the role routes take them. Whoever publishes a new one gets View and
   Approve on it with the same save (audit `service.publish`, `after.access_given`), so read `GET /staff/me` again after
-  publishing; anybody else has it only when somebody gives it. Deleting it takes it off the people and roles that had it (audit
-  `before.access`).
+  publishing; anybody else has it only when somebody gives it. Publishing a new one needs what adding one needs, Approve on
+  something in that section, also from the author of the draft: 403 `MISSING_ACTION`, and `can_publish` is false. Deleting it
+  takes it off the people and roles that had it (audit `before.access`).
 - **Access to something that no longer exists** (a deleted program, a page that went) can't stop a change any more: it comes
   off with the next save of that person or role, without Revoke and without a notice.
 - **Requests go back to the list** when whoever started them is turned off or deleted, or can't work on them any more (their
