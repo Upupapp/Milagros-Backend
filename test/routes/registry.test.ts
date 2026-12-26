@@ -423,7 +423,7 @@ describe('registry with the features connected to it', () => {
     const full = (await call('GET', `/staff/duplicates/${pair.id}`, sa)).json();
     const settled = await call('POST', `/staff/duplicates/${pair.id}/resolve`, sa, {
       decision: 'same',
-      merge_requests: true,
+      merge_requests: false, // as the portal sends it: the past records of an imported record come along without asking
       expected_version: full.version,
     });
     assert.equal(settled.statusCode, 200, settled.body);

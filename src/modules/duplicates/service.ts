@@ -21,6 +21,7 @@ import { matchOf } from './matcher.ts';
 
 const SUB = 'Duplicate accounts';
 const DUPLICATE_REASON = VERIFY_REJECTIONS.find((r) => r.reason.startsWith('Duplicate'))!;
+const inWords = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
 
 /**
  * Same person (portal settleDuplicate): the second sign-up is kept but blocked, so it can never be verified; an open
@@ -60,10 +61,6 @@ async function refuseWhileInside(tx: RepositoryFactory, b: ResidentAccountRow) {
     );
 }
 
-/**
- * Moves the second account's requests onto the kept account (one unit of work with the decision). By account, so an
- * imported registry record (no sign-in) hands its imported past records to the resident's own account too.
- */
 /**
  * Kim, 24 Nov 2026 (the registry "works flawlessly with other features"): when the second record has no sign-in (it was
  * imported or added by staff) and it is the same person as the one who signed up, the registry record joins the
@@ -158,6 +155,12 @@ async function mergeRegistryRecord(
   return done;
 }
 
+/**
+ * Moves the second account's requests onto the kept account, each with its payout (one unit of work with the decision). By
+ * account, so a record that staff made hands its imported past records to the resident's own account: whether somebody had this
+ * help before is read from the requests of that one account. A past record keeps the barangay where the help was given, as when
+ * staff link it by hand (imports/link.ts).
+ */
 async function mergeRequests(tx: RepositoryFactory, a: ResidentAccountRow, b: ResidentAccountRow, at: string): Promise<string[]> {
   const moved: string[] = [];
   for (const r of await tx.repo(C.requests).all({ applicant_account_id: b.id })) {
@@ -167,8 +170,7 @@ async function mergeRequests(tx: RepositoryFactory, a: ResidentAccountRow, b: Re
       applicant_user_id: a.user_id,
       applicant_account_id: a.id,
       applicant_name: fullName(a),
-      barangay: a.barangay,
-      barangay_id: a.barangay_id,
+      ...(r.source === 'Imported' ? {} : { barangay: a.barangay, barangay_id: a.barangay_id }),
       link_key: null,
       ...(clash ? { client_uuid: `${r.client_uuid}-merged` } : {}),
       status_history: [
@@ -183,6 +185,8 @@ async function mergeRequests(tx: RepositoryFactory, a: ResidentAccountRow, b: Re
         },
       ],
     });
+    const payout = await tx.repo(C.tulongPayouts).findOne({ request_id: r.id });
+    if (payout) await tx.repo(C.tulongPayouts).update(payout.id, { account_id: a.id, user_id: a.user_id });
     moved.push(r.id);
   }
   return moved;
@@ -452,14 +456,17 @@ export async function settleDuplicate(
       // An account that is blocked already changes nothing for the center.
       if (!b.blocked) await refuseWhileInside(tx, b);
       b = await markSame(tx, b, at, { id: ctx.user.id, name: ctx.actor.name });
-      if (body.merge_requests) merged = await mergeRequests(tx, a, b, at);
+      // What a second sign-up sent itself moves only when asked. Past help on a record that staff made always comes along (26 Dec
+      // 2026): left on the closed record, nobody saw it, and the same help could be given again.
+      if (body.merge_requests || !b.user_id) merged = await mergeRequests(tx, a, b, at);
       joined = await mergeRegistryRecord(tx, a, b, req);
+      if (!b.user_id && merged.length) joined.unshift(`${merged.length} past Tulong ${merged.length === 1 ? 'record' : 'records'}`);
     } else if (b.blocked && !closed) {
       b = await tx.repo(C.residentAccounts).update(b.id, { blocked: false });
     }
     const what =
       body.decision === 'same'
-        ? `Settled as the same person. The second sign-up cannot be verified.${merged.length ? ` ${merged.length} request(s) moved to ${a.resident_no}.` : ''}${joined.length ? ` From the registry record ${b.resident_no}: ${joined.join(' and ')} joined ${a.resident_no}.` : ''}`
+        ? `Settled as the same person. The second sign-up cannot be verified.${merged.length && b.user_id ? ` ${merged.length} request(s) moved to ${a.resident_no}.` : ''}${joined.length ? ` From the registry record ${b.resident_no}: ${inWords(joined)} joined ${a.resident_no}.` : ''}`
         : closed
           ? 'Settled as different people. The second account was deleted at the resident’s request and stays closed.'
           : 'Settled as different people. The second sign-up goes on to verification.';
