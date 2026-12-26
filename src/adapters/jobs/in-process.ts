@@ -1,6 +1,6 @@
 import { C, type JobRow } from '../../data/collections.ts';
 import type { Clock } from '../../ports/clock.ts';
-import type { EnqueueOptions, JobHandler, JobQueue } from '../../ports/jobs.ts';
+import type { EnqueueOptions, JobHandler, JobQueue, RecurringOptions } from '../../ports/jobs.ts';
 import { UniqueViolationError, VersionConflictError, type DataStore } from '../../ports/repository.ts';
 
 /**
@@ -24,9 +24,20 @@ export const RELEASED_ERROR = 'released at shutdown before it finished; not coun
 
 type Claim = { job: JobRow } | { dead: JobRow } | null;
 
+interface Recurring {
+  name: string;
+  intervalMs: number;
+  payload: Record<string, unknown>;
+  offsetMs: number;
+  next: number;
+}
+/** The interval that `at` is in: the unique key of a recurring job's run, so it never runs twice for one interval. */
+const slotAt = (r: Pick<Recurring, 'intervalMs' | 'offsetMs'>, at: number) => Math.floor((at + r.offsetMs) / r.intervalMs);
+const nextSlotStart = (r: Recurring, at: number) => (slotAt(r, at) + 1) * r.intervalMs - r.offsetMs;
+
 export class InProcessJobQueue implements JobQueue {
   private readonly handlers = new Map<string, JobHandler>();
-  private readonly recurring: Array<{ name: string; intervalMs: number; payload: Record<string, unknown>; next: number }> = [];
+  private readonly recurring: Recurring[] = [];
   private running: Promise<number> | null = null;
   /** The claimed job this worker is running, if any. */
   private current: JobRow | null = null;
@@ -66,8 +77,9 @@ export class InProcessJobQueue implements JobQueue {
     return this.store.repo(C.jobs).find({ where: { name }, in: { status: ['pending', 'running'] } });
   }
 
-  every(name: string, intervalMs: number, payload: Record<string, unknown> = {}): void {
-    this.recurring.push({ name, intervalMs, payload, next: this.clock.now().getTime() + intervalMs });
+  every(name: string, intervalMs: number, payload: Record<string, unknown> = {}, opts: RecurringOptions = {}): void {
+    const now = this.clock.now().getTime();
+    this.recurring.push({ name, intervalMs, payload, offsetMs: opts.offsetMs ?? 0, next: opts.atStart ? now : now + intervalMs });
   }
 
   /** Serialised: concurrent callers share the same pass. */
@@ -83,11 +95,10 @@ export class InProcessJobQueue implements JobQueue {
     const now = this.clock.now();
     for (const r of this.recurring) {
       // The clock moved back (dev time travel reset): re-align to the next slot from now.
-      if (r.next - now.getTime() > r.intervalMs) r.next = (Math.floor(now.getTime() / r.intervalMs) + 1) * r.intervalMs;
+      if (r.next - now.getTime() > r.intervalMs) r.next = nextSlotStart(r, now.getTime());
       if (now.getTime() >= r.next) {
-        const slot = Math.floor(now.getTime() / r.intervalMs);
-        await this.enqueue(r.name, r.payload, { key: `${r.name}@${slot}` });
-        r.next = (slot + 1) * r.intervalMs;
+        await this.enqueue(r.name, r.payload, { key: `${r.name}@${slotAt(r, now.getTime())}` });
+        r.next = nextSlotStart(r, now.getTime());
       }
     }
     const jobs = this.store.repo(C.jobs);
