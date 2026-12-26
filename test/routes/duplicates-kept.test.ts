@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
-import { C } from '../../src/data/collections.ts';
+import { C, type VulnerabilityRow } from '../../src/data/collections.ts';
+import { ensureVulnerability } from '../../src/modules/residents/vulnerability.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, verifiedCitizen, withRequiredFiles, type H } from '../request-helpers.ts';
@@ -57,6 +58,28 @@ describe('duplicate accounts: what goes over to the account that is kept', () =>
   const membersOf = (account: string) => app.deps.store.repo(C.familyMembers).find({ where: { owner_account_id: account } });
   const namesOf = async (account: string) => (await membersOf(account)).map((m) => m.full_name).sort();
   const accountOf = (id: string) => app.deps.store.repo(C.residentAccounts).require(id);
+  const familyOf = async (account: string) => (await app.deps.store.repo(C.families).findOne({ owner_account_id: account }))!;
+  /** Somebody verified who has opened the page of their household in the app, with nobody listed yet. */
+  async function verifiedWithHousehold(first: string, last: string, mobile: string) {
+    const who = await verifiedCitizen(app, { first, last, mobile, barangay: 'Tawad' });
+    assert.equal((await call('GET', '/citizen/household', who.h)).statusCode, 200);
+    return who;
+  }
+  /** What is on record of the needs of everybody in the family; nobody has checked it unless `state` says so. */
+  async function setNeeds(
+    account: string,
+    known: Partial<VulnerabilityRow['members'][number]>,
+    state: VulnerabilityRow['validation']['state'] = 'needs_validation',
+  ) {
+    const family = await familyOf(account);
+    await app.deps.store.run(async (tx) => {
+      const row = await ensureVulnerability(tx, family);
+      const members = row.members.map((m) => ({ ...m, ...known }));
+      await tx.repo(C.vulnerability).update(row.id, { members, validation: { ...row.validation, state } });
+    });
+  }
+  const needsOf = async (account: string) =>
+    (await app.deps.store.repo(C.vulnerability).findOne({ family_id: (await familyOf(account)).id }))!;
   /** The pair in which the first account is the one that is kept. */
   async function pairOf(a: string, b: string) {
     await app.deps.background.drain();
@@ -192,5 +215,54 @@ describe('duplicate accounts: what goes over to the account that is kept', () =>
     assert.deepEqual([refused.statusCode, refused.json().error?.code], [409, 'SECOND_ACCOUNT_KEPT'], refused.body);
     await settled(other.id, 'different');
     assert.deepEqual([(await accountOf(kept.id)).blocked, (await accountOf(copy.id)).blocked], [false, true]);
+  });
+
+  it('a family member listed on both records keeps what staff recorded about them, and their own account', async () => {
+    const maria = await signUp('Maria', 'Magulang', '09171240011');
+    const record = await madeByStaff('Lourdes', 'Magulang');
+    await addMember(record, 'Maria Magulang', BORN, {
+      sex: 'Female',
+      occupation: 'Farmer',
+      is_pwd: true,
+      is_four_ps_beneficiary: true,
+      is_farmer: true,
+      rsbsa_no: 'SAMPLE-RSBSA-1',
+      linked_account_id: maria.id,
+    });
+    const lourdes = await verifiedWithHousehold('Lourdes', 'Magulang', '09171240012');
+    await addMember(lourdes.accountId, 'maria  magulang', BORN, { occupation: 'Vendor', is_voter: true });
+
+    const what = await settled((await pairOf(lourdes.accountId, record)).id, 'same');
+    assert.match(what, /the details missing for 1 member listed on both joined/);
+    const listed = await membersOf(lourdes.accountId);
+    assert.equal(listed.length, 1, 'nobody is listed twice');
+    const { sex, occupation, is_pwd, is_four_ps_beneficiary, is_farmer, is_voter, rsbsa_no, linked_account_id } = listed[0]!;
+    assert.deepEqual([is_pwd, is_four_ps_beneficiary, is_farmer, is_voter], [true, true, true, true], 'the marks of both records');
+    assert.deepEqual([sex, occupation, rsbsa_no], ['Female', 'Vendor', 'SAMPLE-RSBSA-1'], 'what the kept record says itself stays');
+    assert.equal(linked_account_id, maria.id);
+    assert.deepEqual(
+      (await membersOf(record)).map((m) => m.linked_account_id),
+      [null],
+      'an account is linked to one row only',
+    );
+  });
+
+  it('a note under "Not sure" is never lost, and staff check once more what came over, also when nobody moved', async () => {
+    const record = await madeByStaff('Nena', 'Magulang');
+    const required = (help: string) => ({ status: 'required' as const, help });
+    const notSure = (help = '') => ({ status: 'unknown' as const, help });
+    await setNeeds(record, { medical: required('SYNTHETIC: insulin, kept cool'), assisted: required('SYNTHETIC: a wheelchair') });
+    const nena = await verifiedWithHousehold('Nena', 'Magulang', '09171240013');
+    const own = { mobility: notSure('SYNTHETIC: no stairs on a bad day'), assisted: notSure('SYNTHETIC: not alone at night') };
+    await setNeeds(nena.accountId, own, 'confirmed');
+
+    const what = await settled((await pairOf(nena.accountId, record)).id, 'same');
+    assert.match(what, /what was known of their needs joined/);
+    const needs = await needsOf(nena.accountId);
+    const [{ medical, mobility, assisted }] = needs.members as [VulnerabilityRow['members'][number]];
+    assert.deepEqual(mobility, own.mobility, 'the other record knew nothing about this');
+    assert.deepEqual(medical, required('SYNTHETIC: insulin, kept cool'));
+    assert.deepEqual(assisted, required('SYNTHETIC: a wheelchair; SYNTHETIC: not alone at night'));
+    assert.equal(needs.validation.state, 'needs_validation', 'somebody had confirmed it before');
   });
 });

@@ -64,6 +64,10 @@ async function refuseWhileInside(tx: RepositoryFactory, b: ResidentAccountRow) {
     );
 }
 
+/** Whether one of these household members is inside a center, or on the way to one. */
+const insideNow = async (tx: RepositoryFactory, member_id: string[]): Promise<boolean> =>
+  (await tx.repo(C.evacuationMembers).find({ in: { member_id, state: ['present', 'in_transit'] }, limit: 1 })).length > 0;
+
 /**
  * "Same person": the account that is kept. The first account of the pair can itself have been settled as somebody's second one;
  * then everything goes to the account that was kept there, not to the closed copy, where no list shows it (26 Dec 2026).
@@ -99,6 +103,28 @@ async function keptFor(tx: RepositoryFactory, person: Person, a: ResidentAccount
   return kept;
 }
 
+const MARKS = [
+  'is_senior_citizen',
+  'is_pwd',
+  'is_solo_parent',
+  'is_voter',
+  'is_four_ps_beneficiary',
+  'is_farmer',
+  'is_fisherfolk',
+] as const;
+const blank = (x: unknown) => x === null || x === undefined || x === '';
+/** What the kept record leaves blank and the other one knows. Sector marks are added, never removed. */
+function missing<T extends Partial<Record<(typeof MARKS)[number], boolean>>>(
+  kept: T,
+  other: T,
+  details: readonly (keyof T)[],
+): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const k of details) if (blank(kept[k]) && !blank(other[k])) patch[k as string] = other[k];
+  for (const k of MARKS) if (!kept[k] && other[k]) patch[k] = true;
+  return patch;
+}
+
 /**
  * Kim, 24 Nov 2026 (the registry "works flawlessly with other features"): when the second record has no sign-in (it was
  * imported or added by staff) and it is the same person as the one who signed up, the registry record joins the
@@ -117,9 +143,7 @@ async function mergeRegistryRecord(
   const ia = await ensureIndividual(tx, a);
   const ib = await tx.repo(C.individuals).findOne({ account_id: b.id });
   if (ib) {
-    const blank = (x: unknown) => x === null || x === undefined || x === '';
-    const patch: Record<string, unknown> = {};
-    for (const k of [
+    const patch = missing(ia, ib, [
       'civil_status',
       'sitio_purok',
       'complete_address',
@@ -128,18 +152,7 @@ async function mergeRegistryRecord(
       'family_name',
       'rsbsa_no',
       'fishr_no',
-    ] as const)
-      if (blank(ia[k]) && !blank(ib[k])) patch[k] = ib[k];
-    for (const k of [
-      'is_senior_citizen',
-      'is_pwd',
-      'is_solo_parent',
-      'is_voter',
-      'is_four_ps_beneficiary',
-      'is_farmer',
-      'is_fisherfolk',
-    ] as const)
-      if (!ia[k] && ib[k]) patch[k] = true;
+    ]);
     const info = { ...ia.household };
     let infoChanged = false;
     for (const [k, v] of Object.entries(ib.household ?? {}))
@@ -164,15 +177,29 @@ async function mergeRegistryRecord(
     const theirs = await tx.repo(C.familyMembers).find({ where: { family_id: family.id } });
     let position = Math.max(0, ...theirs.map((m) => m.position));
     let moved = 0;
+    let filled = 0;
     // The resident may have typed their family in again after signing up: nobody is listed twice (26 Dec 2026).
     const who = (m: { full_name: string; birthdate: string | null }) =>
       `${m.full_name.trim().toLowerCase().replace(/\s+/g, ' ')}|${m.birthdate ?? ''}`;
-    const listed = new Map(theirs.map((m) => [who(m), m.id]));
+    const listed = new Map(theirs.map((m) => [who(m), m]));
     for (const m of members.sort((x, y) => x.position - y.position)) {
       if (m.linked_account_id === a.id) continue; // the kept account itself
       const there = listed.get(who(m));
-      same.set(there ?? m.id, m.id);
-      if (there) continue;
+      same.set(there?.id ?? m.id, m.id);
+      if (there) {
+        // Listed on both: what staff recorded about them is kept, as for the profile above.
+        const more = missing(there, m, ['sex', 'civil_status', 'occupation', 'educational_attainment', 'rsbsa_no', 'fishr_no']);
+        // An account of their own is linked to one row only, and not to somebody who is inside a center just now.
+        if (m.linked_account_id && !there.linked_account_id && !(await insideNow(tx, [m.id, there.id]))) {
+          await tx.repo(C.familyMembers).update(m.id, { linked_account_id: null });
+          more['linked_account_id'] = m.linked_account_id;
+        }
+        if (Object.keys(more).length) {
+          await tx.repo(C.familyMembers).update(there.id, more);
+          filled++;
+        }
+        continue;
+      }
       if (theirs.length + moved >= 30) break;
       await tx
         .repo(C.familyMembers)
@@ -184,6 +211,7 @@ async function mergeRegistryRecord(
         .repo(C.households)
         .update(household.id, { other_families: [...household.other_families, ...hb.other_families].slice(0, 10) });
     if (moved) done.push(`${moved} household ${moved === 1 ? 'member' : 'members'}`);
+    if (filled) done.push(`the details missing for ${filled} ${filled === 1 ? 'member' : 'members'} listed on both`);
   }
   if (fb && needs) {
     const { family } = await ensureHousehold(tx, a, await ensureIndividual(tx, a));

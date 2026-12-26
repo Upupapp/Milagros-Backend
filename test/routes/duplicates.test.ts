@@ -385,7 +385,6 @@ describe('duplicate accounts (Sprint 11)', () => {
       ['carla listado', 'required', 'required'],
       ['the head', 'required', 'none'],
     ]);
-    assert.equal(joined.validation.state, 'needs_validation', 'staff check them once more');
     assert.match(settled.json().history.at(-1).what, /1 household member and what was known of their needs joined/);
   });
 
