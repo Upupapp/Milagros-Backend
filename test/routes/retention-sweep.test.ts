@@ -192,9 +192,12 @@ describe('the daily clean-up', () => {
   it('takes in the first night after a rule starts exactly the records the settings page counted, and none before', async () => {
     const START = shift(NOW, 7);
     const NIGHT = '2027-06-08T16:00:00.000Z'; // the first midnight in Manila after it
-    const goes: string[] = [];
+    const goes: string[] = [],
+      given: string[] = [];
     for (const record of SWEPT) {
-      for (const end of [shift(NIGHT, -400), shift(NIGHT, -365)]) goes.push((await finished(record, end)).id);
+      // Decided 26 Dec 2026: who got which help stays on record, so an application whose help was given is only emptied.
+      const to = record === 'assistance_applications' ? given : goes;
+      for (const end of [shift(NIGHT, -400), shift(NIGHT, -365)]) to.push((await finished(record, end)).id);
       for (const end of [shift(NIGHT, -365, 1), shift(NIGHT, -10)]) await finished(record, end);
     }
     // Filed as long ago and still open, or part of the emergency response record.
@@ -229,6 +232,10 @@ describe('the daily clean-up', () => {
       await records(),
       before.filter((id) => !goes.includes(id)),
     );
+    for (const id of given) {
+      const r = await get(C.requests, id);
+      assert.deepEqual([!!r?.cleared_at, r?.purpose, r?.attachments], [true, '', []]);
+    }
     assert.ok(!spy.calls.some((c) => c.method === 'all'), 'never a whole table');
     const lines = () => app.deps.store.repo(C.auditLog).all({ action: 'retention.sweep' });
     const [line, ...more] = await lines();

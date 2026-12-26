@@ -273,11 +273,10 @@ describe('registration verification (Sprint 9)', () => {
     assert.equal(me.capabilities.tulong, true);
     assert.ok((await notes(anaUserId)).includes('verification.approved'));
     assert.equal((await submit(ana)).json().error.code, 'ALREADY_VERIFIED');
+    // The resident's own sending is written down in the background: wait for it, or this depends on how busy the PC is.
+    await app.deps.background.drain();
     const audit = await app.deps.store.repo(C.auditLog).all({ entity_id: queued[0].id });
-    assert.deepEqual(
-      audit.map((a) => a.action),
-      ['verification.approve'],
-    );
+    assert.deepEqual(audit.map((a) => a.action).sort(), ['verification.approve', 'verification_submission.submit']);
   });
 
   it('revoking a verification makes the resident unverified with the reason, and they may submit again', async () => {
