@@ -218,6 +218,11 @@ describe('historical imports: reading files', () => {
       'Barangay “Elsewhere” is not one of: Tawad, Matanglad.',
       'Amount “lots” is not an amount. Write the pesos only, for example 1500.00.',
     ]);
+    // A number that isn't money asks for digits, not for pesos (27 Dec 2026).
+    const people: FieldDef[] = [{ key: 'people', label: 'People affected', required: false, kind: 'number', headers: [], hint: '' }];
+    assert.deepEqual(normalizeRow(people, { fields: { people: 0 }, values: {} }, ['many'], '2026-12-27').errors, [
+      'People affected “many” is not a number. Write it in digits, for example 12.',
+    ]);
   });
 
   it('reads "NOT RECORDED" and "Please Choose" in an optional choice as no answer: our own family profiling export comes back in', () => {

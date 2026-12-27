@@ -269,7 +269,13 @@ export function normalizeRow(
       else values[f.key] = d;
     } else if (f.kind === 'number') {
       const n = parseAmount(raw);
-      if (n === null) errors.push(`${f.label} “${raw}” is not an amount. Write the pesos only, for example 1500.00.`);
+      if (n === null)
+        errors.push(
+          // 27 Dec 2026: "People affected “many” is not an amount. Write the pesos only": only a money column asks for pesos.
+          /₱|amount/i.test(f.label)
+            ? `${f.label} “${raw}” is not an amount. Write the pesos only, for example 1500.00.`
+            : `${f.label} “${raw}” is not a number. Write it in digits, for example 12.`,
+        );
       else values[f.key] = n;
     } else {
       const o = optionOf(f, raw, mapping.values[f.key]);

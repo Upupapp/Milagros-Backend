@@ -216,17 +216,19 @@ export async function listIds(
     (r) => r.barangay,
     () => ITEM,
   );
-  if (q.status) rows = rows.filter((r) => cardStatus(r, today) === q.status);
   if (q.barangay) rows = rows.filter((r) => r.barangay === q.barangay);
-  const items = [];
+  const found = [];
   for (const r of rows) {
     const holder = await holderOf(store, r);
     if (q.q && !`${holder} ${r.number}`.toLowerCase().includes(q.q.toLowerCase())) continue;
-    items.push(staffIdDto(r, holder, today));
+    found.push(staffIdDto(r, holder, today));
   }
-  items.sort((a, b) => a.number.localeCompare(b.number));
+  found.sort((a, b) => a.number.localeCompare(b.number));
+  // 27 Dec 2026: counted before the chosen status, as posts and problem reports are. Counted after it, every other
+  // choice read 0 ("Active · 0" beside three active IDs) as soon as one was chosen.
   const counts = { Active: 0, Suspended: 0, Expired: 0 };
-  for (const i of items) counts[i.status] += 1;
+  for (const i of found) counts[i.status] += 1;
+  const items = q.status ? found.filter((i) => i.status === q.status) : found;
   // v1.1.3: opt-in paging; counts stay over the whole filtered list.
   const page = optionalPageAfterId(items, q.cursor, q.limit);
   return { items: page.items, counts, next_cursor: page.next_cursor };

@@ -600,6 +600,7 @@ export const tulongHistoryImport: ImportHandler = {
       '',
       '',
       '',
+      '',
       '1960-04-12',
       'Tawad',
       'Medical AICS',
@@ -610,7 +611,7 @@ export const tulongHistoryImport: ImportHandler = {
       'DV-2024-0001',
       'Hospital bill',
     ],
-    ['', 'Sample', 'Ben', 'L', '', 'Tawad', 'Burial AICS', '2024-06-02', '', 'Rejected', '', 'CN-2024-0002', 'Incomplete papers'],
+    ['', 'Sample', 'Ben', 'L', '', '', 'Tawad', 'Burial AICS', '2024-06-02', '', 'Rejected', '', 'CN-2024-0002', 'Incomplete papers'],
   ],
   notes: [
     'One row per assistance given (or application rejected or cancelled), with the day it happened.',

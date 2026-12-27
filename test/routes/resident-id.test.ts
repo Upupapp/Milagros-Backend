@@ -112,6 +112,12 @@ describe('Resident ID and signed QR (Sprint 19)', () => {
       (await call('GET', '/staff/resident-ids?status=Expired', sa)).json().items.some((x: { number: string }) => x.number === id),
       true,
     );
+    // 27 Dec 2026: the numbers beside the choices are those of the whole list, whichever status is chosen.
+    const every = (await call('GET', '/staff/resident-ids', sa)).json();
+    const chosen = (await call('GET', '/staff/resident-ids?status=Suspended', sa)).json();
+    assert.deepEqual(chosen.counts, every.counts);
+    assert.ok(every.counts.Expired > 0);
+    assert.ok(chosen.items.every((x: { status: string }) => x.status === 'Suspended'));
     const renew = await call('POST', `/staff/resident-ids/${id}/reissue`, sa, { years: 3, reason: 'The ID expired' });
     assert.equal(renew.json().status, 'Active');
   });
