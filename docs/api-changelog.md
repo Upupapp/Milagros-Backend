@@ -36,18 +36,20 @@ Owner, 28 Dec 2026: a warning no longer waits for the follow-up form.
 Sending the readiness of an open center again refused every next family at the door (409 `ARRIVAL_APPROVAL_REQUIRED`) until another
 person approved it.
 
-- **The last approval stays in force** while a newer version is a draft, waits for approval or was returned: check-in, moves into the
-  center, the dashboards and the reports go on with the approved numbers. The next approval takes its place. A center that was never
-  approved stays closed.
-- **A changed setup no longer ends it, and can only make it stricter.** A room taken out of use, left out of the newer version or
-  given a new restriction takes nobody new; the lowest of the approved limit, the limit in the setup, in newer capacity evidence and
-  in the version that waits counts; help a room no longer gives isn't promised. A new room or a higher limit waits for the approval.
-- **It still ends** with its own dates (`SOURCE_ENDED`), when evidence it was approved with is withdrawn or out of date
-  (`EVIDENCE_NOT_CURRENT`), when the profile's address, barangay, capacity or services change (`ARRIVAL_SOURCE_CHANGED`), when an
-  assessment or capacity record got worse (`ASSESSMENT_GOT_WORSE`, new) and when a newer draft says the center isn't ready.
-- **`GET /staff/centre-readiness/{id}`:** `in_force` (new, optional) holds the approval that counts, with its numbers as they count now
-  and `setup_changed`; null when there is none or without "View readiness private". `newer_reasons` (new, optional) says what the
-  newer version still lacks. `applicability.reasons` is only about whether anyone can be checked in.
+- **The last approval stays in force** while a newer version of the readiness is a draft, waits for approval or was returned: check-in,
+  moves into the center, the dashboards and the reports go on. The next approval takes its place. A center that was never approved
+  stays closed.
+- **The newest version can only make it stricter**, also when it was returned: the lowest limits and the earliest `expires` count, a room
+  it leaves out or says isn't ready takes nobody new, and help it says a room doesn't give isn't promised (a room that isn't accessible
+  isn't for people who need help either). A room with more people than such a lowered limit takes nobody new; the other rooms go on.
+- **It still ends** when the profile or the setup changes (`ARRIVAL_SOURCE_CHANGED`, as before), with its dates (`SOURCE_ENDED`), when
+  its evidence runs out (`EVIDENCE_NOT_CURRENT`), and once any newer version said the center isn't ready (`ready: no`,
+  `CENTRE_FACTS_UNKNOWN_OR_NOT_READY`). Sending that version again or returning it doesn't bring it back; only a new approval does.
+- **`GET /staff/centre-readiness/{id}`:** `in_force` (new, optional) holds that approval with its numbers as they count now; null when
+  there is none or without "View readiness private". `newer_reasons` (new, optional) says what the newer version still lacks.
+  `applicability.reasons` is only about whether anyone can be checked in.
+- **Staff without "View readiness private"** now also get `EXPLICIT_MDRRMO_APPROVAL_REQUIRED` at a center whose approval has ended (its
+  date passed, its setup changed). Until now they got it only while a version was not approved.
 - **`POST …/submit`** no longer refuses a draft because somebody was checked in or out since it was saved. A changed profile or setup
   still answers 409 `READINESS_BASIS_CHANGED`.
 - **`POST …/material`** answers 422 `READINESS_ROOM_NOT_ACCESSIBLE` for a room that is ready for people who need help (`assisted: yes`)

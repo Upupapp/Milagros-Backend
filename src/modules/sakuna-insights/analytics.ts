@@ -756,7 +756,7 @@ export async function managedCentres(req: FastifyRequest, tx: RepositoryFactory,
       add('reserved_people', counts.reserved);
       add('approved_capacity_people', limit);
       add('capacity_residual_people', residual);
-      const labels = new Map([...(v.in_force?.rooms ?? []), ...(v.basis?.rooms ?? [])].map((r) => [r.room_id, r.name]));
+      const labels = new Map((v.basis?.rooms ?? []).map((r) => [r.room_id, r.name]));
       const limits = new Map((v.in_force?.rooms ?? []).map((r) => [r.room_id, r.usable ? r.limit : null]));
       out.by_centre.push({
         centre_id: c.id,

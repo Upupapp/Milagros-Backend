@@ -224,15 +224,14 @@ export const View = z.object({
   in_force: z
     .object({
       approved_at: z.string(),
-      expires: z.string().nullable(),
+      expires: z.string().nullable().meta({ description: 'The earliest end: its own, or the one in the newest version.' }),
       centre_limit: n.nullable(),
-      setup_changed: z.boolean().meta({ description: 'The setup is no longer the one that was approved: send it for approval again.' }),
       rooms: z.array(
         z.object({
           room_id: id,
           name: z.string(),
           limit: n.nullable(),
-          usable: z.boolean().meta({ description: 'False when it takes nobody new until the next approval.' }),
+          usable: z.boolean().meta({ description: 'False when the newest version leaves it out or says it is not ready.' }),
           accessible: Fact,
           medical: Fact,
           assisted: Fact,
@@ -243,7 +242,7 @@ export const View = z.object({
     .optional()
     .meta({
       description:
-        'The last approved readiness, which check-in goes by until the next one is approved (since 28 Dec 2026): a newer version that is a draft, waits or was returned does not end it, nor does a changed setup. The numbers are as they count now: what changed since can only lower them. Null when the center was never approved, or without the private details. `applicability` says whether anyone can be checked in.',
+        'The last approved readiness, which check-in goes by until the next one is approved (since 28 Dec 2026): a newer version that is a draft, waits or was returned does not end it, unless one said the center is not ready. A changed profile or setup ends it. The numbers are as they count now: the newest version can only lower them. Null when the center was never approved, or without the private details. `applicability` says whether anyone can be checked in.',
     }),
   newer_reasons: z.array(z.string()).nullable().optional().meta({
     description: 'What the newer version (a draft, sent or returned) still lacks before it can be approved. Null when there is none.',
