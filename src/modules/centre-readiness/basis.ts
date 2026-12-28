@@ -9,6 +9,7 @@ import { isSessionRevoked } from '../identity/sessions.ts';
 import { evacuationFamily } from '../evacuees/identity.ts';
 import { validateState } from '../evacuees/transitions.ts';
 import { hash } from '../damage/service.ts';
+import type { ConfigRow } from '../centre-config/schemas.ts';
 import type { BasisType, CounterType, MaterialType } from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 export const item = 'Centre readiness';
@@ -93,9 +94,26 @@ export async function savedScope(tx: RepositoryFactory, ctx: Context, b: BasisTy
  * canonical population with every integrity check (index hash, projections, identity, overlap, bounds), but with no
  * person rows and no scope over other families.
  */
-export type CountBasis = Omit<BasisType, 'present' | 'reservations' | 'scope_centre_ids' | 'scope_barangay_ids'> & {
+type CountBasis = Omit<BasisType, 'present' | 'reservations' | 'scope_centre_ids' | 'scope_barangay_ids'> & {
   view: 'counts';
 };
+/** What a declaration is checked against: the setup and the count, nobody by name. */
+export type Facts = Pick<
+  BasisType,
+  'configuration_id' | 'profile_revision' | 'inventory_revision' | 'policy_revision' | 'source_hash' | 'rooms' | 'counts'
+>;
+/** The rooms in use, or the ones the saved count has, always in one order. */
+export const activeRooms = (cfg: ConfigRow, counted?: CounterType | null): BasisType['rooms'] =>
+  cfg.inventory.rooms
+    .filter((r) =>
+      counted
+        ? counted.counts.rooms.some((c) => c.room_id === r.id)
+        : !r.archived && cfg.inventory.zones.some((z) => z.id === r.zone_id && !z.archived),
+    )
+    .map((r) => ({ room_id: r.id, zone_id: r.zone_id, name: r.name }))
+    .sort((a, b) => a.room_id.localeCompare(b.room_id));
+/** The profile and the whole setup: an approval holds only for the ones it was given for. */
+export const sourceHash = (profile_revision: number, cfg: ConfigRow) => hash({ profile: profile_revision, configuration: cfg });
 /**
  * Full private opening, including each present and reserved person's label and support needs. Requires scope over every
  * family in it (office and barangay) and every centre in their histories; a missing scope is a 403, never an omission.
@@ -157,14 +175,7 @@ async function build(
   const established = exit ? await tx.repo(C.readinessCounters).findOne({ centre_id: centreId }) : null;
   // On the way out the rooms are the ones the saved count has, archived since or not: nobody can be in any other. A room
   // added to the setup meanwhile isn't in that count until the next approval, and must not hold people inside till then.
-  const rooms = cfg.inventory.rooms
-    .filter((r) =>
-      established
-        ? established.counts.rooms.some((c) => c.room_id === r.id)
-        : !r.archived && cfg.inventory.zones.some((z) => z.id === r.zone_id && !z.archived),
-    )
-    .map((r) => ({ room_id: r.id, zone_id: r.zone_id, name: r.name }))
-    .sort((a, b) => a.room_id.localeCompare(b.room_id));
+  const rooms = activeRooms(cfg, established);
   const present: BasisType['present'] = [],
     reservations: BasisType['reservations'] = [],
     memberships: unknown[] = [],
@@ -299,7 +310,7 @@ async function build(
   };
   const counts = { ...totals(), rooms: rooms.map((r) => ({ room_id: r.room_id, ...totals(r.room_id) })) },
     counter = await tx.repo(C.readinessCounters).findOne({ centre_id: centreId });
-  const source_hash = hash({ profile: centre.profile_state.content_revision, configuration: cfg }),
+  const source_hash = sourceHash(centre.profile_state.content_revision, cfg),
     membership_hash = hash(memberships),
     needs_hash = hash(needsBindings),
     population_hash = hash({ membership_hash, needs_hash, present, reservations }),
@@ -405,7 +416,7 @@ export function unmetNeeds(b: BasisType, m: MaterialType) {
   }
   return [...codes];
 }
-export async function blockers(req: FastifyRequest, tx: RepositoryFactory, b: BasisType | CountBasis, m: MaterialType) {
+export async function blockers(req: FastifyRequest, tx: RepositoryFactory, b: Facts, m: MaterialType) {
   const reasons: string[] = [],
     cfg = await tx.repo(C.centreConfigurations).require(b.configuration_id),
     now = req.server.deps.clock.now().getTime();

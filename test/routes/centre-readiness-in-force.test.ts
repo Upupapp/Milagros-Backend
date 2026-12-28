@@ -11,7 +11,8 @@ import type { MaterialType } from '../../src/modules/centre-readiness/schemas.ts
 
 /**
  * 28 Dec 2026: at an open center with people inside, sending the readiness again refused every next family at the door until
- * another person approved it. The last approval now counts until the next one, and what changed since only makes it stricter.
+ * another person approved it. The last approval now counts until the next one, as strict as the newest version makes it. A changed
+ * setup ends it, and so does a version that said the center isn't ready.
  */
 describe('the approval in force while a newer version waits', () => {
   let app: FastifyInstance, f: Awaited<ReturnType<typeof normalArrivalFixture>>, clock: ManualClock, room1: string, room2: string;
@@ -28,12 +29,14 @@ describe('the approval in force while a newer version waits', () => {
   });
   afterEach(() => app.close());
 
-  type Change = Omit<Partial<MaterialType>, 'rooms'> & { room?: Partial<MaterialType['rooms'][number]> };
-  const again = ({ room, ...change }: Change = {}, intent: 'preserve' | 'reconcile' = 'preserve'): MaterialType => ({
+  /** `room` changes every room, `first` only the one with somebody inside. */
+  type Room = Partial<MaterialType['rooms'][number]>;
+  type Change = Omit<Partial<MaterialType>, 'rooms'> & { room?: Room; first?: Room };
+  const again = ({ room, first, ...change }: Change = {}): MaterialType => ({
     ...f.material,
     ...change,
-    rooms: f.material.rooms.map((r) => ({ ...r, ...room })),
-    opening: { ...f.material.opening, intent },
+    rooms: f.material.rooms.map((r) => ({ ...r, ...room, ...(r.room_id === room1 ? first : {}) })),
+    opening: { ...f.material.opening, intent: 'preserve' },
   });
   async function send(change?: Change) {
     await f.save(again(change));
@@ -96,7 +99,7 @@ describe('the approval in force while a newer version waits', () => {
     let v = await f.read();
     assert.equal(v.declaration?.state, 'submitted');
     assert.deepEqual([v.applicability.available, v.applicability.reasons], [true, []]);
-    assert.deepEqual([v.in_force?.centre_limit, v.in_force?.setup_changed, v.newer_reasons], [10, false, []]);
+    assert.deepEqual([v.in_force?.centre_limit, v.newer_reasons], [10, []]);
     const door = await atTheDoor();
     assert.deepEqual([door.available, door.reasons, door.limit, door.rooms[room1]!.person_limit], [true, [], 10, 10]);
     assert.equal((await reported()).in?.capacity, 10);
@@ -112,27 +115,59 @@ describe('the approval in force while a newer version waits', () => {
     assert.equal((await reported()).in?.capacity, 30);
   });
 
-  it('lower limits that wait count at once; returned, the approved ones count again', async () => {
+  it('lower limits and less help in the newest version count at once, also when it was returned', async () => {
     await send({ centre_limit: 2, room: { limit: 1, medical: 'no' } });
-    let v = await f.read();
-    assert.equal(v.applicability.available, true);
-    assert.equal(v.in_force?.centre_limit, 2);
-    assert.deepEqual(
-      v.in_force?.rooms.map((r) => [r.limit, r.medical, r.accessible]),
-      [
-        [1, 'no', 'yes'],
-        [1, 'no', 'yes'],
-      ],
-    );
-    const door = await atTheDoor();
-    assert.deepEqual([door.rooms[room1]!.available, door.rooms[room2]!.available], [false, true]);
-    assert.deepEqual(door.rooms[room1]!.reasons, ['ARRIVAL_CAPACITY']);
-
+    const stricter = async (state: string) => {
+      const v = await f.read();
+      assert.equal(v.declaration?.state, state);
+      assert.deepEqual([v.applicability.available, v.applicability.reasons, v.in_force?.centre_limit], [true, [], 2]);
+      assert.deepEqual(
+        v.in_force?.rooms.map((r) => [r.limit, r.medical, r.accessible, r.usable]),
+        [
+          [1, 'no', 'yes', true],
+          [1, 'no', 'yes', true],
+        ],
+      );
+      const door = await atTheDoor();
+      assert.deepEqual([door.rooms[room1]!.available, door.rooms[room2]!.available], [false, true]);
+      assert.deepEqual(door.rooms[room1]!.reasons, ['ARRIVAL_CAPACITY']);
+    };
+    await stricter('submitted');
     await f.decide('changes_requested');
-    v = await f.read();
-    assert.equal(v.declaration?.state, 'changes_requested');
-    assert.deepEqual([v.applicability.available, v.in_force?.centre_limit], [true, 10]);
-    assert.equal((await atTheDoor()).rooms[room1]!.available, true);
+    await stricter('changes_requested');
+    // The next version is the newest one then: with the approved numbers again, those count.
+    await f.save(again());
+    assert.deepEqual([(await f.read()).in_force?.centre_limit, (await atTheDoor()).rooms[room1]!.available], [10, true]);
+  });
+
+  it('a room that is not accessible any more is not for people who need help either', async () => {
+    await f.save(again({ first: { accessible: 'no', assisted: 'unknown' } }));
+    const rooms = (await f.read()).in_force!.rooms,
+      one = rooms.find((r) => r.room_id === room1)!,
+      two = rooms.find((r) => r.room_id === room2)!;
+    assert.deepEqual([one.accessible, one.assisted, one.medical, one.usable], ['no', 'no', 'yes', true]);
+    assert.deepEqual([two.accessible, two.assisted], ['yes', 'yes']);
+    const door = await atTheDoor();
+    assert.deepEqual([door.available, door.rooms[room1]!.accessible], [true, 'no']);
+  });
+
+  it('a room with more people than a lowered limit takes nobody new, and the other rooms go on', async () => {
+    await f.arrive([f.memberIds[1]!]);
+    await f.save(again({ first: { limit: 1 } }));
+    const v = await f.read(),
+      door = await atTheDoor(f.memberIds[2]!);
+    assert.deepEqual([v.applicability.available, v.applicability.reasons], [true, []]);
+    assert.deepEqual([door.available, door.reasons], [true, []]);
+    assert.deepEqual([door.rooms[room1]!.available, door.rooms[room1]!.reasons], [false, ['ARRIVAL_CAPACITY']]);
+    await f.arrive([f.memberIds[2]!], f.id, room2);
+    assert.equal((await f.read()).counter?.counts.present, 3);
+
+    // More people than the whole center may hold: nobody new until some have left, and no new approval is needed for that.
+    await f.save(again({ centre_limit: 2 }));
+    assert.deepEqual((await f.read()).applicability.reasons, ['CENTRE_OVER_CAPACITY']);
+    assert.deepEqual((await atTheDoor()).reasons, ['ARRIVAL_UNAVAILABLE']);
+    await f.checkOut([f.memberIds[2]!]);
+    assert.deepEqual((await f.read()).applicability.reasons, []);
   });
 
   it('a center that was never approved stays closed, sent or not', async () => {
@@ -154,6 +189,8 @@ describe('the approval in force while a newer version waits', () => {
     await closed();
     await other.decide('changes_requested');
     await closed();
+    await f.grant('viewer', ['View']);
+    assert.deepEqual((await other.read()).applicability.reasons, ['READINESS_PRIVATE_REQUIRED', 'EXPLICIT_MDRRMO_APPROVAL_REQUIRED']);
   });
 
   it('an approval that ran out stops check-in, although a newer version waits', async () => {
@@ -173,101 +210,89 @@ describe('the approval in force while a newer version waits', () => {
     assert.equal((await atTheDoor()).available, true, 'the new version opens it again');
   });
 
-  it('a draft that says the center or a room is not ready counts at once', async () => {
-    await f.save(again({ ready: 'no' }));
-    const v = await f.read();
-    assert.equal(v.applicability.available, false);
-    assert.ok(v.applicability.reasons.includes('CENTRE_FACTS_UNKNOWN_OR_NOT_READY'));
+  it('the earlier end in a newer version counts, also when that version was returned', async () => {
+    const soon = new Date(clock.now().getTime() + 60_000).toISOString();
+    await send({ expires: soon });
+    assert.equal((await f.read()).in_force?.expires, soon);
+    await f.decide('changes_requested');
+    assert.equal((await f.read()).in_force?.expires, soon);
+    assert.equal((await atTheDoor()).available, true);
+    clock.advance(60_001);
+    const { reasons } = (await f.read()).applicability;
+    for (const why of ['EXPLICIT_MDRRMO_APPROVAL_REQUIRED', 'SOURCE_ENDED']) assert.ok(reasons.includes(why), why);
     assert.deepEqual((await atTheDoor()).reasons, ['ARRIVAL_APPROVAL_REQUIRED']);
-    const one = again();
-    await f.save({ ...one, rooms: one.rooms.map((r) => (r.room_id === room1 ? { ...r, ready: 'no' as const } : r)) });
-    const door = await atTheDoor();
-    assert.deepEqual([door.rooms[room1]!.available, door.rooms[room2]!.available], [false, true]);
-    // Blank facts of a draft that isn't finished say nothing about the center.
+  });
+
+  it('once a newer version said the center is not ready, only a new approval opens it again', async () => {
+    const closed = async (state: string) => {
+      const v = await f.read();
+      assert.equal(v.declaration?.state, state);
+      for (const why of ['EXPLICIT_MDRRMO_APPROVAL_REQUIRED', 'CENTRE_FACTS_UNKNOWN_OR_NOT_READY'])
+        assert.ok(v.applicability.reasons.includes(why), state + ' ' + why);
+      const door = await atTheDoor();
+      assert.deepEqual([door.available, door.reasons, door.limit], [false, ['ARRIVAL_APPROVAL_REQUIRED'], null]);
+    };
+    await f.save(again({ ready: 'no' }));
+    await closed('draft');
+    // "Send again" always says ready, and a return changes nothing: the building may still be unsafe.
+    await send();
+    assert.deepEqual((await f.read()).newer_reasons, []);
+    await closed('submitted');
+    await f.decide('changes_requested');
+    await closed('changes_requested');
+    assert.ok((await reported()).out?.reasons.includes('EXPLICIT_MDRRMO_APPROVAL_REQUIRED'));
+    await send();
+    await f.decide();
+    assert.deepEqual([(await f.read()).applicability.reasons, (await atTheDoor()).available], [[], true]);
+    // What was said before that approval is over.
+    await f.save(again());
+    assert.equal((await atTheDoor()).available, true);
+  });
+
+  it('a room the newest version leaves out or says is not ready takes nobody new; a blank draft says nothing', async () => {
+    const door = async () => {
+      const d = await atTheDoor();
+      return [d.rooms[room1]!.available, d.rooms[room2]!.available];
+    };
+    await f.save(again({ first: { ready: 'no' } }));
+    assert.deepEqual(await door(), [false, true]);
+    await f.save({ ...again(), rooms: again().rooms.filter((r) => r.room_id !== room1) });
+    assert.deepEqual(await door(), [false, true]);
+    assert.deepEqual((await f.read()).in_force?.rooms.map((r) => [r.room_id === room1, r.usable]).sort(), [
+      [false, true],
+      [true, false],
+    ]);
+    await f.save(again({ room: { ready: 'no' } }));
+    assert.ok((await f.read()).applicability.reasons.includes('ACTIVE_ROOM_REQUIRED'));
+    assert.equal((await atTheDoor()).available, false);
     await f.save(again({ centre_limit: null, ready: 'unknown', room: { limit: null, ready: 'unknown', medical: 'unknown' } }));
     assert.deepEqual([(await atTheDoor()).available, (await f.read()).in_force?.centre_limit], [true, 10]);
     assert.ok((await f.read()).newer_reasons?.includes('CENTRE_FACTS_UNKNOWN_OR_NOT_READY'));
   });
 
-  it('withdrawn evidence, a worse assessment and another profile end the approval', async () => {
+  it('a changed setup ends the approval, and no version that waits brings it back', async () => {
+    await oneRoom(room2, { people: 5 });
+    assert.ok((await f.read()).applicability.reasons.includes('APPROVED_MATERIAL_CHANGED'));
+    let door = await atTheDoor();
+    assert.deepEqual([door.available, door.reasons, door.limit], [false, ['ARRIVAL_SOURCE_CHANGED'], null]);
+
     await evidence({ limit: 10 });
-    assert.equal((await atTheDoor()).available, true, 'evidence saved again leaves it standing');
-    await evidence({ limit: 10, status: 'Unavailable' });
-    assert.ok((await f.read()).applicability.reasons.includes('ASSESSMENT_GOT_WORSE'));
-    assert.deepEqual((await atTheDoor()).reasons, ['ARRIVAL_UNAVAILABLE']);
-    await evidence({ limit: 10 });
+    f.material.evidence = [{ id: f.material.evidence[0]!.id, version: 2 }];
+    await send();
+    const v = await f.read();
+    for (const why of ['EXPLICIT_MDRRMO_APPROVAL_REQUIRED', 'APPROVED_MATERIAL_CHANGED'])
+      assert.ok(v.applicability.reasons.includes(why), why);
+    door = await atTheDoor();
+    assert.deepEqual([door.available, door.reasons], [false, ['ARRIVAL_APPROVAL_REQUIRED']]);
+    assert.ok((await reported()).out);
+    await f.decide();
+    assert.equal((await atTheDoor()).available, true);
+
+    // The same when the setup changes while a version waits.
+    await send();
     assert.equal((await atTheDoor()).available, true);
     await evidence({ limit: 10, withdrawn: true });
-    assert.ok((await f.read()).applicability.reasons.includes('EVIDENCE_NOT_CURRENT'));
-    assert.deepEqual((await atTheDoor()).reasons, ['ARRIVAL_UNAVAILABLE']);
-    await evidence({ limit: 10 });
-    assert.equal((await atTheDoor()).available, true);
-
-    const centre = await app.deps.store.repo(C.evacuationCentres).require(f.id);
-    const moved = await f.call('PATCH', f.path, f.sa, {
-      client_uuid: randomUUID(),
-      expected_version: centre.version,
-      profile: { ...centre.profile_state!.profile, address: 'SYNTHETIC another building' },
-    });
-    assert.equal(moved.statusCode, 200, moved.body);
-    assert.equal((await atTheDoor()).available, false);
-    const cfg = (await app.deps.store.repo(C.centreConfigurations).findOne({ centre_id: f.id }))!;
-    const linked = await f.call('POST', f.configPath + '/rebind', f.sa, {
-      client_uuid: randomUUID(),
-      expected_version: cfg.version,
-      profile_revision: (await f.raw()).profile_state!.content_revision,
-    });
-    assert.equal(linked.statusCode, 200, linked.body);
-    assert.ok((await f.read()).applicability.reasons.includes('APPROVED_MATERIAL_CHANGED'));
-    assert.deepEqual((await atTheDoor()).reasons, ['ARRIVAL_SOURCE_CHANGED']);
-  });
-
-  it('changed rooms: the stricter of the approved and the present setup counts, and a new room waits', async () => {
-    await oneRoom(room1, { people: 1, accessible: 'No' });
-    let v = await f.read(),
-      door = await atTheDoor();
-    assert.deepEqual([v.applicability.available, v.in_force?.setup_changed, v.in_force?.centre_limit], [true, true, 10]);
-    assert.deepEqual([door.rooms[room1]!.person_limit, door.rooms[room1]!.accessible, door.rooms[room1]!.available], [1, 'no', false]);
-    assert.equal(door.rooms[room2]!.available, true);
-
-    // More places than were approved wait for the approval.
-    await oneRoom(room1, { people: 50, accessible: 'Yes' });
-    assert.equal((await atTheDoor()).rooms[room1]!.person_limit, 10);
-
-    const added = randomUUID();
-    await setup((i) => ({ ...i, rooms: [...i.rooms, { ...i.rooms[0]!, id: added, name: 'SYNTHETIC new room' }] }));
-    door = await atTheDoor();
-    assert.deepEqual(
-      [door.available, door.rooms[added]!.available, door.rooms[added]!.reasons],
-      [true, false, ['ARRIVAL_ROOM_UNAVAILABLE']],
-    );
-    await f.arrive([f.memberIds[1]!]);
-    v = await f.read();
-    assert.equal(v.counter?.counts.present, 2);
-    assert.deepEqual(v.counter?.counts.rooms.map((r) => r.room_id).sort(), [room1, room2].sort(), 'it joins with the approval');
-
-    // A room out of use is not offered, and its places are not counted.
-    await oneRoom(room1, { people: 4, accessible: 'Yes' });
-    await oneRoom(room2, { archived: true });
-    v = await f.read();
-    assert.deepEqual([v.applicability.available, v.in_force?.centre_limit], [true, 4]);
-    assert.deepEqual(
-      v.in_force?.rooms.map((r) => [r.room_id === room2, r.usable]).sort(),
-      [
-        [false, true],
-        [true, false],
-      ].sort(),
-    );
-    assert.equal((await atTheDoor(f.memberIds[2]!)).rooms[room2], undefined);
-    assert.equal((await reported()).in?.capacity, 4);
-  });
-
-  it('a room with a new restriction takes nobody new, and whoever is in it stays counted', async () => {
-    await oneRoom(room1, { restrictions: 'SYNTHETIC roof leaks' });
-    const v = await f.read(),
-      door = await atTheDoor();
-    assert.deepEqual([v.applicability.available, v.counter?.counts.present], [true, 1]);
-    assert.deepEqual([door.rooms[room1]!.available, door.rooms[room2]!.available], [false, true]);
+    assert.deepEqual((await atTheDoor()).reasons, ['ARRIVAL_APPROVAL_REQUIRED']);
   });
 
   it('people who come in while a draft is written do not stop it from being sent; a changed setup does', async () => {
@@ -281,22 +306,44 @@ describe('the approval in force while a newer version waits', () => {
     assert.deepEqual([r.statusCode, r.json().error?.code], [409, 'READINESS_BASIS_CHANGED'], r.body);
   });
 
-  it('staff without the private details still read that check-in goes on, and no numbers', async () => {
+  it('staff without the private details read whether check-in goes on, and no numbers', async () => {
+    const seen = async () => {
+      await f.grant('viewer', ['View']);
+      const v = await f.read();
+      await f.grant('viewer');
+      assert.deepEqual([v.in_force, v.newer_reasons, v.basis, v.counter], [null, null, null, null]);
+      return v.applicability.reasons;
+    };
+    const open = ['READINESS_PRIVATE_REQUIRED'],
+      ended = [...open, 'EXPLICIT_MDRRMO_APPROVAL_REQUIRED'];
+    assert.deepEqual(await seen(), open);
     await send();
-    await f.grant('viewer', ['View']);
-    const v = await f.read();
-    assert.deepEqual([v.in_force, v.newer_reasons, v.basis], [null, null, null]);
-    assert.deepEqual(v.applicability.reasons, ['READINESS_PRIVATE_REQUIRED']);
+    assert.deepEqual(await seen(), open);
+    await f.save(again({ ready: 'no' }));
+    assert.deepEqual(await seen(), ended);
+    await send();
+    assert.deepEqual(await seen(), ended);
+    await f.decide();
+    assert.deepEqual(await seen(), open);
+    // Approved, and the setup changed since: they read "open" here before 28 Dec 2026.
+    await oneRoom(room2, { people: 5 });
+    assert.deepEqual(await seen(), ended);
   });
 
-  it('the approver reads what goes on until they decide', async () => {
-    const waiting = async () =>
-      (await app.deps.store.repo(C.staffNotices).find({})).filter((n) => n.title.startsWith('Waiting for your approval'));
-    const before = (await waiting()).length;
+  it('the approver reads what goes on until they decide, or that nobody is checked in', async () => {
+    const approver = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'mswdo2' }))!.user_id;
+    const waiting = async (words: string) =>
+      (await app.deps.store.repo(C.staffNotices).find({ where: { user_id: approver } })).filter(
+        (n) => n.title.startsWith('Waiting for your approval') && n.detail.includes(words),
+      ).length;
+    const goesOn = 'check-in goes on with what was approved last',
+      opens = 'People can be checked in once you approve it.',
+      before = await waiting(opens);
     await send();
-    const now = await waiting();
-    assert.equal(now.length, before + 1);
-    assert.ok(now.some((n) => n.detail.includes('check-in goes on with what was approved last')));
+    assert.deepEqual([await waiting(goesOn), await waiting(opens)], [1, before]);
+    await f.save(again({ ready: 'no' }));
+    await send();
+    assert.deepEqual([await waiting(goesOn), await waiting(opens)], [1, before + 1]);
   });
 
   it('a room that is not accessible is refused as ready for people who need help, and nothing is saved', async () => {

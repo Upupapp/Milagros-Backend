@@ -29,7 +29,7 @@ import {
   item,
   type Context,
 } from './basis.ts';
-import { approvedLast, countStands, standing } from './in-force.ts';
+import { approvalHolds, standing } from './in-force.ts';
 import {
   Receipt,
   type ReceiptType,
@@ -140,22 +140,20 @@ export async function view(req: FastifyRequest, tx: RepositoryFactory, id: strin
       else throw e;
     }
   } else reasons.push('READINESS_PRIVATE_REQUIRED');
-  // The approval in force, which a newer version that waits or a changed setup doesn't end (28 Dec 2026, in-force.ts). What a
-  // draft or a sent version still lacks is said apart from it: that closes nothing.
+  // The approval in force, which a newer version that waits doesn't end (28 Dec 2026, in-force.ts). What a draft or a sent
+  // version still lacks is said apart from it: that closes nothing.
   const force = basis && (await standing(req, tx, basis, d)),
     newer_reasons = d && basis && d.state !== 'approved' ? await blockers(req, tx, basis, d.material) : null;
   if (basis && force) {
     if (force.ended && d?.state !== 'approved') reasons.push('EXPLICIT_MDRRMO_APPROVAL_REQUIRED');
     reasons.push(...force.reasons);
     if (!counter || counter.generation !== force.approval.decision.opening_generation) reasons.push('OPENING_GENERATION_CHANGED');
-    if (counter && !countStands(counter, basis)) reasons.push('CANONICAL_COUNTER_RECONCILIATION_REQUIRED');
+    if (counter && !counterMatches(counter, basis)) reasons.push('CANONICAL_COUNTER_RECONCILIATION_REQUIRED');
   } else if (basis) reasons.push('EXPLICIT_MDRRMO_APPROVAL_REQUIRED', ...(newer_reasons ?? []));
-  else {
-    // Its records can't be read, or this person isn't shown them. The latter still learn that an approval counts behind a
-    // version that waits, or the desk would read "not approved" at a center that takes people in.
-    const counts = d?.state === 'approved' || (!!d && !privateView && !!(await approvedLast(tx, d)));
-    if (!counts) reasons.push('EXPLICIT_MDRRMO_APPROVAL_REQUIRED');
-  }
+  // Its records can't be read, or this person isn't shown them. The latter still learn whether check-in goes by an approval: open
+  // behind a version that waits, and not open once the approval has ended, without being told why.
+  else if (privateView ? d?.state !== 'approved' : !(await approvalHolds(req, tx, c, d, counter)))
+    reasons.push('EXPLICIT_MDRRMO_APPROVAL_REQUIRED');
   // Not current either when the profile was edited after the setup was linked to it: nothing can be read until it follows.
   let submission_current: boolean | null = null;
   if (d?.state === 'submitted' && basis) submission_current = sentStands(d, basis);
@@ -198,9 +196,8 @@ export async function view(req: FastifyRequest, tx: RepositoryFactory, id: strin
       basis && force
         ? {
             approved_at: force.approval.decision.recorded_at,
-            expires: force.approval.material.expires,
+            expires: force.material.expires,
             centre_limit: force.material.centre_limit,
-            setup_changed: force.setup_changed,
             rooms: force.material.rooms.map((r) => ({
               room_id: r.room_id,
               name: force.approval.material_basis.rooms.find((x) => x.room_id === r.room_id)?.name ?? '',
@@ -473,7 +470,7 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
   if (basis.basis_hash !== body.expected_basis_hash)
     throw fail(
       'READINESS_BASIS_CHANGED',
-      'The center changed since you opened this: someone left, a need was saved or its setup changed. Read it again, then decide.',
+      'The center changed since you opened this: someone was checked in or out, a need was saved or its setup changed. Read it again, then decide.',
     );
   let counter = await tx.repo(C.readinessCounters).findOne({ centre_id: id });
   if (body.decision === 'approved') {
