@@ -8,7 +8,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff } from '../request-helpers.ts';
-import { damageFixture } from '../damage-fixtures.ts';
+import { damageFixture, damageOffice } from '../damage-fixtures.ts';
 
 describe('Sakuna step 5b: affected people by sector and the disaster SitRep', () => {
   let app: FastifyInstance;
@@ -68,7 +68,7 @@ describe('Sakuna step 5b: affected people by sector and the disaster SitRep', ()
       tabs: { sakuna: { subs: ['damage-and-needs'], items: { 'Damage & needs': ['View'] } } },
     });
     assert.equal(g.statusCode, 200, g.body);
-    const office = (await app.deps.store.repo(C.offices).find({ limit: 1 }))[0]!;
+    const office = await damageOffice(app);
     const old = await app.deps.store.repo(C.damageAccess).findOne({ person_id: 'viewer' });
     assert.equal(
       (await call('PUT', '/staff/damage-office-access/viewer', sa, { expected_version: old?.version ?? 0, office_ids: [office.id] }))

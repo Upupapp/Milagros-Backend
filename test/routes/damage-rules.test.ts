@@ -8,7 +8,7 @@ import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff } from '../request-helpers.ts';
-import { damageFixture, damageSender } from '../damage-fixtures.ts';
+import { damageFixture, damageOffice, damageSender } from '../damage-fixtures.ts';
 
 describe('Damage reports: a second person decides, and an ended disaster takes no more reports', () => {
   let app: FastifyInstance;
@@ -55,7 +55,7 @@ describe('Damage reports: a second person decides, and an ended disaster takes n
     const made = await call('POST', '/staff/users', sa, { name: 'MDRRMO Staff 9', email: 'mdrrmo9@milagros-admin.test' });
     assert.equal(made.statusCode, 201, made.body);
     const gone = made.json().person.id as string;
-    const office = (await app.deps.store.repo(C.offices).find({ limit: 1 }))[0]!;
+    const office = await damageOffice(app);
     const access = await call('PUT', `/staff/damage-office-access/${gone}`, sa, { expected_version: 0, office_ids: [office.id] });
     assert.equal(access.statusCode, 200, access.body);
     const f = await damageFixture(app, sa, 'draft', { needs: [{ ...need, owner_person_id: gone }] });
@@ -90,7 +90,7 @@ describe('Damage reports: a second person decides, and an ended disaster takes n
     const made = await call('POST', '/staff/users', sa, { name: 'MDRRMO Staff 9', email: 'mdrrmo9@milagros-admin.test' });
     assert.equal(made.statusCode, 201, made.body);
     const gone = made.json().person.id as string;
-    const office = (await store.repo(C.offices).find({ limit: 1 }))[0]!;
+    const office = await damageOffice(app);
     const access = await call('PUT', `/staff/damage-office-access/${gone}`, sa, { expected_version: 0, office_ids: [office.id] });
     assert.equal(access.statusCode, 200, access.body);
     const need = (description: string, owner_person_id: string) => ({
