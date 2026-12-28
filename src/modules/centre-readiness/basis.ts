@@ -93,7 +93,7 @@ export async function savedScope(tx: RepositoryFactory, ctx: Context, b: BasisTy
  * canonical population with every integrity check (index hash, projections, identity, overlap, bounds), but with no
  * person rows and no scope over other families.
  */
-type CountBasis = Omit<BasisType, 'present' | 'reservations' | 'scope_centre_ids' | 'scope_barangay_ids'> & {
+export type CountBasis = Omit<BasisType, 'present' | 'reservations' | 'scope_centre_ids' | 'scope_barangay_ids'> & {
   view: 'counts';
 };
 /**

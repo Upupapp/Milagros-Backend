@@ -29,6 +29,7 @@ import {
   item,
   type Context,
 } from './basis.ts';
+import { approvedLast, countStands, standing } from './in-force.ts';
 import {
   Receipt,
   type ReceiptType,
@@ -139,15 +140,21 @@ export async function view(req: FastifyRequest, tx: RepositoryFactory, id: strin
       else throw e;
     }
   } else reasons.push('READINESS_PRIVATE_REQUIRED');
-  if (!d || d.state !== 'approved' || d.decision?.kind !== 'approved') reasons.push('EXPLICIT_MDRRMO_APPROVAL_REQUIRED');
-  if (d && basis) {
-    reasons.push(...(await blockers(req, tx, basis, d.material)));
-    if (d.decision?.kind === 'approved') {
-      if (d.decision.material_version !== d.material_version || d.decision.source_hash !== basis.source_hash)
-        reasons.push('APPROVED_MATERIAL_CHANGED');
-      if (!counter || counter.generation !== d.decision.opening_generation) reasons.push('OPENING_GENERATION_CHANGED');
-      if (counter && !counterMatches(counter, basis)) reasons.push('CANONICAL_COUNTER_RECONCILIATION_REQUIRED');
-    }
+  // The approval in force, which a newer version that waits or a changed setup doesn't end (28 Dec 2026, in-force.ts). What a
+  // draft or a sent version still lacks is said apart from it: that closes nothing.
+  const force = basis && (await standing(req, tx, basis, d)),
+    newer_reasons = d && basis && d.state !== 'approved' ? await blockers(req, tx, basis, d.material) : null;
+  if (basis && force) {
+    if (force.ended && d?.state !== 'approved') reasons.push('EXPLICIT_MDRRMO_APPROVAL_REQUIRED');
+    reasons.push(...force.reasons);
+    if (!counter || counter.generation !== force.approval.decision.opening_generation) reasons.push('OPENING_GENERATION_CHANGED');
+    if (counter && !countStands(counter, basis)) reasons.push('CANONICAL_COUNTER_RECONCILIATION_REQUIRED');
+  } else if (basis) reasons.push('EXPLICIT_MDRRMO_APPROVAL_REQUIRED', ...(newer_reasons ?? []));
+  else {
+    // Its records can't be read, or this person isn't shown them. The latter still learn that an approval counts behind a
+    // version that waits, or the desk would read "not approved" at a center that takes people in.
+    const counts = d?.state === 'approved' || (!!d && !privateView && !!(await approvedLast(tx, d)));
+    if (!counts) reasons.push('EXPLICIT_MDRRMO_APPROVAL_REQUIRED');
   }
   // Not current either when the profile was edited after the setup was linked to it: nothing can be read until it follows.
   let submission_current: boolean | null = null;
@@ -187,11 +194,30 @@ export async function view(req: FastifyRequest, tx: RepositoryFactory, id: strin
         }
       : null,
     submission_current,
+    in_force:
+      basis && force
+        ? {
+            approved_at: force.approval.decision.recorded_at,
+            expires: force.approval.material.expires,
+            centre_limit: force.material.centre_limit,
+            setup_changed: force.setup_changed,
+            rooms: force.material.rooms.map((r) => ({
+              room_id: r.room_id,
+              name: force.approval.material_basis.rooms.find((x) => x.room_id === r.room_id)?.name ?? '',
+              limit: r.limit,
+              usable: r.ready === 'yes',
+              accessible: r.accessible,
+              medical: r.medical,
+              assisted: r.assisted,
+            })),
+          }
+        : null,
+    newer_reasons,
     counter: privateView ? counter : null,
     applicability: {
       available,
       reasons: [...new Set(reasons)],
-      attention: d && basis ? unmetNeeds(basis, d.material) : [],
+      attention: d && basis ? unmetNeeds(basis, force?.material ?? d.material) : [],
       source_authority: available ? ('approved_current' as const) : ('unavailable' as const),
       physical_execution: available ? ('arrival_only' as const) : ('unavailable' as const),
     },
@@ -350,6 +376,14 @@ export async function save(req: FastifyRequest, tx: RepositoryFactory, id: strin
       'READINESS_EVIDENCE_REFERENCE',
       'Some attached evidence changed or was removed. Reload the page and attach the current evidence.',
     );
+  // 28 Dec 2026: such a room was offered to people who need help to get in. What was saved before stays as it is.
+  const shut = body.material.rooms.find((r) => r.accessible === 'no' && r.assisted === 'yes');
+  if (shut)
+    throw new AppError(
+      422,
+      'READINESS_ROOM_NOT_ACCESSIBLE',
+      `${basis.rooms.find((r) => r.room_id === shut.room_id)?.name ?? 'A room'} is not accessible, so it can’t be ready for people who need help. Change it in Setup if this is wrong.`,
+    );
   const data = {
     centre_id: id,
     material_version: (old?.material_version ?? 0) + 1,
@@ -380,7 +414,9 @@ export async function submit(req: FastifyRequest, tx: RepositoryFactory, id: str
   check(row, body.expected_version, body.expected_material_version);
   if (row.state !== 'draft') throw fail('READINESS_RESUBMISSION_REQUIRED', 'Save an explicitly revised material before submission');
   const basis = await openingBasis(req, tx, ctx, id);
-  if (basis.basis_hash !== body.expected_basis_hash || basis.basis_hash !== row.material_basis.basis_hash)
+  // Check-in goes on while a draft is written (28 Dec 2026), so who is inside may differ from when it was saved. The facts are
+  // checked on whoever is inside now, as on approval; the profile and setup must still be those of the draft.
+  if (basis.basis_hash !== body.expected_basis_hash || basis.source_hash !== row.material_basis.source_hash)
     throw fail('READINESS_BASIS_CHANGED', 'Current material/opening source binding changed');
   const reasons = await blockers(req, tx, basis, row.material);
   if (reasons.length) throw new AppError(409, 'READINESS_NOT_APPLICABLE', 'Complete sourced facts/reconciliation required', { reasons });
@@ -404,7 +440,8 @@ export async function submit(req: FastifyRequest, tx: RepositoryFactory, id: str
     row.version,
   );
   await event(req, tx, ctx, updated, 'submit');
-  await noticeSubmitted(tx, ctx, id, updated);
+  const force = await standing(req, tx, basis, updated);
+  await noticeSubmitted(tx, ctx, id, updated, !!force && !force.ended);
   return remember(req, tx, ctx, id, body.client_uuid, cmd.digest, 'submit', [action, 'View readiness private'], 'prepare');
 }
 export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: string, body: z.infer<typeof DecideBody>) {
@@ -576,7 +613,7 @@ const centrePath = (p: Person, id: string) =>
  * Kim, 16 Dec 2026: the approver hears that a center waits for them, once per submission; never whoever sent it. When nobody
  * who was chosen can approve it, the Super Admins hear that somebody else has to be, or it would wait for nobody.
  */
-async function noticeSubmitted(tx: RepositoryFactory, ctx: Context, id: string, row: DeclarationType) {
+async function noticeSubmitted(tx: RepositoryFactory, ctx: Context, id: string, row: DeclarationType, inForce: boolean) {
   const approvers = (await tx.repo(C.readinessAssignments).find({ where: { centre_id: id } }))
     .filter((a) => a.mdrrmo)
     .map((a) => a.person_id);
@@ -591,7 +628,9 @@ async function noticeSubmitted(tx: RepositoryFactory, ctx: Context, id: string, 
       category: 'sakuna',
       level: 'warning',
       title: `Waiting for your approval: ${name}`,
-      detail: `Sent by ${ctx.person.role.trim() || 'its manager'}. People can be checked in once you approve it.`,
+      detail: `Sent by ${ctx.person.role.trim() || 'its manager'}. ${
+        inForce ? 'Until you decide, check-in goes on with what was approved last.' : 'People can be checked in once you approve it.'
+      }`,
       link: centrePath(person, id),
       link_label: 'Open the center',
       key: `readiness:${id}:submitted:${row.submission!.id}`,
@@ -603,7 +642,8 @@ async function noticeSubmitted(tx: RepositoryFactory, ctx: Context, id: string, 
       level: 'warning',
       title: `Nobody can approve ${name} now`,
       detail:
-        'It was sent for approval, but whoever was chosen to approve it can’t: their account is turned off, their access changed, or they sent it themselves. Choose another approver on its page, so that people can be checked in.',
+        'It was sent for approval, but whoever was chosen to approve it can’t: their account is turned off, their access changed, or they sent it themselves. Choose another approver on its page, so that ' +
+        (inForce ? 'its new version counts. Until then check-in goes on with what was approved last.' : 'people can be checked in.'),
       link: centrePath(person, id),
       link_label: 'Open the center',
       key: `readiness:${id}:submitted:${row.submission!.id}:nobody`,

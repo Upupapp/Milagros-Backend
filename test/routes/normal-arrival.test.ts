@@ -501,7 +501,7 @@ describe('S06 versioned normal arrival-only commands and own-family compatibilit
     assert.equal(r.statusCode, 200, r.body);
     await f.save({
       ...f.material,
-      rooms: f.material.rooms.map((room) => ({ ...room, accessible: 'no' as const })),
+      rooms: f.material.rooms.map((room) => ({ ...room, accessible: 'no' as const, assisted: 'no' as const })),
       opening: { ...f.material.opening, intent: 'preserve' },
     });
     await f.submit();

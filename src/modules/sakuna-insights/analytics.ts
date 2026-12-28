@@ -728,7 +728,8 @@ export async function managedCentres(req: FastifyRequest, tx: RepositoryFactory,
       out.evaluated_centres++;
       const reported = row.profile_state?.profile.reported_status ?? null;
       if (reported === 'Open') out.reported_open_centres++;
-      const limit = v.declaration?.material?.centre_limit,
+      // The approval in force: a newer version that waits doesn't count yet.
+      const limit = v.in_force?.centre_limit,
         counts = v.counter?.counts;
       // Who is recorded there now, or the last saved count when the records can't be read as they stand.
       const recorded = v.basis?.counts ?? counts;
@@ -755,8 +756,8 @@ export async function managedCentres(req: FastifyRequest, tx: RepositoryFactory,
       add('reserved_people', counts.reserved);
       add('approved_capacity_people', limit);
       add('capacity_residual_people', residual);
-      const labels = new Map((v.basis?.rooms ?? []).map((r) => [r.room_id, r.name]));
-      const limits = new Map((v.declaration?.material?.rooms ?? []).map((r) => [r.room_id, r.limit]));
+      const labels = new Map([...(v.in_force?.rooms ?? []), ...(v.basis?.rooms ?? [])].map((r) => [r.room_id, r.name]));
+      const limits = new Map((v.in_force?.rooms ?? []).map((r) => [r.room_id, r.usable ? r.limit : null]));
       out.by_centre.push({
         centre_id: c.id,
         name: c.name,

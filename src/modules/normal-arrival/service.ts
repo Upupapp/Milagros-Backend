@@ -231,10 +231,10 @@ export async function options(
     items = [];
   for (const c of page.items) {
     const config = await tx.repo(C.centreConfigurations).findOne({ centre_id: c.id }),
-      declaration = await tx.repo(C.readinessDeclarations).findOne({ centre_id: c.id }),
       counter = await tx.repo(C.readinessCounters).findOne({ centre_id: c.id });
     const rooms = [];
     const reasons: string[] = [];
+    // Its numbers are those of the approval in force, never of a newer version that still waits.
     let source: Awaited<ReturnType<typeof centreAuthority>> | null = null;
     try {
       source = await centreAuthority(req, tx, ctx, c.id);
@@ -263,7 +263,7 @@ export async function options(
         assisted: source?.declaration.material.rooms.find((r) => r.room_id === room.id)?.assisted ?? null,
         available: !!selected,
         reasons: why,
-        person_limit: declaration?.material.rooms.find((r) => r.room_id === room.id)?.limit ?? null,
+        person_limit: source?.declaration.material.rooms.find((r) => r.room_id === room.id)?.limit ?? null,
         present: counts?.present ?? null,
         reserved: counts?.reserved ?? null,
         present_families: counts?.present_families ?? null,
