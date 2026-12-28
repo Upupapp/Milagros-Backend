@@ -2,6 +2,20 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: advisories go out first, the follow-up after (28 Dec 2026)
+
+Owner, 28 Dec 2026: a warning no longer waits for the follow-up form.
+
+- **`POST /staff/alert-advisories/{id}/publish`** no longer answers 409 `COVERAGE_FOLLOWUP_REQUIRED`. Every other check stays: the review,
+  another person's approval, the audience's source list, the issue and expiry times.
+- **`followup_needed`** (new, in every advisory bundle): `[{ community_id, residents }]`, the communities the advisory doesn't fully reach that
+  have no current follow-up (for this wording, open, not overdue, with an owner who can see it). Before publishing it is what will still be to
+  do. Once published it is what is still to do: it stays until `POST …/followup` is sent for that community. Empty when the advisory is
+  withdrawn, replaced or expired. A client can tell by this field that the server publishes first.
+- `advisory.publication.followup_needed` (new, optional) keeps the same list on the record, so lists of advisories have it too. The publish line
+  of the history names the communities.
+- `audience.communities[].not_reached` (new): the residents a follow-up there is for, each once.
+
 ## Unreleased: relief wording (28 Dec 2026)
 
 - **`allowance_text`** (`GET /citizen/relief-eligibility`, and `allowance` of `GET /staff/relief-operations/:id/decision`) says the days that

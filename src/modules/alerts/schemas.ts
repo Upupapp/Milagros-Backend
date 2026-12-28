@@ -126,6 +126,13 @@ const Approval = z.object({
  * residents it reached at publication (`recipient_count`); later audience changes (rename, archive, members added or
  * removed) neither unverify it nor add anyone to it.
  */
+const FollowupNeeded = z.object({
+  community_id: z.uuid(),
+  residents: z
+    .number()
+    .int()
+    .meta({ description: "The residents this advisory can't reach there, each once: the community's `not_reached`" }),
+});
 const Publication = z
   .object({
     audience_fingerprint: z.string(),
@@ -134,6 +141,10 @@ const Publication = z
     source: z
       .enum(['publish', 'migrated'])
       .meta({ description: 'migrated: recorded at boot for an advisory published before BE-24, from the inbox notices it wrote' }),
+    followup_needed: z.array(FollowupNeeded).optional().meta({
+      description:
+        'Owner (28 Dec 2026): the communities that had residents not reached and no follow-up when the advisory was published. Creating a follow-up for a community takes it off. Absent when published before this was kept',
+    }),
   })
   .meta({ id: 'AlertPublication' });
 export const AlertData = z.object({
@@ -278,10 +289,14 @@ const Coverage = z.object({
   known_registered_eligible: z.number().int(),
   unresolved_registered: z.number().int().nullable().meta({
     description:
-      "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community).",
+      "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community).",
   }),
   missing_phone: z.number().int(),
   missing_device: z.number().int(),
+  not_reached: z.number().int().meta({
+    description:
+      'Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push',
+  }),
   muted_push: z.number().int(),
   paused_push: z.number().int(),
   provider_delivered: z.number().int().nullable(),
@@ -358,6 +373,10 @@ export const Bundle = z.object({
   outreach_history_complete: z.boolean(),
   provider: z.object({ state: z.enum(['unavailable', 'sandbox', 'semaphore', 'firebase-twilio']), delivery_proven: z.literal(false) }),
   server_time: z.string(),
+  followup_needed: z.array(FollowupNeeded).meta({
+    description:
+      'Owner (28 Dec 2026): the communities that still need a follow-up, because the advisory does not reach everyone there. It no longer stops publishing. Before publishing: what will still be to do. Once published: what is still to do, until a follow-up is created. Empty when withdrawn, replaced or expired',
+  }),
   written_by_me: z.boolean().optional().meta({
     description:
       'Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)',
