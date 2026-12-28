@@ -9,6 +9,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import { z } from 'zod';
 import { C, type EvacueeRecordRow } from '../../data/collections.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
@@ -165,9 +166,7 @@ export const evacueeRecordRoutes: FastifyPluginAsyncZod = async (app) => {
       );
       const totals = evacueeTotals(all, ev.started_on);
       const q = req.query.q?.toLowerCase();
-      const rows = all.filter(
-        (r) => (req.query.centre === undefined || r.centre === req.query.centre) && (!q || nameOf(r).toLowerCase().includes(q)),
-      );
+      const rows = all.filter((r) => (req.query.centre === undefined || r.centre === req.query.centre) && (!q || hasWords(nameOf(r), q)));
       const page = pageAfterId(rows, req.query.cursor, req.query.limit);
       reply.header('cache-control', 'private, no-store');
       return {

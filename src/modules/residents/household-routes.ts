@@ -1,3 +1,4 @@
+import { hasWords } from '../../lib/fold-text.ts';
 import { definedOnly } from '../../lib/objects.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
@@ -729,10 +730,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       const needle = req.query.q?.toLowerCase();
       const filtered = needle
         ? items.filter(
-            (i) =>
-              i.family_name.toLowerCase().includes(needle) ||
-              i.head_name.toLowerCase().includes(needle) ||
-              i.resident_no.toLowerCase().includes(needle),
+            (i) => hasWords(i.family_name, needle) || hasWords(i.head_name, needle) || i.resident_no.toLowerCase().includes(needle),
           )
         : items;
       filtered.sort((x, y) => x.family_name.localeCompare(y.family_name) || x.id.localeCompare(y.id));

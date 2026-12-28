@@ -17,6 +17,7 @@ import type { Person } from '../access/portal/types.ts';
 import { scopeList } from '../access/service.ts';
 import { splitFullName } from '../imports/fields.ts';
 import { portalStatus } from '../residents/service.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { fullName } from '../../lib/format-name.ts';
 
 export const SECTORS = ['senior', 'pwd', 'solo_parent', 'voter', 'four_ps', 'farmer', 'fisherfolk'] as const;
@@ -402,10 +403,7 @@ export function filterPeople(people: RegistryPerson[], f: PeopleFilter): Registr
       (!f.sex || (f.sex === 'not_recorded' ? p.sex === null : p.sex === f.sex)) &&
       (!f.age || p.age_group === f.age) &&
       (f.imported === undefined || p.imported === f.imported) &&
-      (!needle ||
-        p.name.toLowerCase().includes(needle) ||
-        `${p.last_name}, ${p.first_name}`.toLowerCase().includes(needle) ||
-        (p.resident_no ?? '').toLowerCase().includes(needle)),
+      (!needle || hasWords(p.name, needle) || (p.resident_no ?? '').toLowerCase().includes(needle)),
   );
 }
 

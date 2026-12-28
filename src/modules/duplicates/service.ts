@@ -9,7 +9,7 @@ import { inScope } from '../access/engine.ts';
 import type { Person } from '../access/portal/types.ts';
 import { assertCan, assertInScope, requireStaff, scopeList } from '../access/service.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
-import { foldText } from '../../lib/fold-text.ts';
+import { foldText, hasWords } from '../../lib/fold-text.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { maskMobile } from '../../lib/mask-mobile.ts';
 import { STATUS } from '../reference/data.ts';
@@ -467,7 +467,7 @@ export async function staffDuplicates(
     const accounts = new Map((await store.repo(C.residentAccounts).find({ in: { id: ids } })).map((a) => [a.id, a]));
     const hit = (id: string) => {
       const a = accounts.get(id);
-      return !!a && (fullName(a).toLowerCase().includes(needle) || a.resident_no.toLowerCase().includes(needle));
+      return !!a && (hasWords(fullName(a), needle) || a.resident_no.toLowerCase().includes(needle));
     };
     rows = rows.filter((d) => d.ref.toLowerCase().includes(needle) || hit(d.a_account_id) || hit(d.b_account_id));
   }

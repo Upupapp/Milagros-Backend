@@ -1,4 +1,5 @@
 import { idCheckLabel, type IdCheck, type ReleaseIdType } from './id-check.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import { randomUUID } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
@@ -232,7 +233,7 @@ export async function staffQueue(req: FastifyRequest, q: QueueQuery, brgy: strin
   else if (q.appeal === 'none') rows = rows.filter((r) => !r.appeal);
   if (q.q) {
     const needle = q.q.toLowerCase();
-    rows = rows.filter((r) => [r.reference_no, r.applicant_name, r.type_name].some((v) => v.toLowerCase().includes(needle)));
+    rows = rows.filter((r) => [r.reference_no, r.applicant_name, r.type_name].some((v) => hasWords(v, needle)));
   }
   // Oldest first: the queue is worked in the order it came in.
   rows.sort((a, b) => a.submitted_at.localeCompare(b.submitted_at) || a.reference_no.localeCompare(b.reference_no));

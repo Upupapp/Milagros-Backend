@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { C, type FamilyRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import { foldText } from '../../lib/fold-text.ts';
+import { foldText, hasWords } from '../../lib/fold-text.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { QrInvalidError, type IdSigner } from '../../ports/id-signer.ts';
 import { NotFoundError, type RepositoryFactory } from '../../ports/repository.ts';
@@ -179,9 +179,7 @@ async function familiesNamed(tx: RepositoryFactory, families: readonly FamilyRow
   const memberNames = new Map<string, string[]>();
   for (const m of members) memberNames.set(m.family_id, [...(memberNames.get(m.family_id) ?? []), m.full_name]);
   return families.filter((f) =>
-    [f.family_name, ...(names.get(f.head_individual_id) ?? []), ...(memberNames.get(f.id) ?? [])].some((n) =>
-      foldText(n ?? '').includes(needle),
-    ),
+    [f.family_name, ...(names.get(f.head_individual_id) ?? []), ...(memberNames.get(f.id) ?? [])].some((n) => hasWords(n, needle)),
   );
 }
 

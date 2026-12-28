@@ -23,6 +23,7 @@ import {
   type FamilyMemberRow,
   type IndividualRow,
 } from '../../data/collections.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import { manilaDate } from '../../lib/time.ts';
@@ -401,7 +402,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
       const families = await store.repo(C.families).all({ barangay_id: barangay.id });
       const people: z.infer<typeof PickPerson>[] = [];
       for (const a of accounts) {
-        if (needle && !fullName(a).toLowerCase().includes(needle)) continue;
+        if (needle && !hasWords(fullName(a), needle)) continue;
         const p = (await personRecord(store, { kind: 'individual', id: a.id }))!;
         people.push({
           kind: 'individual',
@@ -416,7 +417,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
       }
       for (const f of families) {
         for (const m of await store.repo(C.familyMembers).all({ family_id: f.id })) {
-          if (m.linked_account_id || (needle && !m.full_name.toLowerCase().includes(needle))) continue;
+          if (m.linked_account_id || (needle && !hasWords(m.full_name, needle))) continue;
           people.push({
             kind: 'member',
             id: m.id,
@@ -458,7 +459,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
       const items = [];
       for (const f of await store.repo(C.families).all({ barangay_id: barangay.id })) {
         const r = (await familyRecord(store, f.id))!;
-        if (needle && !r.family_name.toLowerCase().includes(needle) && !r.head_name.toLowerCase().includes(needle)) continue;
+        if (needle && !hasWords(r.family_name, needle) && !hasWords(r.head_name, needle)) continue;
         items.push({ id: r.id, family_name: r.family_name, head_name: r.head_name, members: r.members });
       }
       items.sort((a, b) => a.family_name.localeCompare(b.family_name) || a.id.localeCompare(b.id));

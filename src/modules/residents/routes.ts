@@ -3,6 +3,7 @@ import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { C, type ResidentAccountRow } from '../../data/collections.ts';
 import { LatestVerificationStatus, residentFlags } from './flags.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { normalizeMobile } from '../../ports/auth.ts';
 import { assertInScope, requireStaff, scopeList, staffGuard } from '../access/service.ts';
@@ -502,7 +503,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
         const digits = needle.replace(/\D/g, '');
         accounts = accounts.filter(
           (a) =>
-            fullName(a).toLowerCase().includes(needle) ||
+            hasWords(fullName(a), needle) ||
             a.resident_no.toLowerCase().includes(needle) ||
             (digits.length >= 4 && (a.mobile ?? '').includes(digits)),
         );

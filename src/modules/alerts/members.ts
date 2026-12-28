@@ -6,6 +6,7 @@
  */
 import type { FastifyRequest } from 'fastify';
 import { C, type AlertCommunityRow, isClaimed } from '../../data/collections.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { communityScope, communityVisible } from './access.ts';
@@ -73,7 +74,7 @@ export async function searchCandidates(req: FastifyRequest, tx: RepositoryFactor
       (a) =>
         a.barangay_id === community.barangay_id &&
         !a.blocked &&
-        [displayName(a), fullName(a), a.resident_no].some((t) => t.toLowerCase().includes(needle)),
+        [displayName(a), fullName(a), a.resident_no].some((t) => hasWords(t, needle)),
     )
     .sort(
       (a, b) =>

@@ -2,6 +2,12 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: names are found by any of their words (28 Dec 2026)
+
+Searches by a person's or family's name (registry, residents, families, evacuees and the check-in, duplicates, barangay updates,
+communities of an advisory, requests) take the words in any order and without the middle name: `q=Keith Rosero` finds
+"Keith Santiago Rosero Jr", and so does `q=Rosero, Keith`. Accents no longer matter. What was found before is still found.
+
 ## Unreleased: a picture of a video (28 Dec 2026)
 
 - **New:** `GET /public-files/:id/poster`, no token: a JPEG of a published video. 404 when none can be made, 503 while the server
