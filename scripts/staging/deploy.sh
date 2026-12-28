@@ -50,6 +50,7 @@ MIN_FREE_KB="${MIN_FREE_KB:-3145728}"                      # 3 GB; a release is 
 LOG="${LOG:-/var/log/milagros-deploy.log}"
 LOCK="${LOCK:-/run/lock/milagros-deploy.lock}"
 SETTINGS_FILE="${SETTINGS_FILE:-/opt/milagros/staging-settings.env}" # optional, mode 600: NAME=value lines (set-setting.sh)
+RUNTIME_IMAGE="${RUNTIME_IMAGE:-}"                          # optional: a local image to run on instead of the live container's
 DOCKER="${DOCKER:-docker}"                                  # overridable for the script's own test (deploy.test.sh)
 # -----------------------------------------------------------------------------------------------------------------------
 
@@ -88,6 +89,11 @@ if d inspect "$NEW" >/dev/null 2>&1; then
 fi
 
 IMAGE="$(d inspect -f '{{.Image}}' "$OLD")"
+if [[ -n "$RUNTIME_IMAGE" ]]; then # later deploys take it over from the live container
+  d image inspect "$RUNTIME_IMAGE" >/dev/null 2>&1 || fail "refused: no image $RUNTIME_IMAGE on this server"
+  log "image $RUNTIME_IMAGE instead of $IMAGE"
+  IMAGE="$RUNTIME_IMAGE"
+fi
 mapfile -t CMD < <(d inspect -f '{{range .Config.Cmd}}{{println .}}{{end}}' "$OLD" | sed '/^$/d')
 [[ ${#CMD[@]} -gt 0 ]] || fail "could not read the command of $OLD"
 

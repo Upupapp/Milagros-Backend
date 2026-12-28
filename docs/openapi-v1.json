@@ -9371,6 +9371,10 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "poster": {
+                    "description": "Videos only: a picture of the video. It answers 404 when none can be made; show a plain tile then",
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -9403,6 +9407,10 @@
                 },
                 "name": {
                   "description": "Videos only",
+                  "type": "string"
+                },
+                "poster": {
+                  "description": "Videos only: a picture of the video. It answers 404 when none can be made; show a plain tile then",
                   "type": "string"
                 }
               },
@@ -380687,6 +380695,58 @@
           },
           "416": {
             "description": "The range starts after the end of the file"
+          }
+        }
+      }
+    },
+    "/api/v1/public-files/{id}/poster": {
+      "get": {
+        "operationId": "getPublicFilePoster",
+        "summary": "A picture (JPEG) of a published video, shown before it is played; no token",
+        "tags": [
+          "app-content"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The JPEG bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The JPEG bytes"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
           }
         }
       }

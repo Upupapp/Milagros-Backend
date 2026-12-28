@@ -5,6 +5,7 @@ import { C } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { ExpectedVersion, ExpectedVersionQuery, NextCursor, PageQuery } from '../../lib/http-schemas.ts';
 import { MIME, PURPOSES } from '../files/purposes.ts';
+import { VideoPosters } from './video-posters.ts';
 import {
   bundle,
   createContent,
@@ -187,6 +188,37 @@ export const appContentRoutes: FastifyPluginAsyncZod = async (app) => {
           .send(part);
       }
       return reply.header('content-length', data.length).send(data);
+    },
+  );
+
+  const posters = new VideoPosters();
+  app.get(
+    '/public-files/:id/poster',
+    {
+      schema: {
+        tags,
+        operationId: 'getPublicFilePoster',
+        summary: 'A picture (JPEG) of a published video, shown before it is played; no token',
+        params: Params,
+        response: { 200: z.any().meta({ description: 'The JPEG bytes' }), ...errorResponses(404, 503) },
+      },
+    },
+    async (req, reply) => {
+      const { store, storage, media } = req.server.deps;
+      const file = await store.repo(C.files).get(req.params.id);
+      if (!file || file.deleted_at || file.mime !== MIME.mp4 || !PURPOSES[file.purpose].public || !(await isPubliclyVisible(store, file)))
+        throw new AppError(404, 'NOT_FOUND', 'File not found');
+      const poster = await posters.get(file.id, async () => {
+        const data = await storage.get(file.key);
+        return data ? media.posterOfMp4(data) : null;
+      });
+      if (!poster) throw new AppError(404, 'NOT_FOUND', 'No picture can be made of this video');
+      return reply
+        .header('content-type', MIME.jpeg)
+        .header('cache-control', 'public, max-age=86400')
+        .header('x-content-type-options', 'nosniff')
+        .header('content-length', poster.length)
+        .send(poster);
     },
   );
 

@@ -242,6 +242,9 @@ function publicSource(p: PostRow): { official: string; author: string } {
   return { official, author };
 }
 
+/** A video also has a picture of itself (GET /public-files/:id/poster). */
+const posterOf = (m: { file_id: string; type: string }) => (m.type === 'video' ? { poster: `${publicFilePath(m.file_id)}/poster` } : {});
+
 /** The app's `Announcement` keys (models/announcement.dart), plus `category`, `saved` and `publishedAt`. */
 function publicPostDto(req: FastifyRequest, p: PostRow, s: PostStats) {
   // Documents go in their own list: an app from before them would draw one as a photo.
@@ -256,8 +259,8 @@ function publicPostDto(req: FastifyRequest, p: PostRow, s: PostStats) {
     kind: p.kind,
     body: p.body,
     time: p.published_at ?? p.created_at,
-    media: first ? { path: mediaUrl(req, first.file_id), type: first.type, isAsset: false, fileName: null } : null,
-    gallery: shown.map((m) => ({ path: mediaUrl(req, m.file_id), type: m.type, ...(m.name ? { name: m.name } : {}) })),
+    media: first ? { path: mediaUrl(req, first.file_id), type: first.type, isAsset: false, fileName: null, ...posterOf(first) } : null,
+    gallery: shown.map((m) => ({ path: mediaUrl(req, m.file_id), type: m.type, ...(m.name ? { name: m.name } : {}), ...posterOf(m) })),
     documents: p.media
       .filter((m) => m.type === 'document')
       .map((m) => ({ path: mediaUrl(req, m.file_id), name: m.name ?? 'Document', size: m.size ?? 0 })),

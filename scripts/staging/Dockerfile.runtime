@@ -1,0 +1,6 @@
+# The image the staging API container runs on: the Node image it already used, plus ffmpeg/ffprobe, which check incident
+# videos (src/adapters/media/local-ffmpeg.ts) and draw the picture of a Balita video. No code, setting or secret is in it:
+# deploy.sh mounts the release. Built on the staging server by hand (docs/staging-deploy.md, "Changing the image").
+ARG BASE=node:22-bookworm-slim
+FROM $BASE
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
