@@ -3,6 +3,7 @@ import { C } from '../../data/collections.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { DAY_MS, manilaDate } from '../../lib/time.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
+import { amountWords } from '../relief/quantity.ts';
 import type { Allowance, Material } from '../relief-rules/schemas.ts';
 
 type Policy = z.infer<typeof Material>;
@@ -28,7 +29,10 @@ export interface AllowanceResult {
   used_in_operation: number;
   cap: number | null;
   reason_code: AllowanceReason;
-  /** "1 family food pack every 7 days": the same words staff and residents read. */
+  /**
+   * "Each family gets 1 pack of Family food pack every 7 days". For a family in an evacuation center whose rule has a shorter
+   * period there, the days that count for it now: "Your family gets … every 3 days while you stay in an evacuation center".
+   */
   allowance_text: string;
   period: AllowanceRule['period'];
   period_days: number | null;
@@ -80,16 +84,29 @@ export function nextPackDay(rule: AllowanceRule, last: string, days: number | nu
   }
 }
 
-/** "1 family food pack every 7 days" (or "per family once in this operation"). */
-export function allowanceText(rule: AllowanceRule, policy: Policy, itemLabel: string) {
+const everyDays = (days: number | null) => `every ${days} ${days === 1 ? 'day' : 'days'}`;
+/**
+ * "Each family gets 1 pack of Family food pack every 7 days" (or "once in this operation"). `stay` (28 Dec 2026): the family
+ * is in an evacuation center now, where the rule's own shorter period counts. Until then the app told it "every 7 days"
+ * beside a next pack after 3. The family reads "you"; staff read both numbers of the rule.
+ */
+export function allowanceText(
+  rule: AllowanceRule,
+  policy: Policy,
+  itemLabel: string,
+  stay: { days: number; reader: 'resident' | 'staff' } | null = null,
+) {
   const line = policy.items[0],
-    amount = Number(line.quantity_rule.amount),
-    unit = line.unit.unit_code,
-    who = policy.coverage.unit === 'canonical_person' ? 'person' : 'family',
-    what = `${line.quantity_rule.kind === 'maximum' ? 'up to ' : ''}${Number.isFinite(amount) ? amount : line.quantity_rule.amount} ${unit} of ${itemLabel}`;
+    person = policy.coverage.unit === 'canonical_person',
+    who = person ? 'person' : 'family',
+    what = `${line.quantity_rule.kind === 'maximum' ? 'up to ' : ''}${amountWords(line.quantity_rule.amount, line.unit.unit_code)} of ${itemLabel}`;
+  if (stay && rule.period === 'rolling_days')
+    return stay.reader === 'resident'
+      ? `${person ? 'Each person' : 'Your family'} gets ${what} ${everyDays(stay.days)} while you stay in an evacuation center`
+      : `${person ? 'Each person' : 'This family'} gets ${what} ${everyDays(stay.days)} while ${person ? 'the family' : 'it'} stays in an evacuation center (${everyDays(rule.days)} elsewhere)`;
   const often =
     rule.period === 'rolling_days'
-      ? `every ${rule.days} ${rule.days === 1 ? 'day' : 'days'}`
+      ? everyDays(rule.days)
       : rule.period === 'calendar_week'
         ? 'once a week (Monday to Sunday)'
         : rule.period === 'calendar_month'
@@ -202,7 +219,12 @@ export async function allowanceFor(
     used_in_operation: used,
     cap,
     reason_code: reason,
-    allowance_text: allowanceText(rule, o.policy, o.itemLabel),
+    allowance_text: allowanceText(
+      rule,
+      o.policy,
+      o.itemLabel,
+      evacuation && centreDays ? { days: centreDays, reader: o.forResident ? 'resident' : 'staff' } : null,
+    ),
     period: rule.period,
     period_days: days,
     in_evacuation_centre: evacuation,

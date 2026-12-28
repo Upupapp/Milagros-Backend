@@ -8,6 +8,29 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 also for one barangay (it was always "Barangay Secretary"). It is empty when `prepared_by` names someone else, for the
 Super Admin and for an account without a role. "Records Officer" is no longer filled in.
 
+## Unreleased: advisories go out first, the follow-up after (28 Dec 2026)
+
+Owner, 28 Dec 2026: a warning no longer waits for the follow-up form.
+
+- **`POST /staff/alert-advisories/{id}/publish`** no longer answers 409 `COVERAGE_FOLLOWUP_REQUIRED`. Every other check stays: the review,
+  another person's approval, the audience's source list, the issue and expiry times.
+- **`followup_needed`** (new, in every advisory bundle): `[{ community_id, residents }]`, the communities the advisory doesn't fully reach that
+  have no current follow-up (for this wording, open, not overdue, with an owner who can see it). Before publishing it is what will still be to
+  do. Once published it is what is still to do: it stays until `POST …/followup` is sent for that community. Empty when the advisory is
+  withdrawn, replaced or expired. A client can tell by this field that the server publishes first.
+- `advisory.publication.followup_needed` (new, optional) keeps the same list on the record, so lists of advisories have it too. The publish line
+  of the history names the communities.
+- `audience.communities[].not_reached` (new): the residents a follow-up there is for, each once.
+
+## Unreleased: relief wording (28 Dec 2026)
+
+- **`allowance_text`** (`GET /citizen/relief-eligibility`, and `allowance` of `GET /staff/relief-operations/:id/decision`) says the days that
+  count for that family now. While it stays in an evacuation center and the rule has a shorter period there, the resident reads "Your
+  family gets 1 pack of Family food pack every 3 days while you stay in an evacuation center", and staff "This family gets … every 3 days
+  while it stays in an evacuation center (every 7 days elsewhere)". Everybody else reads "Each family gets … every 7 days", as before.
+  No field changed: `period_days` and `in_evacuation_centre` mean what they did.
+- An amount of 1 reads "1 pack", also where the office wrote the unit as "packs".
+
 ## Unreleased: relief by list (27 Dec 2026)
 
 In a disaster, families on a list that is approved once get their pack at a counter, without a request in the app.

@@ -24,6 +24,24 @@ export function decimal(value: bigint, precision: number): string {
  */
 export const sameUnit = (a: { unit_code: string; precision: number }, b: { unit_code: string; precision: number }) =>
   a.unit_code === b.unit_code && a.precision === b.precision;
+/** Units counted in whole things, by their plural: only these change with the amount. Measures (kg, litre) never do. */
+const COUNT_NOUNS = 'pack sack bottle box piece can kit bag pouch tray set bundle carton packet sachet roll pair'.split(' ');
+const PLURALS = new Map(COUNT_NOUNS.map((noun) => [noun + (noun === 'box' || noun === 'pouch' ? 'es' : 's'), noun]));
+/**
+ * An amount and its unit in the words people read: "1 pack", "15 packs", "2.5 kg", however the office wrote the unit
+ * ("pack" or "packs"; 28 Dec 2026: residents read "1 packs"). The same words as the portal's `qtyUnit`.
+ */
+export function amountWords(quantity: string, unit: string): string {
+  const n = Number(quantity),
+    amount = /^\d+\.\d+$/.test(quantity) ? quantity.replace(/0+$/, '').replace(/\.$/, '') : quantity,
+    [, before = '', word = ''] = /^(.*?)([A-Za-z]+)$/.exec(unit) ?? [],
+    lower = word.toLowerCase(),
+    one = PLURALS.get(lower) ?? (COUNT_NOUNS.includes(lower) ? lower : null);
+  if (!one || !Number.isFinite(n)) return `${amount} ${unit}`;
+  const noun = word.slice(0, one.length),
+    end = one === 'box' || one === 'pouch' ? 'es' : 's';
+  return `${amount} ${before}${n === 1 ? noun : noun + (word === word.toUpperCase() ? end.toUpperCase() : end)}`;
+}
 export function positive(value: bigint) {
   if (value <= 0n) throw new AppError(400, 'RELIEF_QUANTITY', 'Quantity must be positive');
   return value;

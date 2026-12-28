@@ -12,7 +12,13 @@ import { bearer, buildDemoApp, PERLITA, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 
 type Owner = { person_id: string; display_name: string };
-type Coverage = { community_id: string; unresolved_registered: number | null; missing_phone: number; missing_device: number };
+type Coverage = {
+  community_id: string;
+  unresolved_registered: number | null;
+  missing_phone: number;
+  missing_device: number;
+  not_reached: number;
+};
 
 describe('E2E 10 Dec 2026: advisory follow-up owners and per-community coverage', () => {
   let app: FastifyInstance;
@@ -155,7 +161,7 @@ describe('E2E 10 Dec 2026: advisory follow-up owners and per-community coverage'
     assert.equal(r.json().error.code, 'ALERT_OFFICE_UNASSIGNED');
   });
 
-  it('asks for a follow-up only in the community that leaves residents with the app unreached', async () => {
+  it('publishes at once, and keeps a follow-up to do only for the community that leaves residents unreached', async () => {
     // Jamorawon: every resident with the app joins, each with a mobile number and a phone for push.
     const covered = await community(jamorawon, 'Jamorawon coastal households (sample)');
     const accounts = (await app.deps.store.repo(C.residentAccounts).find({ where: { barangay_id: jamorawon } })).filter(
@@ -214,9 +220,20 @@ describe('E2E 10 Dec 2026: advisory follow-up owners and per-community coverage'
     const checks = { audience: true, action: true, equivalence: true };
     b = await ok('POST', path + '/review', mdrrmo, { ...key(), checks, source: 'Sample review' });
     b = await ok('POST', path + '/approve', head, { ...key(), checks, source: 'Sample approval' });
-    const refused = await call('POST', path + '/publish', head, { ...key(), reason: 'Sample publication' });
-    assert.equal(refused.statusCode, 409, refused.body);
-    assert.equal(refused.json().error.code, 'COVERAGE_FOLLOWUP_REQUIRED', 'Tawad still needs its follow-up');
+    // Owner (28 Dec 2026): publish first, follow up after. Before publishing the page already knows what will still be to do.
+    assert.equal(full.not_reached, 0);
+    assert.ok(coverage(partial.id).not_reached >= gap);
+    const todo = [{ community_id: partial.id, residents: coverage(partial.id).not_reached }];
+    assert.deepEqual(b.followup_needed, todo, 'only Tawad: Jamorawon is fully covered');
+    b = await ok('POST', path + '/publish', head, key());
+    assert.equal(b.advisory.state, 'Published');
+    assert.deepEqual(b.followup_needed, todo, 'the answer names what is still to do');
+    assert.deepEqual(b.advisory.publication.followup_needed, todo, 'and so does the record');
+    const history = async () => (await ok('GET', path + '/history?limit=50', head)).items as { action: string; reason: string }[];
+    const line = (await history()).find((h) => h.action === 'publish')!;
+    assert.match(line.reason, /Still to do: a follow-up for the residents it can't reach in Tawad riverside households \(sample\)\./);
+    // It stays to do until somebody makes the follow-up.
+    assert.deepEqual((await ok('GET', path, head)).followup_needed, todo);
     b = await ok('POST', path + '/followup', mdrrmo, {
       ...key(),
       community_id: partial.id,
@@ -225,8 +242,71 @@ describe('E2E 10 Dec 2026: advisory follow-up owners and per-community coverage'
       action: 'Sample: the barangay tells them in person.',
       due_on: manilaDate(app.deps.clock.now()),
     });
-    // Before this fix the advisory's total stood for every community, so Jamorawon needed a follow-up too.
-    b = await ok('POST', path + '/publish', head, { ...key(), reason: 'Sample publication' });
+    assert.deepEqual(b.followup_needed, [], 'done once somebody follows it up');
+    assert.deepEqual((await ok('GET', path, head)).advisory.publication.followup_needed, []);
     assert.equal(b.advisory.state, 'Published');
+  });
+
+  it('a follow-up made before publishing leaves nothing to do; a withdrawn advisory has nothing to do either', async () => {
+    const write = async (title: string) => {
+      const c = await community(tawad, 'Tawad households (sample) ' + randomUUID());
+      const made = await ok(
+        'POST',
+        '/staff/alert-advisories',
+        mdrrmo,
+        {
+          client_uuid: randomUUID(),
+          content: {
+            office_id: office,
+            title,
+            authority: 'MDRRMO (sample)',
+            authority_source: 'Sample check',
+            level: 'warning',
+            audience: 'communities',
+            community_ids: [c.id],
+            body: 'Sample: the river is rising.',
+            protective_action: 'Sample: move to higher ground.',
+            assistance: 'Sample: call the MDRRMO.',
+            assistance_source: 'Sample source',
+            source_url: null,
+            issued_at: at(),
+            expires_at: new Date(app.deps.clock.now().getTime() + 86400000).toISOString(),
+            push_text: 'Sample: the river is rising.',
+            sms_text: 'Sample: the river is rising.',
+          },
+        },
+        201,
+      );
+      const checks = { audience: true, action: true, equivalence: true },
+        path = '/staff/alert-advisories/' + made.advisory.id;
+      let v = made.advisory.version as number;
+      const send = async (action: string, h: H, body: object) => {
+        const r = await ok('POST', path + '/' + action, h, { client_uuid: randomUUID(), expected_version: v, ...body });
+        v = r.advisory.version;
+        return r;
+      };
+      await send('review', mdrrmo, { checks });
+      await send('approve', head, { checks });
+      return { c, send };
+    };
+    const first = await write('Sample flood warning, followed up first');
+    const before = await first.send('followup', mdrrmo, {
+      community_id: first.c.id,
+      owner_person_id: 'mdrrmo1',
+      finding: 'Sample: nobody in this audience has the app yet.',
+      action: 'Sample: the barangay tells them in person.',
+      due_on: manilaDate(app.deps.clock.now()),
+    });
+    assert.deepEqual(before.followup_needed, []);
+    const out = await first.send('publish', head, {});
+    assert.deepEqual([out.followup_needed, out.advisory.publication.followup_needed], [[], []]);
+
+    const second = await write('Sample flood warning, withdrawn');
+    const left = await second.send('publish', head, {});
+    assert.deepEqual(
+      left.followup_needed.map((n: { community_id: string }) => n.community_id),
+      [second.c.id],
+    );
+    assert.deepEqual((await second.send('withdraw', head, { reason: 'Sample: the river fell.' })).followup_needed, []);
   });
 });

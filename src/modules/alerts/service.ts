@@ -13,7 +13,15 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
 import { access, actor, communityScope, officeAllowed, scoped, snapshotScope } from './access.ts';
 import { cancelWaiting } from './attempts.ts';
-import { audience, currentMembership, normalizedContent, recordPublication, standing, validateProvenance } from './audience.ts';
+import {
+  audience,
+  currentMembership,
+  normalizedContent,
+  recordPublication,
+  standing,
+  validateProvenance,
+  type AudienceDto,
+} from './audience.ts';
 import { noticePublished, queueRetireNotices } from './push.ts';
 import type {
   AdvisoryLinkType,
@@ -363,6 +371,34 @@ export async function wroteIt(tx: RepositoryFactory, a: AlertRow, ctx: { person:
       (h.acting_person_id === ctx.person.id || h.actor_user_id === ctx.user.id),
   );
 }
+/**
+ * Owner (28 Dec 2026): publish first, follow up after. The communities whose residents the advisory doesn't all reach and
+ * that have no current follow-up: one for this wording, still open, not overdue, with an owner who can still see it.
+ * E2E 10 Dec 2026: each community by its own residents, not by the advisory's total.
+ */
+async function withoutFollowup(req: FastifyRequest, tx: RepositoryFactory, a: AlertRow, communities: AudienceDto['communities']) {
+  const short = communities.filter((c) => c.not_reached > 0);
+  if (!short.length) return [];
+  const followups = await tx.repo(C.alertFollowups).find({ where: { advisory_id: a.id } });
+  const today = manilaDate(req.server.deps.clock.now());
+  const needed: { community_id: string; residents: number }[] = [];
+  for (const c of short) {
+    const community = await tx.repo(C.alertCommunities).require(c.community_id);
+    const barangay = await tx.repo(C.barangays).require(community.barangay_id);
+    let covered = false;
+    for (const f of followups)
+      if (
+        !covered &&
+        f.community_id === c.community_id &&
+        f.content_revision === a.content_revision &&
+        f.state === 'open' &&
+        f.due_on >= today
+      )
+        covered = await followupOwner(tx, f.owner_person_id, a.office_id, barangay.name);
+    if (!covered) needed.push({ community_id: c.community_id, residents: c.not_reached });
+  }
+  return needed;
+}
 export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: AlertRow) {
   const ctx = await access(req, tx);
   await snapshotScope(ctx, tx, row);
@@ -410,6 +446,12 @@ export async function bundle(req: FastifyRequest, tx: RepositoryFactory, row: Al
     outreach_history_complete: outreach.length === allOutreach.length,
     provider: { state: req.server.deps.alertTransport.kind, delivery_proven: false as const },
     server_time: now(req),
+    followup_needed:
+      ['Withdrawn', 'Superseded'].includes(row.state) || row.content.expires_at <= now(req)
+        ? []
+        : row.state === 'Published'
+          ? (row.publication?.followup_needed ?? [])
+          : await withoutFollowup(req, tx, row, current.dto.communities),
     written_by_me: await wroteIt(tx, row, ctx),
     ...(await replaceLinks(tx, row, ctx)),
   };
@@ -521,30 +563,18 @@ export async function mutate(
     const scope = await audience(tx, a.content, at);
     if (!(await standing(tx, a, at, scope)).approved || a.content.issued_at > at || a.content.expires_at <= at)
       throw new AppError(409, 'ADVISORY_APPROVAL_STALE', 'Review current content/audience/validity before publication');
-    const followups = await tx.repo(C.alertFollowups).find({ where: { advisory_id: id } });
-    for (const c of scope.dto.communities) {
-      // E2E 10 Dec 2026: each community by its own unresolved residents. The advisory's total used to stand for every
-      // community, so one community with residents not reached asked for a follow-up in all of them.
-      if (c.unresolved_registered > 0 || c.missing_phone > 0 || c.missing_device > 0) {
-        const community = await tx.repo(C.alertCommunities).require(c.community_id);
-        const barangay = await tx.repo(C.barangays).require(community.barangay_id);
-        let valid = false;
-        for (const f of followups)
-          if (
-            f.community_id === c.community_id &&
-            f.content_revision === a.content_revision &&
-            f.state === 'open' &&
-            f.due_on >= manilaDate(req.server.deps.clock.now()) &&
-            (await followupOwner(tx, f.owner_person_id, a.office_id, barangay.name))
-          )
-            valid = true;
-        if (!valid)
-          throw new AppError(
-            409,
-            'COVERAGE_FOLLOWUP_REQUIRED',
-            'Record current accountable follow-up for unresolved membership/missing channels before publishing',
-          );
-      }
+    // Owner (28 Dec 2026): residents it can't reach no longer hold up a warning. It goes out, and the communities that still
+    // need a follow-up are kept with the publication and written in the history until somebody creates one.
+    const needed = await withoutFollowup(req, tx, a, scope.dto.communities);
+    if (needed.length) {
+      const names: string[] = [];
+      for (const n of needed) names.push((await tx.repo(C.alertCommunities).require(n.community_id)).name);
+      reason = [
+        (body as z.infer<typeof Publish>).reason,
+        `Still to do: a follow-up for the residents it can't reach in ${names.join(', ')}.`,
+      ]
+        .filter(Boolean)
+        .join(' ');
     }
     next.state = 'Published';
     next.published_at = at;
@@ -552,7 +582,7 @@ export async function mutate(
     // Same inbox row as before P1-MDR-03; push only when the advisory_push switch is on (Q-06). See ./push.ts.
     await noticePublished(tx, req.server.deps, a, scope);
     // BE-24: who it reached, so later audience changes neither unverify it nor add residents to it.
-    next.publication = await recordPublication(tx, a, scope, at);
+    next.publication = { ...(await recordPublication(tx, a, scope, at)), followup_needed: needed };
   } else if (action === 'withdraw' || action === 'supersede') {
     if (['Withdrawn', 'Superseded'].includes(a.state))
       throw new AppError(409, 'ADVISORY_TERMINAL', 'Terminal advisory cannot be revived or silently replaced');
@@ -644,6 +674,12 @@ export async function mutate(
     });
     await tx.repo(C.alertFollowupHistory).insert({ followup_id: followup.id, advisory_id: id, ...actor(ctx, at), snapshot: followup });
     reason = b.finding;
+    // The task this community was left with at publication is done: somebody follows it up now.
+    if (next.publication?.followup_needed)
+      next.publication = {
+        ...next.publication,
+        followup_needed: next.publication.followup_needed.filter((n) => n.community_id !== b.community_id),
+      };
   }
   const sideEffect = action === 'outreach' || action === 'followup';
   if (isDeepStrictEqual(next, a) && !sideEffect) {

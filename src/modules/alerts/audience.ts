@@ -165,6 +165,9 @@ export async function audience(tx: RepositoryFactory, c: ContentType, now: strin
       unresolved_registered: unresolvedIn.get(community.barangay_id) ?? 0,
       missing_phone: eligible.filter((a) => ids.has(a.user_id) && !a.mobile).length,
       missing_device: members.filter((m) => !deviceUsers.has(m.user_id)).length,
+      not_reached:
+        (unresolvedIn.get(community.barangay_id) ?? 0) +
+        eligible.filter((a) => ids.has(a.user_id) && (!a.mobile || !deviceUsers.has(a.user_id))).length,
       muted_push: c.level === 'danger' ? 0 : members.filter((m) => muted.has(m.user_id)).length,
       paused_push: templatePaused ? members.length : 0,
       provider_delivered: null,
@@ -202,6 +205,7 @@ export async function audience(tx: RepositoryFactory, c: ContentType, now: strin
   };
 }
 type Audience = Awaited<ReturnType<typeof audience>>;
+export type AudienceDto = Audience['dto'];
 /** Whether the paused `advisory.published` template holds this advisory's push (never a danger advisory's). */
 async function pushPaused(tx: RepositoryFactory, c: ContentType) {
   return c.level !== 'danger' && (await tx.repo(C.notificationTemplates).findOne({ key: 'advisory.published' }))?.status === 'Paused';
