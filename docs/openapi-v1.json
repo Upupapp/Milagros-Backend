@@ -11803,6 +11803,164 @@
         ],
         "additionalProperties": false
       },
+      "WhoCan": {
+        "type": "object",
+        "properties": {
+          "waiting": {
+            "type": "boolean",
+            "description": "False when the record isn’t waiting for this step (any more); then nobody is named"
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "You did the step before this one, so somebody else takes this one"
+          },
+          "needs": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": "string"
+              },
+              "action": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "item",
+              "action"
+            ],
+            "additionalProperties": false,
+            "description": "The right the step needs, as Access control names it",
+            "example": {
+              "item": "Barangay updates",
+              "action": "Approve moves"
+            }
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "super_admin": {
+                  "type": "boolean"
+                },
+                "barangays": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The barangays they work in; null: the whole municipality"
+                }
+              },
+              "required": [
+                "name",
+                "role",
+                "super_admin",
+                "barangays"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Who can, at most 12: those who aren’t Super Admins first, each group by name"
+          },
+          "total": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "How many can. 0: nobody else can yet, so somebody has to get the right first"
+          }
+        },
+        "required": [
+          "waiting",
+          "mine",
+          "needs",
+          "people",
+          "total"
+        ],
+        "additionalProperties": false
+      },
+      "WhoHas": {
+        "type": "object",
+        "properties": {
+          "rights": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "action": {
+                  "type": "string"
+                },
+                "people": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string"
+                      },
+                      "role": {
+                        "type": "string"
+                      },
+                      "super_admin": {
+                        "type": "boolean"
+                      },
+                      "barangays": {
+                        "anyOf": [
+                          {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "The barangays they work in; null: the whole municipality"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "role",
+                      "super_admin",
+                      "barangays"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "Who can, at most 12: those who aren’t Super Admins first, each group by name"
+                },
+                "total": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "How many can"
+                }
+              },
+              "required": [
+                "action",
+                "people",
+                "total"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "rights"
+        ],
+        "additionalProperties": false
+      },
       "StaffNotice": {
         "type": "object",
         "properties": {
@@ -388975,6 +389133,223 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/who-can/{step}/{id}": {
+      "get": {
+        "operationId": "whoCanTakeStep",
+        "summary": "Who can take the step this record waits for",
+        "tags": [
+          "access"
+        ],
+        "description": "For a page that waits for somebody else: the people who can decide the record now, by the same rules as the decision itself (right, barangay, office, and never the person who did the step before). Whoever may open the record may ask. `id`: the record’s id; for `preparedness` the barangay’s id.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "barangay-update",
+                "advisory",
+                "closure",
+                "damage-report",
+                "casualty",
+                "preparedness",
+                "relief-request",
+                "relief-list",
+                "relief-hand-out"
+              ]
+            },
+            "in": "path",
+            "name": "step",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhoCan"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/who-can": {
+      "get": {
+        "operationId": "whoHasRights",
+        "summary": "Who has which right on a page",
+        "tags": [
+          "access"
+        ],
+        "description": "For \"who can do what here\", and for a page without a button for the signed-in person: the staff who have each right (in Sakuna also an office of that area). Whoever may see the page may ask; 400 UNKNOWN_RIGHT for a page or right that Access control doesn’t have.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "dashboard",
+                "residents",
+                "digital-id",
+                "dokyu",
+                "tulong",
+                "sakuna",
+                "payments",
+                "balita",
+                "app-content",
+                "notifications",
+                "directory",
+                "support",
+                "access",
+                "settings"
+              ]
+            },
+            "in": "query",
+            "name": "tab",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "example": "Barangay updates"
+            },
+            "in": "query",
+            "name": "item",
+            "required": true,
+            "description": "The page, or the item of a tab that has items"
+          },
+          {
+            "schema": {
+              "example": "Tawad",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            },
+            "in": "query",
+            "name": "barangay",
+            "required": false,
+            "description": "Only the staff whose area has this barangay"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000,
+              "example": "Submit barangay updates|Approve moves"
+            },
+            "in": "query",
+            "name": "actions",
+            "required": true,
+            "description": "The rights, separated by |"
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhoHas"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
             "description": "Default Response",
             "content": {
               "application/json": {

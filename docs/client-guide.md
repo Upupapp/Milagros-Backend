@@ -122,7 +122,8 @@ npm run reset                  # wipe ./data and reseed
     - **advisories:** the sender of a broadcast that was scheduled for later, when it is sent, and of any broadcast that
       could not reach everyone (link: broadcasts or the delivery log); the sender of an advisory send (or retry) whose
       push or SMS attempts could not all be delivered, once they all have an outcome (link
-      `/sakuna/advisories-and-alerts/review/<id>`).
+      `/sakuna/advisories-and-alerts/review/<id>`). Whoever can approve an advisory, once somebody who can't has reviewed it
+      (same link).
     - **access:** the person whose permissions, barangays, role, role title or office assignments (command, damage,
       advisory, report, evacuation, relief, contact directory, relief intake) someone else changed: "Your access
       changed", what changed, "Changed by <role>". Nothing for one's own changes. No link. Reload `GET /staff/me`.
@@ -131,9 +132,24 @@ npm run reset                  # wipe ./data and reseed
       Whoever approves a center, when it is sent for approval, or the Super Admins when nobody who was chosen can approve
       it (link: the center's page). The people who write damage reports for an office, or the Super Admins when nobody
       does, when a report is approved with a need whose person has left (link `/sakuna/damage-and-needs/review/<id>`).
+      Whoever can close an incident, when its closure is proposed (link `/sakuna/command-and-response/closure-review/<id>`).
     - **system:** Super Admin announcements. A `delete` rule under Settings › Data retention that is going to start: the Super
       Admins and everyone with Edit there, when it is saved (not the person who saved it) or gets its day, and again the day
-      before it starts (link `/settings/data-retention`).
+      before it starts (link `/settings/data-retention`). Whoever can approve or reject a barangay update, when it is sent
+      (link `/residents/barangay-updates/<id>`).
+    - A notice about a step that needs a second person never goes to whoever did the step before it, and to Super Admins
+      only when nobody else can take it.
+- **Who can take the next step (28 Dec 2026).** Where a page waits for somebody else, or has no button for the signed-in person,
+  say who can:
+  - `GET /staff/who-can/:step/:id` (steps: `barangay-update`, `advisory`, `closure`, `damage-report`, `casualty`,
+    `preparedness` with the barangay's id, `relief-request`, `relief-list`, and `relief-hand-out` with the list's id) →
+    `{ waiting, mine, needs: { item, action }, people: [{ name, role, super_admin, barangays }], total }`. Whoever may open the
+    record may ask. `waiting: false` once it is decided. `mine: true` when the signed-in person did the step before it.
+    `total: 0`: nobody can yet, so somebody has to get the right first.
+  - `GET /staff/who-can?tab=residents&item=Barangay%20updates&actions=Submit%20barangay%20updates|Approve%20moves&barangay=Tawad`
+    → `{ rights: [{ action, people, total }] }`: who has each right on a page (in Sakuna also an office of that area, and for
+    `Distribute relief` a warehouse). Whoever may see the page may ask; `400 UNKNOWN_RIGHT` for a page or right that Access control doesn't have.
+  - At most 12 people are named; `total` is how many there are. An older server answers 404: then name the roles instead.
 - **Dashboards (p3/dashboards, additive; shapes in `sprint-plan/API-DASHBOARDS.md`):**
   - Overview reads: `GET /staff/sakuna-analytics/{incidents,evacuation-centres,advisories,summary}`, `/staff/service-analytics?kind=`, `/staff/resident-analytics`, `/staff/payment-analytics`. Each block is a `Source<>`: show `denied` / `unavailable` / `partial` as such, never as 0. Show "Test data" when `test_data` is true and "Test payments only" when `test_data_reasons` has `MOCK_PAYMENTS`.
   - **Add household member:** send `registration_channel` (`walk_in` or `outreach`) on `POST /staff/households/:id/members`; make the choice required in the form (Q-53). The server still accepts it missing (older clients) and records "not recorded".

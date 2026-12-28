@@ -6,15 +6,17 @@ import type { FastifyRequest } from 'fastify';
 import { C, type BarangayUpdateKind, type BarangayUpdateRow, type FileRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { can } from '../access/engine.ts';
+import { can, canOpenSub, inScope } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
 import type { Person } from '../access/portal/types.ts';
 import { assertCan, assertInScope, assertSub, requireStaff } from '../access/service.ts';
+import type { Waits } from '../next-person/people.ts';
 
 export const TAB = 'residents';
 /** The Residents sub function (and, as Residents has no item list, the grant item). */
 export const SUB = 'Barangay updates';
 export const SUBMIT = 'Submit barangay updates';
-export const APPROVE_VITAL = 'Approve births and deaths';
+const APPROVE_VITAL = 'Approve births and deaths';
 const APPROVE_MOVES = 'Approve moves';
 export const guard = { tab: TAB, sub: SUB, item: SUB, action: 'View' } as const;
 
@@ -22,6 +24,13 @@ export const guard = { tab: TAB, sub: SUB, item: SUB, action: 'View' } as const;
 export const decidingAction = (kind: BarangayUpdateKind) => (kind === 'born' || kind === 'died' ? APPROVE_VITAL : APPROVE_MOVES);
 export const canSubmit = (p: Person) => can(p, TAB, SUB, SUBMIT);
 export const canDecideKind = (p: Person, kind: BarangayUpdateKind) => can(p, TAB, SUB, decidingAction(kind));
+/** Who approves or rejects this update: whoever decides its kind in that barangay, never the one who sent it. */
+export const updateWaits = (row: BarangayUpdateRow): Waits => ({
+  waiting: row.status === 'Pending Review',
+  needs: { item: SUB, action: decidingAction(row.kind) },
+  may: (p) => canOpenSub(p, TAB, subSlug(SUB)) && can(p, TAB, SUB, 'View') && canDecideKind(p, row.kind) && inScope(p, TAB, row.barangay),
+  did: (m) => m.user_id === row.actor_user_id,
+});
 
 /** The update, for someone who may open Barangay updates and whose barangays include it. */
 export async function readable(

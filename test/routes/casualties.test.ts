@@ -99,6 +99,14 @@ describe('the dead, injured and missing people of a disaster', () => {
     const told = await app.deps.store.repo(C.staffNotices).find({});
     assert.ok(told.some((n) => /injured waits for your check/.test(n.title) && n.link === `/sakuna/disasters/${event}/casualties`));
     assert.equal((await approve({ dead: 0, injured: 1, missing: 0 })).statusCode, 409);
+    // Whoever recorded it reads who checks it, and is never one of them (28 Dec 2026).
+    const next = await call('GET', `/staff/who-can/casualty/${row.id}`, recorder);
+    assert.equal(next.statusCode, 200, next.body);
+    assert.deepEqual([next.json().waiting, next.json().mine, next.json().needs.action], [true, true, 'Check dead and injured']);
+    const whoRecorded = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'viewer' }))!,
+      recorded = (await call('GET', '/staff/me', recorder)).json().person.name;
+    assert.ok(whoRecorded && next.json().total > 0);
+    assert.ok(!next.json().people.some((p: { name: string }) => p.name === recorded));
     await give('viewer', [...RECORD, 'Check dead and injured']);
     const self = await check(row, recorder);
     assert.equal(self.statusCode, 403);
@@ -108,6 +116,7 @@ describe('the dead, injured and missing people of a disaster', () => {
     const ok = await check(row, checker);
     assert.equal(ok.statusCode, 200, ok.body);
     assert.deepEqual(ok.json().counts.injured, { checked: 1, waiting: 0 });
+    assert.equal((await call('GET', `/staff/who-can/casualty/${row.id}`, recorder)).json().waiting, false);
     // Opened and saved without a change: it stays checked.
     const same = await call('PATCH', `/staff/casualties/${row.id}`, recorder, {
       expected_version: ok.json().items[0].version,

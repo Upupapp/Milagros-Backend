@@ -56,10 +56,14 @@ export async function assertEventOpen(tx: RepositoryFactory, eventId: string) {
  * so viewing as someone else does not get round it.
  */
 export async function assertNotSender(tx: RepositoryFactory, row: DamageRow, ctx: { person: { id: string }; user: { id: string } }) {
-  const sends = await tx.repo(C.damageHistory).find({ where: { assessment_id: row.id, action: 'submit' } });
-  const last = sends.sort((a, b) => a.snapshot.version - b.snapshot.version).at(-1);
+  const last = await lastSent(tx, row);
   if (last && (last.acting_person_id === ctx.person.id || last.actor_user_id === ctx.user.id))
     throw new AppError(403, 'DAMAGE_SELF_REVIEW', 'You sent this damage report, so another person must validate it or return it.');
+}
+/** The last time this report was sent, and by whom (undefined before the first). */
+export async function lastSent(tx: RepositoryFactory, row: DamageRow) {
+  const sends = await tx.repo(C.damageHistory).find({ where: { assessment_id: row.id, action: 'submit' } });
+  return sends.sort((a, b) => a.snapshot.version - b.snapshot.version).at(-1);
 }
 export async function filters(req: FastifyRequest, tx: RepositoryFactory) {
   const ctx = await permissions(req, tx);

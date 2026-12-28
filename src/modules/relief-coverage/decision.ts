@@ -5,17 +5,23 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
 import { bodyHash } from '../relief-intake/service.ts';
 import { ineligibleReason } from '../catalog/portal/service-def.ts';
+import { liveDefinition } from '../catalog/service.ts';
+import { tellNext, type Waits } from '../next-person/people.ts';
+import { canonicalFamily } from '../evacuees/identity.ts';
+import { resolveOfficeLabel } from '../reference/offices.ts';
 import { applyOverride, slotsTaken, termsVersion, windowReason } from '../tulong/windows.ts';
 import { ageOn } from '../residents/profile.ts';
-import { program } from '../relief-rules/service.ts';
+import { recipientAliases } from '../residents/identity-aliases.ts';
+import { program, reliefDeciders } from '../relief-rules/service.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { atoms, sameUnit } from '../relief/quantity.ts';
 import { Evaluation } from '../relief-rules/schemas.ts';
-import { can } from '../access/engine.ts';
+import { can, inScope } from '../access/engine.ts';
+import type { Person } from '../access/portal/types.ts';
 import { advancePublicTracking } from '../relief-intake/tracking.ts';
 import { effectiveStage } from '../relief-intake/service.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { authority, bounded } from './authority.ts';
+import { authority, bounded, evacuationRecords } from './authority.ts';
 import { operationEnded, operationOpen, programHolds, publicationHolds } from '../relief-rules/holds.ts';
 import { allowanceFor, type AllowanceResult } from './allowance.ts';
 import { headOf } from './recipient.ts';
@@ -417,6 +423,22 @@ export async function decide(req: FastifyRequest, tx: RepositoryFactory, id: str
     acting_person_id: a.p.actor.person_id,
   });
   await advancePublicTracking(tx, id, a.d.row.version);
+  // A make-up pack: whoever can be its second person hears that it waits for them (28 Dec 2026).
+  if (makeUp)
+    await tellNext(
+      tx,
+      await requestWaits(req, tx, id),
+      { user_id: a.p.actor.user_id },
+      {
+        category: 'sakuna',
+        level: 'info',
+        title: 'A make-up pack waits for your approval',
+        detail: `${row.program_label ?? 'Relief'}. A second person has to approve it before it can be handed out.`,
+        link: `/sakuna/relief-and-logistics/needs/${id}`,
+        link_label: 'Open the request',
+        key: `relief-request:${id}:make-up:${row.version}`,
+      },
+    );
   // Resident case update (P1-MSW-03); on by owner ruling of 18 Nov 2026 (case-notice-rulings.ts). `program` names the request in the notice.
   // A make-up pack is told to the family once the second person approves it.
   if (!makeUp)
@@ -559,6 +581,56 @@ export async function backToReview(req: FastifyRequest, tx: RepositoryFactory, i
   });
 }
 
+/**
+ * Who may see the family's stays in a center, as the decision asks (authority.ts): an evacuation office of each stay, and its
+ * barangay. Every office's stays for a Super Admin. A family that can't be read is refused by the decision itself, for everybody.
+ */
+async function seesStays(tx: RepositoryFactory, family_id: string, headOnly: boolean): Promise<(p: Person) => boolean> {
+  try {
+    const family = await canonicalFamily(tx, family_id),
+      members = headOnly ? family.member_ids.slice(0, 1) : family.member_ids,
+      { keys } = await recipientAliases(
+        tx,
+        members.map((id) => family.member_keys[id]!),
+      ),
+      ids = await evacuationRecords(tx, keys, family_id);
+    if (!ids.length) return () => true;
+    const stays = await tx.repo(C.evacuationFamilies).find({ in: { id: ids } }),
+      places = new Map(
+        (await tx.repo(C.barangays).find({ in: { id: [...new Set(stays.map((s) => s.barangay_id))] } })).map((b) => [b.id, b.name]),
+      ),
+      offices = new Map((await tx.repo(C.evacuationAccess).find({})).map((a) => [a.person_id, a.office_ids]));
+    return (p) =>
+      stays.every(
+        (s) => inScope(p, 'sakuna', places.get(s.barangay_id) ?? '') && (p.superAdmin || !!offices.get(p.id)?.includes(s.office_id)),
+      );
+  } catch (e) {
+    if (e instanceof AppError) return () => true;
+    throw e;
+  }
+}
+/** Who decides this request now: whoever approves relief for its program, and for a make-up pack a second person with that right. */
+export async function requestWaits(req: FastifyRequest, tx: RepositoryFactory, id: string): Promise<Waits> {
+  const row = await tx.repo(C.reliefIntakes).require(id),
+    op = await tx.repo(C.reliefOperations).findOne({ intake_id: id }),
+    stage = effectiveStage(row, req.server.deps.clock.now()),
+    makeUp = stage === 'make_up_pending',
+    asked = makeUp ? (await tx.repo(C.reliefDecisions).findOne({ intake_id: id }))?.decision.actor.user_id : undefined,
+    svc = op ? await tx.repo(C.services).findOne({ kind: 'tulong', key: op.mapping.program.key }) : null,
+    def = svc ? await liveDefinition(tx, svc) : null,
+    office = def ? await resolveOfficeLabel(tx, def.office) : null,
+    barangay = await tx.repo(C.barangays).require((await tx.repo(C.families).require(row.family_id)).barangay_id),
+    actions = makeUp ? ['Approve relief', 'Approve make-up packs'] : ['Approve relief'],
+    decides = await reliefDeciders(tx, op?.mapping.program.key ?? row.program_key, office?.id ?? null, actions),
+    rule = op ? await tx.repo(C.reliefRulePublications).get(op.mapping.publication.id) : null,
+    sees = await seesStays(tx, row.family_id, rule?.material.material.coverage.unit === 'canonical_person');
+  return {
+    waiting: ['requested', 'under_review', 'make_up_pending', 'appeal_under_review'].includes(stage),
+    needs: { item: 'Relief & logistics', action: actions.at(-1)! },
+    may: (p) => decides(p) && inScope(p, 'sakuna', barangay.name) && sees(p),
+    did: (m) => m.user_id === asked,
+  };
+}
 /**
  * Relief plan 4.6 (owner's decision D6, 18 Dec 2026): a make-up pack is handed out only after a second person approves
  * it, with Approve make-up packs; never the person who asked for it. Refusing it declines the request with a reason

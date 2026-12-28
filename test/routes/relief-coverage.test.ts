@@ -752,8 +752,14 @@ it('the relief of a family in a center: the Super Admin decides it with no evacu
       id = await f.intake(),
       root = '/staff/relief-operations/' + id;
     assert.equal((await f.reviewed(id)).evaluation.status, 'eligible');
+    // The page names who can decide it by the same rule (28 Dec 2026).
+    const me = (await f.okay('GET', '/staff/me', f.reviewer)).person.name,
+      named = async () =>
+        ((await f.okay('GET', '/staff/who-can/relief-request/' + id, f.reviewer)).people as { name: string }[]).map((p) => p.name);
+    assert.ok((await named()).includes(me));
     const held = (await store.repo(C.evacuationAccess).findOne({ person_id: 'viewer' }))!;
     await store.repo(C.evacuationAccess).update(held.id, { office_ids: [] }, held.version);
+    assert.ok(!(await named()).includes(me), 'refused by the decision, so not named');
     const refused = await f.call('GET', root + '/decision?contract=' + DECISION, f.reviewer);
     assert.equal(refused.statusCode, 403, refused.body);
     assert.equal(refused.json().error.code, 'COVERAGE_EVAC_OFFICE_SCOPE');

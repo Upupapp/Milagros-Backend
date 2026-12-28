@@ -6,7 +6,9 @@ import { AppError } from '../../lib/errors.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { assertCan, assertSub, assertInScope } from '../access/service.ts';
-import { can } from '../access/engine.ts';
+import { can, canOpenSub } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
+import type { Person } from '../access/portal/types.ts';
 import { staffContext, staffDetail, bodyHash, reviewOpen, withWaitingDay } from '../relief-intake/service.ts';
 import { liveDefinition } from '../catalog/service.ts';
 import { approvalsByState, termsVersion } from '../tulong/windows.ts';
@@ -80,6 +82,29 @@ export async function program(req: FastifyRequest, tx: RepositoryFactory, key: s
     throw new AppError(403, 'RULE_OFFICE_OUT_OF_SCOPE', 'Explicit office assignment required, including for controller accounts');
   const window = await tx.repo(C.programWindows).findOne({ service_key: key });
   return { ...who, svc, def, assignment, officeRow, window, label: { key, label: def.name, label_source: 'current_lookup' as const } };
+}
+/**
+ * Who may decide relief of this program, as `program` ('relief') lets them in: every right in `actions`, an assignment to the
+ * program or to every relief program, and its office (none for a request not matched to a program yet). The Super Admins need the
+ * assignments too.
+ */
+export async function reliefDeciders(
+  tx: RepositoryFactory,
+  program_key: string | null,
+  office_id: string | null,
+  actions: readonly string[],
+): Promise<(p: Person) => boolean> {
+  const assigned = new Set(
+      (await tx.repo(C.reliefIntakeAssignments).find({ where: { active: true } }))
+        .filter((a) => a.program_key === null || a.program_key === program_key)
+        .map((a) => a.person_id),
+    ),
+    offices = new Map((await tx.repo(C.reliefAccess).find({})).map((a) => [a.person_id, a.office_ids]));
+  return (p) =>
+    canOpenSub(p, 'sakuna', subSlug('Relief & logistics')) &&
+    ['View', ...actions].every((action) => can(p, 'sakuna', 'Relief & logistics', action)) &&
+    assigned.has(p.id) &&
+    (office_id === null || !!offices.get(p.id)?.includes(office_id));
 }
 async function options(tx: RepositoryFactory, p: Awaited<ReturnType<typeof program>>) {
   const [cycles, items] = await Promise.all([

@@ -6,12 +6,15 @@ import { AppError } from '../../lib/errors.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
+import { can, canOpenSub, inScope } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
 import type { Person } from '../access/portal/types.ts';
 import { assertCan, assertInScope, assertSub, loadPeople, loadPerson } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
-import { access, actor, communityScope, officeAllowed, scoped, snapshotScope } from './access.ts';
+import { tellNext, type Waits } from '../next-person/people.ts';
+import { access, actor, communityScope, guard, officeAllowed, scoped, snapshotScope } from './access.ts';
 import { cancelWaiting } from './attempts.ts';
 import {
   audience,
@@ -364,12 +367,36 @@ async function legacySync(tx: RepositoryFactory, row: AlertRow, ctx: Awaited<Ret
  * writer may still review it.
  */
 export async function wroteIt(tx: RepositoryFactory, a: AlertRow, ctx: { person: { id: string }; user: { id: string } }) {
-  const rows = await tx.repo(C.alertHistory).find({ where: { advisory_id: a.id } });
-  return rows.some(
-    (h) =>
-      (h.action === 'create' || h.action === 'adopt' || (h.action === 'edit' && h.snapshot.content_revision === a.content_revision)) &&
-      (h.acting_person_id === ctx.person.id || h.actor_user_id === ctx.user.id),
+  return (await writing(tx, a)).some((h) => h.acting_person_id === ctx.person.id || h.actor_user_id === ctx.user.id);
+}
+/** The steps of its history that made this advisory what it says now. */
+const writing = async (tx: RepositoryFactory, a: AlertRow) =>
+  (await tx.repo(C.alertHistory).find({ where: { advisory_id: a.id } })).filter(
+    (h) => h.action === 'create' || h.action === 'adopt' || (h.action === 'edit' && h.snapshot.content_revision === a.content_revision),
   );
+/** Who approves this advisory: "Approve advisory" with its office, and every office and barangay it is meant for (snapshotScope). */
+export async function advisoryWaits(tx: RepositoryFactory, a: AlertRow): Promise<Waits> {
+  const offices = new Map((await tx.repo(C.alertAccess).find({})).map((x) => [x.person_id, x.office_ids])),
+    written = await writing(tx, a),
+    town = a.content.audience === 'municipality_public',
+    places: { office_id: string; barangay: string }[] = [];
+  for (const id of town ? [] : a.content.community_ids) {
+    const c = await tx.repo(C.alertCommunities).require(id);
+    places.push({ office_id: c.office_id, barangay: (await tx.repo(C.barangays).require(c.barangay_id)).name });
+  }
+  const works = (p: Person, office_id: string) => p.superAdmin || !!offices.get(p.id)?.includes(office_id);
+  return {
+    waiting: a.state === 'Draft' || a.state === 'In_review',
+    needs: { item: guard.item, action: 'Approve advisory' },
+    may: (p) =>
+      canOpenSub(p, guard.tab, subSlug(guard.item)) &&
+      can(p, guard.tab, guard.item, 'View') &&
+      can(p, guard.tab, guard.item, 'Approve advisory') &&
+      works(p, a.office_id) &&
+      (!town || p.scope === 'lgu') &&
+      places.every((x) => works(p, x.office_id) && inScope(p, guard.tab, x.barangay)),
+    did: (m) => written.some((h) => h.acting_person_id === m.person.id || h.actor_user_id === m.user_id),
+  };
 }
 /**
  * Owner (28 Dec 2026): publish first, follow up after. The communities whose residents the advisory doesn't all reach and
@@ -696,8 +723,28 @@ export async function mutate(
   if (action === 'edit') await areas(tx, saved);
   await legacySync(tx, saved, ctx, action === 'publish');
   await record(req, tx, saved, action, reason, ctx);
+  if (action === 'review') await tellApprovers(tx, saved, ctx);
   await remember(req, tx, ctx, body.client_uuid, prior.digest, 'advisory', saved);
   return bundle(req, tx, saved);
+}
+/** Checked by somebody who can't approve it too: whoever can hears that it waits. Anybody else approves in the same press. */
+async function tellApprovers(tx: RepositoryFactory, a: AlertRow, by: { person: Person; user: { id: string } }) {
+  const waits = await advisoryWaits(tx, a);
+  if (a.state !== 'In_review' || (waits.may(by.person) && !waits.did({ user_id: by.user.id, person: by.person }))) return;
+  await tellNext(
+    tx,
+    waits,
+    { user_id: by.user.id },
+    {
+      category: 'advisories',
+      level: 'warning',
+      title: 'An advisory waits for your approval',
+      detail: `${a.content.title}. Residents get it only after it is approved and sent.`,
+      link: `/sakuna/advisories-and-alerts/review/${a.id}`,
+      link_label: 'Open the advisory',
+      key: `advisory:${a.id}:to-approve:${a.content_revision}`,
+    },
+  );
 }
 export async function publicDto(req: FastifyRequest, tx: RepositoryFactory, a: AlertRow, guest = false) {
   const at = now(req);

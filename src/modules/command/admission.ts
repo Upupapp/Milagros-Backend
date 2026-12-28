@@ -8,6 +8,7 @@ import { NotFoundError, type RepositoryFactory } from '../../ports/repository.ts
 import { requireCapability } from '../../plugins/auth.ts';
 import { loadPerson, requireStaff } from '../access/service.ts';
 import { can, canOpenSub, inScope } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
 import { hash } from '../damage/service.ts';
 import { canonicalFamily, evacuationFamily } from '../evacuees/identity.ts';
 import { activeOutsideFamily, validateState } from '../evacuees/transitions.ts';
@@ -15,9 +16,10 @@ import { isSessionRevoked } from '../identity/sessions.ts';
 import { centreScope, bounded } from '../centre-readiness/basis.ts';
 import { recover as recoverArrival } from '../normal-arrival/service.ts';
 import { recover as recoverTransfer } from '../normal-transfer/service.ts';
+import type { Waits } from '../next-person/people.ts';
 import { Original as ArrivalOriginal } from '../normal-arrival/schemas.ts';
 import { Original as TransferOriginal } from '../normal-transfer/schemas.ts';
-import { access, scoped, officeAllowed, eventAllowed } from './access.ts';
+import { access, guard, scoped, officeAllowed, eventAllowed } from './access.ts';
 import { record, legacySync } from './cases.ts';
 import { staffBundle, citizenDto, seenAt } from './media.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -470,6 +472,32 @@ async function reviewCapability(
       office_id: office?.id ?? null,
       can_assign: !ctx.viewingAs && can(ctx.person, 'access', 'Permissions', 'Grant') && can(ctx.person, 'access', 'Permissions', 'Revoke'),
     },
+  };
+}
+/**
+ * Who approves the closure of this incident: "Close" for its office, disaster and barangay, never the one who proposed it. When
+ * people were taken somewhere, the MDRRMO's own assignment too (reviewer), and not whoever recorded their arrival.
+ */
+export async function closureWaits(tx: RepositoryFactory, row: CommandCaseRow): Promise<Waits> {
+  const acl = new Map((await tx.repo(C.commandAccess).find({})).map((a) => [a.person_id, a])),
+    mdrrmo = row.evacuees_transported ? ((await tx.repo(C.offices).findOne({ key: 'mdrrmo' }))?.id ?? '') : null,
+    link = row.evacuees_transported && row.closure?.admission_revision ? await head(tx, row.id) : null;
+  return {
+    waiting: row.phase === 'closure_review' && !!row.closure,
+    needs: { item: guard.item, action: 'Close' },
+    may: (p) => {
+      const a = acl.get(p.id);
+      return (
+        canOpenSub(p, guard.tab, subSlug(guard.item)) &&
+        can(p, guard.tab, guard.item, 'View') &&
+        can(p, guard.tab, guard.item, 'Close') &&
+        inScope(p, guard.tab, row.barangay) &&
+        (p.superAdmin || !!a?.office_ids.includes(row.office_id)) &&
+        (p.superAdmin || !row.event_id || !a?.event_ids || a.event_ids.includes(row.event_id)) &&
+        (mdrrmo === null || !!a?.office_ids.includes(mdrrmo))
+      );
+    },
+    did: (m) => m.user_id === row.closure?.proposed_by_user_id || m.user_id === link?.source_actor_user_id,
   };
 }
 const SOURCES_MAX = 50;

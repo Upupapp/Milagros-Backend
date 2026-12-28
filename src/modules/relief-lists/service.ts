@@ -21,19 +21,21 @@ import { fullName } from '../../lib/format-name.ts';
 import { findWithin, projectWithin } from '../../lib/row-limits.ts';
 import { manilaDate } from '../../lib/time.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
-import { can } from '../access/engine.ts';
+import { can, canOpenSub, inScope } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
 import { assertInScope, scopeList } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { liveDefinition } from '../catalog/service.ts';
 import { evacuationFamily, searchFamilies } from '../evacuees/identity.ts';
+import { tellNext, type Waits } from '../next-person/people.ts';
 import { resolveOfficeLabel } from '../reference/offices.ts';
 import { allowanceFor, allowanceText, effectiveAllowance } from '../relief-coverage/allowance.ts';
 import { Claim } from '../relief-coverage/schemas.ts';
 import { lotReasons, lotView } from '../relief-physical/authority.ts';
 import { bodyHash } from '../relief-intake/service.ts';
 import { operationOpen, publicationHolds } from '../relief-rules/holds.ts';
-import { program } from '../relief-rules/service.ts';
+import { program, reliefDeciders } from '../relief-rules/service.ts';
 import { access, office } from '../relief/service.ts';
 import { atoms, decimal, sameUnit } from '../relief/quantity.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
@@ -301,17 +303,55 @@ export async function make(req: FastifyRequest, tx: RepositoryFactory, cycleId: 
   if (add.length) await askForApproval(req, tx, ctx, await tx.repo(C.reliefLists).require(id));
   return one(req, tx, id);
 }
+/** Who approves this list: whoever approves relief of its program for the whole town. Its maker too, with that right. */
+async function listWaits(tx: RepositoryFactory, list: ReliefListRow): Promise<Waits> {
+  const decides = await reliefDeciders(tx, list.program_key, list.office_id, ['Approve relief']);
+  return {
+    waiting: list.status === 'draft',
+    needs: { item: ITEM, action: 'Approve relief' },
+    may: (p) => decides(p) && (p.superAdmin || p.scope === 'lgu'),
+    did: () => false,
+  };
+}
+/** The same for a list somebody has open. */
+export const openListWaits = async (req: FastifyRequest, tx: RepositoryFactory, id: string) =>
+  listWaits(tx, (await load(req, tx, id)).list);
+/**
+ * Who hands out from an approved list, as `handOut` asks: the right, the list's office, and a warehouse of their own that has its item
+ * in stock. A Super Admin needs all three too (28 Dec 2026).
+ */
+export async function handOutWaits(req: FastifyRequest, tx: RepositoryFactory, id: string): Promise<Waits> {
+  const { list } = await load(req, tx, id),
+    lots = await tx.repo(C.reliefLots).find({ where: { item_id: list.item.id } }),
+    holding = [...new Set(lots.filter((l) => BigInt(l.on_hand_atoms) > 0n).map((l) => l.warehouse_id))],
+    warehouses = holding.length ? await tx.repo(C.reliefWarehouses).find({ in: { id: holding } }) : [],
+    places = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name])),
+    acl = new Map((await tx.repo(C.reliefAccess).find({})).map((a) => [a.person_id, a]));
+  return {
+    waiting: list.status === 'approved',
+    needs: { item: ITEM, action: 'Distribute relief' },
+    may: (p) => {
+      const a = acl.get(p.id);
+      return (
+        !!a?.office_ids.includes(list.office_id) &&
+        canOpenSub(p, 'sakuna', subSlug(ITEM)) &&
+        ['View', 'Distribute relief'].every((action) => can(p, 'sakuna', ITEM, action)) &&
+        warehouses.some(
+          (w) =>
+            a.warehouse_ids.includes(w.id) && a.office_ids.includes(w.office_id) && inScope(p, 'sakuna', places.get(w.barangay_id) ?? ''),
+        )
+      );
+    },
+    did: () => false,
+  };
+}
 /** A draft made by somebody who can't approve it: those who can are told, once per list. */
 async function askForApproval(req: FastifyRequest, tx: RepositoryFactory, ctx: Access, list: ReliefListRow) {
   if ((await rightsOn(tx, ctx, list)).approve) return;
-  const acl = new Map((await tx.repo(C.reliefAccess).find({})).map((a) => [a.person_id, a])),
-    assigned = await assignedTo(tx, list.program_key),
-    heads = await activeStaff(tx, (p) => !p.superAdmin && p.scope === 'lgu' && can(p, 'sakuna', ITEM, 'Approve relief'));
-  await notifyStaff(
+  await tellNext(
     tx,
-    heads
-      .filter((s) => assigned.has(s.person.id) && acl.get(s.person.id)?.office_ids.includes(list.office_id) && s.user_id !== ctx.user.id)
-      .map((s) => s.user_id),
+    await listWaits(tx, list),
+    { user_id: ctx.user.id },
     {
       category: 'sakuna',
       level: 'warning',

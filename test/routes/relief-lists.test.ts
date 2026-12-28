@@ -108,6 +108,11 @@ describe('relief by list', () => {
     );
     assert.equal(p.stopped, 'NOT_APPROVED');
     assert.equal(refused(await handOut(p), 409, 'RELIEF_LIST_STOPPED').details.reason, 'NOT_APPROVED');
+    // Whoever may only read it reads who approves it: the very people who can (28 Dec 2026).
+    const next = await f.okay('GET', `/staff/who-can/relief-list/${p.list.id}`, f.reviewer),
+      approver = (await f.okay('GET', '/staff/me', f.reviewer)).person.name;
+    assert.deepEqual([next.waiting, next.needs.action], [true, 'Approve relief']);
+    assert.ok(next.people.some((x: { name: string }) => x.name === approver));
     // The approver has to see the number they approve.
     refused(
       await send(`/staff/relief-lists/${p.list.id}/approve`, { expected_version: p.list.version, families: 5 }),
@@ -117,10 +122,27 @@ describe('relief by list', () => {
     const ok = await page(await send(`/staff/relief-lists/${p.list.id}/approve`, { expected_version: p.list.version, families: 1 }));
     assert.equal(ok.list.status, 'approved');
     assert.equal(ok.stopped, null);
+    assert.equal((await f.okay('GET', `/staff/who-can/relief-list/${p.list.id}`, f.reviewer)).waiting, false);
     assert.deepEqual(
       ok.batches.map((b: { id: string; usable: boolean }) => [b.id, b.usable]),
       [[f.lot.id, true]],
     );
+    // Who hands out from it: with a warehouse of their own that has the item, and nobody else (28 Dec 2026).
+    const hands = async () => await f.okay('GET', `/staff/who-can/relief-hand-out/${p.list.id}`, f.reviewer),
+      holder = async () =>
+        (
+          await f.okay('GET', '/staff/who-can?tab=sakuna&item=Relief%20%26%20logistics&actions=Distribute%20relief', f.reviewer)
+        ).rights[0].people.some((x: { name: string }) => x.name === approver),
+      gives = await hands();
+    assert.deepEqual([gives.waiting, gives.needs.action], [true, 'Distribute relief']);
+    assert.ok(gives.people.some((x: { name: string }) => x.name === approver));
+    assert.ok(await holder());
+    const store = app.deps.store.repo(C.reliefAccess),
+      acl = (await store.findOne({ person_id: 'viewer' }))!;
+    await store.update(acl.id, { warehouse_ids: [] }, acl.version);
+    assert.ok(!(await hands()).people.some((x: { name: string }) => x.name === approver), 'the packs come out of a warehouse');
+    assert.equal(await holder(), false);
+    await store.update(acl.id, { warehouse_ids: acl.warehouse_ids }, acl.version + 1);
     // A second list of the same program finds nobody new.
     refused(await make(), 409, 'RELIEF_LIST_EMPTY');
   });

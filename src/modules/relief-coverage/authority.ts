@@ -25,6 +25,19 @@ export function bounded(n: number) {
   assertWithin(n, 500, 'coverage records', { message: 'Complete bounded source inventory required; narrow the scope' });
 }
 
+/**
+ * The evacuation records that count for a family: its own, and those its members are listed in. Whoever decides its relief has to
+ * be allowed to see each of them.
+ */
+export async function evacuationRecords(tx: RepositoryFactory, memberKeys: string[], family_id: string): Promise<string[]> {
+  const links = await tx.repo(C.evacuationCoverageMembers).find({ in: { member_key: memberKeys }, limit: 501 });
+  bounded(links.length);
+  const own = await tx.repo(C.evacuationFamilies).findOne({ family_id }),
+    ids = [...new Set([...links.map((x) => x.aggregate_id), ...(own ? [own.id] : [])])].sort();
+  bounded(ids.length);
+  return ids;
+}
+
 /** Read-only authority. Missing legacy lineage is a gap, never an empty history assertion.
  * Registers require an explicit referenced review; normal operational history cannot be waived.
  */
@@ -111,11 +124,7 @@ export async function authority(req: FastifyRequest, tx: RepositoryFactory, inta
       systemId,
       'reconcile_membership',
     );
-  const links = await tx.repo(C.evacuationCoverageMembers).find({ in: { member_key: membershipKeys }, limit: 501 });
-  bounded(links.length);
-  const own = await tx.repo(C.evacuationFamilies).findOne({ family_id: d.identity.family_id }),
-    aggregateIds = [...new Set([...links.map((x) => x.aggregate_id), ...(own ? [own.id] : [])])].sort();
-  bounded(aggregateIds.length);
+  const aggregateIds = await evacuationRecords(tx, membershipKeys, d.identity.family_id);
   const systemFacts: unknown[] = [],
     centreIds = new Set<string>(),
     assistanceRecords: { id: string; source_id: string; occurred_at: string; assistance_key: string }[] = [];

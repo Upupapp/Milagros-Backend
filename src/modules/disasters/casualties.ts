@@ -28,6 +28,7 @@ import { assertInScope, requireStaff, scopeList, staffGuard } from '../access/se
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
+import { tellNext, type Waits } from '../next-person/people.ts';
 import { activeStaff, notifyStaff } from '../staff-notices/service.ts';
 import { canReadDisasters, opensSakuna } from './access.ts';
 
@@ -259,16 +260,27 @@ async function view(tx: RepositoryFactory, person: Person, userId: string, event
 }
 
 const link = (eventId: string) => `/sakuna/disasters/${eventId}/casualties`;
+/** Who checks this person: the Health Officer or the MSWDO head for that barangay, never the one who recorded or last changed them. */
+export const casualtyWaits = (row: CasualtyRow): Waits => ({
+  waiting: row.status === 'waiting',
+  needs: { item: SUB, action: checkRight(row.kind) },
+  may: (p) => holds(p, checkRight(row.kind)) && (p.scope === 'lgu' || p.scope.includes(row.barangay)),
+  did: (m) => m.user_id === row.recorded_by_user_id || m.person.id === row.recorded_by_person_id,
+});
+/** The row, for whoever may open its disaster and covers its barangay. */
+export async function casualtyToCheck(req: FastifyRequest, tx: RepositoryFactory, id: string): Promise<CasualtyRow> {
+  const ctx = await reader(req),
+    row = await tx.repo(C.casualties).get(id);
+  if (!row || !listed(row)) throw new AppError(404, 'NOT_FOUND', 'This person isn’t on the list any more');
+  assertInScope(ctx.person, 'sakuna', row.barangay);
+  return row;
+}
 /** Whoever checks this kind hears that somebody waits, once per disaster and kind until they read it. */
 async function noticeWaiting(tx: RepositoryFactory, row: CasualtyRow, eventName: string, byUser: string): Promise<void> {
-  const to = await activeStaff(
+  await tellNext(
     tx,
-    (p) => !p.superAdmin && holds(p, checkRight(row.kind)) && (p.scope === 'lgu' || p.scope.includes(row.barangay)),
-  );
-  const others = to.filter((s) => s.user_id !== byUser);
-  await notifyStaff(
-    tx,
-    others.map((s) => s.user_id),
+    casualtyWaits(row),
+    { user_id: byUser },
     {
       category: 'sakuna',
       level: 'warning',

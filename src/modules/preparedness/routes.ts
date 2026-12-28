@@ -8,9 +8,12 @@ import { manilaDate } from '../../lib/time.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
-import { assertCan, assertInScope, requireStaff, scopeIn, staffGuard, type StaffContext } from '../access/service.ts';
+import { can, canOpenSub, inScope } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
+import { assertCan, assertInScope, assertSub, requireStaff, scopeIn, staffGuard, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
+import { tellNext, type Waits } from '../next-person/people.ts';
 import {
   Action,
   AssessmentWrite,
@@ -42,8 +45,10 @@ async function scoped(req: FastifyRequest, tx: RepositoryFactory, id: string, ed
   assertInScope(ctx.person, 'sakuna', barangay.name);
   return barangay;
 }
+const complete = (a: AssessmentRow, today: string) =>
+  !!a.hazard && !!a.source && !!a.method && a.risk !== 'unassessed' && freshness(a, today) === 'current';
 function assertEvidence(a: AssessmentRow, today: string) {
-  if (!a.hazard || !a.source || !a.method || a.risk === 'unassessed' || freshness(a, today) !== 'current')
+  if (!complete(a, today))
     throw new AppError(
       409,
       'ASSESSMENT_EVIDENCE_REQUIRED',
@@ -64,22 +69,55 @@ async function assertIndependentValidator(tx: RepositoryFactory, row: Assessment
       'INDEPENDENT_VALIDATION_REQUIRED',
       'Validating needs your own account. Return to your own account, then validate the assessment.',
     );
-  let recorder = row.recorded_by_user_id;
-  if (recorder === undefined) {
-    const history = await tx
-      .repo(C.preparednessHistory)
-      .find({ where: { entity: 'assessment', entity_id: row.id }, order: 'desc', limit: HISTORY_LOOKBACK });
-    recorder = history.find((h) => /^edit:[^:]/.test(h.reason))?.actor_user_id ?? null;
-  }
-  if (recorder === ctx.user.id)
+  if ((await recorderOf(tx, row)) === ctx.user.id)
     throw new AppError(
       403,
       'INDEPENDENT_VALIDATION_REQUIRED',
       'You recorded this assessment, so someone else must validate it. Ask another staff member who can validate barangay preparedness.',
     );
 }
+/** The account that recorded the current evidence, or null. */
+async function recorderOf(tx: RepositoryFactory, row: AssessmentRow): Promise<string | null> {
+  if (row.recorded_by_user_id !== undefined) return row.recorded_by_user_id;
+  const history = await tx
+    .repo(C.preparednessHistory)
+    .find({ where: { entity: 'assessment', entity_id: row.id }, order: 'desc', limit: HISTORY_LOOKBACK });
+  return history.find((h) => /^edit:[^:]/.test(h.reason))?.actor_user_id ?? null;
+}
 /** How far back an older assessment's history is read for its recorder; the latest evidence edit is a few rows back. */
 const HISTORY_LOOKBACK = 200;
+/**
+ * One notice a day for each barangay, because the evidence is often saved in several steps. But once somebody validated it or sent
+ * it back, the next change waits for them again: they hear about that one on the same day too.
+ */
+async function toValidateKey(tx: RepositoryFactory, row: AssessmentRow, today: string): Promise<string> {
+  const last = (
+    await tx
+      .repo(C.preparednessHistory)
+      .find({ where: { entity: 'assessment', entity_id: row.id }, order: 'desc', limit: HISTORY_LOOKBACK })
+  ).find((h) => h.reason.startsWith('validate:'));
+  return `preparedness:${row.id}:to-validate:${today}${last ? `:${last.id}` : ''}`;
+}
+/** Who validates this assessment: "Edit" and "Publish" for its barangay, never the one who recorded what it says now. */
+async function validationWaits(tx: RepositoryFactory, row: AssessmentRow): Promise<Waits> {
+  const recorder = await recorderOf(tx, row);
+  return {
+    waiting: row.validation.state === 'pending',
+    needs: { item, action: 'Publish' },
+    may: (p) =>
+      canOpenSub(p, 'sakuna', subSlug(item)) &&
+      ['View', 'Edit', 'Publish'].every((action) => can(p, 'sakuna', item, action)) &&
+      inScope(p, 'sakuna', row.barangay),
+    did: (m) => m.user_id === recorder,
+  };
+}
+/** The same for a barangay's page, asked by whoever may open it. */
+export async function barangayWaits(req: FastifyRequest, tx: RepositoryFactory, barangayId: string): Promise<Waits> {
+  const ctx = await requireStaff(req);
+  assertSub(ctx.person, 'sakuna', item);
+  assertCan(ctx.person, 'sakuna', item, 'View');
+  return validationWaits(tx, await ensureAssessment(tx, await scoped(req, tx, barangayId)));
+}
 
 /** History cursor: `<created_at>|<id>` of the last row sent. */
 const historyCursor = (h: { created_at: string; id: string }) => Buffer.from(`${h.created_at}|${h.id}`, 'utf8').toString('base64url');
@@ -189,6 +227,22 @@ async function editAssessment(req: FastifyRequest, tx: RepositoryFactory, barang
     before: row,
     after: saved,
   });
+  // Only once it can be validated.
+  if (changed.length && complete(saved, today))
+    await tellNext(
+      tx,
+      await validationWaits(tx, saved),
+      { user_id: ctx.user.id },
+      {
+        category: 'sakuna',
+        level: 'info',
+        title: `The preparedness check of ${barangay.name} waits for your approval`,
+        detail: 'Somebody else recorded it. Read it, then validate it.',
+        link: `/sakuna/barangay-preparedness/profile/${barangay.id}`,
+        link_label: 'Open the check',
+        key: await toValidateKey(tx, row, today),
+      },
+    );
   return staffBundle(saved, today);
 }
 

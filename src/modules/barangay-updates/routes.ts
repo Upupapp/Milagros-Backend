@@ -33,13 +33,14 @@ import { assertInScope, requireStaff, scopeIn, staffGuard } from '../access/serv
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { attachFile } from '../files/service.ts';
+import { tellNext } from '../next-person/people.ts';
 import { notifyStaff } from '../staff-notices/service.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { assertMemberRoom, assertNotDuplicate, membersOf, nextPosition } from '../residents/households.ts';
 import { ensureIndividual } from '../residents/profile.ts';
 import { applyIndividualPatch } from '../residents/service.ts';
-import { APPROVE_VITAL, SUB, SUBMIT, TAB, canDecideKind, canSubmit, decidingAction, guard, readable } from './access.ts';
+import { SUB, SUBMIT, TAB, canDecideKind, canSubmit, decidingAction, guard, readable, updateWaits } from './access.ts';
 import { formatDate } from '../../lib/format-date.ts';
 
 const KINDS = ['born', 'died', 'moved_in', 'moved_out'] as const;
@@ -655,6 +656,20 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
           );
         }
         await appendAudit(tx, req, { action: 'barangay_update.submit', entity: 'barangay_update', entity_id: id, after: row });
+        await tellNext(
+          tx,
+          updateWaits(row),
+          { user_id: ctx.user.id },
+          {
+            category: 'system',
+            level: 'info',
+            title: `A barangay update from ${barangay.name} waits for your approval`,
+            detail: `A ${KIND_LABEL[row.kind]}. Open it to approve or reject it.`,
+            link: `/residents/barangay-updates/${id}`,
+            link_label: 'Open the update',
+            key: `barangay-update:${id}:sent`,
+          },
+        );
         return row;
       });
       const ctx = await requireStaff(req);
@@ -685,17 +700,13 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
         const ctx = await actor(req);
         const { row } = await readable(req, tx, req.params.id);
         const action = decidingAction(row.kind);
-        if (!canDecideKind(ctx.person, row.kind)) {
-          const who =
-            action === APPROVE_VITAL
-              ? "the Municipal Civil Registrar's Office"
-              : "the Municipal Planning & Development Coordinator's Office";
-          throw new AppError(403, 'MISSING_ACTION', `Deciding a ${KIND_LABEL[row.kind]} needs the ${action} action (${who}).`, {
-            tab: TAB,
-            item: SUB,
-            action,
-          });
-        }
+        if (!canDecideKind(ctx.person, row.kind))
+          throw new AppError(
+            403,
+            'MISSING_ACTION',
+            `Approving or rejecting a ${KIND_LABEL[row.kind]} needs the right “${action}”: the Municipal Civil Registrar's Office.`,
+            { tab: TAB, item: SUB, action },
+          );
         if (row.actor_user_id === ctx.user.id)
           throw new AppError(403, 'SELF_REVIEW', 'You sent this update, so someone else must approve or reject it.');
         assertVersion('barangay_update', row, b.expected_version);

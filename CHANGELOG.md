@@ -5,6 +5,12 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: after the end-to-end test (11 Dec 2026)
 
+- **A step that needs a second person says who that is, and tells them** (tester's finding, 28 Dec 2026). A tester sent a barangay
+  update and waited for a button that only somebody else has. `GET /staff/who-can/:step/:id` names who can take the step a record
+  waits for, by the same rules as the step itself; `GET /staff/who-can` names who has which right on a page
+  (`src/modules/next-person/`). A barangay update, a reviewed advisory and a proposed incident closure now also send a staff
+  notice to whoever can approve them (`tellNext()`; Super Admins only when nobody else can). Tested in
+  `test/routes/next-person.test.ts`.
 - **A video on a Balita post has a picture of itself** (Kim, 28 Dec 2026). `GET /public-files/:id/poster`, made with ffmpeg when
   first asked for and kept in memory (`src/modules/appcontent/video-posters.ts`), so older posts have one too. Without ffmpeg on
   the host it answers 503 and the app shows a plain tile. Tested in `test/routes/balita-replies-media.test.ts`.

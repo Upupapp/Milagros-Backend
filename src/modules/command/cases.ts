@@ -1,4 +1,4 @@
-import { requireAdmission, assertCurrentAdmissionReviewer } from './admission.ts';
+import { requireAdmission, assertCurrentAdmissionReviewer, closureWaits } from './admission.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
@@ -10,6 +10,7 @@ import { assertInScope } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
+import { tellNext } from '../next-person/people.ts';
 import { COMMAND_NEEDS_DETAILS, COMMAND_TEAM_CALLED_BACK } from '../notifications/case-notices.ts';
 import { access, officeAllowed, eventAllowed, scoped } from './access.ts';
 import { attachStage, evidence, staffBundle, citizenDto, reviewOutcome } from './media.ts';
@@ -614,6 +615,21 @@ export async function mutate(
     occurred,
   );
   await appendAudit(tx, req, { action: `command.${action}`, entity: 'command_incident', entity_id: id, before: row, after: saved });
+  if (action === 'closure')
+    await tellNext(
+      tx,
+      await closureWaits(tx, saved),
+      { user_id: ctx.user.id },
+      {
+        category: 'sakuna',
+        level: 'info',
+        title: `Closing ${saved.ref} waits for your approval`,
+        detail: `Barangay ${saved.barangay}. Read what was done, then approve the closing or send it back.`,
+        link: `/sakuna/command-and-response/closure-review/${id}`,
+        link_label: 'Open the incident',
+        key: `incident:${id}:to-close:${saved.version}`,
+      },
+    );
   // E2E 10 Dec 2026: a review that newly finds a resident's report not actionable or a duplicate tells them so (Under
   // Review, with what staff found), in place of a phase notice: the report stays Submitted, or goes back to it.
   // Recording the same finding again tells them nothing new, so it sends nothing.

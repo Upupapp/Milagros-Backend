@@ -42,6 +42,12 @@ describe('Damage reports: a second person decides, and an ended disaster takes n
       assert.match(r.json().error.message, /another person/);
     }
     assert.equal((await app.deps.store.repo(C.damageAssessments).require(sent.json().assessment.id)).status, 'submitted');
+    // Whoever sent it reads who checks it, and is never one of them (28 Dec 2026).
+    const next = (await call('GET', `/staff/who-can/damage-report/${sent.json().assessment.id}`, sa)).json(),
+      [me, other] = await Promise.all([sa, head].map(async (h) => (await call('GET', '/staff/me', h)).json().person.name));
+    assert.deepEqual([next.waiting, next.mine, next.needs.action], [true, true, 'Validate assessment']);
+    assert.ok(next.people.some((p: { name: string }) => p.name === other));
+    assert.ok(!next.people.some((p: { name: string }) => p.name === me));
     const validated = await act(head, f.path, 'validate', sent.json());
     assert.equal(validated.statusCode, 200, validated.body);
     assert.equal(validated.json().assessment.status, 'validated');

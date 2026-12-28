@@ -10,8 +10,9 @@ import { attachFile } from '../files/service.ts';
 import { can, canOpenSub, inScope } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import { requireStaff } from '../access/service.ts';
+import { tellNext, type Waits } from '../next-person/people.ts';
 import { activeStaff, notifyStaff } from '../staff-notices/service.ts';
-import { guard } from './access.ts';
+import { guard, lastSent } from './access.ts';
 import { notSeenYet } from './phoned.ts';
 import type { ContentType } from './schemas.ts';
 
@@ -123,26 +124,32 @@ export async function noticeNeedsLeftBehind(tx: RepositoryFactory, row: DamageRo
     },
   );
 }
+/** Who approves a damage report or sends it back: "Validate assessment" for the whole town with its office, never the last one who sent it. */
+export async function reportWaits(tx: RepositoryFactory, row: DamageRow): Promise<Waits> {
+  const offices = new Map((await tx.repo(C.damageAccess).find({})).map((a) => [a.person_id, a.office_ids])),
+    last = await lastSent(tx, row);
+  return {
+    waiting: row.status === 'submitted',
+    needs: { item: guard.item, action: 'Validate assessment' },
+    may: (p) =>
+      p.scope === 'lgu' &&
+      (p.superAdmin || !!offices.get(p.id)?.includes(row.office_id)) &&
+      canOpenSub(p, guard.tab, subSlug(guard.item)) &&
+      can(p, guard.tab, guard.item, 'View') &&
+      can(p, guard.tab, guard.item, 'Validate assessment'),
+    did: (m) => !!last && (last.acting_person_id === m.person.id || last.actor_user_id === m.user_id),
+  };
+}
 /**
  * A report was sent: whoever can approve it hears that it waits (S14, 26 Dec 2026: a barangay sends its own, so the MDRRMO isn't in
  * the same room any more). Not the one who sent it, who can't approve it.
  */
 export async function noticeSent(tx: RepositoryFactory, row: DamageRow, sender: { person: { id: string }; user: { id: string } }) {
-  const event = await tx.repo(C.damageEvents).require(row.event_id),
-    offices = new Map((await tx.repo(C.damageAccess).find({})).map((a) => [a.person_id, a.office_ids])),
-    to = await activeStaff(
-      tx,
-      (p) =>
-        p.scope === 'lgu' &&
-        (p.superAdmin || !!offices.get(p.id)?.includes(row.office_id)) &&
-        canOpenSub(p, guard.tab, subSlug(guard.item)) &&
-        can(p, guard.tab, guard.item, 'Validate assessment'),
-    ),
-    others = to.filter((s) => s.person.id !== sender.person.id && s.user_id !== sender.user.id),
-    reviewers = others.some((s) => !s.person.superAdmin) ? others.filter((s) => !s.person.superAdmin) : others;
-  await notifyStaff(
+  const event = await tx.repo(C.damageEvents).require(row.event_id);
+  await tellNext(
     tx,
-    reviewers.map((s) => s.user_id),
+    await reportWaits(tx, row),
+    { user_id: sender.user.id },
     {
       category: 'sakuna',
       level: 'info',
@@ -163,8 +170,7 @@ export async function noticeDecided(
   action: 'validate' | 'correction',
   by: { user: { id: string } },
 ) {
-  const sends = await tx.repo(C.damageHistory).find({ where: { assessment_id: row.id, action: 'submit' } });
-  const last = sends.sort((a, b) => a.snapshot.version - b.snapshot.version).at(-1);
+  const last = await lastSent(tx, row);
   if (!last || last.actor_user_id === by.user.id) return;
   const event = await tx.repo(C.damageEvents).require(row.event_id);
   await notifyStaff(tx, [last.actor_user_id], {

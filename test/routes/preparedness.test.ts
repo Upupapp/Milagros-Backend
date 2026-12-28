@@ -195,6 +195,13 @@ describe('BE-S02 preparedness contracts', () => {
     assert.equal(r.statusCode, 403, r.body);
     assert.equal(r.json().error.code, 'INDEPENDENT_VALIDATION_REQUIRED');
     assert.match(r.json().error.message, /You recorded this assessment, so someone else must validate it/);
+    // Whoever recorded it reads who validates it, and is never one of them (28 Dec 2026).
+    const next = await call('GET', `/staff/who-can/preparedness/${s.assessment.barangay_id}`, sa),
+      [me, other] = await Promise.all([sa, reviewer].map(async (h) => (await call('GET', '/staff/me', h)).json().person.name));
+    assert.equal(next.statusCode, 200, next.body);
+    assert.equal(next.json().mine, true);
+    assert.ok(!next.json().people.some((p: { name: string }) => p.name === me));
+    if (next.json().waiting) assert.ok(next.json().people.some((p: { name: string }) => p.name === other));
     // The Super Admin viewing as the reviewer is still the Super Admin, and only looks.
     r = await validate(s, sa, { 'x-view-as': 'editor1' });
     assert.equal(r.statusCode, 403, r.body);
@@ -213,6 +220,39 @@ describe('BE-S02 preparedness contracts', () => {
     s = await edit(r.json(), { fields: { gaps: 'Synthetic gap' } }, reviewer);
     assert.equal((await validate(s, reviewer)).statusCode, 403);
     assert.equal((await validate(s, sa)).statusCode, 200);
+  });
+
+  it('28 Dec 2026: a check that waits again after a validation asks again on the same day; several saves in between ask once', async () => {
+    const other = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'editor1' }))!.user_id,
+      asked = async () =>
+        (await app.deps.store.repo(C.staffNotices).find({ where: { user_id: other } })).filter((n) =>
+          n.dedupe_key.includes(':to-validate:'),
+        ).length;
+    let s = await assessed(barangay, 'high', false);
+    assert.equal(await asked(), 1);
+    s = await edit(s, { fields: { gaps: 'Sample gap' } });
+    assert.equal(await asked(), 1, 'saved in two steps: one notice');
+    s = await edit(s, { validation: { state: 'validated', source: 'Synthetic review' } }, reviewer);
+    s = await edit(s, { fields: { gaps: 'Another gap' } });
+    assert.equal(await asked(), 2, 'it waits again: they hear about that too');
+    await edit(s, { fields: { gaps: 'One more gap' } });
+    assert.equal(await asked(), 2);
+  });
+
+  it('28 Dec 2026: validating needs Edit as well as Publish, so nobody without Edit is named', async () => {
+    const s = await assessed(barangay, 'high', false),
+      named = async () =>
+        ((await call('GET', `/staff/who-can/preparedness/${s.assessment.barangay_id}`, sa)).json().people as { name: string }[]).map(
+          (p) => p.name,
+        ),
+      other = (await call('GET', '/staff/me', reviewer)).json().person.name as string;
+    assert.ok((await named()).includes(other));
+    const g = await call('PUT', '/staff/users/editor1/grants', sa, {
+      scope: 'lgu',
+      tabs: { sakuna: { subs: ['barangay-preparedness'], items: { 'Barangay preparedness': ['View', 'Publish'] } } },
+    });
+    assert.equal(g.statusCode, 200, g.body);
+    assert.ok(!(await named()).includes(other));
   });
 
   it('E2E 10 Dec 2026: an assessment recorded before recorded_by_user_id existed reads its recorder from the history', async () => {

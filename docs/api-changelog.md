@@ -2,6 +2,14 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: who can take the next step (28 Dec 2026)
+
+- **New:** `GET /staff/who-can/:step/:id` and `GET /staff/who-can`: the staff who can take the step a record waits for, and who has
+  which right on a page ([client-guide.md](client-guide.md), "Who can take the next step").
+- **New staff notices:** a barangay update that was sent (`system`), a reviewed advisory (`advisories`) and a proposed incident closure
+  (`sakuna`), each to whoever can approve it.
+- The message of 403 `MISSING_ACTION` on a barangay update's decision names the Municipal Civil Registrar's Office for moves too.
+
 ## Unreleased: names are found by any of their words (28 Dec 2026)
 
 Searches by a person's or family's name (registry, residents, families, evacuees and the check-in, duplicates, barangay updates,

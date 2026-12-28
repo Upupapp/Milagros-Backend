@@ -665,6 +665,12 @@ describe('normal transported incident admission evidence', () => {
     const own = (await context(f.operator)).authority.review;
     assert.equal(own.allowed, false);
     assert.deepEqual(own.reasons, ['INDEPENDENT_CLOSURE_REVIEW_REQUIRED', 'INDEPENDENT_ADMISSION_REVIEW_REQUIRED']);
+    // The page names who can (28 Dec 2026): the reviewer with the MDRRMO's own assignment, never whoever proposed it.
+    const next = await okay('GET', '/staff/who-can/closure/' + c.path.split('/').at(-1), f.operator),
+      [proposer, approver] = await Promise.all([f.operator, reviewer].map(async (h) => (await okay('GET', '/staff/me', h)).person.name));
+    assert.deepEqual([next.waiting, next.mine, next.needs.action], [true, true, 'Close']);
+    assert.ok(next.people.some((p: { name: string }) => p.name === approver));
+    assert.ok(!next.people.some((p: { name: string }) => p.name === proposer));
     const ready = await context(reviewer);
     assert.deepEqual(ready.authority.review, {
       allowed: true,

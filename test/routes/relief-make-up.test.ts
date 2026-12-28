@@ -144,6 +144,12 @@ it('a make-up pack waits for a second person, then can be handed out; one per pe
     const self = await f.call('POST', root + '/make-up-approval', f.reviewer, approval(sent.current.intake.version, true));
     assert.equal(self.statusCode, 403);
     assert.equal(self.json().error.code, 'RELIEF_MAKEUP_SELF_APPROVAL');
+    // The page names who can, and never the one who asked for it (28 Dec 2026).
+    const next = await f.okay('GET', '/staff/who-can/relief-request/' + second, f.reviewer),
+      asked = (await f.okay('GET', '/staff/me', f.reviewer)).person.name;
+    assert.deepEqual([next.waiting, next.mine, next.needs.action], [true, true, 'Approve make-up packs']);
+    assert.ok(next.total > 0 && !next.people.some((p: { name: string }) => p.name === asked));
+    assert.ok(next.people.some((p: { super_admin: boolean }) => p.super_admin));
     const ok = await f.okay('POST', root + '/make-up-approval', f.sa, approval(sent.current.intake.version, true));
     assert.equal(ok.intake.stage, 'approved');
     assert.ok(ok.manual_decision.make_up.approval);
