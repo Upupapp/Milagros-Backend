@@ -6,7 +6,7 @@ import type { FastifyInstance } from 'fastify';
 import { C } from '../../src/data/collections.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { bearer, buildDemoApp, signIn, reopenDokyu } from '../helpers.ts';
-import { caller, notesFor, staff, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
+import { caller, notesFor, staff, tickAll, uploadAs, verifiedCitizen, type H, withRequiredFiles } from '../request-helpers.ts';
 
 const GROUNDS = 'The certificate I sent was for the current term. A clearer copy is attached.';
 const DAY = 24 * 3600_000;
@@ -131,6 +131,90 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     assert.equal(sent.json().status, 'Resubmitted');
     assert.ok(sent.json().flaggedRequirements.every((f: { resolvedAt: string | null }) => f.resolvedAt));
     await cancel(id);
+  });
+
+  it('an appeal tells whoever rejected it, once and for information; not a Super Admin, nor who records it', async () => {
+    const noticesOf = async (person_id: string) => {
+      const p = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id }))!;
+      return (await app.deps.store.repo(C.staffNotices).find({ where: { user_id: p.user_id, category: 'requests' } })).map((n) => n);
+    };
+    const count = async () => [(await noticesOf('mswdo2')).length, (await noticesOf('sa')).length];
+    const start = await count();
+    const id = await rejected(mswdo2);
+    assert.deepEqual(await count(), start);
+    assert.equal((await appeal(id)).statusCode, 200);
+    assert.deepEqual(await count(), [start[0]! + 1, start[1]]);
+    const { reference_no } = (await app.deps.store.repo(C.requests).get(id))!;
+    const n = (await noticesOf('mswdo2')).find((x) => x.detail.includes(reference_no))!;
+    assert.deepEqual(
+      [n.title, n.level, n.link, n.link_label],
+      ['Appeal on an application you rejected', 'info', `/tulong/applications?open=${reference_no}`, 'Open the application'],
+    );
+    assert.match(n.detail, /Another officer will decide it\.$/);
+    assert.ok(!/Carmela|Apela/.test(n.title + n.detail), 'names no resident');
+    assert.equal((await move(sa, id, { to: 'Rejected', reason: 'The bill is still not in your name.' })).statusCode, 200);
+
+    // Rejected by the Super Admin, who may decide the appeal: it is in their work queue instead.
+    const second = await rejected(sa);
+    assert.equal((await appeal(second)).statusCode, 200);
+    assert.equal((await move(sa, second, { to: 'Rejected', reason: 'The bill is still not in your name.' })).statusCode, 200);
+    // Rejected and then recorded at the counter by the same person: they know.
+    const third = await rejected(mswdo2);
+    assert.equal((await move(mswdo2, third, { to: 'Under Review', grounds: GROUNDS })).statusCode, 200);
+    assert.deepEqual(await count(), [start[0]! + 1, start[1]]);
+    assert.equal((await move(sa, third, { to: 'Rejected', reason: 'The bill is still not in your name.' })).statusCode, 200);
+  });
+
+  // Kim, 28 Dec 2026: what was approved is not rejected, its approval is withdrawn. The stored status stays Rejected.
+  it('after approval the step is "Withdraw approval", and the resident and the officer read it so', async () => {
+    const stepOf = async (id: string) =>
+      (await call('GET', `/staff/requests/${id}`, sa)).json().steps.find((s: { to: string }) => s.to === 'Rejected')?.label;
+    const told = async (id: string) => {
+      await app.deps.background.drain();
+      return (await app.deps.store.repo(C.notifications).all({ user_id: ben.userId })).filter(
+        (n) => n.kind === 'request.rejected' && n.data['request_id'] === id,
+      );
+    };
+    for (const last of ['Approved', 'Mark to Release']) {
+      const id = await fileAid();
+      assert.equal(await stepOf(id), 'Reject');
+      assert.equal((await move(sa, id, { to: 'Under Verification' })).statusCode, 200);
+      assert.equal(await stepOf(id), 'Reject');
+      await tickAll(app, sa, id);
+      assert.equal((await move(sa, id, { to: 'Approved' })).statusCode, 200);
+      if (last === 'Mark to Release') assert.equal((await move(sa, id, { to: 'Mark to Release' })).statusCode, 200);
+      assert.equal(await stepOf(id), 'Withdraw approval');
+      const bare = await move(mswdo2, id, { to: 'Rejected', reason: 'short' });
+      assert.deepEqual(
+        [bare.statusCode, bare.json().error.message],
+        [400, 'Give the reason for withdrawing the approval (at least 10 characters)'],
+      );
+      const done = await move(mswdo2, id, { to: 'Rejected', reason: 'The bill was already paid by another program.' });
+      assert.equal(done.statusCode, 200, done.body);
+      const r = await mine(id);
+      assert.equal(r.status, 'Rejected', 'no new status');
+      assert.equal(r.adminRemarks, 'The bill was already paid by another program.');
+      assert.ok(r.appeal_until, 'it can still be appealed');
+      assert.deepEqual(
+        (await told(id)).map((n) => n.title),
+        ['Approval withdrawn'],
+      );
+
+      assert.equal((await appeal(id)).statusCode, 200);
+      const p = (await app.deps.store.repo(C.staffProfiles).findOne({ person_id: 'mswdo2' }))!;
+      const notices = await app.deps.store.repo(C.staffNotices).find({ where: { user_id: p.user_id, category: 'requests' } });
+      const { reference_no } = (await app.deps.store.repo(C.requests).get(id))!;
+      assert.equal(notices.find((n) => n.detail.includes(reference_no))?.title, 'Appeal on an approval you withdrew');
+      const d = (await call('GET', `/staff/requests/${id}`, mswdo2)).json();
+      assert.equal(d.steps[0].blocked, 'The person who withdrew the approval cannot decide its appeal.');
+      assert.equal((await move(sa, id, { to: 'Rejected', reason: 'The withdrawal stands after review.' })).statusCode, 200);
+    }
+    // Before approval nothing changes.
+    const plain = await rejected(mswdo2);
+    assert.deepEqual(
+      (await told(plain)).map((n) => n.title),
+      ['Application not approved'],
+    );
   });
 
   it('the rejected request offers one appeal, with the last day to file it', async () => {
@@ -285,7 +369,9 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     assert.equal(citizen.pickup, 'Barangay Tawad Hall');
     assert.ok(!marked.body.includes(citizen.claim_code), 'staff never see the claim code');
     await app.deps.background.drain();
-    const note = (await app.deps.store.repo(C.notifications).all({ user_id: ben.userId })).find((n) => n.kind === 'request.ready');
+    const note = (await app.deps.store.repo(C.notifications).all({ user_id: ben.userId })).find(
+      (n) => n.kind === 'request.ready' && n.data['request_id'] === id,
+    );
     assert.ok(note?.body.includes(citizen.claim_code), 'the resident is sent the code');
     // MO-15 (Kim, 3 Dec 2026): the resident's words are "Ready for pickup", never the staff status "Mark to Release".
     assert.equal(note!.title, 'Ready for pickup');

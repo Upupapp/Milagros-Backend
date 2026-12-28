@@ -1279,7 +1279,7 @@ export interface FileRow extends Row {
   width: number | null;
   height: number | null;
   original_name: string | null;
-  /** Antivirus scan status. No scanner runs locally ("skipped"); a real scanner comes with the infrastructure phase. */
+  /** Malware scan before storing (FILE_SCAN): `clean`, or `skipped` with no scanner set up. A file that fails is never stored. */
   scan_status: 'skipped' | 'clean' | 'infected' | 'pending';
   /** The record this upload belongs to; null = orphan (removed by cleanup after FILES_ORPHAN_HOURS). */
   attached_to: { entity: string; entity_id: string } | null;
@@ -2672,7 +2672,7 @@ const ReportCollections = {
 } as const;
 
 // ---- Staff notices (owner, 27 Nov 2026): the portal bell's System view and My notifications › System notices.
-export const STAFF_NOTICE_CATEGORIES = ['imports', 'exports', 'advisories', 'access', 'sakuna', 'system'] as const;
+export const STAFF_NOTICE_CATEGORIES = ['imports', 'exports', 'advisories', 'access', 'sakuna', 'requests', 'system'] as const;
 export type StaffNoticeCategory = (typeof STAFF_NOTICE_CATEGORIES)[number];
 export type StaffNoticeLevel = 'info' | 'success' | 'warning';
 /** One system notice for one staff person (the recipient). Written only by src/modules/staff-notices/service.ts. */

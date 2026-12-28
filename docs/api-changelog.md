@@ -7,6 +7,26 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
 - **New:** `GET /public-files/:id/poster`, no token: a JPEG of a published video. 404 when none can be made, 503 while the server
   cannot make one now. `media` and `gallery` of a post carry its path as `poster` (new, optional, videos only).
 
+## Unreleased: withdrawing an approval, and file size limits by type (28 Dec 2026)
+
+- **Withdraw approval:** on a request that is Approved or Mark to Release, the step to `Rejected` is labelled `Withdraw approval`
+  instead of `Reject`. The transition, the rights, the reason and the appeal are the same, and the status stays `Rejected`. That it
+  had been approved is read from the history: the last `Rejected` follows `Approved` or `Mark to Release`. The resident's notice
+  (still `request.rejected`) is titled "Approval withdrawn", and the staff notice of its appeal "Appeal on an approval you withdrew".
+- **Limits by type:** a video can be 25 MB (`post_media` was 50, `command_citizen_evidence` and `command_staff_evidence` were 10).
+  `id_scan`, `selfie`, `wallet_front` and `wallet_back` (were 8) and `profile_photo` (was 5) can be 10 MB, and so can a picture in
+  `post_media` (was 50). PDF and Word are unchanged. `details.max_bytes` of 413 `FILE_TOO_LARGE` is the limit of the file's own type.
+- **Command media policy:** new `video.per_file_bytes`; `total_bytes` is 75 MB for a resident and 125 MB for staff (were 30 and 50).
+
+## Unreleased: virus scan of uploads, and a notice about an appeal (28 Dec 2026)
+
+- **Uploads:** with a scanner set up (`FILE_SCAN`, off by default; [file-scan.md](file-scan.md)) `POST /files`, a center original's
+  transfer and `POST /staff/imports/:kind/parse` can answer 422 `FILE_INFECTED`, 422 `FILE_NOT_CHECKED` or 503
+  `FILE_SCAN_UNAVAILABLE`. Nothing is stored then. `scan_status` is `clean` on a scanned file; `malware_scan` in the command
+  media policy and `scan_status` in a center original's limits are `metadefender` instead of `skipped`.
+- **Staff notices:** new category `requests` (also in `counts`). An appeal on a request tells the person who rejected it, for
+  information. Not a Super Admin, who may decide it, and not the person who recorded it at the counter.
+
 ## Unreleased: relief by list (27 Dec 2026)
 
 In a disaster, families on a list that is approved once get their pack at a counter, without a request in the app.

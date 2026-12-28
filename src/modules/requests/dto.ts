@@ -29,6 +29,19 @@ export const UNDELIVERED_STATUSES: ReadonlySet<string> = new Set(['Rejected', 'C
 export function historyWithKinds<T extends RequestHistoryEntry>(entries: readonly T[]): (T & { kind: 'step' | 'note' })[] {
   return entries.map((h, i) => ({ ...h, kind: h.kind ?? (i > 0 && entries[i - 1]!.status === h.status ? 'note' : 'step') }));
 }
+const APPROVED_STEPS = new Set(['Approved', 'Mark to Release']);
+/**
+ * Whether the latest rejection took an approval back ("Withdraw approval", Kim, 28 Dec 2026). The status stays Rejected;
+ * this is read from the history: Rejected straight after an approval, still so while it is appealed (Under Review) and
+ * once that is denied, no longer once the checks start again. A note repeats the status it was written in. The portal
+ * (`core/withdrawn.ts`) and the app (`models/service_request.dart`) read it the same way.
+ */
+export function wasWithdrawn(r: Pick<RequestRow, 'status_history'>): boolean {
+  const steps = r.status_history.map((h) => h.status);
+  let i = steps.lastIndexOf('Rejected');
+  while (i >= 0 && (steps[i] === 'Rejected' || steps[i] === 'Under Review')) i--;
+  return i >= 0 && APPROVED_STEPS.has(steps[i]!);
+}
 /** Every canonical request status that is still open (an indexed `status IN (…)` for queues and counts). */
 export const OPEN_REQUEST_STATUSES: readonly string[] = STATUS_LABELS.filter(
   (s) => s.kind === 'request' && !DONE_STATUSES.has(s.label),

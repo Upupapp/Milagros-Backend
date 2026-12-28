@@ -9,9 +9,10 @@ import { StorageUnavailableError } from '../../ports/storage.ts';
 import { canOpenTab, inScope } from '../access/engine.ts';
 import { requireStaff } from '../access/service.ts';
 import { processImage } from './image.ts';
+import { scanUpload } from './scan.ts';
 import { publicOrigin } from '../../lib/public-url.ts';
 import { signFileUrl } from './signing.ts';
-import { checkAspect, EXT, MIME, PURPOSES, sniffMime } from './purposes.ts';
+import { checkAspect, EXT, maxBytesFor, maxBytesOfPurpose, MIME, PURPOSES, sniffMime } from './purposes.ts';
 import { isPubliclyVisible } from './visibility.ts';
 import { assertEvidenceAccess } from '../damage/access.ts';
 import {
@@ -54,7 +55,8 @@ export async function storeUpload(
   if (!rule.uploaders.includes(who.user.kind))
     throw new AppError(403, 'PURPOSE_NOT_ALLOWED', `${who.user.kind === 'staff' ? 'Staff' : 'Residents'} cannot upload ${purpose} files`);
   if (input.length === 0) throw new AppError(400, 'FILE_MISSING', 'The file is empty');
-  if (input.length > rule.maxBytes) throw tooLarge(purpose, rule.maxBytes);
+  const most = maxBytesOfPurpose(purpose);
+  if (input.length > most) throw tooLarge(purpose, most);
   const mime = sniffMime(input);
   if (!mime || !rule.mimes.includes(mime)) {
     throw new AppError(422, 'FILE_TYPE_NOT_ALLOWED', `A ${purpose} file must be ${rule.mimes.map((m) => EXT[m]).join(', ')}`, {
@@ -63,6 +65,10 @@ export async function storeUpload(
       allowed: rule.mimes,
     });
   }
+  const max = maxBytesFor(purpose, mime);
+  if (input.length > max) throw tooLarge(purpose, max, mime === MIME.mp4 ? 'video' : 'file');
+  // The bytes as they were sent, before anything opens them.
+  const scan_status = await scanUpload(deps, input, EXT[mime]!);
   let data = input;
   let width: number | null = null;
   let height: number | null = null;
@@ -99,7 +105,7 @@ export async function storeUpload(
       width,
       height,
       original_name: originalName ? originalName.slice(0, 200) : null,
-      scan_status: 'skipped',
+      scan_status,
       attached_to: null,
       retention_until: null,
       deleted_at: null,
@@ -147,13 +153,13 @@ export function signedFileUrl(req: FastifyRequest, fileId: string): { url: strin
   return { url: `${publicOrigin(req)}${path}`, path, expires_at: new Date(exp * 1000).toISOString() };
 }
 
-export function tooLarge(purpose: string | null, max: number) {
+export function tooLarge(purpose: string | null, max: number, what: 'file' | 'video' = 'file') {
   if (!purpose)
     return new AppError(413, 'FILE_TOO_LARGE', `A file can be at most ${Math.round(max / 1024 / 1024)} MB`, {
       purpose: null,
       max_bytes: max,
     });
-  return new AppError(413, 'FILE_TOO_LARGE', `A ${purpose} file can be at most ${Math.round(max / 1024 / 1024)} MB`, {
+  return new AppError(413, 'FILE_TOO_LARGE', `A ${purpose} ${what} can be at most ${Math.round(max / 1024 / 1024)} MB`, {
     purpose,
     max_bytes: max,
   });

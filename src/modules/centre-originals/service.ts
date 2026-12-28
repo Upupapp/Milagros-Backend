@@ -216,7 +216,7 @@ export async function publish(
   uuid: string,
   claimed: NonNullable<OriginalIntent>,
   bytes: Buffer,
-  info: { mime: string; width: number | null; height: number | null },
+  info: { mime: string; width: number | null; height: number | null; scan_status: 'clean' | 'skipped' },
 ) {
   const { a, row } = await checkPublish(req, tx, id, evidence, uuid, claimed, bytes);
   await tx.repo(C.files).insert({
@@ -233,7 +233,7 @@ export async function publish(
     width: info.width,
     height: info.height,
     original_name: row.declaration!.original_name,
-    scan_status: 'skipped',
+    scan_status: info.scan_status,
     attached_to: null,
     retention_until: null,
     deleted_at: null,
@@ -255,7 +255,7 @@ async function fileView(req: FastifyRequest, tx: RepositoryFactory, fileId: stri
     original_name: f.original_name,
     uploaded_at: f.created_at,
     uploaded_by: f.owner_user_id,
-    scan_status: 'skipped' as const,
+    scan_status: f.scan_status,
     available,
     retention_policy: 'unknown_no_purge' as const,
   };

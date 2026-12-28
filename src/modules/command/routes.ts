@@ -19,7 +19,8 @@ import { createCase, mutate } from './cases.ts';
 import { acknowledgeHandoff, handoffView, requestHandoff } from './handoffs.ts';
 import { DisasterStatus, disasterStatus } from '../damage/schemas.ts';
 import { adopt } from './legacy.ts';
-import { bytes, evidence, staffBundle } from './media.ts';
+import { bytes, evidence, EVIDENCE_TOTAL_BYTES, staffBundle } from './media.ts';
+import { VIDEO_MAX_BYTES } from '../files/purposes.ts';
 import { incidentQueue } from './queue.ts';
 import {
   allocatedElsewhere,
@@ -108,23 +109,28 @@ const policy = {
   citizen: {
     count: 3,
     per_file_bytes: 10 * 1024 * 1024,
-    total_bytes: 30 * 1024 * 1024,
+    total_bytes: EVIDENCE_TOTAL_BYTES.citizen,
     mimes: ['image/jpeg', 'image/png', 'image/webp', 'video/mp4'],
   },
   staff: {
     count: 5,
     per_file_bytes: 10 * 1024 * 1024,
-    total_bytes: 50 * 1024 * 1024,
+    total_bytes: EVIDENCE_TOTAL_BYTES.staff,
     mimes: ['image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'application/pdf'],
   },
-  video: { max_seconds: 30, max_pixels: 1920 * 1080, codec: 'H264/AAC', decoder: 'local_full_decode_required' },
+  video: {
+    per_file_bytes: VIDEO_MAX_BYTES,
+    max_seconds: 30,
+    max_pixels: 1920 * 1080,
+    codec: 'H264/AAC',
+    decoder: 'local_full_decode_required',
+  },
   originals: 'private_retained',
-  malware_scan: 'skipped',
 };
 const Policy = z.object({
   citizen: z.object({ count: z.number(), per_file_bytes: z.number(), total_bytes: z.number(), mimes: z.array(z.string()) }),
   staff: z.object({ count: z.number(), per_file_bytes: z.number(), total_bytes: z.number(), mimes: z.array(z.string()) }),
-  video: z.object({ max_seconds: z.number(), max_pixels: z.number(), codec: z.string(), decoder: z.string() }),
+  video: z.object({ per_file_bytes: z.number(), max_seconds: z.number(), max_pixels: z.number(), codec: z.string(), decoder: z.string() }),
   originals: z.string(),
   malware_scan: z.string(),
 });
@@ -172,7 +178,7 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
         barangays: bs.map((b) => ({ id: b.id, name: b.name })),
         default_barangay_id: who.account.barangay_id,
         server_time: app.deps.clock.now().toISOString(),
-        media: policy,
+        media: { ...policy, malware_scan: app.deps.scanner.kind === 'none' ? 'skipped' : app.deps.scanner.kind },
         notice: 'Server submission is distinct from dispatch. No offline delivery or native GPS confirmation is implied.',
       };
     },
@@ -309,7 +315,7 @@ export const commandRoutes: FastifyPluginAsyncZod = async (app) => {
         barangays: bs.map((b) => ({ id: b.id, name: b.name })),
         event_ids: ctx.events,
         server_time: app.deps.clock.now().toISOString(),
-        media: policy,
+        media: { ...policy, malware_scan: app.deps.scanner.kind === 'none' ? 'skipped' : app.deps.scanner.kind },
       };
     },
   );

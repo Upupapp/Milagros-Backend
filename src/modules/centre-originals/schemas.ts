@@ -16,7 +16,8 @@ export const Limits = z.object({
   declared_intents_total: z.literal(512),
   all_intents_per_configuration: z.literal(128),
   all_intents_total: z.literal(1024),
-  scan_status: z.literal('skipped'),
+  /** `skipped`: no malware scanner is set up; `metadefender`: every original is scanned before it is stored. */
+  scan_status: z.enum(['skipped', 'metadefender']),
   purge_available: z.literal(false),
   os_memory_sandbox: z.literal(false),
 });
@@ -36,7 +37,6 @@ export const limits = {
   declared_intents_total: 512,
   all_intents_per_configuration: 128,
   all_intents_total: 1024,
-  scan_status: 'skipped' as const,
   purge_available: false as const,
   os_memory_sandbox: false as const,
 } as const;
@@ -102,7 +102,7 @@ export const FileView = z.object({
   original_name: z.string().nullable(),
   uploaded_at: z.string(),
   uploaded_by: z.uuid(),
-  scan_status: z.literal('skipped'),
+  scan_status: z.enum(['skipped', 'clean', 'infected', 'pending']),
   available: z.boolean(),
   retention_policy: z.literal('unknown_no_purge'),
 });

@@ -4,7 +4,7 @@ import { C, type FilePurpose, type FileRow } from '../../data/collections.ts';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { requireUser } from '../../plugins/auth.ts';
 import { registerMultipartBody } from '../../plugins/openapi.ts';
-import { canonicalPurpose, FILE_PURPOSES, MAX_UPLOAD_BYTES, PURPOSES, UPLOAD_PURPOSES } from './purposes.ts';
+import { canonicalPurpose, FILE_PURPOSES, limitText, MAX_UPLOAD_BYTES, maxBytesOfPurpose, UPLOAD_PURPOSES } from './purposes.ts';
 import { assertCanRead, fileDto, removeStoredObjects, signedFileUrl, storeUpload, tooLarge } from './service.ts';
 import { checkFileSignature } from './signing.ts';
 import { permissions } from '../damage/access.ts';
@@ -70,8 +70,9 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'Upload one file (multipart) → file id',
         description:
           'Per-purpose allowlist: ' +
-          FILE_PURPOSES.map((p) => `\`${p}\` ≤${PURPOSES[p].maxBytes / 1048576} MB`).join(', ') +
+          FILE_PURPOSES.map(limitText).join(', ') +
           '. ' +
+          'With a malware scanner set up (FILE_SCAN) every file is scanned first: 422 FILE_INFECTED or FILE_NOT_CHECKED, or 503 FILE_SCAN_UNAVAILABLE while it gives no answer; nothing is stored then. ' +
           'Center configuration originals are denied on all generic file paths; use dedicated target-bound intent/metadata/download/link APIs. The type is sniffed from the bytes; a type not allowed for the purpose → 422 FILE_TYPE_NOT_ALLOWED; a file over the purpose limit (or over the multipart limit) → 413 FILE_TOO_LARGE with `details.max_bytes` (v1.1.1; was 422). Images are ' +
           'downscaled to fit 1200 px and stripped of EXIF, except private `damage_evidence`, which preserves original bytes/metadata and requires dedicated assessment Edit and office access. Use authenticated assessment evidence routes; signed URLs are forbidden for that purpose. v1.1.4: `banner` must be 16:9, `poster` 3:4 and `welcome_screen` (alias `welcome`) 9:19.5 (width:height, measured after ' +
           'normalization, within ±IMAGE_ASPECT_TOLERANCE, default 3%) → otherwise 422 IMAGE_ASPECT_RATIO with `details.expected`, `expected_ratio`, `actual_ratio`, `width`, `height`, `tolerance`. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.',
@@ -91,7 +92,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
           'CENTRE_ORIGINAL_ROUTE_REQUIRED',
           "Original files for this record are uploaded and opened from the record's own page.",
         );
-      const limit = queryPurpose ? PURPOSES[queryPurpose].maxBytes : MAX_UPLOAD_BYTES;
+      const limit = queryPurpose ? maxBytesOfPurpose(queryPurpose) : MAX_UPLOAD_BYTES;
       let part;
       try {
         part = await req.file({ limits: { fileSize: limit } });
@@ -118,7 +119,7 @@ export const fileRoutes: FastifyPluginAsyncZod = async (app) => {
       try {
         buf = await part.toBuffer();
       } catch (err) {
-        if ((err as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') throw tooLarge(parsed.data, PURPOSES[parsed.data].maxBytes);
+        if ((err as { code?: string }).code === 'FST_REQ_FILE_TOO_LARGE') throw tooLarge(parsed.data, maxBytesOfPurpose(parsed.data));
         throw err;
       }
       if (parsed.data === 'damage_evidence') {

@@ -6,7 +6,11 @@ import { answersPending, objectIntact, readObject } from '../../lib/unit-objects
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { attachFile } from '../files/service.ts';
 import { hash } from '../damage/service.ts';
+import { VIDEO_MAX_BYTES } from '../files/purposes.ts';
 import { isCommandPurpose } from './access.ts';
+
+/** The most one step's proof can hold together: 3 files from a resident, 5 from staff, each as large as a video may be. */
+export const EVIDENCE_TOTAL_BYTES = { citizen: 3 * VIDEO_MAX_BYTES, staff: 5 * VIDEO_MAX_BYTES };
 
 const retained = (req: FastifyRequest, file: FileRow | null): file is FileRow =>
   !!file && !file.deleted_at && !(file.retention_until && file.retention_until < req.server.deps.clock.now().toISOString());
@@ -57,7 +61,7 @@ export async function attachStage(
       throw new AppError(409, 'EVIDENCE_UNAVAILABLE', 'Original bytes unavailable; preserve other input and retry');
     total += file.size;
   }
-  if (total > (citizen ? 30 : 50) * 1024 * 1024)
+  if (total > EVIDENCE_TOTAL_BYTES[citizen ? 'citizen' : 'staff'])
     throw new AppError(
       400,
       'EVIDENCE_TOTAL_LIMIT',

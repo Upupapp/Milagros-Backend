@@ -22,7 +22,7 @@ import { caller, staff, type H } from '../request-helpers.ts';
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 const ROW_KEYS = ['category', 'created_at', 'detail', 'id', 'level', 'link', 'link_label', 'read_at', 'title'];
-const COUNT_KEYS = ['access', 'advisories', 'exports', 'imports', 'sakuna', 'system'];
+const COUNT_KEYS = ['access', 'advisories', 'exports', 'imports', 'requests', 'sakuna', 'system'];
 
 /** Helpers shared by every app below. */
 function kit(app: FastifyInstance) {
@@ -97,7 +97,7 @@ describe('staff notices: the routes', () => {
     );
     assert.deepEqual(Object.keys(body.items[0]).sort(), ROW_KEYS);
     assert.deepEqual(Object.keys(body.counts).sort(), COUNT_KEYS);
-    assert.deepEqual(body.counts, { imports: 1, exports: 1, advisories: 0, access: 1, sakuna: 1, system: 1 });
+    assert.deepEqual(body.counts, { imports: 1, exports: 1, advisories: 0, access: 1, sakuna: 1, requests: 0, system: 1 });
     assert.equal(body.unread, 5);
     assert.equal(body.next_cursor, null);
     const imp = body.items.find((n: { category: string }) => n.category === 'imports');
@@ -205,7 +205,7 @@ describe('staff notices: the routes', () => {
     assert.deepEqual(rest.json(), { updated: 3 }, 'no body: every category');
     const list = (await call('GET', '/staff/notices', mswdo2)).json();
     assert.equal(list.unread, 0);
-    assert.deepEqual(list.counts, { imports: 0, exports: 0, advisories: 0, access: 0, sakuna: 0, system: 0 });
+    assert.deepEqual(list.counts, { imports: 0, exports: 0, advisories: 0, access: 0, sakuna: 0, requests: 0, system: 0 });
     assert.equal((await call('GET', '/staff/notices', mdrrmo1)).json().unread, 1, 'nobody else’s');
   });
 

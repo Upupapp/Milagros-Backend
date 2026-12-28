@@ -8,6 +8,14 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 - **A video on a Balita post has a picture of itself** (Kim, 28 Dec 2026). `GET /public-files/:id/poster`, made with ffmpeg when
   first asked for and kept in memory (`src/modules/appcontent/video-posters.ts`), so older posts have one too. Without ffmpeg on
   the host it answers 503 and the app shows a plain tile. Tested in `test/routes/balita-replies-media.test.ts`.
+- **After approval, staff withdraw the approval instead of rejecting** (Kim, 28 Dec 2026). The status stays Rejected; `wasWithdrawn()` in
+  `src/modules/requests/dto.ts` reads it from the history. Tested in `test/routes/appeals-release.test.ts`.
+- **File size limits by type** (Kim, 28 Dec 2026): photos 10 MB, videos 25 MB, PDF and Word as before. `maxBytesFor()` in
+  `src/modules/files/purposes.ts`; tested in `test/unit/file-limits.test.ts` and `test/routes/file-limits.test.ts`.
+- **Uploads can be scanned for viruses before they are stored** (Kim, 28 Dec 2026). `FILE_SCAN=metadefender`, off by default; see
+  `docs/file-scan.md`. Tested in `test/routes/file-scan.test.ts` and `test/unit/metadefender-scan.test.ts`.
+- **Whoever rejected a request is told when it is appealed** (Kim, 28 Dec 2026). A staff notice of the new category `requests`
+  (`noticeRejecter()` in `src/modules/requests/appeals.ts`). Tested in `test/routes/appeals-release.test.ts`.
 - **An Official Receipt number is used once, by anyone** (Kim, 27 Dec 2026). Two payments of the same resident could carry the
   same number. `assertOrNumberFree()` in `src/modules/payments/rows.ts`; tested in `test/routes/payments-e2e-dec25.test.ts`.
 - **A Super Admin may decide the appeal of a request they rejected** (Kim, 27 Dec 2026). Everyone else is still held to the
