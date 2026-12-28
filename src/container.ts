@@ -30,6 +30,8 @@ import type { FieldCipher } from './ports/field-cipher.ts';
 import { AesGcmCipher } from './adapters/crypto/aes-gcm.ts';
 import { LocalFfmpegInspector } from './adapters/media/local-ffmpeg.ts';
 import type { MediaInspector } from './ports/media.ts';
+import { MetaDefenderScanner } from './adapters/scan/metadefender.ts';
+import { NoFileScanner, type FileScanner } from './ports/file-scan.ts';
 import type { AlertTransport } from './ports/alerts.ts';
 import { UnavailableAlertTransport } from './adapters/alerts/unavailable.ts';
 import { SemaphoreSmsTransport } from './adapters/alerts/semaphore.ts';
@@ -49,6 +51,8 @@ export interface Deps {
   /** Sign-up email codes (MAIL_PROVIDER). */
   mail: MailSender;
   media: MediaInspector;
+  /** Malware scan of uploads (FILE_SCAN). */
+  scanner: FileScanner;
   clock: Clock;
   ids: IdGen;
   store: DataStore;
@@ -85,6 +89,7 @@ export type DepOverrides = Partial<
     | 'payments'
     | 'idSigner'
     | 'media'
+    | 'scanner'
     | 'alertTransport'
     | 'mail'
     | 'evacuationAuthority'
@@ -174,6 +179,7 @@ export function createDeps(
       alertTransport: overrides.alertTransport ?? createAlertTransport(config),
       mail: overrides.mail ?? createMail(config),
       media: overrides.media ?? new LocalFfmpegInspector(),
+      scanner: overrides.scanner ?? createScanner(config),
       clock,
       ids,
       store,
@@ -206,6 +212,18 @@ function createAlertTransport(config: Config): AlertTransport {
   if (config.SMS_PROVIDER === 'firebase-twilio')
     return createFirebaseTwilioTransport(config.FIREBASE_PROJECT_ID!, config.SMS_FIRESTORE_COLLECTION, config.SMS_DAILY_CAP);
   return new UnavailableAlertTransport();
+}
+
+/** Malware scan of uploads: the scanner FILE_SCAN picks (the config already requires its key). */
+function createScanner(config: Config): FileScanner {
+  if (config.FILE_SCAN === 'metadefender')
+    return new MetaDefenderScanner({
+      apiKey: config.METADEFENDER_API_KEY!,
+      url: config.METADEFENDER_URL,
+      timeoutMs: config.FILE_SCAN_TIMEOUT_S * 1000,
+      allowSharing: config.METADEFENDER_ALLOW_SHARING === 'on',
+    });
+  return new NoFileScanner();
 }
 
 function referenceFormats(config: Config) {

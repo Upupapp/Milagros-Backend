@@ -5,6 +5,7 @@ import { AppError, type ErrorBody } from '../lib/errors.ts';
 import { plainMessage } from '../lib/plain-copy.ts';
 import { conflictDetails } from '../lib/version-conflict.ts';
 import { InvalidCursorError, InvalidValueError, NotFoundError, UniqueViolationError, VersionConflictError } from '../ports/repository.ts';
+import { FileScanUnavailableError } from '../ports/file-scan.ts';
 import { StorageUnavailableError } from '../ports/storage.ts';
 
 /** Data-layer errors → HTTP. Services may also catch and rethrow as AppError with a domain code. */
@@ -18,6 +19,12 @@ function fromDataError(err: Error, req: FastifyRequest): AppError | null {
     return new AppError(400, 'VALIDATION_FAILED', 'The text contains a character that cannot be saved. Remove it and try again.');
   if (err instanceof StorageUnavailableError)
     return new AppError(503, 'STORAGE_UNAVAILABLE', 'File storage is unavailable; try again shortly');
+  if (err instanceof FileScanUnavailableError)
+    return new AppError(
+      503,
+      'FILE_SCAN_UNAVAILABLE',
+      'Files cannot be checked for viruses right now, so this one was not saved. Try again shortly.',
+    );
   return null;
 }
 

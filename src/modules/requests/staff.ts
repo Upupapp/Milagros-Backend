@@ -30,7 +30,7 @@ import { findResident } from '../residents/service.ts';
 import { recordCounterPayment } from '../payments/service.ts';
 import { assertCashierFor } from '../payments/cashier.ts';
 import { closeRequestPayments, ensureCounterPayment, readWithReceipt, refundDue, storeReceipt, withReceipt } from '../payments/rows.ts';
-import { answerOf, historyWithKinds, isOpenRequest, liveClaimCode, OPEN_REQUEST_STATUSES, payMethodOf } from './dto.ts';
+import { answerOf, historyWithKinds, isOpenRequest, liveClaimCode, OPEN_REQUEST_STATUSES, payMethodOf, wasWithdrawn } from './dto.ts';
 import { CASE_EVENTS } from '../notifications/case-notices.ts';
 import { nextSteps, stageOf, type Step } from './portal/workflow.ts';
 import {
@@ -432,7 +432,12 @@ export async function transitionIn(tx: RepositoryFactory, req: FastifyRequest, c
     } else if (body.to === 'Rejected') {
       const reason = body.reason?.trim() ?? '';
       if (reason.length < 10)
-        throw new AppError(400, 'REASON_REQUIRED', 'Give the reason for rejecting (at least 10 characters)', { field: 'reason' });
+        throw new AppError(
+          400,
+          'REASON_REQUIRED',
+          `Give the reason for ${['Approved', 'Mark to Release'].includes(r.status) ? 'withdrawing the approval' : 'rejecting'} (at least 10 characters)`,
+          { field: 'reason' },
+        );
       // BE-11: a Dokyu request is a request; Tulong keeps "application" (the app's wording for both).
       const guidance = body.guidance?.trim() || `Submit a new ${r.type_name} ${r.kind === 'dokyu' ? 'request' : 'application'}.`;
       patch = { admin_remarks: reason, rejection_guidance: guidance, rejected_at: at, closed_at: at };
@@ -538,6 +543,7 @@ export function statusPayload(r: RequestRow, remarks: string) {
     status: r.status,
     remarks,
     guidance: r.rejection_guidance,
+    withdrawn: r.status === 'Rejected' && wasWithdrawn(r),
     appeal_state: r.appeal?.state ?? null,
     flag: flag ? `${flag.requirement_label}: ${flag.reason}` : null,
     claim_code: liveClaimCode(r),

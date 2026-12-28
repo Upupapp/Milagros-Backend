@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { AppError, errorResponses } from '../../lib/errors.ts';
 import { registerMultipartBody } from '../../plugins/openapi.ts';
-import { EXT } from '../files/purposes.ts';
+import { EXT, sniffMime } from '../files/purposes.ts';
+import { scanUpload } from '../files/scan.ts';
 import { Receipt } from '../centre-config/schemas.ts';
 import { access, actions } from '../centre-config/service.ts';
 import { can } from '../access/engine.ts';
@@ -43,7 +44,7 @@ export const centreOriginalRoutes: FastifyPluginAsyncZod = async (app) => {
         return {
           person_id: ctx.person.id,
           actions: actions.filter((action) => can(ctx.person, 'sakuna', 'Centre configuration', action)),
-          limits,
+          limits: { ...limits, scan_status: app.deps.scanner.kind === 'none' ? ('skipped' as const) : app.deps.scanner.kind },
         };
       }),
   );
@@ -149,7 +150,8 @@ export const centreOriginalRoutes: FastifyPluginAsyncZod = async (app) => {
         if (!bytes) throw new AppError(400, 'FILE_MISSING', 'Original file required');
         if (bytes.length !== row.declaration!.size || createHash('sha256').update(bytes).digest('hex') !== row.declaration!.sha256)
           throw new AppError(422, 'ORIGINAL_DECLARATION_MISMATCH', 'Actual bytes differ from reserved declaration');
-        const info = await inspectOriginal(bytes);
+        const scan_status = await scanUpload(app.deps, bytes, EXT[sniffMime(bytes) ?? ''] ?? 'bin');
+        const info = { ...(await inspectOriginal(bytes)), scan_status };
         // The bytes are stored between two units of work, never inside one (a slow store would hold the write lock): the
         // first checks that the intent may still publish, the second rechecks and records it. The object's durable intent
         // key protects it from the orphan sweep even when the record fails.

@@ -283,7 +283,7 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
         return {
           kind: 'request.rejected',
           level: 'warning',
-          title: p['kind'] === 'tulong' ? 'Application not approved' : 'Request not approved',
+          title: p['withdrawn'] ? 'Approval withdrawn' : p['kind'] === 'tulong' ? 'Application not approved' : 'Request not approved',
           body: `${ref}: ${String(p['remarks'] ?? '')}${p['guidance'] ? ` ${String(p['guidance'])}` : ''}`,
         };
       default:

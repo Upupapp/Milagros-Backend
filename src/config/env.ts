@@ -493,6 +493,30 @@ export const ConfigSchema = z
       .min(1)
       .max(24 * 90)
       .default(24),
+    /**
+     * Malware scan of every upload before it is stored (Kim, 28 Dec 2026; docs/file-scan.md). `none` (default): files are
+     * stored unscanned and say so. `metadefender`: OPSWAT MetaDefender Cloud, needs METADEFENDER_API_KEY of a paid
+     * licence (a free key shares the files it is sent). While the scanner gives no answer, uploads are refused.
+     */
+    FILE_SCAN: z.enum(['none', 'metadefender']).default('none'),
+    /** MetaDefender API key. A secret: set it on the host, never in the repo; it is never logged. */
+    METADEFENDER_API_KEY: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.string().trim().min(16, 'METADEFENDER_API_KEY looks too short').optional(),
+    ),
+    /**
+     * `on`: a free key may be used, although MetaDefender keeps and shares every file it is sent (Kim, 28 Dec 2026: staging,
+     * with made-up files only). Never where residents upload: refused with NODE_ENV=production.
+     */
+    METADEFENDER_ALLOW_SHARING: z.enum(['off', 'on']).default('off'),
+    /** The API root; a regional host keeps the files in that region. */
+    METADEFENDER_URL: z
+      .string()
+      .trim()
+      .regex(/^https:\/\/[^\s?#@]+$/, 'METADEFENDER_URL must be an https address')
+      .default('https://api.metadefender.com/v4'),
+    /** How long one upload waits for its scan. The app gives an upload 90 s in all. */
+    FILE_SCAN_TIMEOUT_S: z.coerce.number().int().min(5).max(75).default(45),
     /** `mock` records each push; `fcm` sends it through Firebase Cloud Messaging (needs FIREBASE_PROJECT_ID and Google credentials). */
     NOTIFY: z.enum(['mock', 'fcm']).default('mock'),
     PAYMENTS: z.enum(['mock']).default('mock'),
@@ -678,6 +702,18 @@ export const ConfigSchema = z
         code: 'custom',
         path: ['SEMAPHORE_API_KEY'],
         message: 'SMS_PROVIDER=semaphore needs SEMAPHORE_API_KEY (set it as a secret on the host)',
+      });
+    if (c.FILE_SCAN === 'metadefender' && !c.METADEFENDER_API_KEY)
+      ctx.addIssue({
+        code: 'custom',
+        path: ['METADEFENDER_API_KEY'],
+        message: 'FILE_SCAN=metadefender needs METADEFENDER_API_KEY (set it as a secret on the host)',
+      });
+    if (c.METADEFENDER_ALLOW_SHARING === 'on' && c.NODE_ENV === 'production')
+      ctx.addIssue({
+        code: 'custom',
+        path: ['METADEFENDER_ALLOW_SHARING'],
+        message: 'uploads cannot be shared with NODE_ENV=production; use the key of a paid licence',
       });
     if (c.NOTIFY === 'fcm' && !c.FIREBASE_PROJECT_ID)
       ctx.addIssue({ code: 'custom', path: ['FIREBASE_PROJECT_ID'], message: 'NOTIFY=fcm needs the Firebase project id' });

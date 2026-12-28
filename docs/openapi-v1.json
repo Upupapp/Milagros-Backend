@@ -11817,6 +11817,7 @@
               "advisories",
               "access",
               "sakuna",
+              "requests",
               "system"
             ]
           },
@@ -11904,6 +11905,11 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "requests": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "system": {
             "type": "integer",
             "minimum": -9007199254740991,
@@ -11916,6 +11922,7 @@
           "advisories",
           "access",
           "sakuna",
+          "requests",
           "system"
         ],
         "additionalProperties": false,
@@ -20931,7 +20938,7 @@
         "tags": [
           "files"
         ],
-        "description": "Per-purpose allowlist: `centre_configuration_evidence` ≤10 MB, `command_citizen_evidence` ≤10 MB, `command_staff_evidence` ≤10 MB, `damage_evidence` ≤10 MB, `barangay_update_proof` ≤10 MB, `id_scan` ≤8 MB, `selfie` ≤8 MB, `profile_photo` ≤5 MB, `requirement` ≤10 MB, `wallet_front` ≤8 MB, `wallet_back` ≤8 MB, `signature` ≤1 MB, `incident_photo` ≤10 MB, `post_media` ≤50 MB, `banner` ≤10 MB, `poster` ≤10 MB, `welcome_screen` ≤10 MB, `portrait` ≤10 MB, `service_source` ≤10 MB, `output_document` ≤10 MB, `chat_photo` ≤10 MB, `privacy_export` ≤50 MB, `staff_export` ≤50 MB. Center configuration originals are denied on all generic file paths; use dedicated target-bound intent/metadata/download/link APIs. The type is sniffed from the bytes; a type not allowed for the purpose → 422 FILE_TYPE_NOT_ALLOWED; a file over the purpose limit (or over the multipart limit) → 413 FILE_TOO_LARGE with `details.max_bytes` (v1.1.1; was 422). Images are downscaled to fit 1200 px and stripped of EXIF, except private `damage_evidence`, which preserves original bytes/metadata and requires dedicated assessment Edit and office access. Use authenticated assessment evidence routes; signed URLs are forbidden for that purpose. v1.1.4: `banner` must be 16:9, `poster` 3:4 and `welcome_screen` (alias `welcome`) 9:19.5 (width:height, measured after normalization, within ±IMAGE_ASPECT_TOLERANCE, default 3%) → otherwise 422 IMAGE_ASPECT_RATIO with `details.expected`, `expected_ratio`, `actual_ratio`, `width`, `height`, `tolerance`. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.",
+        "description": "Per-purpose allowlist: `centre_configuration_evidence` ≤10 MB, `command_citizen_evidence` ≤10 MB (mp4 ≤25 MB), `command_staff_evidence` ≤10 MB (mp4 ≤25 MB), `damage_evidence` ≤10 MB, `barangay_update_proof` ≤10 MB, `id_scan` ≤10 MB, `selfie` ≤10 MB, `profile_photo` ≤10 MB, `requirement` ≤10 MB, `wallet_front` ≤10 MB, `wallet_back` ≤10 MB, `signature` ≤1 MB, `incident_photo` ≤10 MB, `post_media` ≤50 MB (jpg, png, webp ≤10 MB; mp4 ≤25 MB), `banner` ≤10 MB, `poster` ≤10 MB, `welcome_screen` ≤10 MB, `portrait` ≤10 MB, `service_source` ≤10 MB, `output_document` ≤10 MB, `chat_photo` ≤10 MB, `privacy_export` ≤50 MB, `staff_export` ≤50 MB. With a malware scanner set up (FILE_SCAN) every file is scanned first: 422 FILE_INFECTED or FILE_NOT_CHECKED, or 503 FILE_SCAN_UNAVAILABLE while it gives no answer; nothing is stored then. Center configuration originals are denied on all generic file paths; use dedicated target-bound intent/metadata/download/link APIs. The type is sniffed from the bytes; a type not allowed for the purpose → 422 FILE_TYPE_NOT_ALLOWED; a file over the purpose limit (or over the multipart limit) → 413 FILE_TOO_LARGE with `details.max_bytes` (v1.1.1; was 422). Images are downscaled to fit 1200 px and stripped of EXIF, except private `damage_evidence`, which preserves original bytes/metadata and requires dedicated assessment Edit and office access. Use authenticated assessment evidence routes; signed URLs are forbidden for that purpose. v1.1.4: `banner` must be 16:9, `poster` 3:4 and `welcome_screen` (alias `welcome`) 9:19.5 (width:height, measured after normalization, within ±IMAGE_ASPECT_TOLERANCE, default 3%) → otherwise 422 IMAGE_ASPECT_RATIO with `details.expected`, `expected_ratio`, `actual_ratio`, `width`, `height`, `tolerance`. The file stays an orphan until a record uses it and is removed after FILES_ORPHAN_HOURS.",
         "parameters": [
           {
             "schema": {
@@ -30974,6 +30981,26 @@
             }
           },
           "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "503": {
             "description": "Default Response",
             "content": {
               "application/json": {
@@ -62692,6 +62719,9 @@
                         "video": {
                           "type": "object",
                           "properties": {
+                            "per_file_bytes": {
+                              "type": "number"
+                            },
                             "max_seconds": {
                               "type": "number"
                             },
@@ -62706,6 +62736,7 @@
                             }
                           },
                           "required": [
+                            "per_file_bytes",
                             "max_seconds",
                             "max_pixels",
                             "codec",
@@ -65228,6 +65259,9 @@
                         "video": {
                           "type": "object",
                           "properties": {
+                            "per_file_bytes": {
+                              "type": "number"
+                            },
                             "max_seconds": {
                               "type": "number"
                             },
@@ -65242,6 +65276,7 @@
                             }
                           },
                           "required": [
+                            "per_file_bytes",
                             "max_seconds",
                             "max_pixels",
                             "codec",
@@ -164168,7 +164203,8 @@
                         "scan_status": {
                           "type": "string",
                           "enum": [
-                            "skipped"
+                            "skipped",
+                            "metadefender"
                           ]
                         },
                         "purge_available": {
@@ -165338,7 +165374,10 @@
                     "scan_status": {
                       "type": "string",
                       "enum": [
-                        "skipped"
+                        "skipped",
+                        "clean",
+                        "infected",
+                        "pending"
                       ]
                     },
                     "available": {
@@ -166178,7 +166217,10 @@
                             "scan_status": {
                               "type": "string",
                               "enum": [
-                                "skipped"
+                                "skipped",
+                                "clean",
+                                "infected",
+                                "pending"
                               ]
                             },
                             "available": {
@@ -166311,7 +166353,10 @@
                                   "scan_status": {
                                     "type": "string",
                                     "enum": [
-                                      "skipped"
+                                      "skipped",
+                                      "clean",
+                                      "infected",
+                                      "pending"
                                     ]
                                   },
                                   "available": {
@@ -388517,6 +388562,7 @@
                 "advisories",
                 "access",
                 "sakuna",
+                "requests",
                 "system"
               ]
             },
@@ -388681,6 +388727,7 @@
                       "advisories",
                       "access",
                       "sakuna",
+                      "requests",
                       "system"
                     ]
                   }

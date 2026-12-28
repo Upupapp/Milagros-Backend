@@ -420,7 +420,12 @@ describe('S05-OE private original bytes and fenced intent protocol', () => {
       await assert.rejects(
         () =>
           isolated.deps.store.run((tx) =>
-            publish(request!, tx, x.configurationId, x.evidenceId, x.uuid, claimed, x.bytes, { mime: 'image/png', width: 16, height: 12 }),
+            publish(request!, tx, x.configurationId, x.evidenceId, x.uuid, claimed, x.bytes, {
+              mime: 'image/png',
+              width: 16,
+              height: 12,
+              scan_status: 'skipped',
+            }),
           ),
         { statusCode: 401 },
       );

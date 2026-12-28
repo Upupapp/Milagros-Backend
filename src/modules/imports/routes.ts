@@ -43,6 +43,7 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { toCsv } from '../reports/service.ts';
 import { notifyStaff } from '../staff-notices/service.ts';
+import { scanUpload } from '../files/scan.ts';
 import {
   columnNames,
   guessHeaderRow,
@@ -457,7 +458,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
             suggested_mapping: Mapping,
             fields: z.array(Field),
           }),
-          ...errorResponses(400, 401, 403, 404),
+          ...errorResponses(400, 401, 403, 404, 422, 503),
         },
       },
     },
@@ -470,6 +471,7 @@ export const importRoutes: FastifyPluginAsyncZod = async (app) => {
           'FILE_TOO_LARGE',
           `The file is larger than ${MAX_IMPORT_BYTES / 1024 / 1024} MB. Split it into smaller files.`,
         );
+      await scanUpload(app.deps, bytes, bytes.subarray(0, 2).toString('latin1') === 'PK' ? 'xlsx' : 'csv');
       let table: string[][];
       try {
         table = readTable(bytes, req.body.sheet);

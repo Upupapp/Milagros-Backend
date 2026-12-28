@@ -14,10 +14,15 @@ export const MIME = {
 
 const IMAGES = [MIME.jpeg, MIME.png, MIME.webp];
 const MB = 1024 * 1024;
+/** Every video: about 30 seconds from a phone (Kim, 28 Dec 2026). */
+export const VIDEO_MAX_BYTES = 25 * MB;
+const VIDEO = { [MIME.mp4]: VIDEO_MAX_BYTES };
 
 interface PurposeRule {
   mimes: string[];
   maxBytes: number;
+  /** A type with its own limit instead of `maxBytes` (Kim, 28 Dec 2026). */
+  maxBytesOf?: Partial<Record<string, number>>;
   /** Who may upload it. */
   uploaders: Array<'citizen' | 'staff'>;
   /** Portal tabs whose staff may read a resident's file of this purpose (within their barangay scope). */
@@ -31,14 +36,28 @@ interface PurposeRule {
 /** Per-purpose allowlist (plan S6). Images are downscaled to 1200 px and stripped of EXIF/metadata on upload. */
 export const PURPOSES: Record<FilePurpose, PurposeRule> = {
   centre_configuration_evidence: { mimes: [...IMAGES, MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: [], public: false },
-  command_citizen_evidence: { mimes: [...IMAGES, MIME.mp4], maxBytes: 10 * MB, uploaders: ['citizen'], staffTabs: [], public: false },
-  command_staff_evidence: { mimes: [...IMAGES, MIME.mp4, MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: [], public: false },
+  command_citizen_evidence: {
+    mimes: [...IMAGES, MIME.mp4],
+    maxBytes: 10 * MB,
+    maxBytesOf: VIDEO,
+    uploaders: ['citizen'],
+    staffTabs: [],
+    public: false,
+  },
+  command_staff_evidence: {
+    mimes: [...IMAGES, MIME.mp4, MIME.pdf],
+    maxBytes: 10 * MB,
+    maxBytesOf: VIDEO,
+    uploaders: ['staff'],
+    staffTabs: [],
+    public: false,
+  },
   damage_evidence: { mimes: [...IMAGES, MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: [], public: false },
   /** Sakuna step 7: proof sent with a barangay update. Opened only through the update (GET /staff/barangay-updates/{id}/proof/{fileId}), never by a signed link. */
   barangay_update_proof: { mimes: [...IMAGES, MIME.pdf], maxBytes: 10 * MB, uploaders: ['staff'], staffTabs: ['residents'], public: false },
-  id_scan: { mimes: IMAGES, maxBytes: 8 * MB, uploaders: ['citizen'], staffTabs: ['residents'], public: false },
-  selfie: { mimes: IMAGES, maxBytes: 8 * MB, uploaders: ['citizen'], staffTabs: ['residents'], public: false },
-  profile_photo: { mimes: IMAGES, maxBytes: 5 * MB, uploaders: ['citizen', 'staff'], staffTabs: ['residents'], public: false },
+  id_scan: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['citizen'], staffTabs: ['residents'], public: false },
+  selfie: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['citizen'], staffTabs: ['residents'], public: false },
+  profile_photo: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['citizen', 'staff'], staffTabs: ['residents'], public: false },
   requirement: {
     mimes: [...IMAGES, MIME.pdf],
     maxBytes: 10 * MB,
@@ -46,8 +65,8 @@ export const PURPOSES: Record<FilePurpose, PurposeRule> = {
     staffTabs: ['dokyu', 'tulong'],
     public: false,
   },
-  wallet_front: { mimes: IMAGES, maxBytes: 8 * MB, uploaders: ['citizen'], staffTabs: ['digital-id'], public: false },
-  wallet_back: { mimes: IMAGES, maxBytes: 8 * MB, uploaders: ['citizen'], staffTabs: ['digital-id'], public: false },
+  wallet_front: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['citizen'], staffTabs: ['digital-id'], public: false },
+  wallet_back: { mimes: IMAGES, maxBytes: 10 * MB, uploaders: ['citizen'], staffTabs: ['digital-id'], public: false },
   signature: {
     mimes: [MIME.png, MIME.jpeg],
     maxBytes: 1 * MB,
@@ -60,6 +79,7 @@ export const PURPOSES: Record<FilePurpose, PurposeRule> = {
   post_media: {
     mimes: [...IMAGES, MIME.mp4, MIME.pdf, MIME.docx],
     maxBytes: 50 * MB,
+    maxBytesOf: { ...VIDEO, ...Object.fromEntries(IMAGES.map((m) => [m, 10 * MB])) },
     uploaders: ['staff'],
     staffTabs: ['balita'],
     public: true,
@@ -107,7 +127,18 @@ const PURPOSE_ALIASES = { welcome: 'welcome_screen' } as const satisfies Record<
 /** Every value POST /files accepts as `purpose` (canonical purposes plus aliases). */
 export const UPLOAD_PURPOSES = [...FILE_PURPOSES, ...Object.keys(PURPOSE_ALIASES)] as [string, ...string[]];
 export const canonicalPurpose = (p: string): FilePurpose => (PURPOSE_ALIASES as Record<string, FilePurpose>)[p] ?? (p as FilePurpose);
-export const MAX_UPLOAD_BYTES = Math.max(...Object.values(PURPOSES).map((p) => p.maxBytes));
+/** The most a file of this purpose and type can be. */
+export const maxBytesFor = (p: FilePurpose, mime: string): number => PURPOSES[p].maxBytesOf?.[mime] ?? PURPOSES[p].maxBytes;
+/** The most any file of this purpose can be: what is read before the type is known. */
+export const maxBytesOfPurpose = (p: FilePurpose): number => Math.max(...PURPOSES[p].mimes.map((m) => maxBytesFor(p, m)));
+/** "`post_media` ≤50 MB (jpg, png, webp ≤10 MB; mp4 ≤25 MB)", for the API's description. */
+export function limitText(p: FilePurpose): string {
+  const own = new Map<number, string[]>();
+  for (const [mime, max] of Object.entries(PURPOSES[p].maxBytesOf ?? {})) own.set(max!, [...(own.get(max!) ?? []), EXT[mime]!]);
+  const of = [...own].sort((a, b) => a[0] - b[0]).map(([max, ext]) => `${ext.join(', ')} ≤${max / MB} MB`);
+  return `\`${p}\` ≤${PURPOSES[p].maxBytes / MB} MB` + (of.length ? ` (${of.join('; ')})` : '');
+}
+export const MAX_UPLOAD_BYTES = Math.max(...(Object.keys(PURPOSES) as FilePurpose[]).map(maxBytesOfPurpose));
 export const IMAGE_MAX_EDGE = 1200;
 
 export const EXT: Record<string, string> = {

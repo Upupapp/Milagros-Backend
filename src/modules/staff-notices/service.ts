@@ -196,6 +196,7 @@ const EMPTY_COUNTS = (): Record<StaffNoticeCategory, number> => ({
   advisories: 0,
   access: 0,
   sakuna: 0,
+  requests: 0,
   system: 0,
 });
 

@@ -4,14 +4,16 @@ import type { FastifyRequest } from 'fastify';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { C, type RequestAppealRow, type RequestRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
+import type { RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
-import { can, type Person } from '../access/engine.ts';
+import { can, canOpenSub, inScope, type Person } from '../access/engine.ts';
+import { subSlug } from '../access/portal/nav.ts';
 import { assertInScope, assertSub, requireStaff, scopeList } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
-import { definitionAt } from '../catalog/service.ts';
+import { KIND_SUBS, definitionAt } from '../catalog/service.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { ensureCounterPayment } from '../payments/rows.ts';
-import { APPEAL_DAYS, appealDeadline } from './dto.ts';
+import { APPEAL_DAYS, appealDeadline, wasWithdrawn } from './dto.ts';
 import { mobileRequest, myRequest } from './service.ts';
 import {
   PICKUP_SUBS,
@@ -25,6 +27,7 @@ import {
   type Kind,
   type StepView,
 } from './staff.ts';
+import { activeStaff, notifyStaff } from '../staff-notices/service.ts';
 import { formatDate } from '../../lib/format-date.ts';
 import { aRecord, recordNoun } from '../../lib/display-words.ts';
 
@@ -117,12 +120,46 @@ function openAppeal(r: RequestRow, grounds: string, filedBy: string, at: string)
 export const ownRejection = (p: Pick<Person, 'superAdmin'>, appeal: { rejected_by_user_id: string | null }, userId: string): boolean =>
   !p.superAdmin && appeal.rejected_by_user_id === userId;
 
+/**
+ * Tells the person who rejected a request that it was appealed (Kim, 28 Dec 2026): for information, since another officer
+ * decides it. Not a Super Admin (they may decide it themselves, so it is in their work queue), not the person recording
+ * the appeal, and nobody who can no longer open the request. It names no resident. One appeal per request, one notice.
+ */
+async function noticeRejecter(tx: RepositoryFactory, r: RequestRow, filedByUserId: string): Promise<void> {
+  const rejecter = lastRejection(r).userId;
+  if (!rejecter || rejecter === filedByUserId) return;
+  const queue = subSlug(KIND_SUBS[r.kind].queue);
+  const to = (
+    await activeStaff(
+      tx,
+      (p) => !p.superAdmin && canOpenSub(p, r.kind, queue) && can(p, r.kind, r.item, 'View') && inScope(p, r.kind, r.barangay),
+    )
+  ).filter((m) => m.user_id === rejecter);
+  await notifyStaff(
+    tx,
+    to.map((m) => m.user_id),
+    {
+      category: 'requests',
+      level: 'info',
+      title: wasWithdrawn(r) ? 'Appeal on an approval you withdrew' : `Appeal on ${aRecord(r.kind).toLowerCase()} you rejected`,
+      detail: `${r.type_name} · ${r.reference_no}. Another officer will decide it.`,
+      link: `/${r.kind}/${queue}?open=${r.reference_no}`,
+      link_label: `Open the ${recordNoun(r.kind)}`,
+      key: `appeal:${r.id}:filed`,
+    },
+  );
+}
+
 // An open appeal has its own two steps, decided by someone other than the person who rejected it; a rejection
 // still in its appeal period offers "Record an appeal" (portal request-page steps).
 addStepSource((p, r, ctx) => {
   const level = wrongLevel(p, r);
   if (r.appeal?.state === 'open') {
-    const same = ownRejection(p, r.appeal, ctx.actorUserId) ? 'The person who rejected it cannot decide its appeal.' : '';
+    const same = ownRejection(p, r.appeal, ctx.actorUserId)
+      ? wasWithdrawn(r)
+        ? 'The person who withdrew the approval cannot decide its appeal.'
+        : 'The person who rejected it cannot decide its appeal.'
+      : '';
     const allowed = !level && can(p, r.kind, r.item, 'Approve');
     return [
       { label: 'Grant the appeal', action: 'Approve', to: 'Under Verification', danger: false, allowed, blocked: same },
@@ -151,6 +188,7 @@ addTransitionHook(async (tx, r, body, at, ctx, req) => {
     const grounds = (body.grounds ?? body.reason ?? '').trim();
     if (grounds.length < MIN_TEXT)
       throw new AppError(400, 'GROUNDS_REQUIRED', `Write the resident's grounds (at least ${MIN_TEXT} characters)`, { field: 'grounds' });
+    await noticeRejecter(tx, r, ctx.user.id);
     return { patch: openAppeal(r, grounds, actor, at), remarks: `Appeal filed: ${grounds}` };
   }
   if (r.appeal?.state === 'open' && (body.to === 'Under Verification' || body.to === 'Rejected')) {
@@ -280,6 +318,7 @@ export async function fileMyAppeal(req: FastifyRequest, id: string, grounds: str
       r.version,
     );
     const updated = await ensureCounterPayment(tx, req.server.deps.refs, reopened, at);
+    await noticeRejecter(tx, r, user.id);
     await events.emit(
       tx,
       { type: 'request.status_changed', entity: 'request', entity_id: r.id, payload: statusPayload(updated, 'Appeal filed.') },

@@ -95,8 +95,8 @@ extension (the bytes were type-sniffed at upload) and, with `S3_SSE`, server-sid
 any object under the prefix that has a server-style key but no live file row, so two environments sharing a prefix
 would delete each other's files. The same holds for `DATABASE_SCHEMA`.
 
-**Limits.** Enforced by the API before anything is stored: per-purpose size limits (1 MB to 50 MB; `MAX_UPLOAD_BYTES` is
-50 MB), types sniffed from the bytes, images re-encoded, one file per request, and `RATE_LIMIT_UPLOAD_PER_MIN`.
+**Limits.** Enforced by the API before anything is stored: size limits per purpose and type (1 MB to 50 MB; a video 25 MB;
+`MAX_UPLOAD_BYTES` is 50 MB), types sniffed from the bytes, images re-encoded, one file per request, and `RATE_LIMIT_UPLOAD_PER_MIN`.
 
 **Serving: proxied through the API (kept).** Clients never get bucket URLs. They ask `GET /files/:id/url`, which checks
 access and returns a 300-second HMAC link to the API's own `/files/:id/raw`, which re-checks that the file still exists
@@ -356,6 +356,11 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `S3_ACCESS_KEY_ID` | | host identity | yes | With the secret key, or neither |
 | `S3_SECRET_ACCESS_KEY` | | host identity | yes | |
 | `S3_SSE` | | none | | `AES256` or `aws:kms` |
+| `FILE_SCAN` | | `none` | | `metadefender` scans every upload before it is stored ([file-scan.md](file-scan.md)) |
+| `METADEFENDER_API_KEY` | with `FILE_SCAN=metadefender` | | yes | Paid licence only; never logged |
+| `METADEFENDER_ALLOW_SHARING` | | `off` | | `on` allows a free key, whose files are shared: test servers only, refused in production |
+| `METADEFENDER_URL` | | `https://api.metadefender.com/v4` | | A regional host keeps the files in that region |
+| `FILE_SCAN_TIMEOUT_S` | | `45` | | 5 to 75; then the upload is refused |
 | `BACKGROUND_WORKER` | | `on` | | Section 3 |
 | `NOTIFY` | | `mock` | | `fcm` needs Google credentials |
 | `SMS_PROVIDER` | | `none` | | `semaphore` or `firebase-twilio` sends advisory SMS ([sms.md](sms.md)) |

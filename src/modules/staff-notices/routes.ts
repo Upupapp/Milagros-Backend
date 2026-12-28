@@ -39,6 +39,7 @@ const Counts = z
     advisories: z.number().int(),
     access: z.number().int(),
     sakuna: z.number().int(),
+    requests: z.number().int(),
     system: z.number().int(),
   })
   .meta({ id: 'StaffNoticeCounts', description: "The caller's UNREAD notices per category, whatever the list's filters" });
