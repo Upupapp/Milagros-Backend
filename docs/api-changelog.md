@@ -2,6 +2,12 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: "Prepared by" on registry reports (28 Dec 2026)
+
+`GET /staff/registry/reports/population-summary`: the position under "Prepared by" is the signed-in person's role title,
+also for one barangay (it was always "Barangay Secretary"). It is empty when `prepared_by` names someone else, for the
+Super Admin and for an account without a role. "Records Officer" is no longer filled in.
+
 ## Unreleased: relief by list (27 Dec 2026)
 
 In a disaster, families on a list that is approved once get their pack at a counter, without a request in the app.

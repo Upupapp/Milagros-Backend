@@ -54,11 +54,11 @@ export interface ReportOptions {
 function signatures(o: ReportOptions): Signature[] {
   if (o.barangay)
     return [
-      { label: 'Prepared by:', name: o.preparedBy, position: 'Barangay Secretary' },
+      { label: 'Prepared by:', name: o.preparedBy, position: o.preparedPosition },
       { label: 'Approved by:', name: o.approvedBy, position: 'Punong Barangay' },
     ];
   return [
-    { label: 'Prepared by:', name: o.preparedBy, position: o.preparedPosition || 'Records Officer' },
+    { label: 'Prepared by:', name: o.preparedBy, position: o.preparedPosition },
     { label: 'Noted by:', name: o.notedBy, position: 'Head of Office' },
     { label: 'Approved by:', name: o.approvedBy, position: 'Municipal Mayor' },
   ];

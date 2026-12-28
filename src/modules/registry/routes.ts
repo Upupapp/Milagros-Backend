@@ -165,6 +165,9 @@ const TYPES = {
 /** The one barangay a file covers: the barangay chosen, or the only one the viewer covers; null for several. */
 const oneBarangay = (s: { brgy: string | null; barangays: string[] }) => s.brgy ?? (s.barangays.length === 1 ? s.barangays[0]! : null);
 
+/** No name typed, or the signed-in person's own. */
+const ownName = (typed: string | undefined, own: string) => !typed || typed.toLowerCase() === own.trim().toLowerCase();
+
 export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get(
     '/staff/registry/people',
@@ -393,7 +396,13 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         barangay: s.brgy,
         barangays: s.barangays,
         preparedBy: q.prepared_by ?? ctx.profile.display_name,
-        preparedPosition: q.prepared_position ?? ctx.profile.role_title,
+        // 28 Dec 2026: the position printed is that of the person who prepared it, or none. A name typed for someone else,
+        // the Super Admin and an account without a role have no position this server knows, so the line is left to hand.
+        preparedPosition:
+          q.prepared_position ??
+          (ownName(q.prepared_by, ctx.profile.display_name) && !ctx.profile.super_admin && ctx.profile.role_title !== 'Custom'
+            ? ctx.profile.role_title
+            : ''),
         notedBy: q.noted_by ?? '',
         approvedBy: q.approved_by ?? '',
         generated: `Generated from the Milagros, Masbate admin portal on ${formatLongDateTime(s.now)} by ${ctx.profile.display_name}.`,

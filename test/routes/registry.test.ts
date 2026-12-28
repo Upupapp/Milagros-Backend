@@ -145,10 +145,24 @@ describe('registry like Esperanza', () => {
     const total = ages.total as number[];
     const people = (await call('GET', '/staff/registry/people?barangay=Tawad&limit=1', sa)).json().total;
     assert.equal(total[4], people, 'the age table counts everyone living in the registry');
+    // The Super Admin is not the Barangay Secretary: no position is printed for them.
     assert.deepEqual(
       rep.signatures.map((s: { position: string }) => s.position),
-      ['Barangay Secretary', 'Punong Barangay'],
+      ['', 'Punong Barangay'],
     );
+    const own = await call(
+      'GET',
+      '/staff/registry/reports/population-summary?barangay=Tawad',
+      bearer(await signIn(app, 'tawad1@milagros-admin.test')),
+    );
+    const mine = (await call('GET', '/staff/users/tawad1', sa)).json();
+    assert.equal(own.json().signatures[0].position, mine.role);
+    const other = await call(
+      'GET',
+      '/staff/registry/reports/population-summary?barangay=Tawad&prepared_by=Someone%20Else',
+      bearer(await signIn(app, 'tawad1@milagros-admin.test')),
+    );
+    assert.equal(other.json().signatures[0].position, '');
     assert.equal(rep.signatures[1].name, 'Sample Punong');
     const pdf = await app.inject({
       method: 'GET',
