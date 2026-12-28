@@ -1,4 +1,4 @@
-// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/workflow.ts @ b1d66a5: the pure part (Step, REQUEST_STAGES, stageOf, nextSteps). No edits.
+// VENDORED from Upupapp/Milagros-Admin-Portal src/app/core/workflow.ts @ fe9199e: the pure part (Step, REQUEST_STAGES, stageOf, nextSteps). No edits.
 /** One thing a person can do to a record in its current status. */
 export interface Step {
   label: string;
