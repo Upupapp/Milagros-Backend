@@ -7383,6 +7383,31 @@
               "migrated"
             ],
             "description": "migrated: recorded at boot for an advisory published before BE-24, from the inbox notices it wrote"
+          },
+          "followup_needed": {
+            "description": "Owner (28 Dec 2026): the communities that had residents not reached and no follow-up when the advisory was published. Creating a follow-up for a community takes it off. Absent when published before this was kept",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "community_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "residents": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "The residents this advisory can't reach there, each once: the community's `not_reached`"
+                }
+              },
+              "required": [
+                "community_id",
+                "residents"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -94337,7 +94362,7 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -94348,6 +94373,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "not_reached": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push"
                               },
                               "muted_push": {
                                 "type": "integer",
@@ -94383,6 +94414,7 @@
                               "unresolved_registered",
                               "missing_phone",
                               "missing_device",
+                              "not_reached",
                               "muted_push",
                               "paused_push",
                               "provider_delivered",
@@ -94598,6 +94630,31 @@
                     "server_time": {
                       "type": "string"
                     },
+                    "followup_needed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "community_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "residents": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The residents this advisory can't reach there, each once: the community's `not_reached`"
+                          }
+                        },
+                        "required": [
+                          "community_id",
+                          "residents"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Owner (28 Dec 2026): the communities that still need a follow-up, because the advisory does not reach everyone there. It no longer stops publishing. Before publishing: what will still be to do. Once published: what is still to do, until a follow-up is created. Empty when withdrawn, replaced or expired"
+                    },
                     "written_by_me": {
                       "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
                       "type": "boolean"
@@ -94738,7 +94795,8 @@
                     "outreach",
                     "outreach_history_complete",
                     "provider",
-                    "server_time"
+                    "server_time",
+                    "followup_needed"
                   ],
                   "additionalProperties": false
                 }
@@ -95922,7 +95980,7 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -95933,6 +95991,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "not_reached": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push"
                               },
                               "muted_push": {
                                 "type": "integer",
@@ -95968,6 +96032,7 @@
                               "unresolved_registered",
                               "missing_phone",
                               "missing_device",
+                              "not_reached",
                               "muted_push",
                               "paused_push",
                               "provider_delivered",
@@ -96183,6 +96248,31 @@
                     "server_time": {
                       "type": "string"
                     },
+                    "followup_needed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "community_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "residents": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The residents this advisory can't reach there, each once: the community's `not_reached`"
+                          }
+                        },
+                        "required": [
+                          "community_id",
+                          "residents"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Owner (28 Dec 2026): the communities that still need a follow-up, because the advisory does not reach everyone there. It no longer stops publishing. Before publishing: what will still be to do. Once published: what is still to do, until a follow-up is created. Empty when withdrawn, replaced or expired"
+                    },
                     "written_by_me": {
                       "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
                       "type": "boolean"
@@ -96323,7 +96413,8 @@
                     "outreach",
                     "outreach_history_complete",
                     "provider",
-                    "server_time"
+                    "server_time",
+                    "followup_needed"
                   ],
                   "additionalProperties": false
                 }
@@ -97098,7 +97189,7 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -97109,6 +97200,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "not_reached": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push"
                               },
                               "muted_push": {
                                 "type": "integer",
@@ -97144,6 +97241,7 @@
                               "unresolved_registered",
                               "missing_phone",
                               "missing_device",
+                              "not_reached",
                               "muted_push",
                               "paused_push",
                               "provider_delivered",
@@ -97359,6 +97457,31 @@
                     "server_time": {
                       "type": "string"
                     },
+                    "followup_needed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "community_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "residents": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The residents this advisory can't reach there, each once: the community's `not_reached`"
+                          }
+                        },
+                        "required": [
+                          "community_id",
+                          "residents"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Owner (28 Dec 2026): the communities that still need a follow-up, because the advisory does not reach everyone there. It no longer stops publishing. Before publishing: what will still be to do. Once published: what is still to do, until a follow-up is created. Empty when withdrawn, replaced or expired"
+                    },
                     "written_by_me": {
                       "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
                       "type": "boolean"
@@ -97499,7 +97622,8 @@
                     "outreach",
                     "outreach_history_complete",
                     "provider",
-                    "server_time"
+                    "server_time",
+                    "followup_needed"
                   ],
                   "additionalProperties": false
                 }
@@ -97661,7 +97785,7 @@
                                 "type": "null"
                               }
                             ],
-                            "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
+                            "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community)."
                           },
                           "missing_phone": {
                             "type": "integer",
@@ -97672,6 +97796,12 @@
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
+                          },
+                          "not_reached": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push"
                           },
                           "muted_push": {
                             "type": "integer",
@@ -97707,6 +97837,7 @@
                           "unresolved_registered",
                           "missing_phone",
                           "missing_device",
+                          "not_reached",
                           "muted_push",
                           "paused_push",
                           "provider_delivered",
@@ -98444,7 +98575,7 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -98455,6 +98586,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "not_reached": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push"
                               },
                               "muted_push": {
                                 "type": "integer",
@@ -98490,6 +98627,7 @@
                               "unresolved_registered",
                               "missing_phone",
                               "missing_device",
+                              "not_reached",
                               "muted_push",
                               "paused_push",
                               "provider_delivered",
@@ -98705,6 +98843,31 @@
                     "server_time": {
                       "type": "string"
                     },
+                    "followup_needed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "community_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "residents": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The residents this advisory can't reach there, each once: the community's `not_reached`"
+                          }
+                        },
+                        "required": [
+                          "community_id",
+                          "residents"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Owner (28 Dec 2026): the communities that still need a follow-up, because the advisory does not reach everyone there. It no longer stops publishing. Before publishing: what will still be to do. Once published: what is still to do, until a follow-up is created. Empty when withdrawn, replaced or expired"
+                    },
                     "written_by_me": {
                       "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
                       "type": "boolean"
@@ -98845,7 +99008,8 @@
                     "outreach",
                     "outreach_history_complete",
                     "provider",
-                    "server_time"
+                    "server_time",
+                    "followup_needed"
                   ],
                   "additionalProperties": false
                 }
@@ -99500,7 +99664,7 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -99511,6 +99675,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "not_reached": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push"
                               },
                               "muted_push": {
                                 "type": "integer",
@@ -99546,6 +99716,7 @@
                               "unresolved_registered",
                               "missing_phone",
                               "missing_device",
+                              "not_reached",
                               "muted_push",
                               "paused_push",
                               "provider_delivered",
@@ -99761,6 +99932,31 @@
                     "server_time": {
                       "type": "string"
                     },
+                    "followup_needed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "community_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "residents": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The residents this advisory can't reach there, each once: the community's `not_reached`"
+                          }
+                        },
+                        "required": [
+                          "community_id",
+                          "residents"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Owner (28 Dec 2026): the communities that still need a follow-up, because the advisory does not reach everyone there. It no longer stops publishing. Before publishing: what will still be to do. Once published: what is still to do, until a follow-up is created. Empty when withdrawn, replaced or expired"
+                    },
                     "written_by_me": {
                       "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
                       "type": "boolean"
@@ -99901,7 +100097,8 @@
                     "outreach",
                     "outreach_history_complete",
                     "provider",
-                    "server_time"
+                    "server_time",
+                    "followup_needed"
                   ],
                   "additionalProperties": false
                 }
@@ -100526,7 +100723,7 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -100537,6 +100734,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "not_reached": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push"
                               },
                               "muted_push": {
                                 "type": "integer",
@@ -100572,6 +100775,7 @@
                               "unresolved_registered",
                               "missing_phone",
                               "missing_device",
+                              "not_reached",
                               "muted_push",
                               "paused_push",
                               "provider_delivered",
@@ -100787,6 +100991,31 @@
                     "server_time": {
                       "type": "string"
                     },
+                    "followup_needed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "community_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "residents": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The residents this advisory can't reach there, each once: the community's `not_reached`"
+                          }
+                        },
+                        "required": [
+                          "community_id",
+                          "residents"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Owner (28 Dec 2026): the communities that still need a follow-up, because the advisory does not reach everyone there. It no longer stops publishing. Before publishing: what will still be to do. Once published: what is still to do, until a follow-up is created. Empty when withdrawn, replaced or expired"
+                    },
                     "written_by_me": {
                       "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
                       "type": "boolean"
@@ -100927,7 +101156,8 @@
                     "outreach",
                     "outreach_history_complete",
                     "provider",
-                    "server_time"
+                    "server_time",
+                    "followup_needed"
                   ],
                   "additionalProperties": false
                 }
@@ -101547,7 +101777,7 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -101558,6 +101788,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "not_reached": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push"
                               },
                               "muted_push": {
                                 "type": "integer",
@@ -101593,6 +101829,7 @@
                               "unresolved_registered",
                               "missing_phone",
                               "missing_device",
+                              "not_reached",
                               "muted_push",
                               "paused_push",
                               "provider_delivered",
@@ -101808,6 +102045,31 @@
                     "server_time": {
                       "type": "string"
                     },
+                    "followup_needed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "community_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "residents": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The residents this advisory can't reach there, each once: the community's `not_reached`"
+                          }
+                        },
+                        "required": [
+                          "community_id",
+                          "residents"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Owner (28 Dec 2026): the communities that still need a follow-up, because the advisory does not reach everyone there. It no longer stops publishing. Before publishing: what will still be to do. Once published: what is still to do, until a follow-up is created. Empty when withdrawn, replaced or expired"
+                    },
                     "written_by_me": {
                       "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
                       "type": "boolean"
@@ -101948,7 +102210,8 @@
                     "outreach",
                     "outreach_history_complete",
                     "provider",
-                    "server_time"
+                    "server_time",
+                    "followup_needed"
                   ],
                   "additionalProperties": false
                 }
@@ -102574,7 +102837,7 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -102585,6 +102848,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "not_reached": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push"
                               },
                               "muted_push": {
                                 "type": "integer",
@@ -102620,6 +102889,7 @@
                               "unresolved_registered",
                               "missing_phone",
                               "missing_device",
+                              "not_reached",
                               "muted_push",
                               "paused_push",
                               "provider_delivered",
@@ -102835,6 +103105,31 @@
                     "server_time": {
                       "type": "string"
                     },
+                    "followup_needed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "community_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "residents": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The residents this advisory can't reach there, each once: the community's `not_reached`"
+                          }
+                        },
+                        "required": [
+                          "community_id",
+                          "residents"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Owner (28 Dec 2026): the communities that still need a follow-up, because the advisory does not reach everyone there. It no longer stops publishing. Before publishing: what will still be to do. Once published: what is still to do, until a follow-up is created. Empty when withdrawn, replaced or expired"
+                    },
                     "written_by_me": {
                       "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
                       "type": "boolean"
@@ -102975,7 +103270,8 @@
                     "outreach",
                     "outreach_history_complete",
                     "provider",
-                    "server_time"
+                    "server_time",
+                    "followup_needed"
                   ],
                   "additionalProperties": false
                 }
@@ -103607,7 +103903,7 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -103618,6 +103914,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "not_reached": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push"
                               },
                               "muted_push": {
                                 "type": "integer",
@@ -103653,6 +103955,7 @@
                               "unresolved_registered",
                               "missing_phone",
                               "missing_device",
+                              "not_reached",
                               "muted_push",
                               "paused_push",
                               "provider_delivered",
@@ -103868,6 +104171,31 @@
                     "server_time": {
                       "type": "string"
                     },
+                    "followup_needed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "community_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "residents": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The residents this advisory can't reach there, each once: the community's `not_reached`"
+                          }
+                        },
+                        "required": [
+                          "community_id",
+                          "residents"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Owner (28 Dec 2026): the communities that still need a follow-up, because the advisory does not reach everyone there. It no longer stops publishing. Before publishing: what will still be to do. Once published: what is still to do, until a follow-up is created. Empty when withdrawn, replaced or expired"
+                    },
                     "written_by_me": {
                       "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
                       "type": "boolean"
@@ -104008,7 +104336,8 @@
                     "outreach",
                     "outreach_history_complete",
                     "provider",
-                    "server_time"
+                    "server_time",
+                    "followup_needed"
                   ],
                   "additionalProperties": false
                 }
@@ -104652,7 +104981,7 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -104663,6 +104992,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "not_reached": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push"
                               },
                               "muted_push": {
                                 "type": "integer",
@@ -104698,6 +105033,7 @@
                               "unresolved_registered",
                               "missing_phone",
                               "missing_device",
+                              "not_reached",
                               "muted_push",
                               "paused_push",
                               "provider_delivered",
@@ -104913,6 +105249,31 @@
                     "server_time": {
                       "type": "string"
                     },
+                    "followup_needed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "community_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "residents": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The residents this advisory can't reach there, each once: the community's `not_reached`"
+                          }
+                        },
+                        "required": [
+                          "community_id",
+                          "residents"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Owner (28 Dec 2026): the communities that still need a follow-up, because the advisory does not reach everyone there. It no longer stops publishing. Before publishing: what will still be to do. Once published: what is still to do, until a follow-up is created. Empty when withdrawn, replaced or expired"
+                    },
                     "written_by_me": {
                       "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
                       "type": "boolean"
@@ -105053,7 +105414,8 @@
                     "outreach",
                     "outreach_history_complete",
                     "provider",
-                    "server_time"
+                    "server_time",
+                    "followup_needed"
                   ],
                   "additionalProperties": false
                 }
@@ -108710,7 +109072,7 @@
                                     "type": "null"
                                   }
                                 ],
-                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. Publishing needs a current follow-up for each community where this, missing_phone or missing_device is above 0. Always a number now (it was null, and the advisory's total stood for every community)."
+                                "description": "E2E 10 Dec 2026: the residents with the app in this community's barangay whom none of the advisory's communities reaches (no current membership of any of them); communities in one barangay share it. A community where this, missing_phone or missing_device is above 0 needs a follow-up (see the bundle's `followup_needed`). Always a number now (it was null, and the advisory's total stood for every community)."
                               },
                               "missing_phone": {
                                 "type": "integer",
@@ -108721,6 +109083,12 @@
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
+                              },
+                              "not_reached": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991,
+                                "description": "Owner (28 Dec 2026): who a follow-up here is for, each resident once: `unresolved_registered`, and the members with no mobile number or no phone registered for push"
                               },
                               "muted_push": {
                                 "type": "integer",
@@ -108756,6 +109124,7 @@
                               "unresolved_registered",
                               "missing_phone",
                               "missing_device",
+                              "not_reached",
                               "muted_push",
                               "paused_push",
                               "provider_delivered",
@@ -108971,6 +109340,31 @@
                     "server_time": {
                       "type": "string"
                     },
+                    "followup_needed": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "community_id": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          },
+                          "residents": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991,
+                            "description": "The residents this advisory can't reach there, each once: the community's `not_reached`"
+                          }
+                        },
+                        "required": [
+                          "community_id",
+                          "residents"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "Owner (28 Dec 2026): the communities that still need a follow-up, because the advisory does not reach everyone there. It no longer stops publishing. Before publishing: what will still be to do. Once published: what is still to do, until a follow-up is created. Empty when withdrawn, replaced or expired"
+                    },
                     "written_by_me": {
                       "description": "Live test 24 Dec 2026: true when the signed-in person created this advisory or wrote its current wording, so another person must approve it (403 ADVISORY_SELF_APPROVAL)",
                       "type": "boolean"
@@ -109111,7 +109505,8 @@
                     "outreach",
                     "outreach_history_complete",
                     "provider",
-                    "server_time"
+                    "server_time",
+                    "followup_needed"
                   ],
                   "additionalProperties": false
                 }
@@ -168317,6 +168712,128 @@
                         "null"
                       ]
                     },
+                    "in_force": {
+                      "description": "The last approved readiness, which check-in goes by until the next one is approved (since 28 Dec 2026): a newer version that is a draft, waits or was returned does not end it, unless one said the center is not ready. A changed profile or setup ends it. The numbers are as they count now: the newest version can only lower them. Null when the center was never approved, or without the private details. `applicability` says whether anyone can be checked in.",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "approved_at": {
+                              "type": "string"
+                            },
+                            "expires": {
+                              "description": "The earliest end: its own, or the one in the newest version.",
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "centre_limit": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "rooms": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "room_id": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  },
+                                  "name": {
+                                    "type": "string"
+                                  },
+                                  "limit": {
+                                    "anyOf": [
+                                      {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "maximum": 9007199254740991
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "usable": {
+                                    "type": "boolean",
+                                    "description": "False when the newest version leaves it out or says it is not ready."
+                                  },
+                                  "accessible": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "yes",
+                                      "no"
+                                    ]
+                                  },
+                                  "medical": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "yes",
+                                      "no"
+                                    ]
+                                  },
+                                  "assisted": {
+                                    "type": "string",
+                                    "enum": [
+                                      "unknown",
+                                      "yes",
+                                      "no"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "room_id",
+                                  "name",
+                                  "limit",
+                                  "usable",
+                                  "accessible",
+                                  "medical",
+                                  "assisted"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "approved_at",
+                            "expires",
+                            "centre_limit",
+                            "rooms"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "newer_reasons": {
+                      "description": "What the newer version (a draft, sent or returned) still lacks before it can be approved. Null when there is none.",
+                      "anyOf": [
+                        {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "counter": {
                       "anyOf": [
                         {
@@ -170703,6 +171220,128 @@
                             "null"
                           ]
                         },
+                        "in_force": {
+                          "description": "The last approved readiness, which check-in goes by until the next one is approved (since 28 Dec 2026): a newer version that is a draft, waits or was returned does not end it, unless one said the center is not ready. A changed profile or setup ends it. The numbers are as they count now: the newest version can only lower them. Null when the center was never approved, or without the private details. `applicability` says whether anyone can be checked in.",
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "approved_at": {
+                                  "type": "string"
+                                },
+                                "expires": {
+                                  "description": "The earliest end: its own, or the one in the newest version.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "centre_limit": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "rooms": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "room_id": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "limit": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "usable": {
+                                        "type": "boolean",
+                                        "description": "False when the newest version leaves it out or says it is not ready."
+                                      },
+                                      "accessible": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      },
+                                      "medical": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      },
+                                      "assisted": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "room_id",
+                                      "name",
+                                      "limit",
+                                      "usable",
+                                      "accessible",
+                                      "medical",
+                                      "assisted"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "approved_at",
+                                "expires",
+                                "centre_limit",
+                                "rooms"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "newer_reasons": {
+                          "description": "What the newer version (a draft, sent or returned) still lacks before it can be approved. Null when there is none.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "counter": {
                           "anyOf": [
                             {
@@ -172879,6 +173518,128 @@
                           "type": [
                             "boolean",
                             "null"
+                          ]
+                        },
+                        "in_force": {
+                          "description": "The last approved readiness, which check-in goes by until the next one is approved (since 28 Dec 2026): a newer version that is a draft, waits or was returned does not end it, unless one said the center is not ready. A changed profile or setup ends it. The numbers are as they count now: the newest version can only lower them. Null when the center was never approved, or without the private details. `applicability` says whether anyone can be checked in.",
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "approved_at": {
+                                  "type": "string"
+                                },
+                                "expires": {
+                                  "description": "The earliest end: its own, or the one in the newest version.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "centre_limit": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "rooms": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "room_id": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "limit": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "usable": {
+                                        "type": "boolean",
+                                        "description": "False when the newest version leaves it out or says it is not ready."
+                                      },
+                                      "accessible": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      },
+                                      "medical": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      },
+                                      "assisted": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "room_id",
+                                      "name",
+                                      "limit",
+                                      "usable",
+                                      "accessible",
+                                      "medical",
+                                      "assisted"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "approved_at",
+                                "expires",
+                                "centre_limit",
+                                "rooms"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "newer_reasons": {
+                          "description": "What the newer version (a draft, sent or returned) still lacks before it can be approved. Null when there is none.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "counter": {
@@ -175079,6 +175840,128 @@
                             "null"
                           ]
                         },
+                        "in_force": {
+                          "description": "The last approved readiness, which check-in goes by until the next one is approved (since 28 Dec 2026): a newer version that is a draft, waits or was returned does not end it, unless one said the center is not ready. A changed profile or setup ends it. The numbers are as they count now: the newest version can only lower them. Null when the center was never approved, or without the private details. `applicability` says whether anyone can be checked in.",
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "approved_at": {
+                                  "type": "string"
+                                },
+                                "expires": {
+                                  "description": "The earliest end: its own, or the one in the newest version.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "centre_limit": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "rooms": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "room_id": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "limit": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "usable": {
+                                        "type": "boolean",
+                                        "description": "False when the newest version leaves it out or says it is not ready."
+                                      },
+                                      "accessible": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      },
+                                      "medical": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      },
+                                      "assisted": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "room_id",
+                                      "name",
+                                      "limit",
+                                      "usable",
+                                      "accessible",
+                                      "medical",
+                                      "assisted"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "approved_at",
+                                "expires",
+                                "centre_limit",
+                                "rooms"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "newer_reasons": {
+                          "description": "What the newer version (a draft, sent or returned) still lacks before it can be approved. Null when there is none.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
                         "counter": {
                           "anyOf": [
                             {
@@ -177274,6 +178157,128 @@
                           "type": [
                             "boolean",
                             "null"
+                          ]
+                        },
+                        "in_force": {
+                          "description": "The last approved readiness, which check-in goes by until the next one is approved (since 28 Dec 2026): a newer version that is a draft, waits or was returned does not end it, unless one said the center is not ready. A changed profile or setup ends it. The numbers are as they count now: the newest version can only lower them. Null when the center was never approved, or without the private details. `applicability` says whether anyone can be checked in.",
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "approved_at": {
+                                  "type": "string"
+                                },
+                                "expires": {
+                                  "description": "The earliest end: its own, or the one in the newest version.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "centre_limit": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "rooms": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "room_id": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "limit": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "usable": {
+                                        "type": "boolean",
+                                        "description": "False when the newest version leaves it out or says it is not ready."
+                                      },
+                                      "accessible": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      },
+                                      "medical": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      },
+                                      "assisted": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "room_id",
+                                      "name",
+                                      "limit",
+                                      "usable",
+                                      "accessible",
+                                      "medical",
+                                      "assisted"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "approved_at",
+                                "expires",
+                                "centre_limit",
+                                "rooms"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "newer_reasons": {
+                          "description": "What the newer version (a draft, sent or returned) still lacks before it can be approved. Null when there is none.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "counter": {
@@ -181121,6 +182126,128 @@
                           "type": [
                             "boolean",
                             "null"
+                          ]
+                        },
+                        "in_force": {
+                          "description": "The last approved readiness, which check-in goes by until the next one is approved (since 28 Dec 2026): a newer version that is a draft, waits or was returned does not end it, unless one said the center is not ready. A changed profile or setup ends it. The numbers are as they count now: the newest version can only lower them. Null when the center was never approved, or without the private details. `applicability` says whether anyone can be checked in.",
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "approved_at": {
+                                  "type": "string"
+                                },
+                                "expires": {
+                                  "description": "The earliest end: its own, or the one in the newest version.",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
+                                "centre_limit": {
+                                  "anyOf": [
+                                    {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "rooms": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "room_id": {
+                                        "type": "string",
+                                        "format": "uuid",
+                                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                      },
+                                      "name": {
+                                        "type": "string"
+                                      },
+                                      "limit": {
+                                        "anyOf": [
+                                          {
+                                            "type": "integer",
+                                            "minimum": 0,
+                                            "maximum": 9007199254740991
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "usable": {
+                                        "type": "boolean",
+                                        "description": "False when the newest version leaves it out or says it is not ready."
+                                      },
+                                      "accessible": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      },
+                                      "medical": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      },
+                                      "assisted": {
+                                        "type": "string",
+                                        "enum": [
+                                          "unknown",
+                                          "yes",
+                                          "no"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "room_id",
+                                      "name",
+                                      "limit",
+                                      "usable",
+                                      "accessible",
+                                      "medical",
+                                      "assisted"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                }
+                              },
+                              "required": [
+                                "approved_at",
+                                "expires",
+                                "centre_limit",
+                                "rooms"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "newer_reasons": {
+                          "description": "What the newer version (a draft, sent or returned) still lacks before it can be approved. Null when there is none.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
                           ]
                         },
                         "counter": {
