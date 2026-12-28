@@ -32,7 +32,7 @@ folders and one new listener service:
 | | On the server |
 |---|---|
 | Container | `milagros-staging-bbebb24`, one plain `docker run` (no Compose), `restart=unless-stopped`, as root |
-| Image | stock `node` image (`sha256:9f0dde62d10e…`, 28 Oct 2026), not a Milagros build; no ffmpeg |
+| Image | stock `node` image (`sha256:9f0dde62d10e…`, 28 Oct 2026), not a Milagros build; no ffmpeg. Since 28 Dec 2026 `milagros-runtime:node22-ffmpeg`, the same image with ffmpeg |
 | Command | `node --import tsx /app/start.mjs` (`start.mjs` is not in the repo; it lives in the release folder) |
 | Code | `/srv/milagros-support-staging/main-bbebb24-20261110-063926` → `/app` (a source tree with `node_modules`) |
 | Data | `/srv/milagros-support-staging/support-20261030-r1/{data,uploads}` → `/var/lib/milagros/{data,uploads}` (11 MB, file adapter) |
@@ -258,6 +258,17 @@ previous one the same way. To restore data, stop the Milagros container, extract
   (never the running one, never another project's): `docker rm milagros-staging-<old>` and
   `sudo rm -rf /srv/milagros-support-staging/main-<old>-<time>`.
 - It does not free disk space. Below 3 GB free it refuses to deploy.
-- It does not change the image. The stock Node image has no ffmpeg, so MP4 evidence checks
-  (`src/adapters/media/local-ffmpeg.ts`) cannot run on staging until the image does.
+- It does not change the image unless told to (next section).
 - Cost: it runs on the existing VM, with no new service. `npm ci` uses the VM's own CPU for a few minutes.
+
+## Changing the image
+
+The stock Node image had no ffmpeg, so every incident video was refused (503 `MEDIA_DECODER_UNAVAILABLE`, found by a tester on
+28 Dec 2026). To run on another image, build it on the server and name it once; later deploys keep it:
+
+```sh
+docker tag <the live container's image id> milagros-runtime:base
+docker build --build-arg BASE=milagros-runtime:base -t milagros-runtime:node22-ffmpeg - < scripts/staging/Dockerfile.runtime
+RUNTIME_IMAGE=milagros-runtime:node22-ffmpeg scripts/staging/deploy.sh <sha>
+docker exec milagros-staging-<sha> ffmpeg -version
+```

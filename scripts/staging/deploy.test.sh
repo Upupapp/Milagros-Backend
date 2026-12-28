@@ -58,6 +58,7 @@ case "\$1" in
   start) [[ -e "$T/start-fails" ]] && exit 1; echo running >"\$S/\$2" ;;
   rm) [[ "\$2" == -f ]] && shift; rm -f "\$S/\$2" ;;
   logs) echo "fake logs" ;;
+  image) [[ "\$3" == milagros-runtime:has-ffmpeg ]] || exit 1 ;;
   network) exit 0 ;;
   run)
     if [[ "\$2" == --rm && -e "$T/npm-fails" ]]; then exit 1; fi
@@ -150,6 +151,11 @@ for sig in HUP INT TERM; do
   check "$sig during the swap: the old container is running at the end" '[[ "$(cat "$T/state/milagros-staging-bbebb24")" == running && ! -e "$T/state/milagros-staging-$SHORT" ]]'
 done
 rm -f "$T/slow-stop"
+
+setup
+if RUNTIME_IMAGE=milagros-runtime:missing run "$SHORT"; then no "refuses an image the server does not have"; else check "refuses an image the server does not have" 'grep -q "no image" "$T/out" && [[ "$(cat "$T/state/milagros-staging-bbebb24")" == running ]]'; fi
+setup; RUNTIME_IMAGE=milagros-runtime:has-ffmpeg run "$SHORT" || true
+check "runs on the image it was told to" 'grep -qx "milagros-runtime:has-ffmpeg" "$T/run.args" && ! grep -q "sha256:9f0dde62d10e" "$T/run.args"'
 
 setup; touch "$T/start-fails"
 run "$SHORT" || true
