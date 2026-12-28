@@ -446,6 +446,25 @@ describe('S05 normal sourced readiness/opening boundaries', () => {
     await f.decide('approved', approver);
     assert.equal((await f.read()).applicability.available, true);
   });
+  it('sent while no approver is chosen at all: the Super Admins hear it, or it would wait for nobody (29 Dec 2026)', async () => {
+    const repo = app.deps.store.repo(C.readinessAssignments);
+    for (const a of (await repo.find({ where: { centre_id: f.id } })).filter((x) => x.mdrrmo))
+      await repo.update(a.id, { mdrrmo: false, mdrrmo_office_id: null });
+    await f.save();
+    await f.submit();
+    assert.equal((await f.read()).declaration?.state, 'submitted');
+    const about = async (h: Record<string, string>) =>
+      ((await f.call('GET', '/staff/notices', h)).json().items as { title: string; detail: string }[]).filter((n) =>
+        n.title.startsWith('Nobody can approve'),
+      );
+    const told = await about(f.sa);
+    assert.equal(told.length, 1);
+    assert.match(
+      told[0]!.detail,
+      /^It was sent for approval, but no approver is chosen for it yet\. Choose one on its page, so that people can be checked in\.$/,
+    );
+    assert.equal((await about(f.manager)).length, 0);
+  });
   it('unknown facts and incomplete/nonoverlap opening stay drafts; explicit zero/known facts required', async () => {
     for (const material of [
       { ...f.material, centre_limit: null },

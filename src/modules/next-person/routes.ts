@@ -100,6 +100,15 @@ async function withWarehouse(tx: RepositoryFactory, item: string, actions: strin
   if (item !== 'Relief & logistics' || !actions.includes('Distribute relief')) return null;
   return new Set((await tx.repo(C.reliefAccess).find({})).filter((a) => a.warehouse_ids.length).map((a) => a.person_id));
 }
+/**
+ * On Reports & executive only a report and its improvements ask for an office there (executive/access.ts `scope`); recording a
+ * disaster or a casualty list doesn't.
+ */
+const OF_A_REPORT = ['Generate reports', 'Export reports', 'Edit improvements', 'Close improvements'];
+async function withReportOffice(tx: RepositoryFactory, item: string, actions: string[]): Promise<Set<string> | null> {
+  if (item !== 'Reports & executive' || !actions.some((a) => OF_A_REPORT.includes(a))) return null;
+  return new Set(assigned(await tx.repo(C.reportAccess).find({})));
+}
 const assigned = (rows: { person_id: string; office_ids: string[] }[]) => rows.filter((a) => a.office_ids.length).map((a) => a.person_id);
 async function withOffice(tx: RepositoryFactory, tab: string, item: string): Promise<Set<string> | null> {
   const read = tab === 'sakuna' ? OFFICES[item] : undefined;
@@ -183,6 +192,7 @@ export const nextPersonRoutes: FastifyPluginAsyncZod = async (app) => {
         assertCan(ctx.person, tab, item, 'View');
         const offices = await withOffice(tx, tab, item),
           stores = tab === 'sakuna' ? await withWarehouse(tx, item, actions) : null,
+          reports = tab === 'sakuna' ? await withReportOffice(tx, item, actions) : null,
           staff = await nextPeople(tx, {
             waiting: true,
             needs: { item, action: 'View' },
@@ -193,7 +203,9 @@ export const nextPersonRoutes: FastifyPluginAsyncZod = async (app) => {
             did: () => false,
           });
         const has = (p: Person, action: string) =>
-          can(p, tab, item, action) && (action !== 'Distribute relief' || !stores || stores.has(p.id));
+          can(p, tab, item, action) &&
+          (action !== 'Distribute relief' || !stores || stores.has(p.id)) &&
+          (!reports || p.superAdmin || !OF_A_REPORT.includes(action) || reports.has(p.id));
         return { rights: actions.map((action) => ({ action, ...named(staff.filter((m) => has(m.person, action))) })) };
       }),
   );

@@ -608,13 +608,12 @@ const centrePath = (p: Person, id: string) =>
   (canOpenSub(p, 'sakuna', subSlug(profileItem)) ? '/sakuna/centre-profiles/profile/' : '/sakuna/centre-readiness/') + id;
 /**
  * Kim, 16 Dec 2026: the approver hears that a center waits for them, once per submission; never whoever sent it. When nobody
- * who was chosen can approve it, the Super Admins hear that somebody else has to be, or it would wait for nobody.
+ * is chosen yet, or nobody who was chosen can approve it, the Super Admins hear that somebody has to be, or it would wait for nobody.
  */
 async function noticeSubmitted(tx: RepositoryFactory, ctx: Context, id: string, row: DeclarationType, inForce: boolean) {
   const approvers = (await tx.repo(C.readinessAssignments).find({ where: { centre_id: id } }))
     .filter((a) => a.mdrrmo)
     .map((a) => a.person_id);
-  if (!approvers.length) return;
   const centre = await tx.repo(C.evacuationCentres).require(id),
     name = centre.profile_state?.profile.name ?? centre.name,
     staff = await activeStaff(tx);
@@ -639,7 +638,9 @@ async function noticeSubmitted(tx: RepositoryFactory, ctx: Context, id: string, 
       level: 'warning',
       title: `Nobody can approve ${name} now`,
       detail:
-        'It was sent for approval, but whoever was chosen to approve it can’t: their account is turned off, their access changed, or they sent it themselves. Choose another approver on its page, so that ' +
+        (approvers.length
+          ? 'It was sent for approval, but whoever was chosen to approve it can’t: their account is turned off, their access changed, or they sent it themselves. Choose another approver on its page, so that '
+          : 'It was sent for approval, but no approver is chosen for it yet. Choose one on its page, so that ') +
         (inForce ? 'its new version counts. Until then check-in goes on with what was approved last.' : 'people can be checked in.'),
       link: centrePath(person, id),
       link_label: 'Open the center',

@@ -176,6 +176,36 @@ describe('who can take the next step', () => {
     assert.ok((await evac()).some((p) => p.name === head));
   });
 
+  it('on Reports & executive a report asks for an office there, a disaster record doesn’t (29 Dec 2026)', async () => {
+    const ask = async () => {
+        const r = await call(
+          'GET',
+          `/staff/who-can?tab=sakuna&item=${encodeURIComponent('Reports & executive')}&actions=${encodeURIComponent('Manage disasters|Close improvements')}`,
+          sa,
+        );
+        assert.equal(r.statusCode, 200, r.body);
+        return (r.json().rights as { people: Named[] }[]).map((x) => x.people.map((p) => p.name));
+      },
+      head = await nameOf(mdrrmoHead),
+      me = await nameOf(sa),
+      { person_id } = await name('mdrrmo-head'),
+      reports = app.deps.store.repo(C.reportAccess),
+      office = (await app.deps.store.repo(C.alertAccess).findOne({ person_id }))!.office_ids[0]!,
+      had = await reports.findOne({ person_id });
+    // The right alone: pressing "Mark done" would be refused (REPORT_OFFICE_OUT_OF_SCOPE), so nobody is sent to them.
+    if (had) await reports.update(had.id, { office_ids: [] }, had.version);
+    let [disasters, closes] = await ask();
+    assert.ok(disasters!.includes(head));
+    assert.ok(!closes!.includes(head));
+    // A Super Admin reads every report.
+    assert.ok(closes!.includes(me));
+    if (had) await reports.update(had.id, { office_ids: had.office_ids.length ? had.office_ids : [office] }, had.version + 1);
+    else await reports.insert({ person_id, office_ids: [office] });
+    [disasters, closes] = await ask();
+    assert.ok(disasters!.includes(head));
+    assert.ok(closes!.includes(head));
+  });
+
   it('a record nobody may see stays that way, for residents too', async () => {
     const u = await send(tawad1);
     assert.equal((await call('GET', `/staff/who-can/barangay-update/${u.id}`, mdrrmo1)).statusCode, 403);
