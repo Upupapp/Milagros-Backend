@@ -32,7 +32,7 @@ import { tellNext, type Waits } from '../next-person/people.ts';
 import { resolveOfficeLabel } from '../reference/offices.ts';
 import { allowanceFor, allowanceText, effectiveAllowance } from '../relief-coverage/allowance.ts';
 import { Claim } from '../relief-coverage/schemas.ts';
-import { lotReasons, lotView } from '../relief-physical/authority.ts';
+import { lotNow, lotReasons, lotView } from '../relief-physical/authority.ts';
 import { bodyHash } from '../relief-intake/service.ts';
 import { operationOpen, publicationHolds } from '../relief-rules/holds.ts';
 import { program, reliefDeciders } from '../relief-rules/service.ts';
@@ -317,16 +317,23 @@ async function listWaits(tx: RepositoryFactory, list: ReliefListRow): Promise<Wa
 export const openListWaits = async (req: FastifyRequest, tx: RepositoryFactory, id: string) =>
   listWaits(tx, (await load(req, tx, id)).list);
 /**
- * Who hands out from an approved list, as `handOut` asks: the right, the list's office, and a warehouse of their own that has its item
- * in stock. A Super Admin needs all three too (28 Dec 2026).
+ * Who hands out from an approved list, as `handOut` asks: the right, the list's office, and a warehouse of their own with a batch that
+ * can still be handed out (not expired, enough for one family). A Super Admin needs all three too (28 Dec 2026).
  */
 export async function handOutWaits(req: FastifyRequest, tx: RepositoryFactory, id: string): Promise<Waits> {
   const { list } = await load(req, tx, id),
-    lots = await tx.repo(C.reliefLots).find({ where: { item_id: list.item.id } }),
-    holding = [...new Set(lots.filter((l) => BigInt(l.on_hand_atoms) > 0n).map((l) => l.warehouse_id))],
-    warehouses = holding.length ? await tx.repo(C.reliefWarehouses).find({ in: { id: holding } }) : [],
+    lots = (await tx.repo(C.reliefLots).find({ where: { item_id: list.item.id } })).filter((l) => BigInt(l.on_hand_atoms) > 0n),
+    holding = [...new Set(lots.map((l) => l.warehouse_id))],
+    stores = new Map((holding.length ? await tx.repo(C.reliefWarehouses).find({ in: { id: holding } }) : []).map((w) => [w.id, w])),
+    ready = new Set<string>(),
     places = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name])),
     acl = new Map((await tx.repo(C.reliefAccess).find({})).map((a) => [a.person_id, a]));
+  for (const lot of lots) {
+    const w = stores.get(lot.warehouse_id);
+    if (!w || ready.has(w.id)) continue;
+    if (!lotReasons(await lotNow(tx, lot, w, list.unit), list.unit, list.quantity, nowOf(req).toISOString()).length) ready.add(w.id);
+  }
+  const warehouses = [...ready].map((x) => stores.get(x)!);
   return {
     waiting: list.status === 'approved',
     needs: { item: ITEM, action: 'Distribute relief' },

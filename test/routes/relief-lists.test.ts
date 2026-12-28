@@ -143,6 +143,22 @@ describe('relief by list', () => {
     assert.ok(!(await hands()).people.some((x: { name: string }) => x.name === approver), 'the packs come out of a warehouse');
     assert.equal(await holder(), false);
     await store.update(acl.id, { warehouse_ids: acl.warehouse_ids }, acl.version + 1);
+    assert.equal(await holder(), true);
+    // A batch that has less than one pack left, or is past its date, can't be handed out: nobody is named for it.
+    const lots = app.deps.store.repo(C.reliefLots),
+      lot = await lots.require(f.lot.id),
+      names = async () => (await hands()).people.length;
+    assert.ok((await names()) > 0);
+    const less = await lots.update(lot.id, { on_hand_atoms: '9999' }, lot.version);
+    assert.equal(await names(), 0, 'less than one pack is left');
+    const old = await lots.update(
+      lot.id,
+      { on_hand_atoms: lot.on_hand_atoms, expiry_kind: 'known', expires_on: '2020-01-01' },
+      less.version,
+    );
+    assert.equal(await names(), 0, 'the batch is past its date');
+    await lots.update(lot.id, { expiry_kind: lot.expiry_kind, expires_on: lot.expires_on }, old.version);
+    assert.ok((await names()) > 0);
     // A second list of the same program finds nobody new.
     refused(await make(), 409, 'RELIEF_LIST_EMPTY');
   });

@@ -12,6 +12,7 @@ import { can } from '../access/engine.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
 import { liveDefinition } from '../catalog/service.ts';
+import type { LotRow, WarehouseRow } from '../relief/schemas.ts';
 import { StockReceipt, type StockUnit } from '../relief/stock-schemas.ts';
 import { atoms, decimal, sameUnit } from '../relief/quantity.ts';
 import { ManualDecision, Claim } from '../relief-coverage/schemas.ts';
@@ -51,8 +52,12 @@ export async function lotView(
     throw new AppError(403, 'PHYSICAL_WAREHOUSE_SCOPE', 'Current explicit warehouse and office access required, including administrators');
   if (!acl.office_ids.includes(officeId)) throw new AppError(403, 'PHYSICAL_ORIGINAL_OFFICE', 'Original allocation office access required');
   assertInScope(who.person, 'sakuna', (await tx.repo(C.barangays).require(w.barangay_id)).name);
+  return lotNow(tx, row, w, approvedUnit);
+}
+/** The same batch without asking whose it is: for who can hand out from it (28 Dec 2026), never for an answer to somebody. */
+export async function lotNow(tx: RepositoryFactory, row: LotRow, w: WarehouseRow, approvedUnit: z.infer<typeof StockUnit>) {
   const item = await tx.repo(C.reliefItems).require(row.item_id),
-    opening = StockReceipt.safeParse(await tx.repo(C.reliefStockMovements).findOne({ lot_id: id, kind: 'stock_opening' }));
+    opening = StockReceipt.safeParse(await tx.repo(C.reliefStockMovements).findOne({ lot_id: row.id, kind: 'stock_opening' }));
   const known =
     opening.success &&
     opening.data.item_id === row.item_id &&
@@ -69,7 +74,7 @@ export async function lotView(
         }
       : null;
   return S.Lot.parse({
-    lot_id: id,
+    lot_id: row.id,
     lot_version: row.version,
     lot_label: row.lot_code,
     warehouse: { id: w.id, version: w.version, label: w.name },
