@@ -2,6 +2,15 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: relief wording (28 Dec 2026)
+
+- **`allowance_text`** (`GET /citizen/relief-eligibility`, and `allowance` of `GET /staff/relief-operations/:id/decision`) says the days that
+  count for that family now. While it stays in an evacuation center and the rule has a shorter period there, the resident reads "Your
+  family gets 1 pack of Family food pack every 3 days while you stay in an evacuation center", and staff "This family gets … every 3 days
+  while it stays in an evacuation center (every 7 days elsewhere)". Everybody else reads "Each family gets … every 7 days", as before.
+  No field changed: `period_days` and `in_evacuation_centre` mean what they did.
+- An amount of 1 reads "1 pack", also where the office wrote the unit as "packs".
+
 ## Unreleased: relief by list (27 Dec 2026)
 
 In a disaster, families on a list that is approved once get their pack at a counter, without a request in the app.

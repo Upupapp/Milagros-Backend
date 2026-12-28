@@ -184,9 +184,14 @@ it('a request on the waiting list follows the family into an evacuation center a
       assert.equal(before.open_request.eligible_from, own.eligible_from);
       return own.eligible_from;
     };
+    /** What the family reads about how often: the days that count for it now, beside the date that follows from them. */
+    const often = async () =>
+      (await f.okay('GET', '/citizen/relief-eligibility?contract=' + ELIGIBILITY, f.citizen)).programs[0].allowance_text as string;
     assert.equal(await day(), '2026-12-12');
+    assert.match(await often(), /^Each family gets .+ every 2 days$/);
     await normal.arrive();
     assert.equal(await day(), '2026-12-11');
+    assert.match(await often(), /^Your family gets .+ every 1 day while you stay in an evacuation center$/);
     await leave(normal);
     assert.equal(await day(), '2026-12-12');
     await normal.arrive();
@@ -199,6 +204,10 @@ it('a request on the waiting list follows the family into an evacuation center a
     assert(open.items.some((i: { intake: { id: string } }) => i.intake.id === second));
     const due = await f.reviewed(second);
     assert.equal(due.allowance.in_evacuation_centre, true);
+    assert.match(
+      due.allowance.allowance_text,
+      /^This family gets .+ every 1 day while it stays in an evacuation center \(every 2 days elsewhere\)$/,
+    );
     assert.equal(due.evaluation.status, 'eligible');
 
     // It goes home first: out of review until 12 Dec, and nothing can be approved before.
