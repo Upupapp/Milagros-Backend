@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { AppError } from '../../lib/errors.ts';
@@ -27,6 +27,42 @@ export class LocalFfmpegInspector implements MediaInspector {
       return await this.inspect(bytes);
     } finally {
       this.active--;
+    }
+  }
+  private drawing = 0;
+  async posterOfMp4(bytes: Buffer) {
+    if (this.drawing >= 2) throw new AppError(503, 'MEDIA_DECODER_BUSY', 'Local video decoder busy; retry later');
+    this.drawing++;
+    try {
+      return await this.draw(bytes);
+    } finally {
+      this.drawing--;
+    }
+  }
+  private async draw(bytes: Buffer) {
+    const temp = await mkdtemp(join(tmpdir(), 'mil-command-video-'));
+    const input = join(temp, 'original.mp4');
+    const output = join(temp, 'poster.jpg');
+    try {
+      await writeFile(input, bytes, { flag: 'wx' });
+      // Made small first, so few big frames are in memory; `thumbnail` then skips a black opening frame.
+      await run(
+        this.ffmpeg,
+        [
+          ...['-v', 'error', '-nostdin', '-protocol_whitelist', 'file,pipe', '-f', 'mov', '-enable_drefs', '0', '-use_absolute_path', '0'],
+          ...['-threads', '1', '-i', input, '-map', '0:v:0', '-vf', "scale='min(960,iw)':-2,thumbnail=24", '-frames:v', '1'],
+          ...['-q:v', '4', '-pix_fmt', 'yuvj420p', '-f', 'image2', '-update', '1', output],
+        ],
+        { cwd: temp, timeout: 15000, maxBuffer: 1024 * 1024, windowsHide: true },
+      );
+      return await readFile(output);
+    } catch (error) {
+      const e = error as NodeJS.ErrnoException;
+      if (e.code === 'ENOENT' && e.syscall?.startsWith('spawn'))
+        throw new AppError(503, 'MEDIA_DECODER_UNAVAILABLE', 'Local MP4 decoder unavailable; retry later');
+      return null;
+    } finally {
+      await cleanup(temp);
     }
   }
   private async inspect(bytes: Buffer) {

@@ -72,6 +72,10 @@ const Comment = z.object({
     .meta({ description: 'Every reply by the LGU, oldest first; empty on a hidden comment' }),
   official: z.boolean().meta({ description: "The LGU's own comment; the author is the post's source" }),
 });
+const Poster = z
+  .string()
+  .optional()
+  .meta({ description: 'Videos only: a picture of the video. It answers 404 when none can be made; show a plain tile then' });
 const Post = z
   .object({
     id: z.string(),
@@ -83,13 +87,20 @@ const Post = z
     body: z.string(),
     time: z.string(),
     media: z
-      .object({ path: z.string(), type: z.enum(['image', 'video']), isAsset: z.boolean(), fileName: z.string().nullable() })
+      .object({
+        path: z.string(),
+        type: z.enum(['image', 'video']),
+        isAsset: z.boolean(),
+        fileName: z.string().nullable(),
+        poster: Poster,
+      })
       .nullable(),
     gallery: z.array(
       z.object({
         path: z.string(),
         type: z.enum(['image', 'video']),
         name: z.string().optional().meta({ description: 'Videos only' }),
+        poster: Poster,
       }),
     ),
     documents: z

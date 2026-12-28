@@ -5,12 +5,15 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { PDFDocument } from 'pdf-lib';
 import { C } from '../../src/data/collections.ts';
+import { AppError } from '../../src/lib/errors.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { PERLITA, bearer, buildDemoApp, multipart, signIn } from '../helpers.ts';
 import { caller, staff, uploadAs, type H } from '../request-helpers.ts';
 
 describe('Balita: replies, LGU comments, shares and attachments', () => {
   let app: FastifyInstance;
+  let draw: () => Promise<Buffer | null> = async () => null;
+  let drawn = 0;
   const clock = new ManualClock('2026-12-26T01:00:00.000Z');
   let call: ReturnType<typeof caller>;
   let editor: H, viewer: H, perlita: H;
@@ -40,7 +43,11 @@ describe('Balita: replies, LGU comments, shares and attachments', () => {
   };
 
   before(async () => {
-    app = await buildDemoApp({}, { clock });
+    const media = {
+      inspectMp4: async () => ({ width: 1, height: 1, duration_ms: 1 }),
+      posterOfMp4: () => (drawn++, draw()),
+    };
+    app = await buildDemoApp({}, { clock, media });
     call = caller(app);
     editor = bearer(await signIn(app, staff('mio1')));
     viewer = bearer(await signIn(app, staff('viewer')));
@@ -176,5 +183,24 @@ describe('Balita: replies, LGU comments, shares and attachments', () => {
     assert.equal((await call('GET', `/public-files/${video}`, { range: 'bytes=-10' })).rawPayload.length, 10);
     assert.equal((await call('GET', `/public-files/${video}`, { range: `bytes=${mp4.length}-` })).statusCode, 416);
     assert.equal((await call('GET', `/public-files/${video}`, {})).rawPayload.length, mp4.length);
+
+    // A video comes with a picture of itself; a photo and a document do not.
+    const path = `/api/v1/public-files/${video}/poster`;
+    assert.deepEqual(
+      seen.gallery.map((g: { poster?: string }) => g.poster),
+      [undefined, path],
+    );
+    assert.equal((await call('GET', `/public-files/${photo}/poster`, {})).statusCode, 404);
+    const get = () => call('GET', `/public-files/${video}/poster`, {});
+    draw = async () => {
+      throw new AppError(503, 'MEDIA_DECODER_UNAVAILABLE', 'TEST');
+    };
+    assert.equal((await get()).statusCode, 503);
+    draw = async () => Buffer.from('TEST jpeg');
+    const two = await Promise.all([get(), get()]);
+    for (const r of two) assert.deepEqual([r.statusCode, r.headers['content-type'], r.body], [200, 'image/jpeg', 'TEST jpeg']);
+    assert.equal(drawn, 2, 'made once, and tried again only after the tool was missing');
+    await ok('POST', `/staff/posts/${p.id}/archive`, editor);
+    assert.equal((await get()).statusCode, 404, 'a post taken down takes its picture along');
   });
 });

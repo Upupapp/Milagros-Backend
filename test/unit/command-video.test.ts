@@ -42,5 +42,13 @@ describe('S03 actual local MP4 decode boundary', () => {
       new LocalFfmpegInspector('nonexistent-command-ffmpeg', 'nonexistent-command-ffprobe').inspectMp4(clip),
       (e) => e instanceof AppError && e.statusCode === 503 && e.code === 'MEDIA_DECODER_UNAVAILABLE',
     );
+    // The picture shown before a Balita video is played.
+    const poster = await inspector.posterOfMp4(clip);
+    assert.deepEqual([...poster!.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+    assert.equal(await inspector.posterOfMp4(corrupt), null);
+    await assert.rejects(
+      new LocalFfmpegInspector('nonexistent-command-ffmpeg').posterOfMp4(clip),
+      (e) => e instanceof AppError && e.code === 'MEDIA_DECODER_UNAVAILABLE',
+    );
   });
 });

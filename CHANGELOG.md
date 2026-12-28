@@ -5,6 +5,9 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: after the end-to-end test (11 Dec 2026)
 
+- **A video on a Balita post has a picture of itself** (Kim, 28 Dec 2026). `GET /public-files/:id/poster`, made with ffmpeg when
+  first asked for and kept in memory (`src/modules/appcontent/video-posters.ts`), so older posts have one too. Without ffmpeg on
+  the host it answers 503 and the app shows a plain tile. Tested in `test/routes/balita-replies-media.test.ts`.
 - **An Official Receipt number is used once, by anyone** (Kim, 27 Dec 2026). Two payments of the same resident could carry the
   same number. `assertOrNumberFree()` in `src/modules/payments/rows.ts`; tested in `test/routes/payments-e2e-dec25.test.ts`.
 - **A Super Admin may decide the appeal of a request they rejected** (Kim, 27 Dec 2026). Everyone else is still held to the
