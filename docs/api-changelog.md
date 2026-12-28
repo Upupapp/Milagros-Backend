@@ -10,6 +10,15 @@ The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod rout
   (`sakuna`), each to whoever can approve it.
 - The message of 403 `MISSING_ACTION` on a barangay update's decision names the Municipal Civil Registrar's Office for moves too.
 
+- Who can handle, correct or hand out stock now names only people with a warehouse of their own, and who can decide a family's
+  request only people with a relief program: without one the step is refused, for a Super Admin too.
+
+## Unreleased: pages open faster on the file store (29 Dec 2026)
+
+No change to the API. Every look at people's data is written in the audit log, and the file store (staging) wrote the whole log again
+each time: 0.5 to 1 second for one read. New lines now go to `audit_log.added.ndjson`, and into `audit_log.json` when the server closes.
+**Back up the whole data folder**, not only `*.json`: while the server runs, the newest lines are in the second file.
+
 ## Unreleased: names are found by any of their words (28 Dec 2026)
 
 Searches by a person's or family's name (registry, residents, families, evacuees and the check-in, duplicates, barangay updates,

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type pg from 'pg';
+import { ADDED } from '../file/file-store.ts';
 import { checkout } from './checkout.ts';
 import { IDENT, MIGRATIONS_TABLE, schemaLockKey, SYSTEM, WRITE_LOCK, type SpecShape } from './ddl.ts';
 import { migrationStatus } from './migrations.ts';
@@ -83,6 +84,10 @@ export async function importFileStore(pool: pg.Pool, options: ImportOptions): Pr
     if (existsSync(join(dir, marker)))
       report.problems.push(`${dir}/${marker} exists: an interrupted commit must be recovered by the file adapter before importing`);
   }
+  for (const name of readdirSync(dir).filter((n) => n.endsWith(ADDED)))
+    report.problems.push(
+      `${dir}/${name} exists: the server stopped without closing its store, and these rows are not in ${name.slice(0, -ADDED.length)}.json yet. Start and stop it once, then import`,
+    );
   for (const [file, env] of Object.entries(KEY_FILES)) {
     if (existsSync(join(dir, file)))
       report.warnings.push(

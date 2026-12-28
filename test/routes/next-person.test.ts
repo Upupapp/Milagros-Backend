@@ -206,6 +206,56 @@ describe('who can take the next step', () => {
     assert.ok(closes!.includes(head));
   });
 
+  it('on Relief & logistics stock asks for an own warehouse, and a decision for an own relief program (29 Dec 2026)', async () => {
+    const actions = ['Receive stock', 'Adjust stock', 'Distribute relief', 'Approve relief', 'Manage relief catalogue'],
+      ask = async () => {
+        const r = await call(
+          'GET',
+          `/staff/who-can?tab=sakuna&item=${encodeURIComponent('Relief & logistics')}&actions=${encodeURIComponent(actions.join('|'))}`,
+          sa,
+        );
+        assert.equal(r.statusCode, 200, r.body);
+        const rights = r.json().rights as { action: string; people: Named[] }[];
+        return (who: string) => rights.filter((x) => x.people.some((p) => p.name === who)).map((x) => x.action);
+      },
+      head = await nameOf(mdrrmoHead),
+      me = await nameOf(sa),
+      boss = await name('sa'),
+      chief = await name('mdrrmo-head'),
+      stores = app.deps.store.repo(C.reliefAccess),
+      programs = app.deps.store.repo(C.reliefIntakeAssignments),
+      office = (await app.deps.store.repo(C.alertAccess).findOne({ person_id: chief.person_id }))!.office_ids[0]!;
+    // Give one of the two the warehouse and the program, or take both away.
+    const set = async (who: { person_id: string }, warehouse_ids: string[], active: boolean) => {
+      const had = await stores.findOne({ person_id: who.person_id });
+      if (had) await stores.update(had.id, { office_ids: [office], warehouse_ids }, had.version);
+      else await stores.insert({ person_id: who.person_id, office_ids: [office], warehouse_ids });
+      const of = await programs.find({ where: { person_id: who.person_id } });
+      for (const a of of) await programs.update(a.id, { active }, a.version);
+      if (active && !of.length)
+        await programs.insert({
+          person_id: who.person_id,
+          scope_key: 'overall',
+          program_key: null,
+          program_label: null,
+          active,
+          recorded_at: app.deps.clock.now().toISOString(),
+        });
+    };
+    await set(chief, [], false);
+    await set(boss, [], false);
+    let can = await ask();
+    // The right alone: every one of these pages would say "You aren't assigned to a warehouse yet", so nobody is sent to them.
+    assert.deepEqual(can(head), ['Manage relief catalogue']);
+    // A Super Admin receives stock anywhere, and needs the rest like everyone else.
+    assert.deepEqual(can(me), ['Receive stock', 'Manage relief catalogue']);
+    await set(chief, [randomUUID()], true);
+    await set(boss, [randomUUID()], true);
+    can = await ask();
+    assert.deepEqual(can(head), actions);
+    assert.deepEqual(can(me), actions);
+  });
+
   it('a record nobody may see stays that way, for residents too', async () => {
     const u = await send(tawad1);
     assert.equal((await call('GET', `/staff/who-can/barangay-update/${u.id}`, mdrrmo1)).statusCode, 403);

@@ -197,6 +197,14 @@ class Tx {
   }
 }
 
+/** What one commit does to one collection, for durable adapters. */
+export interface ChangedCollection {
+  /** Every row of the collection after the commit. Built only when asked for: a growing log is costly to copy. */
+  rows(): Row[];
+  /** The new rows when the commit only adds rows; null when it also changes or deletes one. */
+  added: Row[] | null;
+}
+
 /** Serialises writers: one unit of work at a time (the "single-writer lock" of the plan). */
 class Mutex {
   private tail: Promise<unknown> = Promise.resolve();
@@ -226,7 +234,7 @@ export class MemoryEngine implements DataStore {
   /** Narrow cloud-authority seam; unset for every existing memory/file deployment. */
   beforeProjectionCommit?: (changes: CommitChanges) => Promise<void>;
   private readonly projecting = new AsyncLocalStorage<boolean>();
-  /** Whether persist() needs the full rows of each changed collection (the file adapter does). */
+  /** Whether persist() has work to do (the file adapter does). */
   protected readonly persistsRows: boolean = false;
 
   constructor(
@@ -281,9 +289,12 @@ export class MemoryEngine implements DataStore {
           await this.beforeProjectionCommit(changes);
         }
         if (this.persistsRows) {
-          const snapshot = new Map<string, Row[]>();
-          for (const [name, d] of changed) snapshot.set(name, mergedRows(this.coll(name), d));
-          await this.persist(snapshot);
+          const parts = new Map<string, ChangedCollection>();
+          for (const [name, d] of changed) {
+            const c = this.coll(name);
+            parts.set(name, { rows: () => mergedRows(c, d), added: onlyAdded(c, d) });
+          }
+          await this.persist(parts);
         }
         for (const [name, d] of changed) {
           const c = this.coll(name);
@@ -314,8 +325,8 @@ export class MemoryEngine implements DataStore {
     });
   }
 
-  /** Hook for durable adapters; called with the full new rows of each changed collection, before the commit. */
-  protected async persist(_changed: Map<string, Row[]>): Promise<void> {}
+  /** Hook for durable adapters; called with what changed in each collection, before the commit is applied. */
+  protected async persist(_changed: Map<string, ChangedCollection>): Promise<void> {}
 
   /** Import only externally verified authoritative rows, preserving versions and IDs. */
   async projectAuthority(rows: Map<string, Row[]>, validate?: () => void, insertOnly: ReadonlySet<string> = new Set()): Promise<void> {
@@ -355,6 +366,15 @@ export class MemoryEngine implements DataStore {
   protected assertOpen(): void {
     if (this.closed) throw new Error('data store is closed');
   }
+}
+
+function onlyAdded(c: Coll, d: Delta): Row[] | null {
+  const out: Row[] = [];
+  for (const [id, row] of d.changes) {
+    if (c.rows.has(id)) return null;
+    if (row) out.push(row);
+  }
+  return out;
 }
 
 function mergedRows(c: Coll, d: Delta): Row[] {

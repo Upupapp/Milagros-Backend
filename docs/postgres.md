@@ -149,7 +149,8 @@ npm run db:import -- --from ./data
 - **No duplicates.** The target must be empty. `--skip-existing` allows a non-empty target: rows whose id already
   exists are skipped (never overwritten); a new id that clashes with an existing unique key fails the import.
 - **Refuses** a data dir with a `.lock` (a server is using it, or crashed: start and stop it once), an interrupted
-  commit (`.transaction.pending`, `.arrival-persist-incomplete`), or an unmigrated schema.
+  commit (`.transaction.pending`, `.arrival-persist-incomplete`), audit lines that are not in `audit_log.json` yet
+  (`audit_log.added.ndjson`: the server stopped without closing its store; start and stop it once), or an unmigrated schema.
 - **Summary**: rows / imported / skipped / failed per collection, the first errors per collection, and notes. Exit code
   0 only without problems.
 - **Not copied**: uploaded files (move `UPLOADS_DIR` to the bucket separately), and the keys the file store generated

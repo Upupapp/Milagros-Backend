@@ -232,6 +232,8 @@ describe('import a JSON file store into Postgres', { skip: PG_SKIP }, () => {
     assert.match((await run(schema, locked)).problems.join(), /stop the server using this data dir/);
     const pending = variant(() => undefined, { '.transaction.pending': '{}' });
     assert.match((await run(schema, pending)).problems.join(), /interrupted commit/);
+    const unclosed = variant(() => undefined, { 'audit_log.added.ndjson': '[]\n' });
+    assert.match((await run(schema, unclosed)).problems.join(), /not in audit_log\.json yet\. Start and stop it once/);
     const bare = schemaName('import_test');
     schemas.push(bare);
     assert.match((await run(bare, source)).problems.join(), /not fully migrated/);

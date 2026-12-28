@@ -5,20 +5,22 @@ import { getApps, deleteApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 import { buildTestApp } from '../helpers.ts';
-import { MemoryEngine } from '../../src/adapters/data/memory/engine.ts';
+import { MemoryEngine, type ChangedCollection } from '../../src/adapters/data/memory/engine.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
 import { SequentialIdGen } from '../../src/ports/idgen.ts';
 import { C } from '../../src/data/collections.ts';
-import type { Row } from '../../src/ports/repository.ts';
 import { IdentityService } from '../../src/modules/identity/service.ts';
 
 class FaultProjection extends MemoryEngine {
   protected override readonly persistsRows = true;
   failOccupation: string | null = null;
-  protected override async persist(rows: Map<string, Row[]>) {
+  protected override async persist(changed: Map<string, ChangedCollection>) {
     if (
       this.failOccupation &&
-      rows.get(C.individuals.name)?.some((r) => (r as unknown as { occupation: string }).occupation === this.failOccupation)
+      changed
+        .get(C.individuals.name)
+        ?.rows()
+        .some((r) => (r as unknown as { occupation: string }).occupation === this.failOccupation)
     ) {
       this.failOccupation = null;
       throw new Error('SYNTHETIC_FILE_PERSIST_FAILURE');

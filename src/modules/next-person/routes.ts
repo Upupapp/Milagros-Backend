@@ -95,10 +95,21 @@ const OFFICES: Readonly<Record<string, (tx: RepositoryFactory) => Promise<string
       .filter((a) => a.lgu || a.office_ids.length || a.barangay_ids.length || a.event_ids.length || a.centre_ids.length)
       .map((a) => a.person_id),
 };
-/** Handing out relief also needs an own warehouse, also for a Super Admin: the packs come out of it (relief-lists/service.ts `batches`). */
-async function withWarehouse(tx: RepositoryFactory, item: string, actions: string[]): Promise<Set<string> | null> {
-  if (item !== 'Relief & logistics' || !actions.includes('Distribute relief')) return null;
-  return new Set((await tx.repo(C.reliefAccess).find({})).filter((a) => a.warehouse_ids.length).map((a) => a.person_id));
+/**
+ * What happens in a warehouse needs one of your own, a Super Admin too: the packs are in it (relief-physical/authority.ts `lotView`,
+ * relief/stock.ts `explicitlyAssigned`). Only receiving stock is open to a Super Admin everywhere (relief/service.ts `warehouse`).
+ */
+const IN_A_WAREHOUSE = ['Receive stock', 'Adjust stock', 'Release relief', 'Distribute relief', 'Receive relief'];
+/** Deciding a family's request needs a relief program of your own, a Super Admin too (relief-rules/service.ts `reliefDeciders`). */
+const OF_A_PROGRAM = ['Approve relief', 'Approve make-up packs'];
+async function inRelief(tx: RepositoryFactory, item: string, actions: string[]): Promise<((p: Person, action: string) => boolean) | null> {
+  if (item !== 'Relief & logistics' || !actions.some((a) => IN_A_WAREHOUSE.includes(a) || OF_A_PROGRAM.includes(a))) return null;
+  const stores = new Set((await tx.repo(C.reliefAccess).find({})).filter((a) => a.warehouse_ids.length).map((a) => a.person_id)),
+    programs = new Set((await tx.repo(C.reliefIntakeAssignments).find({ where: { active: true } })).map((a) => a.person_id));
+  return (p, action) =>
+    IN_A_WAREHOUSE.includes(action)
+      ? stores.has(p.id) || (action === 'Receive stock' && p.superAdmin)
+      : !OF_A_PROGRAM.includes(action) || programs.has(p.id);
 }
 /**
  * On Reports & executive only a report and its improvements ask for an office there (executive/access.ts `scope`); recording a
@@ -191,7 +202,7 @@ export const nextPersonRoutes: FastifyPluginAsyncZod = async (app) => {
         if (page) assertSub(ctx.person, tab, item);
         assertCan(ctx.person, tab, item, 'View');
         const offices = await withOffice(tx, tab, item),
-          stores = tab === 'sakuna' ? await withWarehouse(tx, item, actions) : null,
+          relief = tab === 'sakuna' ? await inRelief(tx, item, actions) : null,
           reports = tab === 'sakuna' ? await withReportOffice(tx, item, actions) : null,
           staff = await nextPeople(tx, {
             waiting: true,
@@ -204,7 +215,7 @@ export const nextPersonRoutes: FastifyPluginAsyncZod = async (app) => {
           });
         const has = (p: Person, action: string) =>
           can(p, tab, item, action) &&
-          (action !== 'Distribute relief' || !stores || stores.has(p.id)) &&
+          (!relief || relief(p, action)) &&
           (!reports || p.superAdmin || !OF_A_REPORT.includes(action) || reports.has(p.id));
         return { rights: actions.map((action) => ({ action, ...named(staff.filter((m) => has(m.person, action))) })) };
       }),
