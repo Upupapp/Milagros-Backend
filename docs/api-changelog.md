@@ -2,6 +2,29 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: the last approved readiness counts until the next one is approved (28 Dec 2026)
+
+Sending the readiness of an open center again refused every next family at the door (409 `ARRIVAL_APPROVAL_REQUIRED`) until another
+person approved it.
+
+- **The last approval stays in force** while a newer version is a draft, waits for approval or was returned: check-in, moves into the
+  center, the dashboards and the reports go on with the approved numbers. The next approval takes its place. A center that was never
+  approved stays closed.
+- **A changed setup no longer ends it, and can only make it stricter.** A room taken out of use, left out of the newer version or
+  given a new restriction takes nobody new; the lowest of the approved limit, the limit in the setup, in newer capacity evidence and
+  in the version that waits counts; help a room no longer gives isn't promised. A new room or a higher limit waits for the approval.
+- **It still ends** with its own dates (`SOURCE_ENDED`), when evidence it was approved with is withdrawn or out of date
+  (`EVIDENCE_NOT_CURRENT`), when the profile's address, barangay, capacity or services change (`ARRIVAL_SOURCE_CHANGED`), when an
+  assessment or capacity record got worse (`ASSESSMENT_GOT_WORSE`, new) and when a newer draft says the center isn't ready.
+- **`GET /staff/centre-readiness/{id}`:** `in_force` (new, optional) holds the approval that counts, with its numbers as they count now
+  and `setup_changed`; null when there is none or without "View readiness private". `newer_reasons` (new, optional) says what the
+  newer version still lacks. `applicability.reasons` is only about whether anyone can be checked in.
+- **`POST …/submit`** no longer refuses a draft because somebody was checked in or out since it was saved. A changed profile or setup
+  still answers 409 `READINESS_BASIS_CHANGED`.
+- **`POST …/material`** answers 422 `READINESS_ROOM_NOT_ACCESSIBLE` for a room that is ready for people who need help (`assisted: yes`)
+  but not accessible. What was saved before stays as it is.
+- The approver's notice says that check-in goes on until they decide.
+
 ## Unreleased: relief by list (27 Dec 2026)
 
 In a disaster, families on a list that is approved once get their pack at a counter, without a request in the app.

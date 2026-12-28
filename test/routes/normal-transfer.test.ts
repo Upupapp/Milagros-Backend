@@ -386,12 +386,30 @@ describe('normal transfer bounded usable workflow', () => {
     assert.equal(out.statusCode, 200, out.body);
     assert.equal(out.json().original.transfer_state, 'cancelled');
   });
+  it('a destination whose readiness was sent again goes on taking families, with the numbers approved last (28 Dec 2026)', async () => {
+    const material = target.material;
+    await target.save({ ...material, centre_limit: 50, opening: { ...material.opening, intent: 'preserve' } });
+    await target.submit();
+    const r = await f.call(
+      'GET',
+      root + '/families/' + f.aggregateId + '/options?contract=S06-TRANSFER-1&phase=reserve&member_ids=' + f.memberIds[0],
+      f.operator,
+    );
+    assert.equal(r.statusCode, 200, r.body);
+    const there = Options.parse(r.json()).items.find((c) => c.centre_id === target.id)!;
+    assert.deepEqual([there.available, there.person_limit], [true, material.centre_limit]);
+    const id = (await reserve()).body.transfer_id;
+    await physical('depart', id);
+    await physical('receive', id);
+    assert.equal((await target.read()).counter?.counts.present, 1);
+  });
   it('destination approval loss returns typed unavailable options and cannot publish a reservation', async () => {
     const s = await options('reserve'),
       repo = app.deps.store.repo(C.readinessDeclarations),
       d = await repo.findOne({ centre_id: target.id });
     assert(d);
-    await repo.update(d.id, { state: 'draft' }, d.version);
+    // A draft alone leaves the last approval in force (28 Dec 2026); one that says the center isn't ready doesn't.
+    await repo.update(d.id, { state: 'draft', material: { ...d.material, ready: 'no' } }, d.version);
     let r = await f.call(
       'GET',
       root + '/families/' + f.aggregateId + '/options?contract=S06-TRANSFER-1&phase=reserve&member_ids=' + f.memberIds[0],

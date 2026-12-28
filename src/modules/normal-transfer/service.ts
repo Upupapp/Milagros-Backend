@@ -5,6 +5,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { AppError } from '../../lib/errors.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import { actual } from '../normal-arrival/service.ts';
+import { centreAuthority } from '../normal-arrival/authority.ts';
 import { can } from '../access/engine.ts';
 import { requireStaff } from '../access/service.ts';
 import { scoped, createDraft, editDraft, confirmDraft, commitVerifiedTransfer } from '../evacuees/service.ts';
@@ -265,9 +266,15 @@ export async function options(
     );
     for (const centre of page.items) {
       const cfg = await tx.repo(C.centreConfigurations).findOne({ centre_id: centre.id }),
-        d = await tx.repo(C.readinessDeclarations).findOne({ centre_id: centre.id }),
         counter = await tx.repo(C.readinessCounters).findOne({ centre_id: centre.id }),
         rooms = [];
+      // The numbers of the approval in force; of a center that takes nobody, those on record.
+      let material = (await tx.repo(C.readinessDeclarations).findOne({ centre_id: centre.id }))?.material;
+      try {
+        material = (await centreAuthority(req, tx, c, centre.id)).declaration.material;
+      } catch (e) {
+        if (!(e instanceof AppError) || ![409, 503].includes(e.statusCode)) throw e;
+      }
       for (const room of cfg?.inventory.rooms.filter(
         (r) => !r.archived && cfg.inventory.zones.some((z) => z.id === r.zone_id && !z.archived),
       ) ?? []) {
@@ -279,7 +286,7 @@ export async function options(
           if (!(e instanceof AppError) || ![409, 503].includes(e.statusCode)) throw e;
           rs = reasons(e);
         }
-        const facts = d?.material.rooms.find((r) => r.room_id === room.id),
+        const facts = material?.rooms.find((r) => r.room_id === room.id),
           count = counter?.counts.rooms.find((r) => r.room_id === room.id);
         rooms.push({
           room_id: room.id,
@@ -304,7 +311,7 @@ export async function options(
         label: centre.profile_state!.profile.name,
         available: rooms.some((r) => r.available),
         reasons: rooms.flatMap((r) => r.reasons),
-        person_limit: d?.material.centre_limit ?? null,
+        person_limit: material?.centre_limit ?? null,
         counts: counter?.counts ?? null,
         rooms,
       });

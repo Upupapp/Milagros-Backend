@@ -221,6 +221,33 @@ export const View = z.object({
     description:
       "While it waits for approval: whether it can still be approved as it was sent. False once the center's profile or setup changed; people leaving or a need saved meanwhile don't change it. Null when nothing waits, or when it can't be told.",
   }),
+  in_force: z
+    .object({
+      approved_at: z.string(),
+      expires: z.string().nullable(),
+      centre_limit: n.nullable(),
+      setup_changed: z.boolean().meta({ description: 'The setup is no longer the one that was approved: send it for approval again.' }),
+      rooms: z.array(
+        z.object({
+          room_id: id,
+          name: z.string(),
+          limit: n.nullable(),
+          usable: z.boolean().meta({ description: 'False when it takes nobody new until the next approval.' }),
+          accessible: Fact,
+          medical: Fact,
+          assisted: Fact,
+        }),
+      ),
+    })
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        'The last approved readiness, which check-in goes by until the next one is approved (since 28 Dec 2026): a newer version that is a draft, waits or was returned does not end it, nor does a changed setup. The numbers are as they count now: what changed since can only lower them. Null when the center was never approved, or without the private details. `applicability` says whether anyone can be checked in.',
+    }),
+  newer_reasons: z.array(z.string()).nullable().optional().meta({
+    description: 'What the newer version (a draft, sent or returned) still lacks before it can be approved. Null when there is none.',
+  }),
   counter: Counter.nullable(),
   applicability: z.object({
     available: z.boolean(),

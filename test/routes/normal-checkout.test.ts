@@ -234,7 +234,7 @@ describe('normal checkout exact scoped exit', () => {
     assert.equal(s.selection!.source.inventory_status, 'archived');
     await exit();
   });
-  it('a room added while people are inside holds nobody there: check-outs go on, check-ins wait for the new approval', async () => {
+  it('a room added while people are inside holds nobody there or at the door: only the new room waits for the approval', async () => {
     const rooms = async () => (await f.read()).counter!.counts.rooms.map((r) => r.room_id),
       counted = await rooms();
     await f.addRoom();
@@ -247,7 +247,14 @@ describe('normal checkout exact scoped exit', () => {
     const r = await f.call('GET', f.root + '/aggregates/' + f.aggregateId + '/options?member_ids=' + f.memberIds[0], f.operator);
     assert.equal(r.statusCode, 200, r.body);
     const here = r.json().items.find((c: { centre_id: string }) => c.centre_id === f.id);
-    assert.deepEqual([here.available, here.reasons], [false, ['ARRIVAL_SOURCE_CHANGED']]);
+    // 28 Dec 2026: the approved rooms go on taking families; until then the whole center closed its door.
+    assert.deepEqual([here.available, here.reasons], [true, []]);
+    const open = here.rooms.filter((room: { available: boolean }) => room.available).map((room: { room_id: string }) => room.room_id);
+    assert.equal(here.rooms.length, counted.length + 1);
+    assert.ok(open.length && open.every((id: string) => counted.includes(id)));
+    await f.arrive([f.memberIds[0]!]);
+    assert.deepEqual(await rooms(), counted);
+    assert.equal((await f.read()).applicability.available, true);
   });
   it('an approval can be finished while people keep leaving; one whose setup changed has to be sent again', async () => {
     // The approver reads who is inside, so they hold the office the families are registered with.

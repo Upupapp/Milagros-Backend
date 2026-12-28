@@ -4,7 +4,8 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import type { EvacuationAuthority } from '../../ports/evacuation-authority.ts';
 import { AppError } from '../../lib/errors.ts';
 import { assertInScope, loadPerson } from '../access/service.ts';
-import { openingCounts, blockers, counterData, counterMatches, centreScope, savedScope, bounded } from '../centre-readiness/basis.ts';
+import { openingCounts, centreScope, savedScope, bounded } from '../centre-readiness/basis.ts';
+import { countStands, countedAgain, standing } from '../centre-readiness/in-force.ts';
 import { evacuationFamily } from '../evacuees/identity.ts';
 import { arrive, type Placement } from '../evacuees/transitions.ts';
 import { hash } from '../damage/service.ts';
@@ -43,28 +44,29 @@ export class NormalRecordedScope implements EvacuationAuthority {
 /**
  * Placement authority for one centre. It needs capacity and occupancy only, so it uses the count-only opening and the
  * count-only saved scope: another office's family in the centre is counted and integrity-checked, never returned, and
- * does not need the actor's scope. The centre itself, its approval and its counter must still be current.
+ * does not need the actor's scope. The centre itself, its approval and its counter must still be current. A newer version that
+ * waits for approval, or a changed setup, leaves the last approval in force (28 Dec 2026): `declaration` is that one, with its
+ * limits as they count now.
  */
 export async function centreAuthority(req: FastifyRequest, tx: RepositoryFactory, ctx: Context, id: string, matchCounter = true) {
   const basis = await openingCounts(req, tx, ctx, id),
     d = await tx.repo(C.readinessDeclarations).findOne({ centre_id: id }),
     counter = await tx.repo(C.readinessCounters).findOne({ centre_id: id });
-  if (!d || d.state !== 'approved' || d.decision?.kind !== 'approved' || !counter)
+  const force = await standing(req, tx, basis, d);
+  if (!d || !force || !counter || (force.ended && d.state !== 'approved'))
     throw unavailable('ARRIVAL_APPROVAL_REQUIRED', 'Current approved source and established normal opening required');
+  const { approval } = force;
   await savedScope(tx, ctx, d.material_basis, 'counts');
   const histories = await tx.repo(C.readinessHistory).find({ where: { centre_id: id }, limit: 501 });
   bounded(histories.length);
   for (const h of histories) await savedScope(tx, ctx, h.snapshot.material_basis, 'counts');
-  if (
-    d.decision.material_version !== d.material_version ||
-    d.decision.source_hash !== basis.source_hash ||
-    d.decision.opening_generation !== counter.generation
-  )
+  if (force.reasons.includes('APPROVED_MATERIAL_CHANGED') || approval.decision.opening_generation !== counter.generation)
     throw unavailable('ARRIVAL_SOURCE_CHANGED', 'Approved material/source/opening changed');
-  const reasons = await blockers(req, tx, basis, d.material);
-  if (reasons.length)
-    throw new AppError(409, 'ARRIVAL_UNAVAILABLE', "The center's suitability cannot be checked right now. Try again shortly.", { reasons });
-  if (matchCounter && !counterMatches(counter, basis))
+  if (force.reasons.length)
+    throw new AppError(409, 'ARRIVAL_UNAVAILABLE', "The center's suitability cannot be checked right now. Try again shortly.", {
+      reasons: force.reasons,
+    });
+  if (matchCounter && !countStands(counter, basis))
     throw unavailable('ARRIVAL_COUNTER_RECONCILIATION', 'Canonical population and opening counter must match');
   const binding = SourceBinding.parse({
     centre_id: id,
@@ -74,17 +76,17 @@ export async function centreAuthority(req: FastifyRequest, tx: RepositoryFactory
     inventory_revision: basis.inventory_revision,
     dependency_revision: basis.dependency_revision,
     policy_revision: basis.policy_revision,
-    declaration_id: d.id,
-    declaration_version: d.version,
-    material_version: d.material_version,
-    decision_id: d.decision.id,
+    declaration_id: approval.id,
+    declaration_version: approval.version,
+    material_version: approval.material_version,
+    decision_id: approval.decision.id,
     source_hash: basis.source_hash,
     opening_generation: counter.generation,
     counter_id: counter.id,
     counter_version: counter.version,
     population_hash: basis.population_hash,
   });
-  return { basis, declaration: d, counter, binding };
+  return { basis, declaration: { ...approval, material: force.material }, counter, binding };
 }
 export async function selection(
   req: FastifyRequest,
@@ -188,7 +190,9 @@ export async function refreshCounters(req: FastifyRequest, tx: RepositoryFactory
       after.binding.decision_id !== before.decision_id
     )
       throw unavailable('ARRIVAL_SOURCE_CHANGED', 'Affected authority changed before counter publication');
-    const row = await tx.repo(C.readinessCounters).update(after.counter.id, counterData(after.basis), before.counter_version);
+    const row = await tx
+      .repo(C.readinessCounters)
+      .update(after.counter.id, countedAgain(after.counter, after.basis), before.counter_version);
     results.push({ centre_id: before.centre_id, opening_generation: row.generation, counter_version: row.version, counts: row.counts });
   }
   for (const source of selected.sources) await centreAuthority(req, tx, ctx, source.centre_id);

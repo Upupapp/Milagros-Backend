@@ -382,10 +382,10 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
           const row = await tx.repo(C.evacuationCentres).require(c.id);
           track(C.evacuationCentres.name, row);
           track(C.readinessAssignments.name, v.assignment);
-          track(C.readinessDeclarations.name, v.declaration, v.declaration?.material?.expires);
+          track(C.readinessDeclarations.name, v.declaration, v.in_force?.expires ?? v.declaration?.material?.expires);
           track(C.readinessCounters.name, v.counter);
           if (v.basis) track(C.centreConfigurations.name, await tx.repo(C.centreConfigurations).require(v.basis.configuration_id));
-          const max = v.declaration?.material?.centre_limit,
+          const max = v.in_force?.centre_limit,
             counts = v.counter?.counts;
           if (v.applicability.available && max != null && counts) {
             const left = max - counts.present - counts.reserved;

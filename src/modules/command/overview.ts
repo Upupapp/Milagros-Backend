@@ -101,13 +101,14 @@ async function centreData(req: FastifyRequest, tx: RepositoryFactory) {
         row = await tx.repo(C.evacuationCentres).require(c.id);
       data.evaluated_centres++;
       stamp.add(row);
-      stamp.add(v.declaration, v.declaration?.material?.expires);
+      stamp.add(v.declaration, v.in_force?.expires ?? v.declaration?.material?.expires);
       stamp.add(v.counter);
       stamp.add(v.assignment);
       if (v.basis) stamp.add(await tx.repo(C.centreConfigurations).require(v.basis.configuration_id));
       if (row.profile_state?.profile.reported_status === 'Open') data.reported_open_centres++;
       if (v.basis) for (const e of v.basis.evidence) if (e.expires) stamp.add(null, e.expires);
-      const limit = v.declaration?.material?.centre_limit,
+      // The approval in force: a newer version that waits doesn't count yet.
+      const limit = v.in_force?.centre_limit,
         counts = v.counter?.counts;
       if (v.applicability.available && limit != null && counts) {
         const residual = limit - counts.present - counts.reserved;
