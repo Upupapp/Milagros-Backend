@@ -1,5 +1,5 @@
 import { formatCount } from '../../lib/format-money.ts';
-import { residentStatusLabel } from '../../lib/status-labels.ts';
+import { COMMAND_PHASE_WORD, residentStatusLabel } from '../../lib/status-labels.ts';
 import type { Cell } from '../../lib/xlsx.ts';
 import { CENTRE_REASON_WORDS, DIMENSION_WORDS, plainWords, wordOf } from '../sakuna-insights/words.ts';
 import { cols, dataOf, figure, listName, measured, summaryTable, type ReportTable } from './report-tables.ts';
@@ -70,7 +70,7 @@ const ENDINGS: Record<string, string> = {
   closed_resolved: 'Resolved',
   closed_referred: 'Referred to another office',
   closed_unable_to_complete: 'Could not be completed',
-  legacy_closed: 'Closed before this system',
+  legacy_closed: COMMAND_PHASE_WORD.legacy_closed,
 };
 const TOO_FEW = 'Too few incidents to say';
 
