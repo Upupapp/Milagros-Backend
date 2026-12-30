@@ -424,12 +424,28 @@ describe('Sakuna dashboard additions (owner, 30 Nov 2026)', () => {
     assert.equal(body.filters.event_id, null);
     // The overview export writes both lists, each item by name.
     const file = await get('/staff/test-export-parts/sakuna');
-    const relief = file.parts.find((p: { name: string }) => p.name === 'Relief releases').rows as Array<[string, unknown]>;
+    const relief = file.parts.find((p: { name: string }) => p.name === 'Relief handed out').rows as Array<[string, unknown]>;
     const cell = (k: string) => relief.find(([f]) => f === k)?.[1];
     assert.equal(cell(`Relief by item: ${item.name} · Quantity`), r.relief_by_item[0].quantity);
     assert.equal(cell(`Relief by item: ${item.name} · Unit`), movement.unit.unit_code);
     assert.equal(cell(`Relief by barangay: ${home.name} · Families`), 2);
-    assert.equal(cell(`Relief by barangay: ${away.name} · Releases`), 1);
+    assert.equal(cell(`Relief by barangay: ${away.name} · Hand-outs`), 1);
+    // The same numbers in the short tables, the quantity as a number a spreadsheet can add up.
+    const table = (name: string) => (file.tables as Array<{ name: string; rows: unknown[][] }>).find((t) => t.name === name)!.rows;
+    assert.deepEqual(table('Relief handed out by item'), [[item.name, Number(r.relief_by_item[0].quantity), movement.unit.unit_code]]);
+    assert.ok(table('Relief handed out by barangay').some((x) => x[0] === home.name && x[2] === 2));
+    // The barangay filter: what its families were given, wherever the warehouse stands (30 Dec 2026: only warehouses in the
+    // barangay counted, so one served from the municipal warehouse read "No relief was handed out").
+    assert.notEqual((await store.repo(C.reliefWarehouses).require(movement.warehouse_id)).barangay_id, away.id);
+    const theirs = (await get(`/staff/sakuna-analytics/summary?barangay_id=${away.id}`)).relief.data;
+    assert.equal(theirs.releases_in_range, 1);
+    assert.deepEqual(theirs.relief_by_barangay, [{ barangay_id: away.id, barangay: away.name, releases: 1, families: 1 }]);
+    assert.equal(theirs.relief_by_item[0].quantity, add('1.000'));
+    assert.deepEqual(
+      theirs.by_warehouse.map((w: { warehouse_id: string; releases: number }) => [w.warehouse_id, w.releases]),
+      [[movement.warehouse_id, 1]],
+    );
+    assert.equal((await get(`/staff/sakuna-analytics/summary?barangay_id=${home.id}`)).relief.data.releases_in_range, 3);
     // The disaster filter: the releases whose relief cycle is linked to it; "none" the others.
     const event = await disaster('earthquake');
     await store.repo(C.reliefCycles).update(cycle.id, { event_id: event.id });
@@ -480,7 +496,7 @@ describe('Sakuna dashboard additions (owner, 30 Nov 2026)', () => {
     assert.match(String(row[1]), /^Flooding · /);
     assert.ok(String(row[1]).includes('Validated'));
     assert.ok(!JSON.stringify(active.rows).includes('12.25'), 'no coordinates in the file');
-    const advisories = part('Advisories in effect now (S04)');
+    const advisories = part('Advisories in effect now');
     assert.ok(advisories.rows.some(([k, v]) => k === 'Synthetic exported advisory' && String(v).includes('Whole municipality')));
     const sheltered = part('Families sheltered and their needs');
     assert.deepEqual(sheltered.rows.slice(0, 2), [
@@ -488,11 +504,23 @@ describe('Sakuna dashboard additions (owner, 30 Nov 2026)', () => {
       ['Families sheltered', 0],
     ]);
     // The relief block carries the new lists; the summary's event filter reaches the file.
-    assert.equal(part('Relief releases').status, 'available');
+    assert.equal(part('Relief handed out').status, 'available');
     const eventId = randomUUID();
     const filtered = await get(`/staff/test-export-parts/sakuna?event_id=${eventId}`);
     assert.equal(filtered.filters.event_id, eventId);
     assert.ok(filtered.notStored.some((r: string) => r.startsWith('Advisories are not linked to a disaster')));
+    // Said in the file: which figures a filter reaches, and only for the filters that were chosen.
+    const reach = (notes: string[]) => notes.filter((n) => !n.startsWith('Stock counts'));
+    assert.deepEqual(reach(filtered.notes), [
+      'The disaster counts for the incident, damage and relief figures. Centers, advisories and stock are shown for all disasters',
+    ]);
+    assert.deepEqual(reach(file.notes), [], 'not without a filter');
+    const tawad = (await app.deps.store.repo(C.barangays).findOne({ name: 'Tawad' }))!;
+    const narrowed = await get(`/staff/test-export-parts/sakuna?barangay_id=${tawad.id}&type=flood&level=danger`);
+    assert.deepEqual(
+      reach(narrowed.notes).map((n) => n.split(/[.,]| are| counts/)[0]),
+      ['The reports', 'The incident type', 'The level'],
+    );
     // A person who can read but not export Command & response gets the part listed as not included.
     await grant('lgu', ['command-and-response'], { 'Command & response': ['View'] });
     const access = await app.deps.store.repo(C.commandAccess).findOne({ person_id: 'viewer' });

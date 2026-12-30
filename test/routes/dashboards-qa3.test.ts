@@ -74,7 +74,7 @@ describe('Dashboards: QA-3 and UX re-check fixes', () => {
         later.command.data.active_events.map((e: { name: string }) => e.name),
         ['Synthetic typhoon week'],
       );
-      assert.equal(later.summary[0], '1 incident is active now, in command.');
+      assert.equal(later.summary[0], '1 incident is active now.');
       // The other filters apply: no flood case, so none active now under type=flood; and the sentence is left out.
       const flood = await get('/staff/sakuna-analytics/incidents?type=landslide');
       assert.equal(flood.command.data.active_now, 0);

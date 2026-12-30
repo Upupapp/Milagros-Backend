@@ -122,7 +122,7 @@ export function sitrepCsv(r: Sitrep): string {
     ['Center teams', all, 'Centers with a team', c.teams.with_team],
     ['Center teams', all, 'Centers without a team leader', c.teams.without_leader],
     ['Center teams', all, 'Officers assigned', c.teams.officers],
-    ['Relief', all, 'Relief cycles', v(c.relief?.cycles)],
+    ['Relief', all, 'Relief operations', v(c.relief?.cycles)],
     ['Evacuees on record (imported lists)', all, 'Families', v(c.evacuees_recorded?.families)],
     ['Evacuees on record (imported lists)', all, 'People', v(c.evacuees_recorded?.people)],
     ['Checked in at evacuation centers', all, 'People inside now', v(c.evacuees_checked_in?.inside_now.people)],
@@ -237,7 +237,7 @@ export function sitrepXlsx(r: Sitrep): Buffer {
     ['Center teams', 'Centers with a team', c.teams.with_team],
     ['Center teams', 'Centers without a team leader', c.teams.without_leader],
     ['Center teams', 'Officers assigned', c.teams.officers],
-    ['Relief', 'Relief cycles', v(c.relief?.cycles)],
+    ['Relief', 'Relief operations', v(c.relief?.cycles)],
     ['Evacuees on record (imported lists)', 'Families', v(c.evacuees_recorded?.families)],
     ['Evacuees on record (imported lists)', 'People', v(c.evacuees_recorded?.people)],
     ['Checked in at evacuation centers', 'People inside now', v(c.evacuees_checked_in?.inside_now.people)],
@@ -702,8 +702,8 @@ export async function sitrepPdf(r: Sitrep): Promise<Uint8Array> {
   if (c.relief)
     summary.push(
       c.relief.cycles
-        ? `${plural(c.relief.cycles, 'relief cycle was', 'relief cycles were')} filed under this disaster.`
-        : 'No relief cycles were filed under this disaster at the cut-off.',
+        ? `${plural(c.relief.cycles, 'relief operation was', 'relief operations were')} opened for this disaster.`
+        : 'No relief operation was opened for this disaster by the cut-off.',
     );
   w.heading('Executive summary', 60);
   w.para(summary.slice(0, 1).join(' '), { size: 10.5 });
@@ -954,8 +954,8 @@ export async function sitrepPdf(r: Sitrep): Promise<Uint8Array> {
   else
     w.para(
       c.relief.cycles
-        ? `${plural(c.relief.cycles, 'relief cycle was', 'relief cycles were')} filed under this disaster by the cut-off.`
-        : 'No relief cycles were filed under this disaster at the cut-off.',
+        ? `${plural(c.relief.cycles, 'relief operation was', 'relief operations were')} opened for this disaster by the cut-off.`
+        : 'No relief operation was opened for this disaster by the cut-off.',
     );
 
   // About this report.

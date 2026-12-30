@@ -116,6 +116,16 @@ it('day 30 is allowed and day 31 refused; staff may keep the decline on appeal, 
     // Relief plan 4.10: the Sakuna summary's requests waiting are the families' requests to review (here, one).
     const summary = await f.okay('GET', '/staff/sakuna-analytics/summary', f.sa);
     assert.equal(summary.relief.data.pending_review, 1);
+    // With a barangay chosen: the requests of its own families (30 Dec 2026).
+    const home = (await app.deps.store.repo(C.reliefIntakes).require(notDeclined)).barangay_id,
+      other = (await app.deps.store.repo(C.barangays).find({})).find((b) => b.id !== home)!.id;
+    for (const [id, n] of [
+      [home, 1],
+      [other, 0],
+    ] as const) {
+      const one = (await f.okay('GET', '/staff/sakuna-analytics/summary?barangay_id=' + id, f.sa)).relief.data;
+      assert.deepEqual([one.pending_review, one.pending_review_reason], [n, null]);
+    }
     const early = await appeal(f, notDeclined, notDeclinedOwn.version);
     assert.equal(early.statusCode, 409);
     assert.equal(early.json().error.code, 'DECISION_STAGE_REQUIRED');

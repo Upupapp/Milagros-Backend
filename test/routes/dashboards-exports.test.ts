@@ -11,6 +11,7 @@ import { readZip } from '../../src/lib/zip.ts';
 import { requireStaff } from '../../src/modules/access/service.ts';
 import { blockRows, exportParts, preparedFor } from '../../src/modules/overview/exports.ts';
 import type { OverviewPage } from '../../src/modules/overview/policy.ts';
+import { durationWords, peopleTables, sakunaTables } from '../../src/modules/overview/sakuna-people-tables.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, type H } from '../request-helpers.ts';
 import { machineWords, pdfTextOf, workbookText } from '../file-text.ts';
@@ -141,7 +142,7 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
               `/staff/sakuna-analytics/advisories?${range}`,
               'advisory-analytics',
               [
-                ['managed', 'Advisories (S04)'],
+                ['managed', 'Advisories'],
                 ['legacy', 'Older advisories'],
               ],
             ],
@@ -265,6 +266,256 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
       }
     });
 
+    it('sakuna and residents: short tables in words, no id, code or computer time in any of the three formats', async () => {
+      const citizen = bearer(await signIn(app, 'perlita.quiambao@example.com'));
+      await call('POST', '/citizen/incidents', citizen, {
+        client_uuid: randomUUID(),
+        type: 'flood',
+        description: 'Flooded road beside the chapel',
+      });
+      const range = 'from=2026-10-13&to=2026-11-11';
+      for (const [page, headings] of [
+        ['sakuna', ['Summary', 'Older app reports']],
+        ['residents', ['Summary', 'Residents by barangay', 'Resident IDs by status', 'How residents registered']],
+      ] as const) {
+        const file = async (format: string) => {
+          const r = await call('GET', `/staff/overview-exports/${page}?format=${format}&${range}`, sa);
+          assert.equal(r.statusCode, 200, r.body);
+          return r.rawPayload;
+        };
+        const word = readZip(await file('docx'))
+          .get('word/document.xml')!
+          .toString('utf8')
+          .replace(/<[^>]+>/g, '\n');
+        for (const [format, text] of [
+          ['xlsx', workbookText(await file('xlsx'))],
+          ['pdf', pdfTextOf(await file('pdf'))],
+          ['docx', word],
+        ] as const) {
+          assert.deepEqual(machineWords(text), [], `${page} ${format}`);
+          assert.ok(!/\d{4}-\d{2}-\d{2}T\d{2}|Test data only|Not stored:|\bP90\b|\bBucket\b|required$/im.test(text), `${page} ${format}`);
+          for (const h of headings) assert.ok(text.includes(h), `${page} ${format}: ${h}`);
+        }
+        // The page's own numbers, in the first table of the file.
+        const parts = (await get(`/staff/test-export-parts/${page}?${range}`)) as {
+          tables: Array<{ name: string; rows: unknown[][] }>;
+          parts: Array<{ name: string; rows: Array<[string, unknown]> }>;
+        };
+        const first = new Map(parts.tables.find((t) => t.name === 'Summary')!.rows.map(([k, v]) => [k, v]));
+        if (page === 'residents') {
+          const body = await get(`/staff/resident-analytics?${range}`);
+          assert.equal(first.get('Registered residents'), body.registrations.data.registered);
+          assert.equal(first.get('Resident IDs issued'), body.digital_id.data.issued);
+          const by = parts.tables.find((t) => t.name === 'Residents by barangay')!.rows;
+          assert.equal(
+            by.reduce((n, r) => n + (r[1] as number), 0),
+            body.registrations.data.registered,
+          );
+        } else {
+          const body = await get(`/staff/sakuna-analytics/incidents?${range}`);
+          assert.equal(first.get('Incidents active now'), body.command.data.active_now);
+          assert.equal(first.get('Older app reports received in these dates'), 1);
+        }
+        // A day with nothing on it has no row in the last sheet.
+        assert.ok(!parts.parts.some((p) => p.rows.some(([f, v]) => /: \d{1,2} [A-Z][a-z]{2} 2026$/.test(f) && v === 0)));
+      }
+    });
+
+    it('sakuna: every filter of the page gives a file, also one that leaves a whole block out', async () => {
+      const office = (await app.deps.store.repo(C.offices).findOne({ key: 'mdrrmo' }))!;
+      let leftOut = 0;
+      for (const filter of [
+        'source=legacy',
+        'source=staff',
+        'source=resident',
+        'type=sos',
+        'level=danger',
+        `office_id=${office.id}`,
+        'event_id=none',
+      ])
+        for (const range of ['from=2026-11-11&to=2026-11-11', 'from=2026-05-01&to=2026-11-11', 'from=2024-01-01&to=2026-11-11']) {
+          const path = `${filter}&${range}`;
+          const r = await call('GET', `/staff/overview-exports/sakuna?format=docx&${path}`, sa);
+          assert.equal(r.statusCode, 200, `${path}: ${r.body.slice(0, 200)}`);
+          const file = (await get(`/staff/test-export-parts/sakuna?${path}`)) as { tables: Array<{ name: string; rows: unknown[][] }> };
+          const lines = file.tables.find((t) => t.name === 'Summary')?.rows.map(([k]) => k) ?? [];
+          const body = await get(`/staff/sakuna-analytics/incidents?${path}`);
+          const off = 'excluded_by_filter' in body.command.data;
+          leftOut += Number(off) + Number('excluded_by_filter' in body.legacy.data);
+          assert.equal(lines.includes('Incidents active now'), !off, path);
+        }
+      assert.ok(leftOut > 0, 'some of these filters leave a block out');
+    });
+
+    it('the Sakuna and People tables: only what the person may export, reasons in words, places as "left of all"', () => {
+      assert.deepEqual(sakunaTables({}), [], 'nothing readable, no table');
+      const denied = { status: 'denied', reasons: ['EXPORT_NOT_GRANTED'], data: null };
+      const open = (data: unknown) => ({ status: 'available', reasons: [], data });
+      const centres = {
+        roster: open({
+          present_people: 9,
+          by_centre: [
+            { centre_id: 'a', name: 'Sample Hall', present_people: 7, present_families: 2 },
+            { centre_id: 'b', name: 'Sample School', present_people: 2, present_families: 1 },
+            { centre_id: 'd', name: 'Sample Gym', present_people: 4, present_families: 1 },
+            { centre_id: 'e', name: 'Sample Chapel', present_people: 3, present_families: 1 },
+          ],
+        }),
+        managed: open({
+          assigned_centres: 3,
+          current_approved_centres: 1,
+          approved_capacity_people: 40,
+          reserved_people: 3,
+          capacity_residual_people: 30,
+          by_centre: [
+            {
+              centre_id: 'a',
+              name: 'Sample Hall',
+              barangay: 'Tawad',
+              reported_status: 'Open',
+              present: 7,
+              present_families: 2,
+              reserved: 3,
+              capacity: 40,
+              residual: 30,
+              rooms: [],
+            },
+          ],
+          excluded: [
+            {
+              centre_id: 'b',
+              label: 'Sample School',
+              present: 2,
+              present_families: 1,
+              reasons: ['READINESS_CONFIGURATION_REQUIRED', 'SOURCE_ENDED'],
+            },
+            { centre_id: 'c', label: 'Sample Court', present: null, present_families: null, reasons: ['SYNTHETIC_SOURCE'] },
+            { centre_id: 'e', label: 'Sample Chapel', present: null, present_families: null, reasons: ['A_CODE_NOBODY_KNOWS'] },
+          ],
+        }),
+        flows: denied,
+        open_centres: 2,
+        families_sheltered: 3,
+        support_needs: null,
+      };
+      const table = (list: ReturnType<typeof sakunaTables>, name: string) => list.find((t) => t.name === name);
+      const all = sakunaTables({ centres });
+      const summary = new Map(table(all, 'Summary')!.rows.map(([k, v]) => [k, v]));
+      assert.equal(summary.get('Places left in the approved centers'), '30 of 40');
+      assert.deepEqual(table(all, 'Evacuation centers')!.rows, [['Sample Hall', 'Tawad', 'Open', 7, 2, 40, 3, 30]], 'places add up');
+      assert.equal(summary.get('Centers approved for use'), '1 of 3');
+      assert.ok(![...summary.keys()].some((k) => /arrived|Incidents|Advisories/.test(String(k))), 'a block without data has no line');
+      assert.deepEqual(
+        table(all, 'People in other centers')!.rows,
+        [['Sample Gym', 4, 1]],
+        'people in a center that no other list names; nobody stands in two lists',
+      );
+      assert.deepEqual(table(all, 'Centers not counted, and why')!.rows, [
+        ['Sample School', 2, 1, 'Its setup is not finished; the end date of its readiness has passed'],
+        ['Sample Court', 'Not known', 'Not known', 'Its records cannot be counted'],
+        ['Sample Chapel', 3, 1, 'A code nobody knows'],
+      ]);
+      // One barangay chosen: the centers in it with everyone inside, and where its own people stay, each under its own name.
+      const one = sakunaTables({ centres }, true);
+      assert.ok(table(one, 'Centers in this barangay') && !table(one, 'Evacuation centers') && !table(one, 'People in other centers'));
+      assert.deepEqual(
+        table(one, 'Where its people are staying')!.rows.map((r) => r[0]),
+        ['Sample Hall', 'Sample School', 'Sample Gym', 'Sample Chapel'],
+      );
+      assert.deepEqual(table(one, 'Centers not counted, and why')!.rows[2]!.slice(1, 3), ['Not known', 'Not known'], 'its own people only');
+      assert.ok(table(one, 'Summary')!.rows.some(([k, v]) => k === 'People of this barangay in evacuation centers now' && v === 9));
+      // A list that stops at the newest 20 says so, and relief whose barangay is not named keeps a row of its own.
+      const adv = { title: 'Sample advisory', level: 'warning', area_label: 'Tawad', published_at: '2026-11-10T02:00:00.000Z' };
+      const cut = sakunaTables({
+        advisories: { managed: open({ in_effect_now: 23, published_in_range: 1 }), in_effect_items: Array.from({ length: 20 }, () => adv) },
+        summary: {
+          relief: open({
+            releases_in_range: 5,
+            relief_by_barangay: [{ barangay: 'Tawad', releases: 3, families: 2 }],
+            relief_by_item: [],
+            by_warehouse: [],
+          }),
+        },
+      });
+      assert.equal(table(cut, 'Advisories in effect now (first 20 of 23)')!.rows.length, 20);
+      const lots = (low_stock_lots: number, n: number) =>
+        table(sakunaTables({ summary: { stock: open({ low_stock_lots, lots: n, items_low: [] }) } }), 'Summary')!.rows[0]![1];
+      assert.deepEqual([lots(1, 4), lots(0, 0)], ['1 of 4', 'No stock recorded'], 'a barangay without a warehouse: never "0 of 0"');
+      assert.deepEqual(table(cut, 'Relief handed out by barangay')!.rows, [
+        ['Tawad', 3, 2],
+        ['Not recorded, or not in your barangays', 2, 'Not known'],
+      ]);
+      assert.deepEqual(table(cut, 'Relief handed out by item')!.rows, [
+        ['2 more hand-outs, not recorded or not in your barangays', 'Not listed', ''],
+      ]);
+      const wait = (oldest_waiting_days: number, oldest_waiting_hours: number) =>
+        table(
+          peopleTables(
+            {
+              verification: open({
+                oldest_waiting_days,
+                oldest_waiting_hours,
+                waiting: 1,
+                by_status: {},
+                waiting_by_age: [],
+                rejection_reasons: [],
+                time_to_verify: { median_days: null },
+              }),
+            },
+            null,
+          ),
+          'Summary',
+        )!.rows.find(([k]) => k === 'Longest wait')![1];
+      assert.deepEqual([wait(0, 0), wait(0.2, 5), wait(3.5, 84)], ['Under 1 hour', '5 hours', '3 days']);
+      // Every column adds up to what was counted: staff intake is told by its channels, never beside its own total.
+      const none = { by_type: {}, by_barangay: [], by_phase: {}, by_reported_urgency: {}, by_reviewed_severity: {}, resolution: {} };
+      const command = (by_staff_channel: Record<string, number>, more: Record<string, unknown> = {}) => ({
+        command: open({
+          ...none,
+          total: 10,
+          active_now: 0,
+          by_source: { resident_app: 2, staff_intake: 8 },
+          by_staff_channel,
+          step_timings: [],
+          timings: {},
+          ...more,
+        }),
+      });
+      const from = (channels: Record<string, number>) =>
+        table(sakunaTables({ incidents: command(channels) }), 'Where the reports came from')!.rows;
+      // The steps add up to the reports too: the reviewed ones that need no team stand beside them.
+      const steps = { by_phase: { received: 1, closed: 6, validated: 0 }, received_decided: { duplicate: 2, not_actionable: 1 } };
+      assert.deepEqual(table(sakunaTables({ incidents: command({}, steps) }), 'Reports by step')!.rows, [
+        ['Received', 1],
+        ['Closed', 6],
+        ['Reviewed, ready to close', 3],
+      ]);
+      assert.deepEqual(from({ hotline: 6, walk_in: 1 }), [
+        ['Resident app', 2],
+        ['Staff intake: Hotline', 6],
+        ['Staff intake: Walk-in', 1],
+        ['Staff intake: no channel recorded', 1],
+      ]);
+      assert.deepEqual(from({}), [
+        ['Resident app', 2],
+        ['Staff intake', 8],
+      ]);
+      // Without Export reports on the people in centers, neither they nor their needs are in the file.
+      const without = sakunaTables({ centres: { ...centres, roster: denied } });
+      assert.ok(!table(without, 'People in other centers') && !JSON.stringify(without).includes('Families in evacuation'));
+      assert.deepEqual(peopleTables({ registrations: denied, verification: denied }, null), []);
+      assert.deepEqual([0, 0.4, 1, 59, 60, 130, 1440, 4560].map(durationWords), [
+        'Under 1 minute',
+        'Under 1 minute',
+        '1 minute',
+        '59 minutes',
+        '1 hour',
+        '2 hours 10 minutes',
+        '1 day',
+        '3 days 4 hours',
+      ]);
+    });
+
     it('sakuna in all three formats: the spec file name, header, data flag on every page, "Prepared for" printed and audited', async () => {
       const who = 'Provincial DRRMO & <MDRRMO>';
       for (const format of ['pdf', 'xlsx', 'docx'] as const) {
@@ -281,7 +532,8 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
           const zip = readZip(bytes);
           const workbook = zip.get('xl/workbook.xml')!.toString('utf8');
           assert.ok(workbook.includes('name="About"'), 'an About sheet');
-          assert.ok(workbook.includes('name="Older app reports"'), 'one sheet per block');
+          assert.ok(workbook.includes('name="Summary"') && workbook.includes('name="Every figure"'), 'the tables, then every figure');
+          assert.ok(sheetText(bytes).includes('>Older app reports<'), 'each block is a part of the last sheet');
           const about = zip.get('xl/worksheets/sheet1.xml')!.toString('utf8');
           assert.ok(
             about.includes('Sakuna overview · 1 Oct 2026 to 31 Oct 2026 · All barangays · Incident type Flooding'),
@@ -290,6 +542,7 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
           assert.ok(!/>flood</.test(sheetText(bytes)), 'no raw enum key');
           assert.ok(about.includes('Prepared for: Provincial DRRMO &amp; &lt;MDRRMO&gt;'));
           assert.ok(about.includes('Exported by Super Admin on'));
+          assert.ok(about.includes('Covers all barangays. Figures from stored records only.'));
           assert.ok(sheetText(bytes).includes('Test data'), 'the flag comes from the replies');
           assert.ok(zip.get('xl/worksheets/sheet2.xml')!.toString('utf8').includes('&amp;R'), 'the footer prints on every page');
         }
@@ -331,6 +584,7 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
       };
       const about = workbookText(await file(sa, 'xlsx'));
       assert.ok(about.includes('Disaster: Sample typhoon (since 20 Oct 2026)'), about.slice(0, 1500));
+      assert.ok(!about.includes('Covers all barangays'), 'not beside a chosen barangay');
       assert.ok(
         about.includes(`Filters: Barangay: Tawad; Office: ${office.name}; Source: Staff intake; Type: Road accident; Level: Warning`),
         about.slice(0, 1500),
@@ -374,13 +628,14 @@ describe('Dashboards: overview exports (Q-50, Q-56)', () => {
       });
       const r = await call('GET', '/staff/overview-exports/sakuna?format=xlsx', bearer(await signIn(app, staff('viewer'))));
       assert.equal(r.statusCode, 200, r.body);
-      const wb = readZip(r.rawPayload).get('xl/workbook.xml')!.toString('utf8');
-      assert.ok(wb.includes('name="Older app reports"'), 'Incident reports: exported');
-      assert.ok(!wb.includes('name="Legacy center listing"'), 'Evacuation centres: viewable but not exportable');
-      assert.ok(!wb.includes('name="Relief stock (test only)"'));
+      const cells = sheetText(r.rawPayload);
+      assert.ok(cells.includes('>Older app reports<'), 'Incident reports: exported');
+      assert.ok(!cells.includes('>Older center list<'), 'Evacuation centres: viewable but not exportable');
+      assert.ok(!cells.includes('>Relief stock<') && !cells.includes('Batches running low'));
       const about = readZip(r.rawPayload).get('xl/worksheets/sheet1.xml')!.toString('utf8');
-      assert.ok(about.includes('Legacy center listing (Export reports is not granted)'), about.slice(0, 2000));
-      assert.ok(about.includes('Relief stock (test only) (Export reports is not granted)'));
+      assert.ok(about.includes('Older center list (Export reports is not granted)'), about.slice(0, 2000));
+      assert.ok(about.includes('Relief stock (Export reports is not granted)'));
+      assert.ok(!about.includes('Please note'), 'a note stands only beside the figures it explains');
     });
 
     it('Q-56 (Kim): Dokyu, Tulong and Payments for the Super Admin and the heads; QA1-09: every refusal audited', async () => {

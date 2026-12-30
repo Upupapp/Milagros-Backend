@@ -750,7 +750,7 @@ const overviewExportRoutes: FastifyPluginAsyncZod = async (app) => {
           // QA2-02: exactly the filters of the page's JSON endpoints; each applies where its endpoint takes it.
           type: z.string().max(40).optional(),
           source: z.enum(SOURCES).optional(),
-          event_id: z.uuid().optional(),
+          event_id: z.union([z.uuid(), z.literal('none')]).optional(),
           office_id: z.uuid().optional(),
           level: z.enum(['info', 'warning', 'danger']).optional(),
           method: Method.optional(),

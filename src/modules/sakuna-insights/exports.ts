@@ -22,6 +22,7 @@ import { COMMAND_PHASE_WORD } from '../../lib/status-labels.ts';
 import {
   ADVISORY_STATE_WORDS,
   AUDIENCE_WORDS,
+  CENTRE_REASON_WORDS,
   CHANNEL_WORDS,
   DIMENSION_WORDS,
   DISASTER_HIDDEN,
@@ -354,6 +355,20 @@ function flatten(prefix: string, key: string | null, v: unknown, out: Array<[str
     if (!(own && !byDimension && isId(k, {}))) flatten(here, k, x, out, byDimension, own);
 }
 
+/** Which rows are samples: left out of the files where the server hides its test data labels (a staging server only). */
+const SAMPLE_MARKS = new Set(['excluded_synthetic', 'is_sample', 'sample', 'sample_origin']);
+export const samplesMarked = (req: FastifyRequest) => req.server.config.TEST_DATA_LABELS !== 'hidden';
+const withoutSampleMarks = (v: unknown): unknown =>
+  Array.isArray(v)
+    ? v.map(withoutSampleMarks)
+    : v !== null && typeof v === 'object'
+      ? Object.fromEntries(
+          Object.entries(v)
+            .filter(([k]) => !SAMPLE_MARKS.has(k))
+            .map(([k, x]) => [k, withoutSampleMarks(x)]),
+        )
+      : v;
+
 /** Block statuses and reason codes in words (E2E1-14, QA on fe14a4a). */
 const STATUS_WORDS: Record<string, string> = {
   available: 'Available',
@@ -372,8 +387,7 @@ const REASON_WORDS: Record<string, string> = {
   SOME_CENTRES_UNKNOWN: 'some centers could not be counted',
   EXPORT_NOT_GRANTED: 'Export reports is not granted',
   SYNTHETIC_SOURCE: 'a sample center',
-  READINESS_SOURCE_UNAVAILABLE: 'its readiness record could not be read',
-  CAPACITY_COUNTER_INCONSISTENT: 'its count of people does not add up',
+  ...CENTRE_REASON_WORDS,
   ROSTER_NOT_AVAILABLE: 'the list of people present is not available to you',
   NEEDS_NOT_GRANTED: 'the household support records are not in your access',
 };
@@ -394,13 +408,17 @@ const BLOCK_NAMES: Record<string, Record<string, string>> = {
   'advisory-analytics': { managed: 'Advisories', legacy: 'Older advisories' },
 };
 
-/** Analytics as a table (block, figure, value) with each block's status; nothing is reshaped or estimated. */
+/**
+ * Analytics as a table (block, figure, value) with each block's status; nothing is reshaped or estimated. `own`: no id
+ * and no code in any row; an overview that gives its own block names asks for it. `samples`: say which rows are samples.
+ */
 export function analyticsTable(
   dataset: string,
   title: string,
   body: Record<string, unknown>,
   blocks: string[],
   blockNames?: Record<string, string>,
+  { own = !blockNames, samples = true }: { own?: boolean; samples?: boolean } = {},
 ): Built {
   const rows: Cell[][] = [];
   const included: string[] = [],
@@ -416,7 +434,7 @@ export function analyticsTable(
     }
     included.push(label);
     const flat: Array<[string, Cell]> = [];
-    flatten('', null, block.data, flat, null, !blockNames);
+    flatten('', null, samples ? block.data : withoutSampleMarks(block.data), flat, null, own);
     for (const [k, v] of flat) rows.push([label, k, v]);
   }
   for (const na of (body['not_available'] as Array<{ metric: string; reason: string }>) ?? [])
@@ -517,17 +535,19 @@ async function centreList(req: FastifyRequest, q: { barangay_id?: string | undef
       'EXPORT_NOT_GRANTED',
       'Exporting evacuation centers needs Export reports on Evacuation centers or Center profiles (Q-17)',
     );
+  const marked = samplesMarked(req),
+    SAMPLE = 3;
   return {
     title: 'Sakuna: Evacuation centers',
     included,
     excluded,
     filters: { barangay_id: q.barangay_id ?? null },
-    rows,
+    rows: marked ? rows : rows.map((r) => r.filter((_, i) => i !== SAMPLE)),
     columns: [
       { header: 'Center', width: 30 },
       { header: 'Barangay', width: 16 },
       { header: 'Kind', width: 15 },
-      { header: 'Sample?', width: 8 },
+      ...(marked ? [{ header: 'Sample?', width: 8 }] : []),
       { header: 'Reported status', width: 12 },
       { header: 'Reported capacity', width: 11 },
       { header: 'Reported occupancy (manual)', width: 13 },
@@ -538,6 +558,8 @@ async function centreList(req: FastifyRequest, q: { barangay_id?: string | undef
     ],
   };
 }
+
+const handOuts = (n: number) => `${n} ${n === 1 ? 'hand-out' : 'hand-outs'}`;
 
 /**
  * Relief distribution report (owner, 1 Dec 2026): the report page's own figures, one table. It is a Reports & executive
@@ -567,12 +589,12 @@ async function reliefReport(
         ['By item', 'All barangays in the report', i.item, plainWords(i.unit), i.quantity, i.releases, i.families, null, null] as Cell[],
     ),
     ...d.newest.map(
-      (x) => ['Newest releases', x.barangay, x.item, plainWords(x.unit), x.quantity, 1, null, at(x.recorded_at), x.warehouse] as Cell[],
+      (x) => ['Newest hand-outs', x.barangay, x.item, plainWords(x.unit), x.quantity, 1, null, at(x.recorded_at), x.warehouse] as Cell[],
     ),
   ];
   const excluded = [
-    ...(d.left_out.no_barangay_recorded ? [`${d.left_out.no_barangay_recorded} releases with no barangay recorded`] : []),
-    ...(d.left_out.outside_your_barangays ? [`${d.left_out.outside_your_barangays} releases to barangays outside your access`] : []),
+    ...(d.left_out.no_barangay_recorded ? [`${handOuts(d.left_out.no_barangay_recorded)} with no barangay recorded`] : []),
+    ...(d.left_out.outside_your_barangays ? [`${handOuts(d.left_out.outside_your_barangays)} to barangays outside your access`] : []),
   ];
   return {
     title: 'Sakuna: Relief distribution',
@@ -581,14 +603,14 @@ async function reliefReport(
       { header: 'Barangay', width: 22 },
       { header: 'Item', width: 22 },
       { header: 'Unit', width: 9 },
-      { header: 'Quantity released', width: 12 },
-      { header: 'Releases', width: 9 },
+      { header: 'Quantity handed out', width: 12 },
+      { header: 'Hand-outs', width: 9 },
       { header: 'Families reached', width: 10 },
       { header: 'Recorded (Manila)', width: 17 },
       { header: 'Warehouse', width: 20 },
     ],
     rows,
-    included: ['relief releases (test data until the LGU confirms the stock records)'],
+    included: ['relief handed out, as recorded in Relief & logistics (stock counts are not final until the LGU confirms them)'],
     excluded,
     filters: { barangays, event_id: q.event_id, range: d.range },
   };
@@ -713,13 +735,14 @@ export async function sakunaExport(req: FastifyRequest, dataset: Dataset, format
       built = await centreList(req, q);
       break;
     case 'centre-analytics':
-      built = analyticsTable(dataset, 'Sakuna: Evacuation center analytics', await centreAnalytics(req, q), [
-        'listing',
-        'profiles',
-        'roster',
-        'managed',
-        'flows',
-      ]);
+      built = analyticsTable(
+        dataset,
+        'Sakuna: Evacuation center analytics',
+        await centreAnalytics(req, q),
+        ['listing', 'profiles', 'roster', 'managed', 'flows'],
+        undefined,
+        { samples: samplesMarked(req) },
+      );
       break;
     case 'advisories':
       built = await advisoryList(req, q as Parameters<typeof advisoryList>[1]);
@@ -730,6 +753,8 @@ export async function sakunaExport(req: FastifyRequest, dataset: Dataset, format
         'Sakuna: Advisory analytics',
         await advisoryAnalytics(req, q as Parameters<typeof advisoryAnalytics>[1]),
         ['managed', 'legacy'],
+        undefined,
+        { samples: samplesMarked(req) },
       );
       break;
     case 'relief-distribution':

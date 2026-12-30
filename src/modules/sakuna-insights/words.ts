@@ -54,6 +54,55 @@ export const DIMENSION_WORDS: Readonly<Record<string, Words>> = {
   by_state: ADVISORY_STATE_WORDS,
 };
 
+/**
+ * Why a center's places are not counted, as the end of "it is not counted because …" (30 Dec 2026: the files printed
+ * "explicit mdrrmo approval required"). The portal's own sentences (centre-readiness-copy.ts), shortened for a table.
+ */
+export const CENTRE_REASON_WORDS: Words = {
+  EXPLICIT_MDRRMO_APPROVAL_REQUIRED: 'the MDRRMO has not approved its readiness yet',
+  READINESS_CONFIGURATION_REQUIRED: 'its setup is not finished',
+  READINESS_MANAGED_REQUIRED: 'it has no center profile that can be approved',
+  READINESS_SYNTHETIC_SOURCE: 'its records cannot be used for readiness',
+  SYNTHETIC_SOURCE: 'its records cannot be counted',
+  READINESS_SOURCE_CHANGED: 'its profile changed after its setup was made',
+  READINESS_DESIGNATION_CHANGED: 'its designation changed',
+  READINESS_IDENTITY_CHANGED: 'the family records changed',
+  READINESS_PRIVATE_REQUIRED: 'its readiness details are not in your access',
+  READINESS_ASSIGNMENT_REQUIRED: 'you are not assigned to it',
+  READINESS_MEMBER_SCOPE: 'your access does not cover every family in it',
+  READINESS_LOCAL_LIMIT: 'it has too many records to count here',
+  READINESS_OPENING_UNKNOWN: 'it has no opening count yet',
+  READINESS_RECONCILIATION_REQUIRED: 'the people on record do not match its opening count',
+  READINESS_INDEX_INCOMPLETE: 'its opening records are incomplete',
+  READINESS_INDEX_INCONSISTENT: 'its opening records disagree',
+  READINESS_OVERLAP: 'some people are both present and reserved',
+  READINESS_PROJECTION_MISMATCH: 'the rooms people were placed in disagree',
+  READINESS_ROOM_UNAVAILABLE: 'a room is missing or no longer in use',
+  READINESS_SOURCE_UNAVAILABLE: 'its readiness record could not be read',
+  CAPACITY_COUNTER_INCONSISTENT: 'its count of people does not add up',
+  APPROVED_MATERIAL_CHANGED: 'its details changed after it was approved',
+  OPENING_GENERATION_CHANGED: 'its opening count changed after the approval',
+  CANONICAL_COUNTER_RECONCILIATION_REQUIRED: 'the people in it do not match its opening count',
+  OPENING_NOT_FULLY_RECONCILED: 'its opening counts do not add up yet',
+  SOURCE_NOT_EFFECTIVE: 'the start date of its readiness is still ahead',
+  SOURCE_ENDED: 'the end date of its readiness has passed',
+  DUPLICATE_EVIDENCE: 'the same evidence is ticked more than once',
+  EVIDENCE_NOT_CURRENT: 'its evidence is out of date',
+  EVIDENCE_WITHDRAWN: 'its evidence was withdrawn',
+  EVIDENCE_BINDING_CHANGED: 'its evidence no longer matches the center',
+  EVIDENCE_NOT_EFFECTIVE: 'the start date of its evidence is still ahead',
+  EVIDENCE_ENDED: 'the period of its evidence has ended',
+  CENTRE_FACTS_UNKNOWN_OR_NOT_READY: 'it is not marked ready for use, or its person limit is blank',
+  CENTRE_OVER_CAPACITY: 'more people are present or expected than its person limit',
+  ACTIVE_ROOM_REQUIRED: 'it has no room in use',
+  ROOM_SET_CHANGED: 'its rooms changed',
+  ROOM_FACTS_UNKNOWN_OR_NOT_READY: 'a room is not marked ready for use, or its details are blank',
+  ROOM_OVER_CAPACITY: 'more people are present or expected in a room than its person limit',
+  ROOM_SUPPORT_REVIEW_REQUIRED: 'a room may not suit the needs of someone placed there',
+  PERSON_NEEDS_UNKNOWN: 'the needs of someone in it are not known',
+  PERSON_SUPPORT_UNAVAILABLE: 'a room cannot give the help someone placed there needs',
+};
+
 const CODE = /^[A-Za-z0-9]+(_[A-Za-z0-9]+)+$/;
 const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 /** "needs_information" → "Needs information"; a text that is not a code is left as it is. */

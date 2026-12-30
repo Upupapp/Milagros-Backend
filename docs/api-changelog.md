@@ -2,6 +2,24 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: the People and Sakuna overview files read as reports (30 Dec 2026)
+
+The same addresses and rights. One figure is counted another way, and one filter takes one more value.
+
+- **Changed:** `GET /staff/sakuna-analytics/summary` with `barangay_id`: `relief` counts what the families of that barangay
+  were given, from any warehouse the caller may see. It counted only warehouses standing in the barangay, so a barangay served
+  from the municipal warehouse read 0. `pending_review` counts that barangay's waiting requests instead of null
+  `NOT_BY_BARANGAY`. `stock` is still by the warehouse's own barangay. The overview file follows.
+- `GET /staff/overview-exports/sakuna` takes `event_id=none`, as the page's own addresses do.
+- `GET /staff/overview-exports/sakuna` and `/residents` wrote every stored field, with ids, codes and one row per day. The PDF
+  and the Word file now print short tables (Summary, Active incidents, Evacuation centers, Relief handed out by barangay and so
+  on). The spreadsheet has the same tables, and all other figures in words on one last sheet, "Every figure".
+- What a reader has to know stands in the header as "Please note: …": which figures each chosen filter reaches (a barangay does
+  not narrow the advisories, a disaster not the centers and the stock), and that stock counts are not final until the LGU
+  confirms them. A list that stops at its limit says "(first 20 of 23)".
+- Relief files say "hand-outs" for `releases`, as the pages do. Why a center's places are not counted is said in words.
+- Sample rows are marked in the Sakuna files only while `TEST_DATA_LABELS` is `shown`.
+
 ## Unreleased: who can take the next step (28 Dec 2026)
 
 - **New:** `GET /staff/who-can/:step/:id` and `GET /staff/who-can`: the staff who can take the step a record waits for, and who has

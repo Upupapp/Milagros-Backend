@@ -223,7 +223,12 @@ export function sum(values: Array<{ quantity: string; precision: number }>) {
   );
 }
 
-/** Physical relief releases recorded in the range (stock_release movements) in the caller's relief warehouses. */
+/**
+ * Physical relief releases recorded in the range (stock_release movements) in the caller's relief warehouses. With a
+ * barangay chosen: what its families were given, from any of those warehouses, as the relief report counts it. Until
+ * 30 Dec 2026 only warehouses standing in the barangay counted, so a barangay served from the municipal warehouse read
+ * "No relief was handed out".
+ */
 export async function reliefSummary(
   req: FastifyRequest,
   tx: RepositoryFactory,
@@ -231,7 +236,7 @@ export async function reliefSummary(
   range: Range,
   eventId?: string | undefined,
 ) {
-  const warehouses = await scopedWarehouses(req, tx, barangay);
+  const warehouses = await scopedWarehouses(req, tx, undefined);
   const read = warehouses.length
     ? await tx.repo(C.reliefStockMovements).project(
         {
@@ -242,13 +247,14 @@ export async function reliefSummary(
         ['warehouse_id', 'recorded_at', 'command_uuid', 'actor_user_id', 'item_id', 'quantity', 'unit'],
       )
     : [];
-  if (read.length > ANALYTICS_LIMIT) throw tooMany('relief releases');
+  if (read.length > ANALYTICS_LIMIT) throw tooMany('relief hand-outs');
   const link = await releaseLinks(tx, read);
   // event_id "none": releases whose relief cycle is linked to no disaster (as the register's "none").
-  const kept = read.filter((r) => !link(r)?.undone),
-    rows = eventId ? kept.filter((r) => (link(r)?.event_id ?? null) === (eventId === 'none' ? null : eventId)) : kept;
-  const { person } = await requireStaff(req);
   const names = new Map((await tx.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
+  const kept = read.filter((r) => !link(r)?.undone),
+    ofEvent = eventId ? kept.filter((r) => (link(r)?.event_id ?? null) === (eventId === 'none' ? null : eventId)) : kept,
+    rows = barangay ? ofEvent.filter((r) => names.get(link(r)?.barangay_id ?? '') === barangay) : ofEvent;
+  const { person } = await requireStaff(req);
   const byBarangay = new Map<string, { barangay_id: string; barangay: string; releases: number; families: Set<string> }>();
   // The releases this person may see by barangay; "by item" counts the same ones, so the two tables agree (21 Dec 2026:
   // by item also counted releases outside the caller's scope or the barangay filter, and ones whose request is gone).
@@ -256,8 +262,8 @@ export async function reliefSummary(
   for (const r of rows) {
     const l = link(r);
     const n = l && names.get(l.barangay_id);
-    // Only barangays in the caller's Sakuna scope (and the barangay filter, when given) are named.
-    if (!l || !n || !inScope(person, 'sakuna', n) || (barangay && n !== barangay)) continue;
+    // Only barangays in the caller's Sakuna scope are named; a barangay filter left only its own above.
+    if (!l || !n || !inScope(person, 'sakuna', n)) continue;
     seen.push(r);
     const b = byBarangay.get(l.barangay_id) ?? { barangay_id: l.barangay_id, barangay: n, releases: 0, families: new Set<string>() };
     b.releases++;
@@ -281,9 +287,9 @@ export async function reliefSummary(
   // Relief plan 4.10 (18 Dec 2026): requests waiting are the families' own requests to review (the Requests tab's To
   // review), in the barangays this person may see; the old staff-draft queue is not counted. Now, not range-based.
   let pending: number | null = null,
-    pendingReason: 'NOT_BY_BARANGAY' | 'NOT_BY_EVENT' | null = null;
+    pendingReason: 'NOT_BY_EVENT' | null = null;
   if (eventId) pendingReason = 'NOT_BY_EVENT';
-  else if (!barangay) {
+  else {
     // Every open request, however many (it was withheld past 500): counted by barangay in the store, except the waiting
     // ones, which come back for review by themselves on their day.
     const byBarangayNow = await tx
@@ -296,8 +302,12 @@ export async function reliefSummary(
     for (const r of await withWaitingDay(tx, waiting))
       if (effectiveStage(r, at) !== 'waiting') byBarangayNow[r.barangay_id] = (byBarangayNow[r.barangay_id] ?? 0) + 1;
     pending = 0;
-    for (const [id, n] of Object.entries(byBarangayNow)) if (inScope(person, 'sakuna', names.get(id) ?? '')) pending += n;
-  } else pendingReason = 'NOT_BY_BARANGAY';
+    // With a barangay chosen, the requests of its own families (30 Dec 2026; it said "not counted by barangay" before).
+    for (const [id, n] of Object.entries(byBarangayNow)) {
+      const b = names.get(id) ?? '';
+      if (inScope(person, 'sakuna', b) && (!barangay || b === barangay)) pending += n;
+    }
+  }
   return {
     basis: 'server_recorded_at' as const,
     authority: 'test_only' as const,
@@ -456,8 +466,8 @@ export async function sakunaSummary(
         ? await guarded(at, async () => available(at, await situationReports(req, store, range, q.event_id)))
         : denied<Awaited<ReturnType<typeof situationReports>>>(at),
     not_available: [
-      { metric: 'stock_authority', reason: 'Relief stock is test data until the LGU confirms the stock records' },
-      { metric: 'people_served', reason: 'Releases are counted per recorded release; people reached per release are not summed here' },
+      { metric: 'stock_authority', reason: 'Stock counts are not final until the LGU confirms them' },
+      { metric: 'people_served', reason: 'Each hand-out is counted once; how many people it reached is not recorded' },
     ],
   };
 }

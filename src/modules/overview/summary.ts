@@ -56,9 +56,10 @@ export function incidentSummary(b: { command?: Block; legacy?: Block }, q: Filte
   const active = c + l;
   if (active === 0) return [`No incidents are active now${inB(q)}.`];
   const head = `${count(active, 'incident', 'incidents')} ${be(active)} active now${inB(q)}`;
-  if (l === 0) return [`${head}, ${active === 1 ? 'in command' : 'all in command'}.`];
+  // "All in command" said nothing to a reader of the file (30 Dec 2026): only a report from the older app is told apart.
+  if (l === 0) return [`${head}.`];
   if (c === 0) return [`${head}, ${active === 1 ? 'from the older app' : 'all from the older app'}.`];
-  return [`${head}: ${n(c)} in command and ${n(l)} from the older app.`];
+  return [`${head}: ${n(c)} in Command & response and ${n(l)} from the older app.`];
 }
 export function centreSummary(b: { roster?: Block; listing?: Block }, q: Filters = {}): Out {
   // A barangay filter means the family's barangay for people present but the centre's for the listing: not one place.

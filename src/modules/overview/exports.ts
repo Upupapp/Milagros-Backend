@@ -9,7 +9,7 @@ import { canOpenTab, tabByKey, visibleBarangays } from '../access/engine.ts';
 import { requireStaff } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { advisoryAnalytics, centreAnalytics, incidentAnalytics } from '../sakuna-insights/analytics.ts';
-import { analyticsTable } from '../sakuna-insights/exports.ts';
+import { analyticsTable, samplesMarked } from '../sakuna-insights/exports.ts';
 import { sakunaSummary } from '../sakuna-insights/summary.ts';
 import { INCIDENT_TYPES } from '../sakuna/service.ts';
 import type { RegisterFilters } from '../sakuna-insights/register.ts';
@@ -20,6 +20,7 @@ import { residentAnalytics } from './resident-analytics.ts';
 import { SECTOR_LABELS, type Sector } from '../registry/people.ts';
 import { serviceAnalytics } from './service-analytics.ts';
 import { NOT_YET_PAID, isPesoFigure, paymentTables, plainData, serviceTables, type ReportTable } from './report-tables.ts';
+import { peopleTables, sakunaTables, type SakunaBodies } from './sakuna-people-tables.ts';
 import type { SuppressedTable } from './suppress.ts';
 import { advisorySummary, centreSummary, incidentSummary, type Filters } from './summary.ts';
 import { formatDate, formatDateTime } from '../../lib/format-date.ts';
@@ -196,6 +197,19 @@ function flatAges<T extends AgeBands>(d: T) {
   };
 }
 
+/** How people were registered, by who registered them: the page's groups repeat the counts, so they are left out here. */
+interface Channels {
+  status: string;
+  data: ({ groups: unknown; added_in_range: Array<{ group: string; channel: string; count: number }> } & Record<string, unknown>) | null;
+}
+function flatChannels(b: Channels): Channels {
+  if (!b.data) return b;
+  const { groups: _groups, added_in_range, ...rest } = b.data;
+  const added: Record<string, Record<string, number>> = {};
+  for (const a of added_in_range) (added[a.group] ??= {})[a.channel] = a.count;
+  return { ...b, data: { ...rest, added_in_range: added } as unknown as NonNullable<Channels['data']> };
+}
+
 interface Part {
   name: string;
   status: string;
@@ -204,11 +218,13 @@ interface Part {
 }
 interface Read {
   parts: Part[];
-  /** Dokyu, Tulong and Payments: the page's figures as tables (report-tables.ts). Empty for the other pages. */
+  /** The page's figures as tables (report-tables.ts, sakuna-people-tables.ts); empty when the person may read none of them. */
   tables: ReportTable[];
   summary: string[];
   reasons: string[];
   notStored: string[];
+  /** What a reader has to know to read the tables right. */
+  notes: string[];
   filters: Record<string, string | null>;
   range: { from: string; to: string };
 }
@@ -340,24 +356,92 @@ const READABLE: Record<string, string> = {
   'Matched share': 'Matched payments (percent)',
   'By kind': 'Differences by kind',
 };
-const readable = (figure: string) =>
+const readable = (figure: string, words: Record<string, string>) =>
   figure
     .split(' · ')
     .map((part) =>
       part
         .split(': ')
-        .map((w) => (Object.hasOwn(READABLE, w) ? READABLE[w]! : w))
+        .map((w) => (Object.hasOwn(words, w) ? words[w]! : w))
         .join(': '),
     )
     .join(' · ');
 
-/** One block's figure rows (Figure, Value), through the Sakuna v2 table builder. */
-export function blockRows(dataset: string, body: Body, key: string, label: string): Part {
-  const b = body[key] as { status: string; reasons: string[] } | undefined;
+/**
+ * The Sakuna and People files are read the same way (30 Dec 2026): no id or code, dates and reasons in words, and only
+ * the days on which something happened. How a figure was counted is left out; the file's header says its scope.
+ */
+const NOT_FOR_READERS = new Set([
+  'authority',
+  'basis',
+  'claimed_basis',
+  'note',
+  'not_summable',
+  'scope',
+  'step_timings_min_n',
+  'waiting_by_day_basis',
+]);
+function forReaders(v: unknown): unknown {
+  if (v === null || typeof v !== 'object') return v;
+  if (!Array.isArray(v))
+    return Object.fromEntries(
+      Object.entries(v)
+        .filter(([k]) => !NOT_FOR_READERS.has(k))
+        .map(([k, x]) => [k, forReaders(x)]),
+    );
+  const list = v as unknown[];
+  const items = list.filter((x): x is Record<string, unknown> => x !== null && typeof x === 'object');
+  if (items.length && items.every((x) => typeof x['band'] === 'string' && typeof x['count'] === 'number'))
+    return Object.fromEntries(items.map((x) => [x['band'], x['count']]));
+  const quiet = (x: unknown) =>
+    x !== null && typeof x === 'object' && 'start' in x && Object.values(x).every((n) => typeof n === 'string' || n === 0);
+  return list.filter((x) => !quiet(x)).map(forReaders);
+}
+const READABLE_FIGURES: Record<string, string> = {
+  Bucket: 'Grouped',
+  'Created in range': 'Made in these dates',
+  'Published in range': 'Published in these dates',
+  'Published but expired': 'Published, no longer in effect',
+  'Registered in range': 'Registered in these dates',
+  'Added in range': 'Registered in these dates',
+  'Verified in range': 'Verified in these dates',
+  'Rejected in range': 'Rejected in these dates',
+  'Time to verify': 'From sending the ID to the decision',
+  'Median days': 'Usual days (median)',
+  'P90 days': 'Days within which 9 in 10 were done',
+  'Median (minutes)': 'Usual minutes (median)',
+  '90th percentile (minutes)': 'Minutes within which 9 in 10 were done',
+  'By week': 'Registered over time',
+  'Id issued': 'Resident ID issued',
+  'Id claimed': 'Resident ID claimed',
+  'Id claimed recorded since': 'Resident ID claimed, recorded since',
+  'Submitted verification': 'Sent an ID for verification',
+  'Active events': 'Disasters with active incidents',
+  'Active cases': 'Active incidents',
+  'Barangays assessed': 'Barangays with a damage report',
+  'Assessments submitted': 'Damage reports submitted',
+  Submitted: 'Damage reports submitted',
+  Lots: 'Batches',
+  'Low stock lots': 'Batches running low',
+  'Unknown lots': 'Batches with no opening count yet',
+  'Items low': 'Running low',
+  'Lot code': 'Batch',
+  Available: 'Free to give',
+  Line: 'Low level',
+  'Unit code': 'Unit',
+  'Releases in range': 'Hand-outs in these dates',
+  Releases: 'Hand-outs',
+  'Pending review': 'Relief requests waiting for review',
+};
+
+/** One block's figure rows (Figure, Value), through the Sakuna v2 table builder. `samples`: say which rows are samples. */
+export function blockRows(dataset: string, body: Body, key: string, label: string, samples = true): Part {
+  const b = body[key] as { status: string; reasons: string[]; data?: unknown } | undefined;
   if (!b) return { name: label, status: 'denied', reasons: ['NO_ACCESS'], rows: [] };
-  const plain = PLAIN.has(dataset) ? { ...body, [key]: { ...b, data: plainData((b as { data?: unknown }).data) } } : body;
-  const figureName = (f: string) => labelFigure(PLAIN.has(dataset) ? readable(f) : f);
-  const built = analyticsTable(dataset, '', plain, [key], { [key]: label });
+  const service = PLAIN.has(dataset);
+  const plain = { ...body, [key]: { ...b, data: service ? plainData(b.data) : forReaders(b.data) } };
+  const figureName = (f: string) => labelFigure(readable(f, service ? READABLE : READABLE_FIGURES));
+  const built = analyticsTable(dataset, '', plain, [key], { [key]: label }, { own: !service, samples });
   return {
     name: label,
     status: b.status,
@@ -452,7 +536,7 @@ function sakunaExtras(dataset: string, body: Body): Array<{ item: string; part: 
       a.title,
       `${enumLabel(a.level)} · ${a.area_label}${a.published_at ? ` · published ${manilaStamp(a.published_at)}` : ''}`,
     ]);
-    return [{ item: 'Advisories & alerts', part: { name: 'Advisories in effect now (S04)', ...gate(body['managed'], list), rows } }];
+    return [{ item: 'Advisories & alerts', part: { name: 'Advisories in effect now', ...gate(body['managed'], list), rows } }];
   }
   return [];
 }
@@ -470,6 +554,30 @@ function fileShape(dataset: string, body: Body): Body {
   };
 }
 
+/** What a page does not have that changes how its tables are read. */
+const NOTED = new Set(['stock_authority']);
+/**
+ * What each filter of the Sakuna overview counts for (30 Dec 2026): no filter reaches every figure, and a paper with
+ * "Barangay: Tawad" on top read as if all of them were Tawad's.
+ */
+const sakunaReach = (q: ExportQuery): string[] => [
+  ...(q.barangay_id
+    ? [
+        'The reports, people, families, damage and relief are those of the chosen barangay. Centers, places and stock are the ones in it, with everyone inside. Advisories are not narrowed to it',
+      ]
+    : []),
+  ...(q.event_id
+    ? ['The disaster counts for the incident, damage and relief figures. Centers, advisories and stock are shown for all disasters']
+    : []),
+  ...(q.type || q.source ? [`The ${q.type ? 'incident type' : 'source'} counts for the incident figures only`] : []),
+  ...(q.office_id || q.level ? [`The ${q.office_id ? 'office' : 'level'} counts for the advisories only`] : []),
+];
+const SAKUNA_BODY: Record<string, keyof SakunaBodies> = {
+  'incident-analytics': 'incidents',
+  'centre-analytics': 'centres',
+  'advisory-analytics': 'advisories',
+  summary: 'summary',
+};
 /** The figures an export writes, block by block (exported for the QA2-02 test that they equal the page's endpoints). */
 export async function exportParts(req: FastifyRequest, page: OverviewPage, q: ExportQuery): Promise<Read> {
   const person = req.staffCtx!.person;
@@ -482,10 +590,14 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
   const parts: Part[] = [],
     summary: string[] = [],
     reasons = new Set<string>(),
-    notStored = new Set<string>();
+    notStored = new Set<string>(),
+    notes = new Map<string, string>();
   const take = (body: Body) => {
     for (const r of body.test_data_reasons ?? []) reasons.add(r);
-    for (const n of body.not_available ?? []) notStored.add(n.reason);
+    for (const n of body.not_available ?? []) {
+      notStored.add(n.reason);
+      if (NOTED.has(n.metric)) notes.set(n.metric, n.reason);
+    }
     if (page !== 'sakuna') summary.push(...(body.summary ?? []));
     return body;
   };
@@ -532,7 +644,7 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
           () => centreAnalytics(req, base),
           'Evacuation centers',
           [
-            ['listing', 'Evacuation centres', 'Legacy center listing'],
+            ['listing', 'Evacuation centres', 'Older center list'],
             ['profiles', 'Centre profiles', 'Center profiles (as reported)'],
             ['roster', 'Evacuee monitoring', 'People present (your scope)'],
             ['managed', 'Centre readiness', 'Approved centers (readiness)'],
@@ -544,7 +656,7 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
           () => advisoryAnalytics(req, { from: q.from, to: q.to, office_id: q.office_id, level: q.level, event_id: q.event_id }),
           'Advisories',
           [
-            ['managed', 'Advisories & alerts', 'Advisories (S04)'],
+            ['managed', 'Advisories & alerts', 'Advisories'],
             ['legacy', 'Advisories & alerts', 'Older advisories'],
           ],
         ],
@@ -554,17 +666,19 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
           'Damage, stock and relief',
           [
             ['damage', 'Damage & needs', 'Damage assessments'],
-            ['stock', 'Relief & logistics', 'Relief stock (test only)'],
-            ['relief', 'Relief & logistics', 'Relief releases'],
+            ['stock', 'Relief & logistics', 'Relief stock'],
+            ['relief', 'Relief & logistics', 'Relief handed out'],
           ],
         ],
       ];
+      const bodies: SakunaBodies = {};
       for (const [dataset, fn, label, blocks] of sources) {
         const read = await tryRead(label, async () => (await fn()) as Body);
         if (!read) continue;
         let body = fileShape(dataset, read);
         for (const [key, item] of blocks) if (!canExportSakuna(person, item)) body = notExported(body, key);
-        for (const [key, , name] of blocks) parts.push(blockRows(dataset, body, key, name));
+        bodies[SAKUNA_BODY[dataset]!] = body;
+        for (const [key, , name] of blocks) parts.push(blockRows(dataset, body, key, name, samplesMarked(req)));
         for (const { item, part } of sakunaExtras(dataset, read))
           parts.push(
             canExportSakuna(person, item) ? part : { name: part.name, status: 'denied', reasons: ['EXPORT_NOT_GRANTED'], rows: [] },
@@ -583,6 +697,11 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
           }),
         );
       }
+      tables.push(...sakunaTables(bodies, !!q.barangay_id));
+      // A note is for the figures it explains: without them in the file it says nothing.
+      const has = (b: Body | undefined, ...keys: string[]) => !!b && keys.some((k) => (b[k] as Gate | undefined)?.data);
+      if (!has(bodies.summary as Body | undefined, 'stock', 'relief')) notes.delete('stock_authority');
+      sakunaReach(q).forEach((sentence, i) => notes.set(`filter ${i}`, sentence));
       break;
     }
     case 'dokyu':
@@ -619,9 +738,13 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
       const body = await tryRead('Residents', async () => (await residentAnalytics(req, { ...base, sector: q.sector })) as unknown as Body);
       if (body) {
         const demo = body['demographics'] as { status: string; data: ({ age_by_sex: SuppressedTable } & Record<string, unknown>) | null };
-        const flat = demo.data
-          ? { ...body, demographics: { ...demo, data: { ...demo.data, age_by_sex: flatTable(demo.data.age_by_sex) } } }
-          : body;
+        const { unit: _unit, ...people } = (demo.data ?? {}) as Record<string, unknown>;
+        const flat = {
+          ...body,
+          demographics: demo.data ? { ...demo, data: { ...people, age_by_sex: flatTable(demo.data.age_by_sex) } } : demo,
+          channels: flatChannels(body['channels'] as Channels),
+        } as Body;
+        tables.push(...peopleTables(body, demo.data?.age_by_sex ?? null));
         for (const [k, l] of [
           ['registrations', 'Registered residents'],
           ['verification', 'Verification'],
@@ -654,7 +777,7 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
       break;
     }
   }
-  return { parts, tables, summary, reasons: [...reasons], notStored: [...notStored], filters, range };
+  return { parts, tables, summary, reasons: [...reasons], notStored: [...notStored], notes: [...notes.values()], filters, range };
 }
 
 const REASON: Record<string, string> = {
@@ -714,6 +837,8 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
   const got = await exportParts(req, page, q);
   // The spreadsheet has every figure row; where the page has report tables, the PDF and the Word file print those alone.
   const report = got.tables.length > 0;
+  // Sakuna and People have many small blocks: their figure rows share one last sheet, not a sheet each.
+  const together = report && (page === 'sakuna' || page === 'residents');
   const rowsIn = (list: Array<{ rows: unknown[] }>) => list.reduce((s, p) => s + p.rows.length, 0);
   const rowCount = rowsIn(got.tables) + (report && format !== 'xlsx' ? 0 : rowsIn(got.parts));
   // The tables are short or stop at a limit of their own, so they never make a file too large that was not before.
@@ -760,12 +885,16 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
     ...(chosen.disaster ? [`Disaster: ${chosen.disaster}`] : []),
     ...(others.length ? [`Filters: ${others.join('; ')}`] : []),
     `Exported by ${me.actor.name} on ${manilaStamp(now)} (Manila)`,
-    `Scope: ${scope === null ? 'all barangays' : scope.length === 1 ? scope[0] : `your ${scope.length} barangays`}. Figures from stored records only.`,
+    // The person's own area, unless a barangay was chosen: "all barangays" under "Barangay: Tawad" said two things.
+    (q.barangay_id
+      ? ''
+      : `Covers ${scope === null ? 'all barangays' : scope.length === 1 ? scope[0] : `your ${scope.length} barangays`}. `) +
+      'Figures from stored records only.',
     ...(notIncluded.length ? [`Not included: ${notIncluded.join('; ')}.`] : []),
     ...(flag ? [flag] : []),
     ...got.summary,
     // What a page leaves out is explained to its reader only where the file has no report tables of its own.
-    ...(report ? [] : got.notStored.map((r) => `Not stored: ${r}`)),
+    ...(report ? got.notes.map((n) => `Please note: ${n}.`) : got.notStored.map((r) => `Not stored: ${r}`)),
   ];
   const footer = `${SECTION[page]} overview · ${rangeLabel}${flag ? ` · ${flag}` : ''}`;
   const shown = got.parts.filter((p) => p.status !== 'denied' && p.status !== 'unavailable');
@@ -797,7 +926,19 @@ export async function overviewExport(req: FastifyRequest, page: OverviewPage, fo
           rows: t.rows,
           footer,
         })),
-        ...sheets.map((p) => ({
+        ...(together
+          ? [
+              {
+                sheet: 'Every figure',
+                title: 'Every figure behind the tables before this one',
+                meta: [title],
+                columns: [{ header: 'Part', width: 40 }, ...columns],
+                rows: sheets.flatMap((p) => p.rows.map(([f, v]) => [p.name, f, v] as Cell[])),
+                footer,
+              },
+            ]
+          : []),
+        ...(together ? [] : sheets).map((p) => ({
           sheet: p.name,
           title: `${p.name}${report ? ': every figure' : ''}${p.status === 'partial' ? ` (partly shown: ${reasonWords(p.reasons)})` : ''}`,
           meta: [title],

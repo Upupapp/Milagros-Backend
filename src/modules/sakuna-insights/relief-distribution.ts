@@ -44,9 +44,9 @@ export async function reliefDistribution(
       )
     : [];
   if (read.length > ANALYTICS_LIMIT)
-    throw tooManyRecords(ANALYTICS_LIMIT, 'relief releases', {
+    throw tooManyRecords(ANALYTICS_LIMIT, 'relief hand-outs', {
       legacy: ANALYTICS_BOUND,
-      message: 'Too many relief releases; narrow the range',
+      message: 'Too many relief hand-outs; narrow the range',
     });
   const link = await releaseLinks(store, read);
   const names = new Map((await store.repo(C.barangays).find({})).map((b) => [b.id, b.name]));
@@ -160,7 +160,7 @@ export async function reliefDistribution(
     not_available: [
       {
         metric: 'people_served',
-        reason: 'Releases are counted per recorded release and family; people reached per release are not recorded',
+        reason: 'Each hand-out is counted once for its family; how many people it reached is not recorded',
       },
     ],
   };

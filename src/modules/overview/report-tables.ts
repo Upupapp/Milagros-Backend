@@ -54,13 +54,17 @@ function plainEntry(x: unknown): unknown {
 
 const peso = (centavos: unknown): Cell => (typeof centavos === 'number' ? { peso: centavos } : 'Not recorded');
 const when = (iso: unknown): Cell => (typeof iso === 'string' ? formatDateTime(iso) : '');
-const figure = (v: unknown): Cell => (v === null || v === undefined ? 'Not available' : (v as Cell));
-const measured = (v: unknown): Cell => (v === null || v === undefined ? 'Too few cases to measure' : (v as Cell));
-const cols = (...c: Array<[string, number]>) => c.map(([header, width]) => ({ header, width }));
-const summaryTable = (name: string, rows: Cell[][]): ReportTable => ({ name, columns: cols(['Figure', 60], ['Value', 40]), rows });
-const dataOf = (body: Body, key: string) => (body[key] as { data: Record<string, unknown> | null } | undefined)?.data ?? null;
+export const figure = (v: unknown): Cell => (v === null || v === undefined ? 'Not available' : (v as Cell));
+export const measured = (v: unknown): Cell => (v === null || v === undefined ? 'Too few cases to measure' : (v as Cell));
+export const cols = (...c: Array<[string, number]>) => c.map(([header, width]) => ({ header, width }));
+export const summaryTable = (name: string, rows: Cell[][]): ReportTable => ({
+  name,
+  columns: cols(['Figure', 60], ['Value', 40]),
+  rows,
+});
+export const dataOf = (body: Body, key: string) => (body[key] as { data: Record<string, unknown> | null } | undefined)?.data ?? null;
 /** "Waiting for release (first 50 of 82)": a list that stops short says so. */
-const listName = (name: string, shown: number, total: number) => (shown < total ? `${name} (first ${shown} of ${total})` : name);
+export const listName = (name: string, shown: number, total: number) => (shown < total ? `${name} (first ${shown} of ${total})` : name);
 
 /** The Dokyu or Tulong overview's figures as tables. A block the person cannot read has none. */
 export function serviceTables(kind: 'dokyu' | 'tulong', body: Body): ReportTable[] {

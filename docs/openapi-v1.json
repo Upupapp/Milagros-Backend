@@ -370055,7 +370055,8 @@
             },
             "in": "query",
             "name": "barangay_id",
-            "required": false
+            "required": false,
+            "description": "`damage` of that barangay, `relief` handed out to its families from any warehouse the caller may see (30 Dec 2026; before, only warehouses standing in it), `pending_review` its own families’ requests (null NOT_BY_BARANGAY before), `stock` of the warehouses in it"
           },
           {
             "schema": {
@@ -396007,9 +396008,19 @@
           },
           {
             "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                {
+                  "type": "string",
+                  "enum": [
+                    "none"
+                  ]
+                }
+              ]
             },
             "in": "query",
             "name": "event_id",

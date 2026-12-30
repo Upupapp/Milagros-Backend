@@ -152,13 +152,16 @@ describe('overview summary sentences (Q-51)', () => {
     );
   });
 
-  it('sakuna: active now (QA3-B02), no "0 in command" or "plus 0", the level named, other filters leave it out', () => {
+  it('sakuna: active now (QA3-B02), no "0 in Command & response" or "plus 0", the level named, other filters leave it out', () => {
     const inc = (c: number | null, l: number, q = {}) =>
       incidentSummary({ command: ok({ active_now: c }), legacy: ok({ open_now: l }) }, q)[0];
     assert.equal(inc(0, 0), 'No incidents are active now.');
-    assert.equal(inc(2, 0), '2 incidents are active now, all in command.');
+    assert.equal(inc(2, 0), '2 incidents are active now.');
     assert.equal(inc(0, 1), '1 incident is active now, from the older app.');
-    assert.equal(inc(2, 2, { barangay: 'Tawad' }), '4 incidents are active now in Barangay Tawad: 2 in command and 2 from the older app.');
+    assert.equal(
+      inc(2, 2, { barangay: 'Tawad' }),
+      '4 incidents are active now in Barangay Tawad: 2 in Command & response and 2 from the older app.',
+    );
     assert.equal(inc(null, 2), undefined, 'past the bound: no sentence');
     assert.equal(inc(2, 2, { other: true }), undefined, 'an incident type, source or event filter: no sentence');
     assert.equal(
