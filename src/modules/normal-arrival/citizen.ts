@@ -82,8 +82,23 @@ export async function ownStatus(req: FastifyRequest, tx: RepositoryFactory, stay
   };
   if (row && (row.state.stays.some((s) => s.family_id !== family.id) || row.state.transfers.some((t) => t.family_id !== family.id)))
     throw new AppError(409, 'ARRIVAL_IDENTITY_CHANGED', "The family's records do not agree. Correct the family record first.");
+  // Somebody whose household was combined into another one (2 Jan 2027) is checked in with that family. Their own stay there is
+  // found by their account, or the phone would say that they are not inside. Nothing else of that family is answered.
+  const mine = family.combined_into ? await tx.repo(C.evacuationMembers).findOne({ identity_key: `account:${account.id}` }) : null,
+    joined = mine && mine.family_id !== family.id ? mine : null,
+    joinedRow = joined ? await tx.repo(C.evacuationFamilies).require(joined.aggregate_id) : null;
   const members = [];
   for (const member of identity.display.members) {
+    if (joined && member.is_head) {
+      members.push({
+        member_id: member.member_id,
+        display_name: member.name,
+        record_present: true,
+        recorded_state: joined.state,
+        centre: joined.state === 'present' && joined.centre_id ? await centre(joined.centre_id) : null,
+      });
+      continue;
+    }
     const stay = row?.state.stays.find((s) => s.member_id === member.member_id);
     members.push({
       member_id: member.member_id,
@@ -127,9 +142,9 @@ export async function ownStatus(req: FastifyRequest, tx: RepositoryFactory, stay
     freshness: 'server_rechecked' as const,
     server_as_of: req.server.deps.clock.now().toISOString(),
     family_id: family.id,
-    version: row?.version ?? 0,
+    version: Math.max(row?.version ?? 0, joinedRow?.version ?? 0),
     availability: 'available' as const,
-    registered: !!row,
+    registered: !!row || !!joinedRow,
     membership_complete: true as const,
     canonical_member_count: identity.member_ids.length,
     history_complete: true as const,

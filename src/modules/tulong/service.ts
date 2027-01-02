@@ -14,6 +14,7 @@ import { manilaDate } from '../../lib/time.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { addAfterTransitionHook, transitionIn, type TransitionInput } from '../requests/staff.ts';
 import { formatPeso } from '../../lib/format-money.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { slotsTaken, termsVersion, windowReason, windowRowFor, windowStatus } from './windows.ts';
 
 type Window = ProgramWindowRow['window_override'] & object;
@@ -295,8 +296,8 @@ export async function listPayouts(
   if (q.item) rows = rows.filter((r) => r.item === q.item);
   if (q.barangay) rows = rows.filter((r) => r.barangay === q.barangay);
   if (q.q) {
-    const n = q.q.toLowerCase();
-    rows = rows.filter((r) => [r.reference_no, r.applicant_name, r.type_name].some((v) => v.toLowerCase().includes(n)));
+    const typed = q.q;
+    rows = rows.filter((r) => [r.reference_no, r.applicant_name, r.type_name].some((v) => hasWords(v, typed)));
   }
   rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id.localeCompare(a.id));
   const page = optionalPageAfterId(rows, q.cursor, q.limit);

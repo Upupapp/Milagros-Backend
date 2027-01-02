@@ -4,7 +4,7 @@ import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { C, type HotlineRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import { foldText } from '../../lib/fold-text.ts';
+import { foldText, hasWords } from '../../lib/fold-text.ts';
 import { pageAfterId } from '../../lib/pagination.ts';
 import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can } from '../access/engine.ts';
@@ -428,9 +428,9 @@ export async function operate(
   await record(req, tx, ctx, saved, op, 'reason' in body ? body.reason : null);
   return remember(req, tx, ctx, body.client_uuid, cmd.digest, saved);
 }
-/** Whether a contact's name or organization holds the searched text, whatever its accents, capitals or spacing. */
+/** Whether a contact's name or organization holds the searched text, whatever its accents, capitals or spacing; a name is also found by any of its words. */
 const named = (d: { name: string; organization: string }, search: string | undefined) =>
-  !search || foldText(`${d.name} ${d.organization}`).includes(foldText(search));
+  !search || foldText(`${d.name} ${d.organization}`).includes(foldText(search)) || hasWords(d.name, search);
 export async function staffList(req: FastifyRequest, tx: RepositoryFactory, q: z.infer<typeof Query>) {
   const ctx = await access(req, tx);
   const rows = await tx.repo(C.hotlines).find({ where: { managed_directory: true }, limit: 501 });

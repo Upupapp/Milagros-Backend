@@ -61,6 +61,39 @@ describe('Sakuna step 5b: affected people by sector and the disaster SitRep', ()
       );
   });
 
+  it('the empty family of somebody listed in another named one is not a second family (2 Jan 2027)', async () => {
+    const store = app.deps.store;
+    const familyOf = async (firstName: string, lastName: string, birthdate: string) => {
+      const who = { firstName, lastName, birthdate, sex: 'Female', barangay: 'Tawad', classes: [] };
+      const r = await call('POST', '/staff/residents', sa, who);
+      assert.equal(r.statusCode, 201, r.body);
+      return (await store.repo(C.families).findOne({ owner_account_id: r.json().id }))!;
+    };
+    const lived = await familyOf('Juana', 'Kamias', '1980-03-04');
+    const own = await familyOf('Ana', 'Molina', '1984-06-02');
+    await store.repo(C.individuals).update(own.head_individual_id, { is_farmer: true, rsbsa_no: 'SAMPLE-RSBSA-009' });
+    const linked = await call('POST', `/staff/households/${lived.household_id}/members`, sa, {
+      full_name: 'Ana Molina',
+      relationship_to_head: 'Sibling',
+      birthdate: '1984-06-02',
+      linked_account_id: own.owner_account_id,
+    });
+    assert.equal(linked.statusCode, 201, linked.body);
+    const named = async (family_ids: string[]) => {
+      const f = await damageFixture(app, sa, 'validated', { family_ids, families: family_ids.length, people: 2 });
+      const r = await call('GET', `/staff/disasters/${f.event.id}/affected`, sa);
+      assert.equal(r.statusCode, 200, r.body);
+      const a = r.json();
+      const farmers = a.farmers_fisherfolk.map((p: { name: string; rsbsa_no: string | null }) => [p.name, p.rsbsa_no]);
+      return [a.coverage.families_named, a.coverage.people_named, a.by_barangay[0].families, farmers];
+    };
+    // She counts once, in the family she lives with, and what her own record says of her is kept.
+    const ana = [['Ana Molina', 'SAMPLE-RSBSA-009']];
+    assert.deepEqual(await named([lived.id, own.id]), [1, 2, 1, ana]);
+    assert.deepEqual(await named([own.id, lived.id]), [1, 2, 1, ana]);
+    assert.deepEqual(await named([own.id]), [1, 1, 1, ana], 'named alone, her family is the one that was affected');
+  });
+
   it('keeps names to municipal staff who consolidate or manage disasters; exports and logs a names download', async () => {
     const viewer = bearer(await signIn(app, staff('viewer')));
     const g = await call('PUT', '/staff/users/viewer/grants', sa, {

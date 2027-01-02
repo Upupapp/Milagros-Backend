@@ -12,6 +12,7 @@ import {
   datedif,
   fillParts,
   headerClass,
+  PREFER_NOT,
   templateBands,
   templateDifferences,
   type PersonRow,
@@ -204,6 +205,9 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
     // D-2: sex without a birth date counts as a senior.
     assert.equal(templateBands(null, 'FEMALE', TODAY).AJ, 1);
     assert.equal(templateBands(null, null, TODAY).AJ, '-');
+    // 2 Jan 2027: somebody who prefers not to say is in no male or female column, with or without a birth date.
+    for (const born of [null, '1990-01-01', '2024-05-01'])
+      assert.ok(Object.values(templateBands(born, PREFER_NOT, TODAY)).every((v) => v === '-'));
     assert.equal(headerClass('2026-03-01', TODAY), 'toddler_7m_2y');
     assert.equal(headerClass('2024-05-01', TODAY), 'toddler_7m_2y');
     assert.equal(headerClass('2023-06-01', TODAY), 'preschool_3_5');
@@ -215,6 +219,8 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
           { H: '2024-05-01', K: 'FEMALE' },
           { H: null, K: 'FEMALE' },
           { H: null, K: null },
+          { H: null, K: PREFER_NOT },
+          { H: '2024-05-01', K: PREFER_NOT },
         ],
         TODAY,
       ),
@@ -379,6 +385,20 @@ describe('family profiling workbook (Sakuna v2 §5)', () => {
       const { not_classified, ...groups } = summary.distribution as Record<string, Record<string, number>>;
       const counted = Object.values(groups).reduce((n, g) => n + g.male! + g.female!, 0);
       assert.equal(counted + not_classified!.unknown_birthdate! + 1, summary.people, 'everyone is in one place only');
+      assert.equal(not_classified!.prefer_not_to_say, 0);
+
+      // 2 Jan 2027: "Prefer not to say" is an answer. The file says it, no male or female column counts the person, and nothing is missing.
+      await members.update(first!.id, { sex: 'Prefer not', is_pwd: true });
+      const again = await app.inject({ method: 'GET', url: `/api/v1/staff/evacuee-profiling/centres/${f.id}/export`, headers: exporter });
+      const row8 = rowsOf(unzip(again.rawPayload).get('xl/worksheets/sheet1.xml')!.toString('utf8')).get(8)!;
+      assert.match(cell(row8, 'K8'), />PREFER NOT TO SAY</);
+      for (const col of ['AE', 'AF', 'AO', 'AP']) assert.doesNotMatch(cell(row8, `${col}8`), /<v>1<\/v>/, col);
+      const then = (await f.call('GET', `/staff/evacuee-profiling/centres/${f.id}/summary`, exporter)).json();
+      assert.deepEqual(then.distribution, {
+        ...summary.distribution,
+        not_classified: { ...not_classified, unknown_sex: 1, prefer_not_to_say: 1 },
+      });
+      assert.deepEqual([then.data_gaps.missing_sex, then.data_gaps.flags_without_sex], [0, 1]);
     });
 
     it('exports the people present, gated, audited, and refused attempts are audited too', async () => {

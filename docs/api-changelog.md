@@ -2,6 +2,76 @@
 
 The contract is `docs/openapi-v1.json` (OpenAPI 3.1, generated from the zod route schemas). `test/routes/api-freeze.test.ts` fails if a v1 operation is removed or renamed, a documented status code disappears, or an optional input becomes required. Additive changes are allowed: run `npm run openapi:freeze`, then add a line here.
 
+## Unreleased: "Prefer not to say", 4Ps member since, and names in the Households files (2 Jan 2027)
+
+- **Sex.** Staff can save `Prefer not` (shown as "Prefer not to say"), as the app does: `POST` and `PATCH /staff/residents`, the
+  household member addresses, `GET /staff/registry/people?sex=Prefer not` and the residents import. `not_recorded` is only for an
+  empty one. Births, the list of the dead, injured and missing, and the official request forms still take Male or Female.
+- **Changed:** tables by sex have one column "Not stated" for both, never counted as female, with a line that says who is in it
+  ("Not stated: 5 not recorded yet, 2 prefer not to say."). `GET /staff/resident-analytics` gives that line as
+  `demographics.data.not_stated` (new, null when nobody is in the column); it has numbers only where small counts may be shown.
+- `GET /staff/evacuee-profiling/centres/:id/summary`: `not_classified.prefer_not_to_say` (new) is how many of `unknown_sex` chose it.
+- **4Ps member since:** `four_ps_since` (new, optional) on `PATCH /citizen/profile` (in `personal`), `POST` and
+  `PATCH /staff/residents` and every household member address. Answers carry it as `fourPsSince` where the other fields are in
+  camelCase (the app, one resident), else as `four_ps_since`. "YYYY" or "YYYY-MM", from 2008 to this month, else 400
+  `VALIDATION_FAILED` ("4Ps started in 2008. Check the year.", "This month has not come yet."). It is kept only while the 4Ps
+  mark is on, and cleared with it.
+- `GET /staff/registry/exports/people` ends with the new column "4Ps member since". The residents import has it right after
+  "4Ps", a field of the new kind `month`.
+- `GET /staff/registry/exports/households` names everyone who lives there, as many as "Members": the CSV in a new last column
+  "Names of members", the PDF in "Who lives there" beside the household. Water, toilet, electricity, internet and income are
+  in the CSV only.
+- The residents import takes a date under "4Ps member since" as Yes where "4Ps" is empty or not in the file (a "No" is still asked
+  about), and asks about a whole day of this year, such as 2027-03-19: Excel makes that of "Mar 19", typed for March 2019.
+- **Names in any order, also without the middle name or with a comma** ("Quiambao, Perlita"), now in these searches too: the
+  verification list, resident IDs, Release & pickup, payouts, relief requests, who sent an incident report, `q` of
+  `GET /staff/payments` (its `unpaid_requests` too) and `GET /staff/delivery-log`, and `GET /staff/privacy-requests/residents`.
+- **Changed: somebody listed in another household is counted there only.** Everybody staff add, or who opens the household page in
+  the app, has a household of their own. While it is empty (no members, no other family) and its owner is linked as a member of
+  another household in the same barangay, these leave it out: `GET /staff/households`, `households` of
+  `GET /staff/resident-analytics`, and the Households files. `GET /staff/registry/people` gives the household they live in and
+  their relationship there, and `householdId` of `GET /staff/residents/:id` is that household. The number of people is the same.
+  `GET /staff/disasters/:id/affected` counts one family where a report names both. Nothing is stored: unlinked, or with somebody
+  listed in it, their own household is in the lists again.
+
+## Unreleased: combine two households into one (2 Jan 2027)
+
+- `GET /staff/households?q=` also finds a household by any member who lives there (name or resident number); `found_member` names
+  that member, null when the family name or the head matched.
+- `StaffHousehold`: `head.uses_app` and `members[].uses_app` say whether that person signs in to the app.
+- **New:** `GET /staff/households/:id/combine?with=<household id>&head=<account id, optional>` says what it would do and changes
+  nothing: both households, who joins (and who is listed in both), the families listed by name only, everything that stops it
+  (`blocks`), what staff should know (`warnings`), and `seen`. It is written in the audit log as `household.combine_view`.
+- **New:** `POST /staff/households/:id/combine` with `{ other_id, head_account_id, seen, people, remove_named }`. The household of
+  the chosen head stays and is the answer, so its id can differ from the one in the address. Everybody of the other one moves in
+  with the id they have, and its head joins as a member linked to their own account. Both heads get a notice in the app. Needs
+  Edit on Households, for both. The same save sent again by the same person answers 200 and writes nothing.
+- **New codes (409)**, each with a sentence that says what has to happen first: `COMBINE_SAME_HOUSEHOLD`, `COMBINE_OTHER_BARANGAY`,
+  `COMBINE_HEAD_UNAVAILABLE`, `COMBINE_HEAD_LEAVING`, `COMBINE_DUPLICATE`, `COMBINE_INSIDE_CENTER`, `COMBINE_RELIEF_OPEN`,
+  `COMBINE_RELIEF_LIST` (either family), `COMBINE_UPDATE_WAITING`, and `OTHER_FAMILIES_LIMIT`. Known ones are used too:
+  `ALREADY_LINKED`, `MEMBER_LIMIT`, `MEMBER_EXISTS`, `VERSION_CONFLICT`.
+- A head whose account was closed at their own request can't be the head (`available` and `uses_app` are false), but their household
+  can be the one that closes. Who still waits for that answer can't be chosen as the head: `COMBINE_HEAD_LEAVING`.
+- **The household that closes** keeps its records, and leaves every list, count, picker and export. `GET /staff/households/:id` opens
+  the one that stays, with `combined` (new, only when there are any): `{ household_id, family_name, head_name, head_account_id, at }`.
+  It opens again by itself when its former head is removed from, or unlinked in, the household that stays.
+- **New code `HOUSEHOLD_COMBINED` (409)**, with `{ household_id, family_id }` of the one that stays in `details`, for every change of a
+  closed household or its family: the staff and the citizen household addresses, care needs, check-in, relief lists and requests.
+  Saving changed house details or the family name too (`PUT /citizen/household`, `PATCH /citizen/profile`); the same details sent back
+  as they were shown, and all personal information, still save.
+- **Relief in the app, for the former head:** `GET /citizen/relief-intake-context` gives the reasons `HOUSEHOLD_COMBINED` and then
+  `INTAKE_FAMILY_UNAVAILABLE`, and `GET /citizen/relief-eligibility` no programs. Sending a request stays 409 `INTAKE_FAMILY_UNAVAILABLE`,
+  now with `details.reason` `HOUSEHOLD_COMBINED`.
+- **Help in a center:** the former head who is inside with the other family asks from there and reads only their own requests
+  (`/citizen/own-evacuation/assistance` and `/assistance-requests`).
+- A relief list made from damage reports takes the family that the people of a combined one are in now, once.
+- **Duplicate accounts:** "Same person" follows a combined household. The second account's line there goes to the account that is kept,
+  whose own empty household is then combined into the same one. New code `KEPT_HOUSEHOLD_FIRST` (409, `details.household_id`) says what
+  has to be done first when that household isn't empty, or the person is listed in two households.
+- `GET /citizen/household` for the former head: their own household, without members, and the other family as one line in
+  `otherFamilies`. Their own evacuation status also finds the stay they have with the other family.
+- `GET /staff/households` has `purok` (new) on each row: purok or sitio, empty when not recorded.
+
 ## Unreleased: the People and Sakuna overview files read as reports (30 Dec 2026)
 
 The same addresses and rights. One figure is counted another way, and one filter takes one more value.

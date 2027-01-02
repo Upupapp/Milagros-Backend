@@ -623,7 +623,7 @@ export function peopleTables(body: Body, ages: SuppressedTable | null): ReportTa
         ? { name: 'Residents by age and sex', columns: cols(['Age and sex', 100]), rows: [[ages.sentence ?? 'Hidden']] }
         : {
             name: 'Residents by age and sex',
-            columns: cols(['Age', 20], ...ages.columns.map((c): [string, number] => [c, 16]), ['All', 16]),
+            columns: cols(['Age', 20], ...ages.columns.map((c): [string, number] => [c, 20]), ['All', 20]),
             rows: [
               ...ages.rows.map((r, i): Cell[] => [r, ...ages.cells[i]!.map((x) => x.display), ages.row_totals[i]!.display]),
               ['All', ...ages.column_totals.map((x) => x.display), ages.total],

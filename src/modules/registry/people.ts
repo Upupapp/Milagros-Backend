@@ -10,15 +10,20 @@ import {
   type FamilyRow,
   type HouseholdRow,
   type IndividualRow,
+  type OtherFamilyRef,
   type ResidentAccountRow,
+  type Sex,
 } from '../../data/collections.ts';
-import type { RepositoryFactory } from '../../ports/repository.ts';
+import type { FindQuery, RepositoryFactory } from '../../ports/repository.ts';
 import type { Person } from '../access/portal/types.ts';
 import { scopeList } from '../access/service.ts';
+import { keptAccount } from '../duplicates/kept.ts';
 import { splitFullName } from '../imports/fields.ts';
+import { OPEN_HOMES } from '../residents/households.ts';
 import { portalStatus } from '../residents/service.ts';
 import { hasWords } from '../../lib/fold-text.ts';
 import { fullName } from '../../lib/format-name.ts';
+import { optionLabel } from '../../lib/display-words.ts';
 
 export const SECTORS = ['senior', 'pwd', 'solo_parent', 'voter', 'four_ps', 'farmer', 'fisherfolk'] as const;
 export type Sector = (typeof SECTORS)[number];
@@ -65,7 +70,7 @@ export interface RegistryPerson {
   last_name: string;
   suffix: string | null;
   name: string;
-  sex: 'Male' | 'Female' | null;
+  sex: Sex | null;
   birthdate: string | null;
   age: number | null;
   age_group: AgeGroup;
@@ -78,6 +83,8 @@ export interface RegistryPerson {
   sectors: Sector[];
   rsbsa_no: string | null;
   fishr_no: string | null;
+  /** 4Ps member since, "YYYY" or "YYYY-MM". */
+  four_ps_since: string | null;
   household_id: string | null;
   household: string | null;
   head_name: string | null;
@@ -104,6 +111,8 @@ export interface RegistryHousehold {
   address: string | null;
   /** Living people: the head and the members, plus other families' heads and members named on the household. */
   members: number;
+  /** The same people by name, head first: "Name (Relationship)". As many as `members`. */
+  names: string[];
   families: number;
   housing_ownership: string | null;
   housing_type: string | null;
@@ -127,9 +136,10 @@ export function ageOn(birthdate: string | null | undefined, day: string): number
 }
 export const ageGroupOf = (age: number | null): AgeGroup =>
   age === null ? 'unknown' : (AGE_GROUPS.find((g) => age >= g.min && age <= g.max)?.key ?? 'unknown');
-const sexOf = (s: string | null | undefined): 'Male' | 'Female' | null => {
+/** The sex on record; "Prefer not" is an answer too, and only an empty one is null. */
+const sexOf = (s: string | null | undefined): Sex | null => {
   const c = (s ?? '').trim().toLowerCase()[0];
-  return c === 'm' || c === 'l' ? 'Male' : c === 'f' || c === 'b' ? 'Female' : null;
+  return c === 'm' || c === 'l' ? 'Male' : c === 'f' || c === 'b' ? 'Female' : c === 'p' ? 'Prefer not' : null;
 };
 const lifeOf = (r: { deceased_on?: string | null; moved_out_on?: string | null }): Life =>
   r.deceased_on ? 'deceased' : r.moved_out_on ? 'moved_out' : 'living';
@@ -211,6 +221,82 @@ export function sectorMembers(
   };
 }
 
+/**
+ * Households that are only on paper (2 Jan 2027). Everybody who is added to the registry, or opens the household page in the app,
+ * gets a household of their own, and it stays when staff list them as a member of another one. While it is empty (nobody listed in
+ * it, no other family), they live in the other household and are counted there, once. Every list and count of households leaves it
+ * out, so they all agree.
+ * It counts as before when somebody is listed in it, when the two households are in different barangays (each barangay has its own
+ * list), and when the person moved out of the other household. Nothing is stored: take the link away, and it is back in the lists.
+ * The same for the empty household of an account that Duplicate accounts settled as somebody's second one: that person is counted
+ * in the household of the account that was kept.
+ * `accounts`: only the households of these people. Answers each one with its barangay and the household its owner lives in.
+ */
+export async function householdsOnPaper(
+  tx: RepositoryFactory,
+  accounts?: string[],
+): Promise<Map<string, { barangay: string; lives_in: string }>> {
+  const out = new Map<string, { barangay: string; lives_in: string }>();
+  const members = tx.repo(C.familyMembers);
+  const homes = tx.repo(C.households);
+  const linked: FindQuery<FamilyMemberRow> = accounts
+    ? { in: { linked_account_id: accounts } }
+    : { range: { field: 'linked_account_id', gte: '' } };
+  const links = await members.project(linked, ['household_id', 'linked_account_id', 'deceased_on', 'moved_out_on']);
+  // Somebody who died or left the town is marked so in both records and stays listed where they lived. Marked in the other
+  // household only, they left just that one.
+  const left = links.filter((m) => lifeOf(m) !== 'living').map((m) => m.linked_account_id!);
+  const records = left.length
+    ? await tx.repo(C.individuals).project({ in: { account_id: left } }, ['account_id', 'deceased_on', 'moved_out_on'])
+    : [];
+  const gone = new Set(records.filter((i) => lifeOf(i) !== 'living').map((i) => i.account_id));
+  const there = links.filter((m) => lifeOf(m) === 'living' || gone.has(m.linked_account_id!));
+  const second = await secondAccounts(tx, accounts);
+  if (!there.length && !second.size) return out;
+  const joined = await homes.project({ in: { id: there.map((m) => m.household_id), ...OPEN_HOMES } }, ['id', 'barangay']);
+  const barangayOf = new Map(joined.map((h) => [h.id, h.barangay]));
+  const livesIn = new Map(there.map((m) => [`${m.linked_account_id} ${barangayOf.get(m.household_id)}`, m.household_id]));
+  const kept = second.size
+    ? await homes.project({ in: { owner_account_id: [...new Set(second.values())], ...OPEN_HOMES } }, ['id', 'owner_account_id'])
+    : [];
+  const homeOfKept = new Map(kept.map((h) => [h.owner_account_id, h.id]));
+  const owners = new Set([...there.map((m) => m.linked_account_id!), ...second.keys()]);
+  const own = await homes.find({ in: { owner_account_id: [...owners], ...OPEN_HOMES } });
+  const listed = await members.project({ in: { household_id: own.map((h) => h.id) } }, ['household_id']);
+  const withPeople = new Set(listed.map((m) => m.household_id));
+  for (const h of own) {
+    const lives_in = livesIn.get(`${h.owner_account_id} ${h.barangay}`) ?? homeOfKept.get(second.get(h.owner_account_id) ?? '');
+    if (lives_in && !withPeople.has(h.id) && !(h.other_families ?? []).length) out.set(h.id, { barangay: h.barangay, lives_in });
+  }
+  return out;
+}
+
+/** The accounts that were settled as a second one of the same person, each with the account that was kept. */
+async function secondAccounts(tx: RepositoryFactory, accounts?: string[]): Promise<Map<string, string>> {
+  const pairs = await tx.repo(C.duplicateCandidates).find({ where: { status: 'settled', resolution: 'same' } });
+  const asked = accounts && new Set(accounts);
+  const ids = [...new Set(pairs.map((d) => d.b_account_id))].filter((id) => !asked || asked.has(id));
+  const out = new Map<string, string>();
+  for (const account of ids.length ? await tx.repo(C.residentAccounts).find({ in: { id: ids } }) : []) {
+    const kept = await keptAccount(tx, account);
+    if (kept.id !== account.id) out.set(account.id, kept.id);
+  }
+  return out;
+}
+
+/** One person in a household's list of names: "Ana Cruz (Spouse)"; the name alone when nothing says how they are related. */
+const named = (name: string, relationship: string | null | undefined) => {
+  const who = name.replace(/\s+/g, ' ').trim() || 'Name not recorded';
+  const as = (relationship ?? '').trim();
+  return as ? `${who} (${as})` : who;
+};
+/** Another family of the household, known by name only: its head, then the people named with it. */
+function otherNames(f: OtherFamilyRef): string[] {
+  const family = (f.family_name ?? '').trim();
+  const head = !family ? 'Head of another family' : `Head of the ${/\bfamily$/i.test(family) ? family : `${family} family`}`;
+  return [named(f.head_name ?? '', head), ...(f.members ?? []).map((m) => named(m.name, m.relationship))];
+}
+
 export interface Registry {
   people: RegistryPerson[];
   households: RegistryHousehold[];
@@ -234,15 +320,19 @@ export async function loadRegistry(tx: RepositoryFactory, person: Person, day: s
   const idList = [...ids];
   const individuals = new Map<string, IndividualRow>();
   for (const i of await tx.repo(C.individuals).find({ in: { account_id: idList } })) individuals.set(i.account_id, i);
-  const households: HouseholdRow[] = await tx.repo(C.households).find({ in: { owner_account_id: idList } });
+  // A household that was combined into another one (2 Jan 2027) is left out: its people, the former head too, are members there.
+  const open: HouseholdRow[] = await tx.repo(C.households).find({ in: { owner_account_id: idList, ...OPEN_HOMES } });
   const families = new Map<string, FamilyRow>();
   for (const f of await tx.repo(C.families).find({ in: { owner_account_id: idList } })) families.set(f.household_id, f);
-  const members: FamilyMemberRow[] = await tx.repo(C.familyMembers).find({ in: { household_id: households.map((h) => h.id) } });
+  const members: FamilyMemberRow[] = await tx.repo(C.familyMembers).find({ in: { household_id: open.map((h) => h.id) } });
   const byAccount = new Map(accounts.map((a) => [a.id, a]));
-  const hhByOwner = new Map(households.map((h) => [h.owner_account_id, h]));
-  const hhById = new Map(households.map((h) => [h.id, h]));
   const memberOfLinked = new Map<string, FamilyMemberRow>();
   for (const m of members) if (m.linked_account_id) memberOfLinked.set(m.linked_account_id, m);
+  // So is the empty one of somebody who is listed in another household of this list: they are a member there, not a second head.
+  const onPaper = await householdsOnPaper(tx, idList);
+  const households = open.filter((h) => !(onPaper.has(h.id) && memberOfLinked.has(h.owner_account_id)));
+  const hhByOwner = new Map(households.map((h) => [h.owner_account_id, h]));
+  const hhById = new Map(households.map((h) => [h.id, h]));
 
   const label = (h: HouseholdRow) => {
     const fam = families.get(h.id)?.family_name || byAccount.get(h.owner_account_id)?.last_name || 'Unnamed';
@@ -284,6 +374,7 @@ export async function loadRegistry(tx: RepositoryFactory, person: Person, day: s
       sectors: ind ? sectorsOf(ind, age) : sectorsOf({}, age),
       rsbsa_no: ind?.rsbsa_no ?? null,
       fishr_no: ind?.fishr_no ?? null,
+      four_ps_since: ind?.four_ps_since ?? null,
       household_id: hh?.id ?? null,
       household: hh ? label(hh) : null,
       head_name: hh ? headName(hh) : null,
@@ -329,6 +420,7 @@ export async function loadRegistry(tx: RepositoryFactory, person: Person, day: s
       sectors: sectorsOf(m, age),
       rsbsa_no: m.rsbsa_no ?? null,
       fishr_no: m.fishr_no ?? null,
+      four_ps_since: m.four_ps_since ?? null,
       household_id: h.id,
       household: label(h),
       head_name: headName(h),
@@ -343,13 +435,25 @@ export async function loadRegistry(tx: RepositoryFactory, person: Person, day: s
       created_at: m.created_at,
     });
   }
-  const livingBy = new Map<string, number>();
-  for (const p of people) if (p.household_id && p.life === 'living') livingBy.set(p.household_id, (livingBy.get(p.household_id) ?? 0) + 1);
-  const living = (hid: string) => livingBy.get(hid) ?? 0;
+  const livingBy = new Map<string, RegistryPerson[]>();
+  for (const p of people)
+    if (p.household_id && p.life === 'living') {
+      const list = livingBy.get(p.household_id);
+      if (list) list.push(p);
+      else livingBy.set(p.household_id, [p]);
+    }
+  // The order of the household's own page: the head, then the members as they were added.
+  const memberPosition = new Map(members.map((m) => [m.id, m.position]));
+  const placeOf = (p: RegistryPerson) =>
+    p.relationship === 'Head'
+      ? -1
+      : ((p.account_id ? memberOfLinked.get(p.account_id)?.position : p.member_id ? memberPosition.get(p.member_id) : undefined) ?? 0);
+  const living = (hid: string) => (livingBy.get(hid) ?? []).sort((a, b) => placeOf(a) - placeOf(b));
   const hhRows: RegistryHousehold[] = households.map((h) => {
     const a = byAccount.get(h.owner_account_id)!;
     const others = h.other_families ?? [];
     const info = h.info ?? ({} as HouseholdRow['info']);
+    const names = [...living(h.id).map((p) => named(p.name, optionLabel(p.relationship))), ...others.flatMap(otherNames)];
     return {
       id: h.id,
       label: label(h),
@@ -359,7 +463,8 @@ export async function loadRegistry(tx: RepositoryFactory, person: Person, day: s
       barangay: h.barangay,
       purok: info.sitio_purok ?? null,
       address: info.complete_address ?? null,
-      members: living(h.id) + others.reduce((s, f) => s + 1 + (f.members?.length ?? 0), 0),
+      members: names.length,
+      names,
       families: 1 + others.length,
       housing_ownership: info.housing_ownership ?? null,
       housing_type: info.housing_type ?? null,
@@ -385,7 +490,7 @@ export interface PeopleFilter {
   kind?: 'resident' | 'member';
   status?: string;
   sector?: Sector;
-  sex?: 'Male' | 'Female' | 'not_recorded';
+  sex?: Sex | 'not_recorded';
   age?: AgeGroup;
   life?: Life | 'all';
   imported?: boolean;

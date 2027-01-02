@@ -31,6 +31,7 @@ import {
 } from './rows.ts';
 import { formatPeso } from '../../lib/format-money.ts';
 import { formatDate } from '../../lib/format-date.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { recordNoun } from '../../lib/display-words.ts';
 
 const ONLINE: readonly OnlineMethod[] = ['GCash', 'Maya'];
@@ -376,16 +377,13 @@ const UNPAID_LIMIT = 20;
  * resident chose GCash or Maya and never opened the payment page (or it ended), and now stands at the counter with cash.
  * The cashier records it with POST /staff/requests/{id}/payment.
  */
-async function unpaidRequests(tx: RepositoryFactory, ctx: StaffContext, words: string[], barangay: string | undefined) {
-  if (!words.length) return [];
+async function unpaidRequests(tx: RepositoryFactory, ctx: StaffContext, typed: string, barangay: string | undefined) {
+  if (!typed) return [];
   const found = (
     await tx.repo(C.requests).find({ where: { kind: 'dokyu', ...(barangay ? { barangay } : {}) }, in: { status: OPEN_REQUEST_STATUSES } })
   )
     .filter((r) => r.requires_payment && !r.receipt && parseFee(r.fee).amount !== null && isCashierFor(ctx.person, r))
-    .filter((r) => {
-      const text = [r.reference_no, r.applicant_name, r.type_name].join(' ').toLowerCase();
-      return words.every((w) => text.includes(w));
-    });
+    .filter((r) => hasWords([r.reference_no, r.applicant_name, r.type_name].join(' '), typed));
   const ids = found.map((r) => r.id);
   const waiting = new Set(
     (ids.length ? await tx.repo(C.payments).find({ where: { status: 'pending' }, in: { request_id: ids } }) : []).map((p) => p.request_id),
@@ -450,13 +448,12 @@ export async function staffPayments(
     const of = await requestsOf(rows);
     rows = rows.filter((p) => refundDue(p, of.get(p.request_id)));
   }
-  const words = (q.q ?? '').toLowerCase().split(/\s+/).filter(Boolean);
-  if (words.length) {
+  const typed = (q.q ?? '').trim();
+  if (typed) {
     const of = await requestsOf(rows);
     rows = rows.filter((p) => {
       const r = of.get(p.request_id);
-      const text = [p.ref, p.or_number, p.request_ref, r?.applicant_name, r?.type_name].filter(Boolean).join(' ').toLowerCase();
-      return words.every((w) => text.includes(w));
+      return hasWords([p.ref, p.or_number, p.request_ref, r?.applicant_name, r?.type_name].filter(Boolean).join(' '), typed);
     });
   }
   rows.sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
@@ -470,7 +467,7 @@ export async function staffPayments(
     unpaid_requests:
       q.cursor || q.date || q.refund_due || (q.status && q.status !== 'pending')
         ? []
-        : (await unpaidRequests(req.server.deps.store, ctx, words, q.barangay)).filter((r) => !q.method || r.method === q.method),
+        : (await unpaidRequests(req.server.deps.store, ctx, typed, q.barangay)).filter((r) => !q.method || r.method === q.method),
     next_cursor: page.next_cursor,
   };
 }

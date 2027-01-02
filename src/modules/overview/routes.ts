@@ -571,6 +571,10 @@ const Demographics = z.object({
   barangays: n,
   hidden_barangays: n,
   age_by_sex: Suppressed,
+  not_stated: z.string().nullable().meta({
+    description:
+      'The line for under the table: who is in the "Not stated" column (sex not recorded yet, or prefers not to say), with numbers only where they may be shown; null when nobody is, or the table is hidden',
+  }),
 });
 const PayRow = z.object({
   ref: z.string(),

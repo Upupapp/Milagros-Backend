@@ -42,6 +42,10 @@ export const ResidentRecord = z
     movedTo: z.string().nullable(),
     rsbsaNo: z.string().nullable().meta({ description: 'Sakuna step 5: RSBSA number (DA), for a farmer' }),
     fishrNo: z.string().nullable().meta({ description: 'Sakuna step 5: FishR number (BFAR), for fisherfolk' }),
+    fourPsSince: z
+      .string()
+      .nullable()
+      .meta({ description: '4Ps member since, for a 4Ps beneficiary: "YYYY" or "YYYY-MM"; null when not recorded', example: '2019-03' }),
     joined: z.string(),
     completeness: z.number().int(),
     status: z.enum(['Verified', 'Unverified', 'Rejected']),

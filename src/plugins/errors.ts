@@ -60,9 +60,14 @@ function namesField(message: string, path: string): boolean {
 }
 /**
  * Fields whose form label shares no word with their key (E2E 10 Dec 2026: an advisory's `body` reads "Message text";
- * owner 13 Dec 2026: its `protective_action` reads "What to do", as the app heads it).
+ * owner 13 Dec 2026: its `protective_action` reads "What to do", as the app heads it; 2 Jan 2027: `four_ps_since` is
+ * "4Ps member since").
  */
-const LABEL_WORDS: Record<string, string[]> = { body: ['message'], protective_action: ['what to do'] };
+const LABEL_WORDS: Record<string, string[]> = {
+  body: ['message'],
+  protective_action: ['what to do'],
+  four_ps_since: ['4ps started', 'joined 4ps'],
+};
 
 /** True when zod wrote the message itself, i.e. the schema did not give a custom, human one. */
 function isZodDefault(v: Issue): boolean {

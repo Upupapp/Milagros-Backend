@@ -3,9 +3,9 @@ import { noticeAccessChanged } from '../staff-notices/service.ts';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
-import { C, type IndividualRow } from '../../data/collections.ts';
+import { C, type HouseholdRow, type IndividualRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
-import { foldText } from '../../lib/fold-text.ts';
+import { foldText, hasWords } from '../../lib/fold-text.ts';
 import { anchorCursor, anchorId, listChanged, pageAfterId, scanPage } from '../../lib/pagination.ts';
 import { cursorAfter, NotFoundError, type RepositoryFactory, type Row } from '../../ports/repository.ts';
 import { requireUser } from '../../plugins/auth.ts';
@@ -24,8 +24,9 @@ import { assertWithin } from '../../lib/row-limits.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { allowanceFor, inEvacuationCentre } from '../relief-coverage/allowance.ts';
 import { operationEnded } from '../relief-rules/holds.ts';
+import { currentHousehold, homeOf } from '../residents/households.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
-import { displayName } from '../../lib/format-name.ts';
+import { displayName, fullName } from '../../lib/format-name.ts';
 import { APPROVED_STAGES, GIVEN_OUT_STAGES } from './stages.ts';
 
 type Intake = S.IntakeData & Row;
@@ -134,6 +135,20 @@ async function owner(req: FastifyRequest, tx: RepositoryFactory) {
   if (identity.owner_user_id !== who.user.id || identity.owner_account_id !== who.account.id)
     throw new AppError(409, 'INTAKE_FAMILY_UNAVAILABLE', 'Your family record needs to be corrected first. Contact your barangay.');
   return { ...who, identity };
+}
+/**
+ * Somebody whose household was combined into another one (2 Jan 2027) asks for nothing new: the head there does. Requests sent
+ * before stay theirs to read, and so does the one appeal. Answers what the app can tell them, or null while the household is their own.
+ */
+async function combinedWith(tx: RepositoryFactory, own: HouseholdRow | null): Promise<string | null> {
+  if (!own?.combined_into) return null;
+  const { head } = await homeOf(tx, await currentHousehold(tx, own));
+  return `Your household was combined with the household of ${fullName(head)}, who is now the head. The head asks for relief.`;
+}
+/** The code stays the one that the installed app has words for; what it is about stands in `reason`. */
+async function refuseCombined(tx: RepositoryFactory, householdId: string): Promise<void> {
+  const why = await combinedWith(tx, await tx.repo(C.households).require(householdId));
+  if (why) throw new AppError(409, 'INTAKE_FAMILY_UNAVAILABLE', why, { reason: 'HOUSEHOLD_COMBINED' });
 }
 async function staff(req: FastifyRequest, tx: RepositoryFactory): Promise<AccessContext> {
   const user = await currentUser(req, tx);
@@ -339,6 +354,22 @@ export async function appealOwn(req: FastifyRequest, tx: RepositoryFactory, id: 
 }
 export async function ownContext(req: FastifyRequest, tx: RepositoryFactory): Promise<z.infer<typeof S.OwnContext>> {
   const who = await citizen(req, tx);
+  const unavailable = (...reasons: { code: string; detail: string }[]): z.infer<typeof S.OwnContext> => ({
+    contract: S.INTAKE,
+    actor: { user_id: who.user.id },
+    availability: 'family_unavailable',
+    family: null,
+    can_create: false,
+    reasons,
+    server_time: now(req),
+  });
+  const combined = await combinedWith(tx, await tx.repo(C.households).findOne({ owner_account_id: who.account.id }));
+  // The older app knows only the second code; the newer one says what the first one means.
+  if (combined)
+    return unavailable(
+      { code: 'HOUSEHOLD_COMBINED', detail: combined },
+      { code: 'INTAKE_FAMILY_UNAVAILABLE', detail: 'The head of your household asks for relief' },
+    );
   try {
     const o = await owner(req, tx),
       f = await tx.repo(C.families).require(o.identity.family_id),
@@ -358,15 +389,7 @@ export async function ownContext(req: FastifyRequest, tx: RepositoryFactory): Pr
       e instanceof NotFoundError ||
       (e instanceof AppError && ['INTAKE_FAMILY_UNAVAILABLE', 'EVAC_IDENTITY_INCONSISTENT'].includes(e.code))
     )
-      return {
-        contract: S.INTAKE,
-        actor: { user_id: who.user.id },
-        availability: 'family_unavailable',
-        family: null,
-        can_create: false,
-        reasons: [{ code: 'INTAKE_FAMILY_UNAVAILABLE', detail: 'Complete or correct your household' }],
-        server_time: now(req),
-      };
+      return unavailable({ code: 'INTAKE_FAMILY_UNAVAILABLE', detail: 'Complete or correct your household' });
     throw e;
   }
 }
@@ -475,6 +498,7 @@ export async function writeOwn(
   const who = id ? await owned(req, tx, id) : await owner(req, tx),
     cmd = await replay(req, tx, who.user.id, null, b, S.INTAKE, kind, id ?? 'create');
   if (cmd.old) return { original: S.IntakeOriginal.parse(cmd.old.result), current: await ownDetail(req, tx, cmd.old.resource_id) };
+  if (kind !== 'edit') await refuseCombined(tx, who.identity.household_id);
   let row: Intake;
   if (kind === 'create') {
     const body = S.Create.parse(b);
@@ -743,7 +767,7 @@ export async function queue(
     mine = (id: string | undefined) => inScope(ctx.person, 'sakuna', id && names.get(id)),
     listed = (id: string | undefined) => barangay === undefined || (!!id && names.get(id) === barangay),
     text = foldText(q.q ?? ''),
-    holds = (...x: string[]) => !text || x.some((v) => foldText(v).includes(text)),
+    holds = (...x: string[]) => !text || x.some((v) => hasWords(v, text)),
     group = q.stage ?? 'open';
   const page = await scanPage(
     tx.repo(C.reliefIntakes),
@@ -1007,7 +1031,9 @@ export async function ownEligibility(req: FastifyRequest, tx: RepositoryFactory,
       .slice(0, 1),
     open = (await withWaitingDay(tx, newest))[0];
   const out = [];
-  for (const p of await programs(tx)) {
+  // Nothing is promised to a household that was combined into another one: its head asks for relief.
+  const combined = await combinedWith(tx, await tx.repo(C.households).findOne({ owner_account_id: who.account.id }));
+  for (const p of combined ? [] : await programs(tx)) {
     if (q.program_key && p.key !== q.program_key) continue;
     const active = (await tx.repo(C.reliefRuleHeads).findOne({ program_key: p.key }))?.active;
     if (!active) continue;

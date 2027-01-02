@@ -46,6 +46,20 @@ describe('Resident ID and signed QR (Sprint 19)', () => {
       ],
       ['Expired', 'Suspended'],
     );
+    // 2 Jan 2027: staff find a card by the holder's names in any order, or by its number.
+    for (const [q, numbers] of [
+      ['Cardholder, Rosa', [rosa.residentNo]],
+      ['rosa cardholder', [rosa.residentNo]],
+      [rosa.residentNo.toLowerCase(), [rosa.residentNo]],
+      ['Cardholder Nobody', []],
+    ] as [string, string[]][]) {
+      const r = await call('GET', `/staff/resident-ids?q=${encodeURIComponent(q)}`, sa);
+      assert.deepEqual(
+        r.json().items.map((x: { number: string }) => x.number),
+        numbers,
+        q,
+      );
+    }
   });
 
   it('a valid QR scans Valid; an edited QR fails; the public JWKS verifies offline; the scan is logged', async () => {

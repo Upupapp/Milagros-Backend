@@ -382,6 +382,13 @@ describe('appeals, release and pickup (Sprint 15)', () => {
     const row = list.items.find((x: { id: string }) => x.id === id);
     assert.equal(row.pickup, 'Barangay Tawad Hall');
     assert.equal(row.can_release, true);
+    // 2 Jan 2027: found by the applicant's names in any order, and by the reference as before.
+    const found = async (q: string): Promise<boolean> => {
+      const r = await call('GET', `/staff/pickup?kind=dokyu&q=${encodeURIComponent(q)}`, tawad1);
+      return r.json().items.some((x: { id: string }) => x.id === id);
+    };
+    for (const q of ['Apela, Carmela', 'carmela apela', row.reference_no]) assert.equal(await found(q), true, q);
+    assert.equal(await found('Apela Nobody'), false);
     // MSWDO Staff 2 opens Release & pickup since portal 7799c6d (the two certified copies, BE-12) but not for Indigency.
     assert.ok(!((await call('GET', '/staff/pickup?kind=dokyu', mswdo2)).json().items ?? []).some((x: { id: string }) => x.id === id));
     assert.equal(

@@ -445,6 +445,9 @@ it('the request list opens past 500 requests: every page to the true end, and ea
       '&q=' + encodeURIComponent('  santo NINO'),
       '&q=' + encodeURIComponent('Niñó'),
       '&q=' + encodeURIComponent(head.last_name),
+      // 2 Jan 2027: the head's names in any order, also without the middle name.
+      '&q=' + encodeURIComponent(`${head.last_name}, ${head.first_name}`),
+      '&q=' + encodeURIComponent(`${head.first_name} ${head.last_name}`),
       '&q=' + last,
       '&stage=requested&q=roofing&barangay=' + place,
     ]) {

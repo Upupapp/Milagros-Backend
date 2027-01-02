@@ -100,6 +100,7 @@ describe('S1 privacy settings and recorded requests', () => {
       resident_no: a.resident_no,
       mobile_masked: `09XX XXX ${a.mobile!.slice(-4)}`,
     });
+    assert.deepEqual((await search(sa, 'Quiambao, Perlita'))[0], hit, 'as the lists write a name, with a comma');
     assert.ok((await search(sa, a.resident_no.toLowerCase())).some((x) => x.id === a.id));
     for (const q of [a.mobile!, `+63 ${a.mobile!.slice(1)}`])
       assert.ok(

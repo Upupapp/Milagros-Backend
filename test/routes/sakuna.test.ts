@@ -106,6 +106,18 @@ describe('sakuna (Sprint 21)', () => {
       all.json().items.map((i: { ref: string }) => i.ref),
       [matangladIr],
     );
+    // 2 Jan 2027: the person who sent it by any of their names, in any order; the report's own words as they are written.
+    for (const [q, refs] of [
+      ['Sarmiento, Nicanor', [tawadIr]],
+      ['main road', [tawadIr]],
+      [tawadIr.toLowerCase(), [tawadIr]],
+      ['road main', []],
+    ] as [string, string[]][])
+      assert.deepEqual(
+        (await call('GET', `/staff/incidents?q=${encodeURIComponent(q)}`, sa)).json().items.map((i: { ref: string }) => i.ref),
+        refs,
+        q,
+      );
     assert.equal((await call('GET', '/staff/incidents', editor)).statusCode, 403);
   });
 

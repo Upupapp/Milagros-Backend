@@ -6,7 +6,7 @@ import { AppError } from '../../lib/errors.ts';
 import { assertInScope, loadPerson } from '../access/service.ts';
 import { openingCounts, centreScope, savedScope, bounded, counterData, counterMatches } from '../centre-readiness/basis.ts';
 import { standing } from '../centre-readiness/in-force.ts';
-import { evacuationFamily } from '../evacuees/identity.ts';
+import { evacuationFamily, refuseCombined } from '../evacuees/identity.ts';
 import { arrive, type Placement } from '../evacuees/transitions.ts';
 import { hash } from '../damage/service.ts';
 import { SourceBinding, Selection, type SelectionType } from './schemas.ts';
@@ -95,6 +95,7 @@ export async function selection(
   memberIds: string[],
   placement: Placement,
 ): Promise<SelectionType> {
+  await refuseCombined(tx, row.family_id);
   const identity = await evacuationFamily(tx, row.family_id);
   if (
     identity.owner_user_id !== row.owner_user_id ||

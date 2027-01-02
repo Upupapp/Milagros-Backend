@@ -10,7 +10,8 @@ import { assertInScope, requireStaff, scopeList, staffGuard } from '../access/se
 import { fullName } from '../../lib/format-name.ts';
 import { visibleBarangays, tabByKey } from '../access/engine.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
-import { CLASS_LABELS, OPTIONS } from './options.ts';
+import { householdsOnPaper } from '../registry/people.ts';
+import { CLASS_LABELS, fourPsSince, OPTIONS } from './options.ts';
 import { InfoRequest, ProfileMobile, ResidentRecord } from './schemas.ts';
 import { completeness, emergencyDto, ensureIndividual, photoState, toMobileHousehold } from './profile.ts';
 import {
@@ -77,6 +78,10 @@ const MobileIndividual = z
     isFisherfolk: z.boolean(),
     rsbsaNo: z.string().nullable(),
     fishrNo: z.string().nullable(),
+    fourPsSince: z
+      .string()
+      .nullable()
+      .meta({ description: '4Ps member since: "YYYY" or "YYYY-MM" (the month is optional); null when not recorded' }),
     photoPath: z.null(),
     photoBytesBase64: z.null(),
     photoFileId: z.string().nullable(),
@@ -187,6 +192,7 @@ const PersonalPatch = z
     is_fisherfolk: z.boolean().optional(),
     rsbsa_no: text(40),
     fishr_no: text(40),
+    four_ps_since: fourPsSince,
   })
   .meta({
     id: 'ProfilePersonalPatch',
@@ -308,6 +314,7 @@ const LABELS: Record<string, string> = {
   is_fisherfolk: 'Fisherfolk sector',
   rsbsa_no: 'RSBSA number',
   fishr_no: 'FishR number',
+  four_ps_since: '4Ps member since',
 };
 
 /** v1.1.1: the profile version is mirrored in an ETag so HTTP caches and clients agree with `expected_version`. */
@@ -572,12 +579,15 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
       const latest = (await store.repo(C.verificationSubmissions).all({ account_id: a.id })).sort(
         (x, y) => y.attempt - x.attempt || y.created_at.localeCompare(x.created_at),
       )[0];
+      // The household they live in: the one they are listed in while their own is empty, as in the registry's list (2 Jan 2027).
+      const own = await store.repo(C.households).findOne({ owner_account_id: a.id });
+      const onPaper = own && (await householdsOnPaper(store, [a.id])).get(own.id);
       return {
         ...residentRecord(a, ind, clock.now()),
         completenessSections: completeness(ind),
         emergency: { name: e.name, relationship: e.relationship, phone: e.number },
         household: { ...toMobileHousehold(ind), familyName: ind.family_name ?? '' },
-        householdId: (await store.repo(C.households).findOne({ owner_account_id: a.id }))?.id ?? null,
+        householdId: onPaper?.lives_in ?? own?.id ?? null,
         photo: photoState(ind, clock.now()),
         history: await historyOf(a.id),
         latest_verification_id: latest?.id ?? null,
@@ -621,6 +631,7 @@ export const residentRoutes: FastifyPluginAsyncZod = async (app) => {
           // Sakuna step 5 (Kim, 19 Nov 2026): the RSBSA (DA) and FishR (BFAR) numbers of a farmer or fisherfolk.
           rsbsa_no: text(40),
           fishr_no: text(40),
+          four_ps_since: fourPsSince,
           suffix: z.string().trim().max(10).nullable().optional().meta({
             description:
               'Standards batch 2 (optional): the suffix (Jr., Sr., III …), part of the locked name. The stored value (or empty for none) is accepted and changes nothing; any other value is 409 NAME_LOCKED.',

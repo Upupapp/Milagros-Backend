@@ -575,6 +575,138 @@ describe('historical imports: citizen registry', () => {
     assert.match(fixed.json().items[1].message, /Added to the household of Berto Matangson/);
   });
 
+  it('2 Jan 2027: "Prefer not to say" and 4Ps member since are read, checked, saved on the head and a member, and filled in where missing', async () => {
+    const columns = [
+      'Household no.',
+      'Last name',
+      'First name',
+      'Relationship to head',
+      'Sex',
+      'Date of birth',
+      'Barangay',
+      '4Ps',
+      '4Ps member since',
+    ];
+    const rows: Cell[][] = [
+      ['P4-1', 'Pantawidson', 'Nena', 'Head', 'Prefer not to say', '1980-01-01', 'Tawad', 'Yes', { date: '2019-03-01' }],
+      ['P4-1', 'Pantawidson', 'Nilo', 'Spouse', 'Male', '1979-01-01', 'Tawad', 'Yes', '2018'],
+      ['P4-1', 'Pantawidson', 'Nina', 'Child', 'Prefer not to say', '2010-01-01', 'Tawad', '', ''],
+      ['P4-2', 'Earlyson', 'Ernie', 'Head', 'Male', '1970-01-01', 'Tawad', 'Yes', '2005'],
+      ['P4-3', 'Laterson', 'Lito', 'Head', 'Male', '1971-01-01', 'Tawad', 'Yes', 'Dec 2026'],
+      ['P4-4', 'Nomarkson', 'Norma', 'Head', 'Female', '1972-01-01', 'Tawad', 'No', '2019'],
+    ];
+    const file = xlsxBook([
+      { sheet: 'Census', title: 'x', meta: [], plain: true, columns: columns.map((header) => ({ header, width: 12 })), rows },
+    ]);
+    const read = await call('POST', '/staff/imports/residents/parse', sa, { filename: '4ps.xlsx', content_base64: b64(file) });
+    assert.equal(read.statusCode, 200, read.body);
+    const p = read.json() as typeof parsed & { fields: Array<{ key: string; label: string; kind: string }> };
+    const keys = p.fields.map((f) => f.key);
+    assert.equal(keys[keys.indexOf('four_ps') + 1], 'four_ps_since', 'right after 4Ps');
+    const since = p.fields.find((f) => f.key === 'four_ps_since');
+    assert.deepEqual([since?.label, since?.kind], ['4Ps member since', 'month']);
+    const map = { fields: p.suggested_mapping.fields, values: {} };
+    assert.deepEqual([map.fields['four_ps'], map.fields['four_ps_since']], [7, 8]);
+    const lines = p.rows.map((values, i) => ({ row_no: p.row_numbers[i]!, values }));
+    const checked = await call('POST', '/staff/imports/residents/check', sa, { mapping: map, rows: lines });
+    assert.equal(checked.statusCode, 200, checked.body);
+    assert.deepEqual(
+      checked.json().items.map((i: { outcome: string; messages: string[] }) => [i.outcome, i.messages[0]]),
+      [
+        ['ok', 'New registry record, heading household P4-1 (3 people).'],
+        ['ok', 'Member of this household (row 2).'],
+        ['error', 'Relationship to head is Child, and Sex is Prefer not to say: write Son or Daughter instead of Child.'],
+        ['error', '4Ps member since “2005”: 4Ps started in 2008. Check the year.'],
+        ['error', '4Ps member since “Dec 2026”: this month has not come yet.'],
+        ['error', '4Ps member since is filled in, but 4Ps is not Yes: write Yes under 4Ps, or empty 4Ps member since.'],
+      ],
+    );
+    const begin = async (context?: { on_match: 'fill' }) => {
+      const r = await call('POST', '/staff/imports', sa, {
+        client_uuid: randomUUID(),
+        kind: 'residents',
+        filename: '4ps.xlsx',
+        columns: p.columns,
+        mapping: map,
+        ...(context ? { context } : {}),
+      });
+      assert.equal(r.statusCode, 201, r.body);
+      return r.json().id as string;
+    };
+    const saved = (await send(await begin(), lines.slice(0, 2))).json().items as Array<{ outcome: string; record_id: string }>;
+    assert.deepEqual(
+      saved.map((i) => i.outcome),
+      ['created', 'created'],
+    );
+    const { store } = app.deps,
+      head = saved[0]!.record_id,
+      person = async () => (await store.repo(C.individuals).findOne({ account_id: head }))!;
+    const nena = await person();
+    assert.deepEqual([nena.sex, nena.is_four_ps_beneficiary, nena.four_ps_since], ['Prefer not', true, '2019-03']);
+    assert.equal((await store.repo(C.residentAccounts).require(head)).sex, 'Prefer not');
+    assert.equal((await store.repo(C.familyMembers).require(saved[1]!.record_id)).four_ps_since, '2018');
+    // The same file again, filling in what a record is missing: only beside the record's own 4Ps mark.
+    await store.repo(C.individuals).update(nena.id, { four_ps_since: null });
+    const fill = async () => (await send(await begin({ on_match: 'fill' }), lines.slice(0, 1))).json().items[0];
+    const filled = await fill();
+    assert.equal(filled.outcome, 'duplicate');
+    assert.match(filled.message, /filled in what it was missing: 4Ps member since\.$/);
+    assert.equal((await person()).four_ps_since, '2019-03');
+    await store.repo(C.individuals).update(nena.id, { four_ps_since: null, is_four_ps_beneficiary: false });
+    assert.match((await fill()).message, /nothing was changed/);
+    assert.equal((await person()).four_ps_since, null);
+  });
+
+  it('2 Jan 2027: a date under 4Ps member since counts as Yes where 4Ps is empty or not in the file; a No and a day of this year are asked about', async () => {
+    const read = async (columns: string[], rows: Cell[][]) => {
+      const file = xlsxBook([
+        { sheet: 'Census', title: 'x', meta: [], plain: true, columns: columns.map((header) => ({ header, width: 12 })), rows },
+      ]);
+      const r = await call('POST', '/staff/imports/residents/parse', sa, { filename: '4ps-list.xlsx', content_base64: b64(file) });
+      assert.equal(r.statusCode, 200, r.body);
+      const p = r.json() as typeof parsed;
+      const map = { fields: p.suggested_mapping.fields, values: {} };
+      const lines = p.rows.map((values, i) => ({ row_no: p.row_numbers[i]!, values }));
+      const checked = await call('POST', '/staff/imports/residents/check', sa, { mapping: map, rows: lines });
+      assert.equal(checked.statusCode, 200, checked.body);
+      const found = checked.json().items.map((i: { outcome: string; messages: string[] }) => [i.outcome, i.messages[0]]);
+      return { p, map, lines, found };
+    };
+    const columns = ['Last name', 'First name', 'Sex', 'Date of birth', 'Barangay'];
+    const withMark = await read(
+      [...columns, '4Ps', '4Ps member since'],
+      [
+        ['Blankson', 'Bina', 'Female', '1981-01-01', 'Tawad', '', '2019-03'],
+        ['Noson', 'Nestor', 'Male', '1982-01-01', 'Tawad', 'No', '2019-03'],
+        ['Dayson', 'Dolly', 'Female', '1983-01-01', 'Tawad', 'Yes', { date: '2026-03-19' }],
+      ],
+    );
+    assert.deepEqual(withMark.found, [
+      ['ok', 'New registry record.'],
+      ['error', '4Ps member since is filled in, but 4Ps is not Yes: write Yes under 4Ps, or empty 4Ps member since.'],
+      ['error', '4Ps member since “2026-03-19”: Excel may have read a year as a day. Write 2019-03, or only the year: 2019.'],
+    ]);
+    // The list of the 4Ps office: everybody on it is a member, so it has no column that says so.
+    const { p, map, lines, found } = await read(
+      [...columns, '4Ps member since'],
+      [['Listson', 'Lina', 'Female', '1984-01-01', 'Tawad', '2018']],
+    );
+    assert.deepEqual([map.fields['four_ps'], map.fields['four_ps_since']], [null, 5]);
+    assert.deepEqual(found, [['ok', 'New registry record.']]);
+    const started = await call('POST', '/staff/imports', sa, {
+      client_uuid: randomUUID(),
+      kind: 'residents',
+      filename: '4ps-list.xlsx',
+      columns: p.columns,
+      mapping: map,
+    });
+    assert.equal(started.statusCode, 201, started.body);
+    const [saved] = (await send(started.json().id, lines)).json().items as Array<{ outcome: string; record_id: string }>;
+    assert.equal(saved!.outcome, 'created');
+    const lina = (await app.deps.store.repo(C.individuals).findOne({ account_id: saved!.record_id }))!;
+    assert.deepEqual([lina.is_four_ps_beneficiary, lina.four_ps_since], [true, '2018']);
+  });
+
   it('lists the imports; every write is audited once', async () => {
     const list = await call('GET', '/staff/imports?kind=residents', sa);
     assert.equal(list.statusCode, 200, list.body);

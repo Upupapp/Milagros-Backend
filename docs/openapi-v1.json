@@ -1035,6 +1035,13 @@
                 "type": "null"
               }
             ]
+          },
+          "four_ps_since": {
+            "description": "4Ps member since: \"YYYY\" or \"YYYY-MM\", from 2008 to this month; null or \"\" for none. Kept only while the 4Ps mark is on, and cleared with it.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "description": "Editable Individual fields, snake_case (camelCase such as `firstName`, `isPWD` is accepted; snake_case wins if both are sent). mobile/email are account identifiers and are not edited here."
@@ -3967,6 +3974,14 @@
               "null"
             ]
           },
+          "fourPsSince": {
+            "description": "4Ps member since, for a 4Ps beneficiary: \"YYYY\" or \"YYYY-MM\"; null when not recorded",
+            "example": "2019-03",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "joined": {
             "type": "string"
           },
@@ -4022,6 +4037,7 @@
           "movedTo",
           "rsbsaNo",
           "fishrNo",
+          "fourPsSince",
           "joined",
           "completeness",
           "status",
@@ -4168,6 +4184,13 @@
               "null"
             ]
           },
+          "fourPsSince": {
+            "description": "4Ps member since: \"YYYY\" or \"YYYY-MM\" (the month is optional); null when not recorded",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "photoPath": {
             "type": "null"
           },
@@ -4251,6 +4274,7 @@
           "isFisherfolk",
           "rsbsaNo",
           "fishrNo",
+          "fourPsSince",
           "photoPath",
           "photoBytesBase64",
           "photoFileId",
@@ -4657,6 +4681,14 @@
               "null"
             ]
           },
+          "fourPsSince": {
+            "description": "4Ps member since, for a 4Ps beneficiary: \"YYYY\" or \"YYYY-MM\"; null when not recorded",
+            "example": "2019-03",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "joined": {
             "type": "string"
           },
@@ -4718,6 +4750,7 @@
           "movedTo",
           "rsbsaNo",
           "fishrNo",
+          "fourPsSince",
           "joined",
           "completeness",
           "status",
@@ -4836,6 +4869,14 @@
               "null"
             ]
           },
+          "fourPsSince": {
+            "description": "4Ps member since, for a 4Ps beneficiary: \"YYYY\" or \"YYYY-MM\"; null when not recorded",
+            "example": "2019-03",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "joined": {
             "type": "string"
           },
@@ -4917,6 +4958,7 @@
           "movedTo",
           "rsbsaNo",
           "fishrNo",
+          "fourPsSince",
           "joined",
           "completeness",
           "status",
@@ -5033,6 +5075,14 @@
           },
           "fishrNo": {
             "description": "Sakuna step 5: FishR number (BFAR), for fisherfolk",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fourPsSince": {
+            "description": "4Ps member since, for a 4Ps beneficiary: \"YYYY\" or \"YYYY-MM\"; null when not recorded",
+            "example": "2019-03",
             "type": [
               "string",
               "null"
@@ -5286,6 +5336,7 @@
           "movedTo",
           "rsbsaNo",
           "fishrNo",
+          "fourPsSince",
           "joined",
           "completeness",
           "status",
@@ -5308,6 +5359,325 @@
           "latest_verification_id"
         ],
         "additionalProperties": false
+      },
+      "HouseholdCombinePreview": {
+        "type": "object",
+        "properties": {
+          "households": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "family_name": {
+                  "type": "string"
+                },
+                "head": {
+                  "type": "object",
+                  "properties": {
+                    "account_id": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "resident_no": {
+                      "type": "string"
+                    },
+                    "uses_app": {
+                      "type": "boolean"
+                    },
+                    "verified": {
+                      "type": "boolean"
+                    },
+                    "available": {
+                      "type": "boolean",
+                      "description": "False when this person cannot be the head now: deceased, moved out, blocked, or the account is closed (or asked to be closed)"
+                    }
+                  },
+                  "required": [
+                    "account_id",
+                    "name",
+                    "resident_no",
+                    "uses_app",
+                    "verified",
+                    "available"
+                  ],
+                  "additionalProperties": false
+                },
+                "barangay": {
+                  "type": "string"
+                },
+                "purok": {
+                  "type": "string"
+                },
+                "address": {
+                  "type": "string"
+                },
+                "people": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "id",
+                "family_name",
+                "head",
+                "barangay",
+                "purok",
+                "address",
+                "people"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "head": {
+            "type": "string",
+            "description": "The account id of the head: the one asked for, or the proposal"
+          },
+          "staying_id": {
+            "type": "string"
+          },
+          "staying": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "relationship": {
+                  "type": "string"
+                },
+                "state": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "deceased",
+                        "moved_out"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "relationship",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "joining": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "person": {
+                  "type": "string",
+                  "description": "The member id, or \"head\" for the head of the household that closes"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "age": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "sex": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "relationship_now": {
+                  "description": "To the head of the household that closes; null for that head",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "state": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "deceased",
+                        "moved_out"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "already_listed": {
+                  "type": "boolean",
+                  "description": "The head who joins is already a member of the household that stays"
+                },
+                "match": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "same",
+                            "maybe"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "`same`: certain, counted once. `maybe`: send the answer as `same_as` (this id, or null for two people)"
+                }
+              },
+              "required": [
+                "person",
+                "name",
+                "age",
+                "sex",
+                "relationship_now",
+                "state",
+                "already_listed",
+                "match"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "named_only": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "family_id": {
+                  "type": "string"
+                },
+                "family_name": {
+                  "type": "string"
+                },
+                "head_name": {
+                  "type": "string"
+                },
+                "people": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "looks_like_joining": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "family_id",
+                "family_name",
+                "head_name",
+                "people",
+                "looks_like_joining"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "people_after": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991,
+            "description": "Each `same` counted once and each `maybe` as two people"
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Everything that stops it, in the order in which the save looks"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            },
+            "description": "What staff should know; it can go on"
+          },
+          "seen": {
+            "type": "string",
+            "description": "Send it back with the save: a change made in between is then 409 VERSION_CONFLICT"
+          }
+        },
+        "required": [
+          "households",
+          "head",
+          "staying_id",
+          "staying",
+          "joining",
+          "named_only",
+          "people_after",
+          "blocks",
+          "warnings",
+          "seen"
+        ],
+        "additionalProperties": false,
+        "description": "What combining two households would do; nothing is changed"
       },
       "MobileFamilyMember": {
         "type": "object",
@@ -5393,6 +5763,13 @@
               "null"
             ]
           },
+          "fourPsSince": {
+            "description": "4Ps member since: \"YYYY\" or \"YYYY-MM\"; null when not recorded or without the 4Ps mark",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "relationshipToHead": {
             "type": "string"
           },
@@ -5466,6 +5843,7 @@
           "isFisherfolk",
           "rsbsaNo",
           "fishrNo",
+          "fourPsSince",
           "relationshipToHead",
           "hasMilagrosMasbateAccount",
           "linkedCitizenAccountId",
@@ -5757,12 +6135,17 @@
               },
               "name": {
                 "type": "string"
+              },
+              "uses_app": {
+                "type": "boolean",
+                "description": "Whether this person signs in to the app; false for a record that staff made"
               }
             },
             "required": [
               "account_id",
               "resident_no",
-              "name"
+              "name",
+              "uses_app"
             ],
             "additionalProperties": false
           },
@@ -5924,11 +6307,22 @@
                           "null"
                         ]
                       },
+                      "four_ps_since": {
+                        "description": "4Ps member since: \"YYYY\" or \"YYYY-MM\"; null when not recorded or without the 4Ps mark",
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
                       "linked_account_id": {
                         "type": [
                           "string",
                           "null"
                         ]
+                      },
+                      "uses_app": {
+                        "type": "boolean",
+                        "description": "Whether the linked account signs in to the app; false without one, or when staff made it"
                       },
                       "registration_channel": {
                         "anyOf": [
@@ -5985,7 +6379,9 @@
                       "classes",
                       "rsbsa_no",
                       "fishr_no",
+                      "four_ps_since",
                       "linked_account_id",
+                      "uses_app",
                       "registration_channel",
                       "version",
                       "deceased_on",
@@ -6067,6 +6463,41 @@
               "residents"
             ],
             "additionalProperties": false
+          },
+          "combined": {
+            "description": "Households that were combined into this one; left out when there are none",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "household_id": {
+                  "type": "string"
+                },
+                "family_name": {
+                  "type": "string"
+                },
+                "head_name": {
+                  "type": "string"
+                },
+                "head_account_id": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "household_id",
+                "family_name",
+                "head_name",
+                "head_account_id",
+                "at"
+              ],
+              "additionalProperties": false
+            }
           },
           "updated_at": {
             "type": "string"
@@ -6959,9 +7390,11 @@
             "enum": [
               "text",
               "date",
+              "month",
               "number",
               "enum"
-            ]
+            ],
+            "description": "month: a month or only a year, such as 2019-03, 03/2019, Mar 2019 or 2019"
           },
           "options": {
             "description": "enum: the allowed values",
@@ -22406,7 +22839,8 @@
                         "type": "string",
                         "enum": [
                           "Male",
-                          "Female"
+                          "Female",
+                          "Prefer not"
                         ]
                       },
                       {
@@ -22534,6 +22968,13 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "four_ps_since": {
+                    "description": "4Ps member since: \"YYYY\" or \"YYYY-MM\", from 2008 to this month; null or \"\" for none. Kept only while the 4Ps mark is on, and cleared with it.",
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   }
                 },
@@ -22878,6 +23319,13 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "four_ps_since": {
+                    "description": "4Ps member since: \"YYYY\" or \"YYYY-MM\", from 2008 to this month; null or \"\" for none. Kept only while the 4Ps mark is on, and cleared with it.",
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "suffix": {
@@ -23671,6 +24119,13 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "four_ps_since": {
+                    "description": "4Ps member since: \"YYYY\" or \"YYYY-MM\", from 2008 to this month; null or \"\" for none. Kept only while the 4Ps mark is on, and cleared with it.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -23889,6 +24344,13 @@
                       {
                         "type": "null"
                       }
+                    ]
+                  },
+                  "four_ps_since": {
+                    "description": "4Ps member since: \"YYYY\" or \"YYYY-MM\", from 2008 to this month; null or \"\" for none. Kept only while the 4Ps mark is on, and cleared with it.",
+                    "type": [
+                      "string",
+                      "null"
                     ]
                   },
                   "expected_version": {
@@ -24169,10 +24631,21 @@
                           "resident_no": {
                             "type": "string"
                           },
+                          "purok": {
+                            "type": "string",
+                            "description": "Purok or sitio; empty when not recorded"
+                          },
                           "members": {
                             "type": "integer",
                             "minimum": -9007199254740991,
                             "maximum": 9007199254740991
+                          },
+                          "found_member": {
+                            "description": "With `q`: the member who has the searched name or resident number, when it is not the head; null otherwise",
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "updated_at": {
                             "type": "string"
@@ -24184,7 +24657,9 @@
                           "family_name",
                           "head_name",
                           "resident_no",
+                          "purok",
                           "members",
+                          "found_member",
                           "updated_at"
                         ],
                         "additionalProperties": false
@@ -24489,7 +24964,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Scoped by the household's barangay. The check-in desk opens only a family staff added in the last 24 hours. `id` is the household id, or the head's account id / resident number.",
+        "description": "Scoped by the household's barangay. The check-in desk opens only a family staff added in the last 24 hours. `id` is the household id, or the head's account id / resident number. A household that was combined into another one opens that one.",
         "parameters": [
           {
             "schema": {
@@ -25284,6 +25759,13 @@
                       }
                     ]
                   },
+                  "four_ps_since": {
+                    "description": "4Ps member since: \"YYYY\" or \"YYYY-MM\", from 2008 to this month; null or \"\" for none. Kept only while the 4Ps mark is on, and cleared with it.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "linked_account_id": {
                     "type": "string",
                     "minLength": 1,
@@ -25543,6 +26025,13 @@
                       }
                     ]
                   },
+                  "four_ps_since": {
+                    "description": "4Ps member since: \"YYYY\" or \"YYYY-MM\", from 2008 to this month; null or \"\" for none. Kept only while the 4Ps mark is on, and cleared with it.",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "expected_version": {
                     "description": "The member `version` you last read (StaffHousehold.families[].members[].version)",
                     "type": "integer",
@@ -25697,6 +26186,285 @@
             },
             "in": "path",
             "name": "memberId",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffHousehold"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/staff/households/{id}/combine": {
+      "get": {
+        "operationId": "previewHouseholdCombine",
+        "summary": "What combining two households into one would do",
+        "tags": [
+          "residents"
+        ],
+        "description": "Changes nothing. Needs Edit on Households and both barangays in scope. `with` is the other household; the household of `head` stays. `blocks` lists everything that stops it, each with what has to happen first; `joining[].match` says who is listed in both households. 409 COMBINE_SAME_HOUSEHOLD, or HOUSEHOLD_COMBINED when one of the two was already combined with another one.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "query",
+            "name": "with",
+            "required": true,
+            "description": "The id of the other household"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "query",
+            "name": "head",
+            "required": false,
+            "description": "The account id of the head who stays; left out, the server proposes the one who is verified and uses the app"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
+            "required": true
+          }
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HouseholdCombinePreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "combineHouseholds",
+        "summary": "Combine two households into one",
+        "tags": [
+          "residents"
+        ],
+        "description": "The household of `head_account_id` stays and answers (its id can differ from `:id`). Everybody of the other one moves into it with the id they have, and its head joins as a member linked to their own account. The other household is closed: it leaves the lists and counts, opens the one that stays, and its records are kept. It opens again when its former head is removed from the household. Send `seen` from the preview, one `people` entry for everybody in `joining` without a `same` match, and in `remove_named` the name-only families to take away. 409 COMBINE_OTHER_BARANGAY, COMBINE_HEAD_UNAVAILABLE, COMBINE_HEAD_LEAVING, COMBINE_DUPLICATE, ALREADY_LINKED, COMBINE_INSIDE_CENTER, COMBINE_RELIEF_OPEN, COMBINE_RELIEF_LIST, COMBINE_UPDATE_WAITING, MEMBER_LIMIT, OTHER_FAMILIES_LIMIT, MEMBER_EXISTS or VERSION_CONFLICT; nothing is written then. The same save sent again by the same person answers 200 and writes nothing; by anybody else, or with the other head, it is 409 HOUSEHOLD_COMBINED. Needs Edit on Households for both barangays. Audited.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "other_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "head_account_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "seen": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "people": {
+                    "maxItems": 60,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "person": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "relationship_to_head": {
+                          "type": "string",
+                          "enum": [
+                            "Spouse",
+                            "Son",
+                            "Daughter",
+                            "Father",
+                            "Mother",
+                            "Parent",
+                            "Sibling",
+                            "Grandchild",
+                            "Other Relative",
+                            "Non-Relative"
+                          ]
+                        },
+                        "same_as": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "person"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "remove_named": {
+                    "maxItems": 20,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
+                  }
+                },
+                "required": [
+                  "other_id",
+                  "head_account_id",
+                  "seen",
+                  "people",
+                  "remove_named"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "in": "path",
+            "name": "id",
             "required": true
           }
         ],
@@ -354313,7 +355081,7 @@
         "tags": [
           "residents"
         ],
-        "description": "Same person: the second sign-up is blocked and its open verification rejected as a duplicate; with `merge_requests` its requests move to the kept account in the same unit of work. A record that staff made (nobody signs in with it) always hands over its household members, care needs and past Tulong records; when the first account was itself settled as a second one, they go to the account that is kept there, and 409 `FIRST_PAIR_OPEN` while a pair that asks this is still open. Refused while the second account's family is inside an evacuation center or on the way to one (409 `DUPLICATE_STILL_INSIDE`). Different people: it goes on to verification. Neither account is deleted.",
+        "description": "Same person: the second sign-up is blocked and its open verification rejected as a duplicate; with `merge_requests` its requests move to the kept account in the same unit of work. A record that staff made (nobody signs in with it) always hands over its household members, care needs and past Tulong records; when the first account was itself settled as a second one, they go to the account that is kept there, and 409 `FIRST_PAIR_OPEN` while a pair that asks this is still open. Refused while the second account's family is inside an evacuation center or on the way to one (409 `DUPLICATE_STILL_INSIDE`). When the second account is the former head of a household that was combined into another one, its line there goes to the kept account, whose own empty household is then combined into the same one; 409 `KEPT_HOUSEHOLD_FIRST` says what has to be done first when that household isn't empty. Different people: it goes on to verification. Neither account is deleted.",
         "requestBody": {
           "required": true,
           "content": {
@@ -375560,7 +376328,7 @@
         "tags": [
           "sakuna"
         ],
-        "description": "Evacuee monitoring View + View evacuee needs, office and barangay scope, the center in scope. `template_differences` counts the people the template's own formulas count differently from its headers (defects D-1, D-2, Q-25): show them before download. A family member is stored under one full name, so the file splits it into last, first and middle name: `names_split` counts them, to be checked before sending. `data_gaps.member_name_unplaced` counts members whose stored name is one word or none (the last name cell stays blank). Column K reads NOT RECORDED for a person with no sex on record; the template counts them in no age column.",
+        "description": "Evacuee monitoring View + View evacuee needs, office and barangay scope, the center in scope. `template_differences` counts the people the template's own formulas count differently from its headers (defects D-1, D-2, Q-25): show them before download. A family member is stored under one full name, so the file splits it into last, first and middle name: `names_split` counts them, to be checked before sending. `data_gaps.member_name_unplaced` counts members whose stored name is one word or none (the last name cell stays blank). Column K reads NOT RECORDED for a person with no sex on record and PREFER NOT TO SAY for a person who chose that; the template counts both in no age column. `data_gaps.missing_sex` counts only the not recorded ones; `flags_without_sex` counts everyone whose disability or solo parent mark has no column, because those are by male and female.",
         "parameters": [
           {
             "schema": {
@@ -375862,12 +376630,20 @@
                             "unknown_sex": {
                               "type": "integer",
                               "minimum": -9007199254740991,
-                              "maximum": 9007199254740991
+                              "maximum": 9007199254740991,
+                              "description": "People without Male or Female: not recorded yet, or prefer not to say"
+                            },
+                            "prefer_not_to_say": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991,
+                              "description": "How many of unknown_sex prefer not to say"
                             }
                           },
                           "required": [
                             "unknown_birthdate",
-                            "unknown_sex"
+                            "unknown_sex",
+                            "prefer_not_to_say"
                           ],
                           "additionalProperties": false
                         }
@@ -394273,6 +395049,13 @@
                                   ],
                                   "additionalProperties": false,
                                   "description": "Q-17, safe against the totals and across tables (API-DASHBOARDS §3.1): per barangay \"<5\" for 1–4, its row and column hidden, totals with a hidden count hidden, the table hidden when a count could still be worked out; several barangays are summed from their published tables (exact or a range). Show display as is"
+                                },
+                                "not_stated": {
+                                  "description": "The line for under the table: who is in the \"Not stated\" column (sex not recorded yet, or prefers not to say), with numbers only where they may be shown; null when nobody is, or the table is hidden",
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
                                 }
                               },
                               "required": [
@@ -394280,7 +395063,8 @@
                                 "unit",
                                 "barangays",
                                 "hidden_barangays",
-                                "age_by_sex"
+                                "age_by_sex",
+                                "not_stated"
                               ],
                               "additionalProperties": false
                             },
@@ -399465,12 +400249,14 @@
               "enum": [
                 "Male",
                 "Female",
+                "Prefer not",
                 "not_recorded"
               ]
             },
             "in": "query",
             "name": "sex",
-            "required": false
+            "required": false,
+            "description": "The stored sex (\"Prefer not\" is \"Prefer not to say\"), or not_recorded"
           },
           {
             "schema": {
@@ -399806,7 +400592,7 @@
         "tags": [
           "registry"
         ],
-        "description": "Esperanza’s list exports, tailored to Milagros. people: Export on Resident registry; households: Export on Households. CSV: UTF-8 with BOM, CRLF. PDF: A4 landscape with the Milagros letterhead line. At most 20,000 rows (409 EXPORT_TOO_LARGE).",
+        "description": "Esperanza’s list exports, tailored to Milagros. people: Export on Resident registry; households: Export on Households. CSV: UTF-8 with BOM, CRLF. PDF: A4 landscape with the Milagros letterhead line. Households name everyone who lives there, head first, as many as Members (in the CSV the last column); the PDF leaves water, toilet, electricity, internet and income to the CSV. At most 20,000 rows (409 EXPORT_TOO_LARGE).",
         "parameters": [
           {
             "schema": {
@@ -399879,12 +400665,14 @@
               "enum": [
                 "Male",
                 "Female",
+                "Prefer not",
                 "not_recorded"
               ]
             },
             "in": "query",
             "name": "sex",
-            "required": false
+            "required": false,
+            "description": "The stored sex (\"Prefer not\" is \"Prefer not to say\"), or not_recorded"
           },
           {
             "schema": {

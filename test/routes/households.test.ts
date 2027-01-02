@@ -221,7 +221,7 @@ describe('households and families (Sprint 10)', () => {
     assert.equal((await call('GET', `/staff/households/${perlitaHid}`, tawad1)).statusCode, 403);
     assert.equal((await call('GET', `/staff/households/${perlitaHid}`, sa)).statusCode, 200);
     const list = (await call('GET', '/staff/households', tawad1)).json();
-    assert.ok(list.items.some((i: { id: string }) => i.id === hid));
+    assert.equal(list.items.find((i: { id: string }) => i.id === hid)?.purok, 'Purok 2');
     assert.ok(!list.items.some((i: { id: string }) => i.id === perlitaHid));
     const m = (await call('GET', '/staff/households', mswdo2)).json();
     assert.ok(
@@ -231,6 +231,37 @@ describe('households and families (Sprint 10)', () => {
     assert.equal((await call('GET', `/staff/households/${hid}`, perlita)).statusCode, 403);
     assert.equal((await call('GET', '/staff/households/nope', sa)).statusCode, 404);
     assert.equal((await call('GET', '/citizen/household')).statusCode, 401);
+  });
+
+  it('"4Ps member since" is kept only with the 4Ps mark, in the app and for staff (2 Jan 2027)', async () => {
+    const marked = { relationship_to_head: 'Daughter', is_four_ps_beneficiary: true, four_ps_since: '2019-03' };
+    const dina = await call('POST', '/citizen/family-members', ana.h, { full_name: 'Dina Bautista', ...marked });
+    assert.equal(dina.statusCode, 201, dina.body);
+    assert.equal(dina.json().fourPsSince, '2019-03');
+    const edit = (body: object) => call('PATCH', `/citizen/family-members/${dina.json().individualId}`, ana.h, body);
+    assert.equal((await edit({ occupation: 'Student' })).json().fourPsSince, '2019-03', 'sent by an app that never heard of it');
+    assert.equal((await edit({ is_four_ps_beneficiary: false })).json().fourPsSince, null, 'it goes with the mark');
+    const without = await edit({ four_ps_since: '2019' });
+    assert.deepEqual([without.statusCode, without.json().fourPsSince], [200, null], 'a date without the mark is not kept');
+
+    const home = (await app.deps.store.repo(C.households).findOne({ owner_account_id: ana.accountId }))!;
+    const elsa = (r: Awaited<ReturnType<typeof edit>>): { id: string; four_ps_since: string | null } => {
+      assert.ok(r.statusCode < 300, r.body);
+      return r.json().families[0].members.find((m: { full_name: string }) => m.full_name === 'Elsa Bautista');
+    };
+    const added = elsa(await call('POST', `/staff/households/${home.id}/members`, sa, { full_name: 'Elsa Bautista', ...marked }));
+    assert.equal(added.four_ps_since, '2019-03');
+    const change = (body: object) => call('PATCH', `/staff/households/${home.id}/members/${added.id}`, sa, body);
+    assert.equal(elsa(await change({ four_ps_since: '2018' })).four_ps_since, '2018', 'the year alone is enough');
+    for (const [four_ps_since, message] of [
+      ['2026-11', 'This month has not come yet.'],
+      ['2007', '4Ps started in 2008. Check the year.'],
+    ] as const) {
+      const r = await change({ four_ps_since });
+      assert.equal(r.statusCode, 400, r.body);
+      assert.ok(r.body.includes(message), r.body);
+    }
+    assert.equal(elsa(await change({ is_four_ps_beneficiary: false })).four_ps_since, null);
   });
 
   it('a transfer moves the household and family with the resident', async () => {

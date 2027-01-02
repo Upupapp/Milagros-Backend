@@ -55,4 +55,37 @@ describe('green Excel writer', () => {
     assert.equal(style(xml, `B${r + 2}`), '10', 'a muted word in a number column');
     assert.equal(style(xml, `A${r}`), '11');
   });
+
+  // 2 Jan 2027: "Mar 19", typed for March 2019, became a day of this year.
+  it('a column kept as typed is Text for Excel, in its rows and below them', () => {
+    const b = unzip(
+      xlsxBook([
+        {
+          sheet: 'One',
+          title: 'Kept as typed',
+          meta: [],
+          columns: [
+            { header: 'Name', width: 20 },
+            { header: 'Since', width: 10, text: true },
+          ],
+          rows: [
+            ['Sample A', '2019-03'],
+            ['Sample B', ''],
+          ],
+        },
+      ]),
+    );
+    const xml = sheet(b);
+    const r = Number(xml.match(/<row r="(\d+)"><c r="A\d+" s="\d+" t="inlineStr"><is><t xml:space="preserve">Sample A/)![1]!);
+    const formats = [
+      ...b
+        .get('xl/styles.xml')!
+        .toString('utf8')
+        .match(/<cellXfs.*<\/cellXfs>/s)![0]
+        .matchAll(/<xf numFmtId="(\d+)"/g),
+    ].map((m) => m[1]);
+    for (const ref of [`B${r}`, `B${r + 1}`]) assert.equal(formats[Number(style(xml, ref))], '49', ref);
+    assert.equal(formats[Number(xml.match(/<col min="2"[^>]* style="(\d+)"/)![1])], '49', 'the empty rows below');
+    assert.doesNotMatch(xml.match(/<col min="1"[^>]*>/)![0], /style=/);
+  });
 });

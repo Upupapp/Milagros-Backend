@@ -421,6 +421,9 @@ class EngineRepository<T extends Row> implements Repository<T> {
     const where = (q.where ?? {}) as Record<string, unknown>;
     const ins = (q.in ?? {}) as Record<string, ReadonlyArray<unknown> | undefined>;
     for (const v of Object.values(ins)) if (v && v.length === 0) return { rows: [], ordered: true };
+    // A long list of plain values is looked up, not walked for every row (2 Jan 2027: the members of some hundred households).
+    const long: Record<string, ReadonlySet<unknown>> = {};
+    for (const [k, v] of Object.entries(ins)) if (v && v.length > 20 && v.every((x) => typeof x !== 'object')) long[k] = new Set(v);
     const d = this.delta();
     const base = this.base;
     // Candidate sources from the declared indexes; the smallest one wins (a scan is the fallback).
@@ -456,7 +459,7 @@ class EngineRepository<T extends Row> implements Repository<T> {
     const out: Row[] = [];
     const seen = d && d.changes.size ? new Set<string>() : null;
     const take = (row: Row | undefined) => {
-      if (row && this.matchesQuery(row, where, ins, q.range)) out.push(row);
+      if (row && this.matchesQuery(row, where, ins, long, q.range)) out.push(row);
     };
     if (ids) {
       for (const id of ids) {
@@ -492,6 +495,7 @@ class EngineRepository<T extends Row> implements Repository<T> {
     row: Row,
     where: Record<string, unknown>,
     ins: Record<string, ReadonlyArray<unknown> | undefined>,
+    long: Record<string, ReadonlySet<unknown>>,
     range: FindQuery<T>['range'],
   ): boolean {
     const r = row as unknown as Record<string, unknown>;
@@ -501,7 +505,7 @@ class EngineRepository<T extends Row> implements Repository<T> {
     }
     for (const k in ins) {
       const vs = ins[k];
-      if (vs && !vs.some((v) => isEqual(r[k], v))) return false;
+      if (vs && !(long[k]?.has(r[k]) ?? vs.some((v) => isEqual(r[k], v)))) return false;
     }
     if (range) {
       const v = r[range.field];

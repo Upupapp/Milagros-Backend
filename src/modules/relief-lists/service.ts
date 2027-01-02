@@ -38,6 +38,7 @@ import { operationOpen, publicationHolds } from '../relief-rules/holds.ts';
 import { program, reliefDeciders } from '../relief-rules/service.ts';
 import { access, office } from '../relief/service.ts';
 import { atoms, decimal, sameUnit } from '../relief/quantity.ts';
+import { assertOpenFamily, OPEN_HOMES } from '../residents/households.ts';
 import { recipientAliases } from '../residents/identity-aliases.ts';
 import { activeStaff, notifyStaff } from '../staff-notices/service.ts';
 import type * as S from './schemas.ts';
@@ -223,6 +224,17 @@ async function gather(tx: RepositoryFactory, eventId: string, sources: Source[])
   if (sources.includes('damage'))
     for (const r of await tx.repo(C.damageAssessments).find({ where: { event_id: eventId, status: 'validated' } }))
       if (r.validated_revision === r.content_revision) for (const id of r.data.family_ids) if (!found.has(id)) found.set(id, 'damage');
+  // A report keeps the family it was written with. The people of one that was combined into another family (2 Jan 2027) are in that
+  // one now, so that one stands on the list, once.
+  const named = found.size
+    ? await projectWithin(tx.repo(C.families), { in: { id: [...found.keys()] } }, ['id', 'combined_into'], MAX_FOUND, 'families')
+    : [];
+  for (const { id, combined_into: now } of named) {
+    if (!now) continue;
+    const source = found.get(id)!;
+    found.delete(id);
+    if (source === 'centers' || !found.has(now)) found.set(now, source);
+  }
   return found;
 }
 
@@ -246,7 +258,10 @@ export async function make(req: FastifyRequest, tx: RepositoryFactory, cycleId: 
   if (!p)
     throw new AppError(409, 'RELIEF_LIST_PROGRAM', 'This program gives nothing per family in this operation now. Choose another one.');
   const found = await gather(tx, op.event!.id, b.sources),
-    known = found.size ? await findWithin(tx.repo(C.families), { in: { id: [...found.keys()] } }, MAX_FOUND, 'families') : [],
+    // None that was combined into another one (`gather` followed it there).
+    known = found.size
+      ? await findWithin(tx.repo(C.families), { in: { id: [...found.keys()], ...OPEN_HOMES } }, MAX_FOUND, 'families')
+      : [],
     mine = scopeList(ctx.person, 'sakuna', known, (f) => f.barangay).filter(
       (f) => !b.barangay_ids.length || b.barangay_ids.includes(f.barangay_id),
     );
@@ -571,6 +586,7 @@ export async function addFamily(req: FastifyRequest, tx: RepositoryFactory, id: 
   else if (!rights(ctx).make) throw new AppError(403, 'MISSING_ACTION', 'Request relief or Approve relief is needed to change a list');
   const f = await tx.repo(C.families).require(b.family_id);
   assertInScope(ctx.person, 'sakuna', f.barangay);
+  await assertOpenFamily(tx, f);
   const { others, waiting } = await waitingOn(tx, list.cycle_id, list.program_key),
     there = (await tx.repo(C.reliefListFamilies).findOne({ list_id: id, family_id: f.id })) ? id : waiting.get(f.id);
   if (there)

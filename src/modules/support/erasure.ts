@@ -73,6 +73,7 @@ const BLANK_PERSON: Required<Omit<IndividualRow, keyof Row | 'account_id' | 'use
   is_fisherfolk: false,
   rsbsa_no: null,
   fishr_no: null,
+  four_ps_since: null,
   photo_file_id: null,
   last_photo_change_at: null,
   family_name: null,

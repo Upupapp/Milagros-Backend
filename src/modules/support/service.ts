@@ -31,7 +31,7 @@ import { safeReliefExport } from '../relief/service.ts';
 import { membersOf } from '../residents/households.ts';
 import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { fullName } from '../../lib/format-name.ts';
-import { foldText } from '../../lib/fold-text.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { maskMobile } from '../../lib/mask-mobile.ts';
 import { officerName } from './privacy-settings.ts';
 import { FAQ_CORRECTIONS, FAQ_SEED } from './faq-seed.ts';
@@ -559,7 +559,6 @@ const RESIDENT_MATCHES = 10;
 export async function privacyResidents(req: FastifyRequest, q: string) {
   const ctx = await staff(req, 'Privacy requests', 'Reply');
   const { store } = req.server.deps;
-  const words = foldText(q).split(' ');
   const digits = /^[\d\s+()-]+$/.test(q) ? q.replace(/\D/g, '').replace(/^63/, '') : '';
   const scope = scopeIn<ResidentAccountRow>(ctx.person, TAB);
   const found = (
@@ -580,9 +579,8 @@ export async function privacyResidents(req: FastifyRequest, q: string) {
     .map((a) => ({ ...a, name: fullName(a) }))
     .filter((a) => {
       if (!a.user_id) return false;
-      const name = foldText(a.name);
       return (
-        words.every((w) => name.includes(w)) ||
+        hasWords(a.name, q) ||
         a.resident_no.toLowerCase().includes(q.toLowerCase()) ||
         (digits.length >= 4 && (a.mobile ?? '').includes(digits))
       );

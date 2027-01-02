@@ -29,6 +29,7 @@ import {
 } from './staff.ts';
 import { activeStaff, notifyStaff } from '../staff-notices/service.ts';
 import { formatDate } from '../../lib/format-date.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { aRecord, recordNoun } from '../../lib/display-words.ts';
 
 /** At least this many characters of grounds or decision (portal fileAppeal / decideAppeal). */
@@ -354,8 +355,8 @@ export async function pickupList(req: FastifyRequest, q: PickupQuery, brgy: stri
   ).filter((r) => statuses.includes(r.status));
   if (brgy) rows = rows.filter((r) => r.barangay === brgy);
   if (q.q) {
-    const n = q.q.toLowerCase();
-    rows = rows.filter((r) => [r.reference_no, r.applicant_name, r.type_name].some((v) => v.toLowerCase().includes(n)));
+    const typed = q.q;
+    rows = rows.filter((r) => [r.reference_no, r.applicant_name, r.type_name].some((v) => hasWords(v, typed)));
   }
   const since = (r: RequestRow) => r.release?.released_at ?? r.release?.marked_at ?? r.status_history.at(-1)?.at ?? r.submitted_at;
   rows.sort((a, b) => since(b).localeCompare(since(a)) || b.id.localeCompare(a.id));

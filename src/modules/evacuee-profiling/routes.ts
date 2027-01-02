@@ -52,7 +52,7 @@ export const evacueeProfilingRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getFamilyProfilingSummary',
         summary: 'Before export: counts, age distribution, template formula defects and data gaps; no names (Sakuna v2 §5)',
         description:
-          "Evacuee monitoring View + View evacuee needs, office and barangay scope, the center in scope. `template_differences` counts the people the template's own formulas count differently from its headers (defects D-1, D-2, Q-25): show them before download. A family member is stored under one full name, so the file splits it into last, first and middle name: `names_split` counts them, to be checked before sending. `data_gaps.member_name_unplaced` counts members whose stored name is one word or none (the last name cell stays blank). Column K reads NOT RECORDED for a person with no sex on record; the template counts them in no age column.",
+          "Evacuee monitoring View + View evacuee needs, office and barangay scope, the center in scope. `template_differences` counts the people the template's own formulas count differently from its headers (defects D-1, D-2, Q-25): show them before download. A family member is stored under one full name, so the file splits it into last, first and middle name: `names_split` counts them, to be checked before sending. `data_gaps.member_name_unplaced` counts members whose stored name is one word or none (the last name cell stays blank). Column K reads NOT RECORDED for a person with no sex on record and PREFER NOT TO SAY for a person who chose that; the template counts both in no age column. `data_gaps.missing_sex` counts only the not recorded ones; `flags_without_sex` counts everyone whose disability or solo parent mark has no column, because those are by male and female.",
         params: Params,
         querystring: z.object({ room_id: z.uuid().optional() }),
         response: {
@@ -75,7 +75,11 @@ export const evacueeProfilingRoutes: FastifyPluginAsyncZod = async (app) => {
               teen_13_17: MF,
               adult_18_59: MF,
               senior_60_plus: MF,
-              not_classified: z.object({ unknown_birthdate: n, unknown_sex: n }),
+              not_classified: z.object({
+                unknown_birthdate: n,
+                unknown_sex: n.meta({ description: 'People without Male or Female: not recorded yet, or prefer not to say' }),
+                prefer_not_to_say: n.meta({ description: 'How many of unknown_sex prefer not to say' }),
+              }),
             }),
             template_differences: z.array(z.object({ code: z.string(), people: n })),
             data_gaps: z.object({

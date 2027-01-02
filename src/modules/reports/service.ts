@@ -46,6 +46,7 @@ import { dashboardExtras } from '../overview/dashboard.ts';
 import { testData } from '../overview/envelope.ts';
 import { cellDateTime } from '../../lib/format-date.ts';
 import { formatCount, formatPeso, pesoCell } from '../../lib/format-money.ts';
+import { optionLabel } from '../../lib/display-words.ts';
 import { READY_FOR_PICKUP, residentStatusLabel } from '../../lib/status-labels.ts';
 import { exportFileName } from '../../lib/file-names.ts';
 
@@ -824,7 +825,7 @@ async function datasetRows(deps: Deps, e: StaffExportRow): Promise<{ head: strin
       const rows = (await store.repo(C.residentAccounts).find(scoped<ResidentAccountRow>())).filter((a) => inDates(a.created_at));
       return {
         head: ['resident_no', 'name', 'barangay', 'status', 'sex', 'registered_at'],
-        rows: rows.map((a) => [a.resident_no, sortedName(a), a.barangay, a.status, a.sex, at(a.created_at)]),
+        rows: rows.map((a) => [a.resident_no, sortedName(a), a.barangay, a.status, optionLabel(a.sex), at(a.created_at)]),
       };
     }
     case 'requests': {

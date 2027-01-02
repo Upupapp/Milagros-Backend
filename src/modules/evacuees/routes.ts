@@ -16,6 +16,7 @@ import {
   officeAccessList,
 } from '../access/office-access.ts';
 import { assertVersion } from '../audit/no-change.ts';
+import { currentFamily, OPEN_HOMES } from '../residents/households.ts';
 import { evacuationFamily, familyRecordFault, NAME_SEARCH_BUDGET, qrFamily, registrations, searchFamilies } from './identity.ts';
 import {
   access,
@@ -177,7 +178,7 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
           ? await searchFamilies(tx, barangayIds, q, limit, cursor)
           : await tx
               .repo(C.families)
-              .list({ in: { barangay_id: barangayIds }, limit, cursor })
+              .list({ in: { barangay_id: barangayIds, ...OPEN_HOMES }, limit, cursor })
               .then((p) => ({ families: p.items, next_cursor: p.next_cursor }));
         // E2E 10 Dec 2026: one family whose identity is unavailable made the whole picker answer 403 ("Current resident
         // identity is unavailable"), for every staff member and the Super Admin. Such a family is left out of the page and
@@ -379,7 +380,8 @@ export const evacuationRoutes: FastifyPluginAsyncZod = async (app) => {
         const ctx = await access(req, tx, 'Register evacuees');
         office(ctx, req.query.office_id);
         await tx.repo(C.offices).require(req.query.office_id);
-        const family = await tx.repo(C.families).require(req.params.id);
+        // A family QR that a phone saved before the households were combined opens the family its people are in now.
+        const family = (await currentFamily(tx, req.params.id)) ?? (await tx.repo(C.families).require(req.params.id));
         const b = await tx.repo(C.barangays).require(family.barangay_id);
         assertInScope(ctx.person, 'sakuna', b.name);
         return {

@@ -256,6 +256,12 @@ describe('historical imports: Tulong past records', () => {
     );
     const payouts = await call('GET', '/staff/payouts?q=Linkson', head);
     assert.equal(payouts.json().items.find((p: { request_id: string }) => p.request_id === ids[2]).payout.amount_centavos, 250000);
+    // 2 Jan 2027: the family name first finds the same person.
+    const turned = await call('GET', `/staff/payouts?q=${encodeURIComponent('Linkson, Tulo')}`, head);
+    assert.ok(
+      turned.json().items.some((p: { request_id: string }) => p.request_id === ids[2]),
+      turned.body,
+    );
     const exp = await call('POST', '/staff/exports', sa, { dataset: 'requests' });
     assert.equal(exp.statusCode, 202, exp.body);
     await app.deps.background.drain();

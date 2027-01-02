@@ -47,6 +47,7 @@ import {
   type NoticePage,
   type RetirePage,
 } from '../modules/alerts/push.ts';
+import { fullName } from '../lib/format-name.ts';
 import { STATUS, residentStatusLabel } from '../lib/status-labels.ts';
 import { MANILA_OFFSET_MS } from '../lib/time.ts';
 
@@ -101,6 +102,54 @@ export function registerDomainHandlers(deps: Deps, config: Config): void {
         deep_link: 'milagros://profile',
       }),
     );
+  });
+
+  // Two households were put together (2 Jan 2027, residents/combine.ts): both heads are told, when they have the app.
+  const IF_WRONG = 'If this is wrong, tell your barangay hall.';
+  events.on('household.combined', 'notify-household-former-head', async (e) => {
+    await store.run(async (tx) => {
+      const head = await tx.repo(C.residentAccounts).get(String(e.payload['head_account_id']));
+      const former = await tx.repo(C.residentAccounts).get(String(e.payload['former_head_account_id']));
+      // An account that was closed at its owner's own request gets nothing any more.
+      if (!head || !former?.user_id || former.blocked) return;
+      const name = fullName(head);
+      const relief = head.user_id
+        ? 'The head asks for relief and keeps the family list in the app.'
+        : `${name} does not use the app, so ask your barangay hall when the family needs relief.`;
+      await notifier.notify(tx, {
+        user_id: former.user_id,
+        category: 'account',
+        kind: 'household.combined',
+        level: 'info',
+        event_id: e.id,
+        title: 'Your household was combined',
+        body: `Barangay ${String(e.payload['barangay'])} put your household together with the household of ${name}, who is now the head. ${relief} Your account, Resident ID, requests and relief history stay yours. ${IF_WRONG}`,
+        deep_link: 'milagros://profile',
+      });
+    });
+  });
+  events.on('household.combined', 'notify-household-head', async (e) => {
+    const others = Number(e.payload['others']);
+    const joins = e.payload['head_joins'] === true;
+    if (!joins && !others) return; // Everybody was listed there already: nothing changed in this head's list.
+    await store.run(async (tx) => {
+      const head = await tx.repo(C.residentAccounts).get(String(e.payload['head_account_id']));
+      const former = await tx.repo(C.residentAccounts).get(String(e.payload['former_head_account_id']));
+      if (!head?.user_id || !former) return;
+      const name = fullName(former);
+      const people = `${others} ${joins ? 'more ' : ''}${others === 1 ? 'person' : 'people'}`;
+      const added = !joins ? `${people} from the household of ${name}` : others ? `${name} and ${people}` : name;
+      await notifier.notify(tx, {
+        user_id: head.user_id,
+        category: 'account',
+        kind: 'household.people_added',
+        level: 'info',
+        event_id: e.id,
+        title: others + (joins ? 1 : 0) === 1 ? 'Somebody was added to your household' : 'People were added to your household',
+        body: `Barangay ${String(e.payload['barangay'])} added ${added} to your household. You can see them under Family information. ${IF_WRONG}`,
+        deep_link: 'milagros://profile',
+      });
+    });
   });
 
   // ---- Registration verification (Sprint 9)

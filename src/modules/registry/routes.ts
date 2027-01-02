@@ -27,15 +27,25 @@ import { freeResidentNo } from '../imports/residents.ts';
 import { STATUS } from '../reference/data.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
 import { ensureHousehold } from '../residents/households.ts';
-import { CLASS_LABELS, OPTIONS } from '../residents/options.ts';
+import { CLASS_LABELS, fourPsSince, keepFourPsSince, OPTIONS } from '../residents/options.ts';
 import { completeness, individualFromAccount } from '../residents/profile.ts';
 import { LatestVerificationStatus, residentFlags } from '../residents/flags.ts';
-import { AGE_GROUPS, SECTORS, byName, filterPeople, loadRegistry, sectorText, type PeopleFilter, type RegistryPerson } from './people.ts';
+import {
+  AGE_GROUPS,
+  SECTORS,
+  byName,
+  filterPeople,
+  loadRegistry,
+  sectorText,
+  type PeopleFilter,
+  type RegistryHousehold,
+  type RegistryPerson,
+} from './people.ts';
 import { reportPdf } from './report-pdf.ts';
 import { reportXlsx } from './report-xlsx.ts';
 import { populationSummary, profilingCoverage, type ReportOptions } from './reports.ts';
 import { csvText, listPdf } from './table-pdf.ts';
-import { cellDate, formatDate, formatDateTime, formatLongDateTime } from '../../lib/format-date.ts';
+import { cellDate, formatDate, formatDateTime, formatLongDateTime, formatMonth } from '../../lib/format-date.ts';
 import { formatCount } from '../../lib/format-money.ts';
 import { sortedName } from '../../lib/format-name.ts';
 import { optionLabel } from '../../lib/display-words.ts';
@@ -49,7 +59,10 @@ const Filters = z.object({
   kind: z.enum(['resident', 'member']).optional(),
   status: z.string().max(40).optional(),
   sector: z.enum(SECTORS).optional(),
-  sex: z.enum(['Male', 'Female', 'not_recorded']).optional(),
+  sex: z
+    .enum([...OPTIONS.sex, 'not_recorded'])
+    .optional()
+    .meta({ description: 'The stored sex ("Prefer not" is "Prefer not to say"), or not_recorded' }),
   age: z.enum(['0-5', '6-12', '13-17', '18-30', '31-59', '60+', 'unknown']).optional(),
   life: z.enum(['living', 'deceased', 'moved_out', 'all']).default('living'),
   imported: z.stringbool().optional(),
@@ -109,7 +122,7 @@ function filterWords(q: FilterQuery, brgy: string | null): string[] {
   if (q.kind) out.push(q.kind === 'resident' ? 'Registered residents' : 'Household members');
   if (q.status) out.push(q.status);
   if (q.sector) out.push(sectorText([q.sector]));
-  if (q.sex) out.push(q.sex === 'not_recorded' ? 'Sex not recorded' : q.sex);
+  if (q.sex) out.push(q.sex === 'not_recorded' ? 'Sex not recorded' : optionLabel(q.sex));
   if (q.age) out.push(q.age === 'unknown' ? 'Age not recorded' : `Age ${AGE_GROUPS.find((g) => g.key === q.age)?.label}`);
   if (q.life !== 'living')
     out.push(q.life === 'all' ? 'Including deceased and moved out' : q.life === 'deceased' ? 'Deceased' : 'Moved out');
@@ -231,6 +244,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         summary: 'The registry (everyone) or the households list as CSV or PDF, with the list’s filters (audited)',
         description:
           'Esperanza’s list exports, tailored to Milagros. people: Export on Resident registry; households: Export on Households. CSV: UTF-8 with BOM, CRLF. PDF: A4 landscape with the Milagros letterhead line. ' +
+          'Households name everyone who lives there, head first, as many as Members (in the CSV the last column); the PDF leaves water, toilet, electricity, internet and income to the CSV. ' +
           'At most 20,000 rows (409 EXPORT_TOO_LARGE).',
         params: z.object({ dataset: z.enum(['people', 'households']) }),
         querystring: Filters.extend({ format: z.enum(['csv', 'pdf']) }),
@@ -246,6 +260,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
       const words = filterWords(q, s.brgy);
       const day: DayText = q.format === 'csv' ? cellDate : formatDate;
       let header: string[], rows: string[][], title: string, numeric: number[];
+      let wide: number[] = [];
       if (dataset === 'people') {
         const list = filterPeople(s.reg.people, peopleFilter(q)).sort(byName);
         title = 'Resident registry';
@@ -265,6 +280,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           'Occupation',
           'Sectors',
           'Life events',
+          '4Ps member since',
         ];
         numeric = [5];
         rows = list.map((p) => [
@@ -272,7 +288,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           sortedName(p),
           p.kind === 'resident' ? 'Resident' : 'Household member',
           p.kind === 'resident' ? p.status : '',
-          p.sex ?? '',
+          optionLabel(p.sex),
           p.age === null ? '' : String(p.age),
           p.birthdate ? day(p.birthdate) : '',
           optionLabel(p.civil_status),
@@ -283,6 +299,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           p.occupation ?? '',
           sectorText(p.sectors),
           lifeText(p, day),
+          formatMonth(p.four_ps_since),
         ]);
       } else {
         // With `sector`, only households with at least one living member (the head included) in it, as the list counts them.
@@ -306,13 +323,15 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           'Electricity',
           'Internet',
           'Monthly income',
+          'Names of members',
         ];
         numeric = [5, 6];
         // One Name column reads "Last, First Middle Suffix" (standards batch 2), from the head's own record.
         const heads = new Map(s.reg.people.filter((p) => p.kind === 'resident' && p.resident_no).map((p) => [p.resident_no!, p]));
+        const headOf = (h: RegistryHousehold) => (heads.has(h.head_resident_no) ? sortedName(heads.get(h.head_resident_no)) : h.head_name);
         rows = list.map((h) => [
           h.label,
-          heads.has(h.head_resident_no) ? sortedName(heads.get(h.head_resident_no)) : h.head_name,
+          headOf(h),
           h.head_resident_no,
           h.barangay,
           h.purok ?? '',
@@ -326,7 +345,25 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           optionLabel(h.electricity),
           h.internet === null ? '' : h.internet ? 'Yes' : 'No',
           h.monthly_income ?? '',
+          h.names.join('; '),
         ]);
+        // 2 Jan 2027: on paper people ask who lives in the house, so the names get the widest column. Water, toilet, electricity,
+        // internet and income are in the CSV only, and the thin columns are joined.
+        if (q.format === 'pdf') {
+          header = ['Household', 'Who lives there', 'Head', 'Resident no.', 'Barangay', 'Members', 'Families', 'House'];
+          numeric = [5, 6];
+          wide = [1];
+          rows = list.map((h) => [
+            h.label,
+            h.names.join('; '),
+            headOf(h),
+            h.head_resident_no,
+            [h.barangay, h.purok].filter(Boolean).join(', '),
+            String(h.members),
+            String(h.families),
+            [optionLabel(h.housing_type), optionLabel(h.housing_ownership)].filter(Boolean).join(', '),
+          ]);
+        }
       }
       if (rows.length > 20_000)
         throw new AppError(409, 'EXPORT_TOO_LARGE', 'More than 20,000 rows: choose a barangay or more filters, and export again.');
@@ -348,7 +385,11 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           subtitle: [
             `${words.join(' • ')} • Made ${formatDateTime(s.now)} • ${formatCount(rows.length)} ${rows.length === 1 ? 'row' : 'rows'}`,
           ],
-          columns: header.map((h, i) => ({ header: h, align: numeric.includes(i) ? ('right' as const) : ('left' as const) })),
+          columns: header.map((h, i) => ({
+            header: h,
+            align: numeric.includes(i) ? ('right' as const) : ('left' as const),
+            wide: wide.includes(i),
+          })),
           rows,
         },
         s.now,
@@ -579,7 +620,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           lastName: z.string().trim().min(1).max(80),
           suffix: z.string().trim().max(10).nullable().optional(),
           birthdate: z.iso.date().nullable().optional(),
-          sex: z.enum(['Male', 'Female']).nullable().optional(),
+          sex: z.enum(OPTIONS.sex).nullable().optional(),
           civilStatus: z
             .enum(OPTIONS.civilStatus as unknown as [string, ...string[]])
             .nullable()
@@ -596,6 +637,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           classes: z.array(z.enum(CLASS_LABELS as [string, ...string[]])).default([]),
           rsbsa_no: z.string().trim().max(40).nullable().optional(),
           fishr_no: z.string().trim().max(40).nullable().optional(),
+          four_ps_since: fourPsSince,
         }),
         response: { 201: z.object({ id: z.string(), resident_no: z.string() }), ...errorResponses(400, 401, 403, 404, 409) },
       },
@@ -613,6 +655,8 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
       if (born && born > manilaDate(clock.now())) throw new AppError(400, 'BIRTHDATE_IN_FUTURE', 'The date of birth is in the future.');
       const mobile = b.mobile ? normalizeMobile(b.mobile) : null;
       if (b.mobile && !mobile) throw new AppError(400, 'INVALID_MOBILE', 'Enter an 11-digit mobile number starting with 09.');
+      const has = (label: string) => b.classes.includes(label);
+      const memberSince = keepFourPsSince(has('4Ps Beneficiary'), b.four_ps_since, clock);
       const saved = await store.run(async (tx) => {
         const brgy = (await tx.repo(C.barangays).all()).find((x) => x.name.toLowerCase() === b.barangay.toLowerCase());
         if (!brgy) throw new AppError(404, 'BARANGAY_NOT_FOUND', 'That barangay is not one of the 27 barangays of Milagros.');
@@ -629,7 +673,6 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
         const same = await recordInUse(tx, namesakes, brgy.id);
         if (same)
           throw new AppError(409, 'ALREADY_IN_REGISTRY', `Already in the registry as ${same.resident_no}. Open that record instead.`);
-        const has = (label: string) => b.classes.includes(label);
         const account = await tx.repo(C.residentAccounts).insert({
           user_id: null,
           resident_no: await freeResidentNo({ deps: req.server.deps, tx }),
@@ -668,6 +711,7 @@ export const registryRoutes: FastifyPluginAsyncZod = async (app) => {
           is_fisherfolk: has('Fisherfolk'),
           rsbsa_no: has('Farmer') ? (b.rsbsa_no ?? null) : null,
           fishr_no: has('Fisherfolk') ? (b.fishr_no ?? null) : null,
+          four_ps_since: memberSince,
           mobile_source: mobile ? 'staff' : null,
           household: { ...ib.household, sitio_purok: b.purok ?? null, complete_address: b.address ?? null },
         });

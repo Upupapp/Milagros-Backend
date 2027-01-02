@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { NOT_RECORDED, aRecord, americanWords, optionLabel, recordNoun } from '../../src/lib/display-words.ts';
+import { NOT_RECORDED, NOT_STATED, aRecord, americanWords, notStatedLine, optionLabel, recordNoun } from '../../src/lib/display-words.ts';
 import { ACTION_LABELS, SUB_DISPLAY, itemLabel, tabLabel } from '../../src/modules/access/section-permissions.ts';
 
 const files = (dir: string): string[] =>
@@ -54,10 +54,22 @@ describe('wording (standards batch 3)', () => {
     assert.equal(optionLabel('Water-Sealed (Own Use)'), 'Water-sealed (own use)');
     assert.equal(optionLabel('Grid-Connected (Meralco/Coop)'), 'Grid-connected (Meralco/coop)');
     assert.equal(optionLabel('RSBSA Farmer'), 'RSBSA farmer');
+    // The app stores "Prefer not"; people read the whole sentence. Male and Female stay as they are.
+    assert.equal(optionLabel('Prefer not'), 'Prefer not to say');
+    assert.equal(optionLabel('Prefer not to say'), 'Prefer not to say');
+    assert.equal(optionLabel('Female'), 'Female');
     // A real option "None" is a value, not a missing one; an empty value stays empty.
     assert.equal(optionLabel('None'), 'None');
     assert.equal(optionLabel(null), '');
     assert.equal(NOT_RECORDED, 'Not recorded');
+  });
+
+  it('"Not stated" says what is behind its figure, and leaves out a part that is 0', () => {
+    assert.equal(NOT_STATED, 'Not stated');
+    assert.equal(notStatedLine(5, 2), 'Not stated: 5 not recorded yet, 2 prefer not to say.');
+    assert.equal(notStatedLine(1_234, 0), 'Not stated: 1,234 not recorded yet.');
+    assert.equal(notStatedLine(0, 2), 'Not stated: 2 prefer not to say.');
+    assert.equal(notStatedLine(0, 0), '');
   });
 
   it('labels made from keys use American spelling', () => {

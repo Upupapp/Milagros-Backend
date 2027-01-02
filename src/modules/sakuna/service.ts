@@ -27,6 +27,7 @@ import { assertVersion, saveChange } from '../audit/no-change.ts';
 import { optionalPageAfterId } from '../../lib/pagination.ts';
 import { attachFile } from '../files/service.ts';
 import { fullName } from '../../lib/format-name.ts';
+import { foldText, hasWords } from '../../lib/fold-text.ts';
 import { phoneDevices } from '../identity/devices.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
 import { assertLegacyChannel, assertLegacyRow, legacyPublicRows } from '../coordination/service.ts';
@@ -243,8 +244,12 @@ export async function listIncidents(
     rows = rows.filter((r) => r.type_key === k);
   }
   if (q.q) {
-    const n = q.q.toLowerCase();
-    rows = rows.filter((r) => [r.ref, r.title, r.description, r.reporter_name, r.sitio ?? ''].some((v) => v.toLowerCase().includes(n)));
+    const typed = q.q,
+      n = foldText(typed);
+    // As in the register: the report as typed, the person who sent it by any of their names, in any order.
+    rows = rows.filter(
+      (r) => [r.ref, r.title, r.description, r.sitio ?? ''].some((v) => foldText(v).includes(n)) || hasWords(r.reporter_name, typed),
+    );
   }
   return { items: rows.sort((a, b) => b.created_at.localeCompare(a.created_at)).map(staffIncidentDto), counts };
 }

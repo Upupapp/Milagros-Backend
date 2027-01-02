@@ -86,6 +86,7 @@ describe('resident master profile (Sprint 8)', () => {
       'isSoloParent',
       'isVoter',
       'isFourPsBeneficiary',
+      'fourPsSince',
       'photoPath',
       'photoBytesBase64',
       'photoRemoved',

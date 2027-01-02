@@ -55,7 +55,7 @@ describe('Dashboards: residents and payments (DB-30, DB-32)', () => {
       const table = body.demographics.data.age_by_sex;
       assert.equal(table.total, reg.registered);
       assertProtected(table);
-      assert.deepEqual(table.columns, ['Male', 'Female', 'Prefer not', 'Not recorded']);
+      assert.deepEqual(table.columns, ['Male', 'Female', 'Not stated']);
       assert.equal(body.funnel.data.basis, 'accounts_created_in_range');
       assert.ok(body.funnel.data.verified <= body.funnel.data.signed_up);
       assert.ok(body.compare.blocks.funnel);
@@ -84,6 +84,39 @@ describe('Dashboards: residents and payments (DB-30, DB-32)', () => {
       assert.equal(v.verification.status, 'available');
       for (const b of ['registrations', 'funnel', 'channels', 'demographics', 'households', 'digital_id'])
         assert.equal(v[b].status, 'denied', b);
+    });
+
+    it('2 Jan 2027: "Not stated" holds the sex not recorded and "prefer not to say"; the line gives numbers only when they may be shown', async () => {
+      const { by_barangay } = (await get('/staff/resident-analytics', sa)).registrations.data;
+      const [first, second] = (by_barangay as Array<{ barangay: string; registered: number }>).filter((b) => b.registered === 0);
+      assert.ok(first && second, 'two barangays without anybody yet');
+      let n = 0;
+      const add = async (barangay: string, sex: string | null, times: number) => {
+        for (let i = 0; i < times; i++) {
+          const r = await call('POST', '/staff/residents', sa, {
+            firstName: `Synthetic${String.fromCharCode(65 + n++)}`,
+            lastName: 'Kasarian',
+            birthdate: '1990-01-01',
+            sex,
+            barangay,
+          });
+          assert.equal(r.statusCode, 201, r.body);
+        }
+      };
+      const shown = async (barangay: string) => {
+        const b = (await app.deps.store.repo(C.barangays).findOne({ name: barangay }))!;
+        const { age_by_sex, not_stated } = (await get(`/staff/resident-analytics?barangay_id=${b.id}`, sa)).demographics.data;
+        return [(age_by_sex as SuppressedTable).column_totals.map((c) => c.value), not_stated];
+      };
+      assert.deepEqual(await shown(first.barangay), [[0, 0, 0], null], 'nobody: no line');
+      await add(first.barangay, null, 6);
+      assert.deepEqual(await shown(first.barangay), [[0, 0, 6], 'Not stated: 6 not recorded yet.']);
+      await add(first.barangay, 'Prefer not', 5);
+      assert.deepEqual(await shown(first.barangay), [[0, 0, 11], 'Not stated: 6 not recorded yet, 5 prefer not to say.']);
+      // One person who prefers not to say is never counted out: the line then says in words who is in the column.
+      await add(second.barangay, null, 6);
+      await add(second.barangay, 'Prefer not', 1);
+      assert.deepEqual(await shown(second.barangay), [[0, 0, 7], 'Not stated: sex not recorded yet, or prefer not to say.']);
     });
 
     it('Digital ID claimed: recorded on the first successful fetch only, with recorded_since; older IDs are not recorded', async () => {

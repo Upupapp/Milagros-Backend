@@ -90,7 +90,9 @@ const Field = z
     key: z.string(),
     label: z.string(),
     required: z.boolean(),
-    kind: z.enum(['text', 'date', 'number', 'enum']),
+    kind: z.enum(['text', 'date', 'month', 'number', 'enum']).meta({
+      description: 'month: a month or only a year, such as 2019-03, 03/2019, Mar 2019 or 2019',
+    }),
     options: z.array(z.string()).optional().meta({ description: 'enum: the allowed values' }),
     option_labels: z
       .record(z.string(), z.string())
@@ -350,7 +352,7 @@ async function template(h: ImportHandler, tx: RepositoryFactory, at: Date): Prom
         title: h.label,
         meta: [],
         plain: true,
-        columns: fields.map((f) => ({ header: f.label, width: Math.max(12, Math.min(28, f.label.length + 4)) })),
+        columns: fields.map((f) => ({ header: f.label, width: Math.max(12, Math.min(28, f.label.length + 4)), text: f.kind === 'month' })),
         rows: h.examples,
       },
       {

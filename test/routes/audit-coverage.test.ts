@@ -2601,6 +2601,31 @@ const CASES: Record<string, Case> = {
     const { h, m } = await freshMember(c);
     return { method: 'DELETE', url: `/staff/households/${h.id}/members/${m.id}` };
   },
+  // Two fresh households: one of them is closed by it.
+  'POST /staff/households/{id}/combine': async ({ app, sa }) => {
+    const call = caller(app);
+    const homes: string[] = [];
+    for (const birthdate of ['1979-02-03', '1981-04-05']) {
+      const person = { firstName: 'Audit', lastName: `Combine ${randomUUID()}`, birthdate, sex: 'Female', barangay: 'Tawad', classes: [] };
+      const made = await call('POST', '/staff/residents', sa, person);
+      assert.equal(made.statusCode, 201, made.body);
+      homes.push((await app.deps.store.repo(C.households).findOne({ owner_account_id: made.json().id }))!.id);
+    }
+    const url = `/staff/households/${homes[0]}/combine`;
+    const seen = await call('GET', `${url}?with=${homes[1]}`, sa);
+    assert.equal(seen.statusCode, 200, seen.body);
+    return {
+      method: 'POST',
+      url,
+      payload: {
+        other_id: homes[1],
+        head_account_id: seen.json().head,
+        seen: seen.json().seen,
+        people: [{ person: 'head', relationship_to_head: 'Other Relative' }],
+        remove_named: [],
+      },
+    };
+  },
   // As the sample viewer: the Super Admin's own password is used by the other cases.
   'POST /staff/me/password': async ({ app }) => ({
     method: 'POST',

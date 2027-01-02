@@ -738,7 +738,9 @@ export async function exportParts(req: FastifyRequest, page: OverviewPage, q: Ex
       const body = await tryRead('Residents', async () => (await residentAnalytics(req, { ...base, sector: q.sector })) as unknown as Body);
       if (body) {
         const demo = body['demographics'] as { status: string; data: ({ age_by_sex: SuppressedTable } & Record<string, unknown>) | null };
-        const { unit: _unit, ...people } = (demo.data ?? {}) as Record<string, unknown>;
+        const { unit: _unit, not_stated: notStated, ...people } = (demo.data ?? {}) as Record<string, unknown>;
+        // Who is in the "Not stated" column: the page's own line under that table (2 Jan 2027).
+        if (typeof notStated === 'string') notes.set('not_stated', `Residents by age and sex. ${notStated.replace(/\.$/, '')}`);
         const flat = {
           ...body,
           demographics: demo.data ? { ...demo, data: { ...people, age_by_sex: flatTable(demo.data.age_by_sex) } } : demo,

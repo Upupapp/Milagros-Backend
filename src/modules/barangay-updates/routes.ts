@@ -21,6 +21,7 @@ import {
   type BarangayUpdatePerson,
   type BarangayUpdateRow,
   type FamilyMemberRow,
+  type FamilyRow,
   type IndividualRow,
 } from '../../data/collections.ts';
 import { hasWords } from '../../lib/fold-text.ts';
@@ -37,7 +38,15 @@ import { tellNext } from '../next-person/people.ts';
 import { notifyStaff } from '../staff-notices/service.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
-import { assertMemberRoom, assertNotDuplicate, membersOf, nextPosition } from '../residents/households.ts';
+import {
+  assertMemberRoom,
+  assertNotDuplicate,
+  combinedAlready,
+  currentFamily,
+  membersOf,
+  nextPosition,
+  OPEN_HOMES,
+} from '../residents/households.ts';
 import { ensureIndividual } from '../residents/profile.ts';
 import { applyIndividualPatch } from '../residents/service.ts';
 import { SUB, SUBMIT, TAB, canDecideKind, canSubmit, decidingAction, guard, readable, updateWaits } from './access.ts';
@@ -218,12 +227,14 @@ async function personRecord(tx: RepositoryFactory, ref: { kind: 'individual' | '
     const account = await tx.repo(C.residentAccounts).get(ref.id);
     if (!account) return null;
     const ind = await tx.repo(C.individuals).findOne({ account_id: account.id });
-    const family =
-      (await tx.repo(C.families).findOne({ owner_account_id: account.id })) ??
-      (await (async () => {
-        const m = await tx.repo(C.familyMembers).findOne({ linked_account_id: account.id });
-        return m ? tx.repo(C.families).get(m.family_id) : null;
-      })());
+    const own = await tx.repo(C.families).findOne({ owner_account_id: account.id });
+    const family = own
+      ? // Somebody whose household was combined into another one (2 Jan 2027) is in that family now.
+        await currentFamily(tx, own.id)
+      : await (async () => {
+          const m = await tx.repo(C.familyMembers).findOne({ linked_account_id: account.id });
+          return m ? tx.repo(C.families).get(m.family_id) : null;
+        })();
     return {
       kind: 'individual' as const,
       id: account.id,
@@ -271,6 +282,13 @@ async function familyRecord(tx: RepositoryFactory, id: string) {
     barangay_id: f.barangay_id,
     row: f,
   };
+}
+
+/** A child joins the household the family is in now: a family that was combined into another one (2 Jan 2027) takes nobody. */
+async function refuseClosed(tx: RepositoryFactory, family: FamilyRow): Promise<void> {
+  if (!family.combined_into) return;
+  const household = await tx.repo(C.households).require(family.household_id);
+  throw await combinedAlready(tx, household, 'Send the birth for that family.');
 }
 
 /** The kind's own fields, and only those; the death-proof rule. */
@@ -400,7 +418,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
       const { barangay } = await submitter(req, req.query.barangay_id);
       const needle = req.query.q?.toLowerCase() ?? '';
       const accounts = await store.repo(C.residentAccounts).all({ barangay_id: barangay.id });
-      const families = await store.repo(C.families).all({ barangay_id: barangay.id });
+      const families = await store.repo(C.families).find({ where: { barangay_id: barangay.id }, in: OPEN_HOMES });
       const people: z.infer<typeof PickPerson>[] = [];
       for (const a of accounts) {
         if (needle && !hasWords(fullName(a), needle)) continue;
@@ -458,7 +476,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
       const { barangay } = await submitter(req, req.query.barangay_id);
       const needle = req.query.q?.toLowerCase() ?? '';
       const items = [];
-      for (const f of await store.repo(C.families).all({ barangay_id: barangay.id })) {
+      for (const f of await store.repo(C.families).find({ where: { barangay_id: barangay.id }, in: OPEN_HOMES })) {
         const r = (await familyRecord(store, f.id))!;
         if (needle && !hasWords(r.family_name, needle) && !hasWords(r.head_name, needle)) continue;
         items.push({ id: r.id, family_name: r.family_name, head_name: r.head_name, members: r.members });
@@ -607,6 +625,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
           const f = await familyRecord(tx, b.family_id);
           if (!f || f.barangay_id !== barangay.id)
             throw new AppError(404, 'NOT_FOUND', `This family is not on Barangay ${barangay.name}’s list of families`);
+          await refuseClosed(tx, f.row);
           const name = b.child!.full_name.toLowerCase();
           if (pending.some((u) => u.family_id === f.id && u.child?.full_name.toLowerCase() === name))
             throw new AppError(409, 'DUPLICATE_PENDING', `The birth of ${b.child!.full_name} is already waiting for review.`);
@@ -782,6 +801,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
     if (row.kind === 'born') {
       const family = await tx.repo(C.families).get(row.family_id!);
       if (!family) throw new AppError(409, 'SUBJECT_GONE', 'This family is no longer in the registry.');
+      await refuseClosed(tx, family);
       const child = row.child!;
       const members = await membersOf(tx, family.id);
       assertMemberRoom(members.length);
@@ -803,6 +823,7 @@ export const barangayUpdateRoutes: FastifyPluginAsyncZod = async (app) => {
         is_solo_parent: false,
         is_voter: false,
         is_four_ps_beneficiary: false,
+        four_ps_since: null,
         is_farmer: false,
         is_fisherfolk: false,
         rsbsa_no: null,

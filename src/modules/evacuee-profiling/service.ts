@@ -10,7 +10,17 @@ import { appendAudit } from '../audit/audit.ts';
 import { centreScope, type Context as ReadinessContext } from '../centre-readiness/basis.ts';
 import { access as evacuationAccess, item as EVACUEES } from '../evacuees/service.ts';
 import { splitFullName } from '../imports/fields.ts';
-import { buildWorkbook, headerClass, sha256, templateDifferences, TEMPLATE_ROWS, type PersonRow, type Sex } from './workbook.ts';
+import {
+  buildWorkbook,
+  headerClass,
+  isMaleOrFemale,
+  PREFER_NOT,
+  sha256,
+  templateDifferences,
+  TEMPLATE_ROWS,
+  type PersonRow,
+  type Sex,
+} from './workbook.ts';
 import { findWithin } from '../../lib/row-limits.ts';
 
 /**
@@ -32,7 +42,7 @@ export function templateBytes() {
   return template;
 }
 
-const SEX: Record<string, Sex> = { Male: 'MALE', Female: 'FEMALE' };
+const SEX: Record<string, Sex> = { Male: 'MALE', Female: 'FEMALE', 'Prefer not': PREFER_NOT };
 const join = (parts: Array<string | null | undefined>) =>
   parts
     .map((p) => p?.trim())
@@ -270,7 +280,7 @@ async function roster(
         room_id: stay.room_id ?? null,
         member_name_unplaced: !ind && !(name.last && name.first),
         name_split: !ind && !!(name.last && name.first),
-        flags_without_sex: !K && (pwd || solo),
+        flags_without_sex: !isMaleOrFemale(K) && (pwd || solo),
         birthdate_invalid: !!rawDate && !H,
       });
     }
@@ -309,16 +319,19 @@ export async function profilingSummary(req: FastifyRequest, centreId: string, ro
       adult_18_59: mf(),
       senior_60_plus: mf(),
     };
+    // 2 Jan 2027: people who prefer not to say stand with the ones not recorded yet, never in the female column.
     let unknownDate = 0,
-      unknownSex = 0;
+      unknownSex = 0,
+      preferNot = 0;
     for (const p of r.people) {
       const cls = headerClass(p.row.H, today);
       if (!cls) {
         unknownDate++;
         continue;
       }
-      if (!p.row.K) {
+      if (!isMaleOrFemale(p.row.K)) {
         unknownSex++;
+        if (p.row.K === PREFER_NOT) preferNot++;
         continue;
       }
       dist[cls][p.row.K === 'MALE' ? 'male' : 'female']++;
@@ -348,7 +361,10 @@ export async function profilingSummary(req: FastifyRequest, centreId: string, ro
       withheld_people: r.withheld_people,
       rows: { template_rows: TEMPLATE_ROWS, rows_needed: rowsNeeded, rows_added: Math.max(0, rowsNeeded - TEMPLATE_ROWS) },
       rooms: [...rooms.values()].sort((a, b) => (a.label ?? '').localeCompare(b.label ?? '')),
-      distribution: { ...dist, not_classified: { unknown_birthdate: unknownDate, unknown_sex: unknownSex } },
+      distribution: {
+        ...dist,
+        not_classified: { unknown_birthdate: unknownDate, unknown_sex: unknownSex, prefer_not_to_say: preferNot },
+      },
       template_differences: templateDifferences(
         r.people.map((p) => p.row),
         today,

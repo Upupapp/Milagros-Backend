@@ -11,6 +11,7 @@ import {
   normalizeRow,
   parseAmount,
   parseDate,
+  parseMonth,
   splitFullName,
   suggestMapping,
   type FieldDef,
@@ -233,8 +234,68 @@ describe('historical imports: reading files', () => {
     assert.deepEqual(read('NOT RECORDED'), { values: { sex: null }, errors: [] });
     assert.deepEqual(read('Please Choose'), { values: { sex: null }, errors: [] });
     assert.deepEqual(read('MALE'), { values: { sex: 'Male' }, errors: [] });
+    assert.deepEqual(read('PREFER NOT TO SAY'), { values: { sex: null }, errors: [] }, 'blank where only Male and Female are choices');
     assert.equal(read('unknown').errors.length, 1);
     assert.equal(read('NOT RECORDED', true).errors.length, 1, 'a required answer is still asked for');
+  });
+
+  it('reads a month or only a year, as people write it ("4Ps member since", 2 Jan 2027)', () => {
+    for (const [s, m] of [
+      ['2019', '2019'],
+      ['2019.0', '2019'],
+      ['2019-03', '2019-03'],
+      ['2019/3', '2019-03'],
+      ['03/2019', '2019-03'],
+      ['3-2019', '2019-03'],
+      ['Mar 2019', '2019-03'],
+      ['March, 2019', '2019-03'],
+      ['Marso 2019', '2019-03'],
+      ['Mar-19', '2019-03'],
+      ['2019 March', '2019-03'],
+      ['2019-03-01', '2019-03'],
+      ['March 15, 2019', '2019-03'],
+      ['43525', '2019-03'],
+      ['2019-13', null],
+      ['Marzo 2019', null],
+      ['soon', null],
+    ] as const) {
+      assert.equal(parseMonth(s), m, s);
+    }
+    const fields: FieldDef[] = [
+      {
+        key: 'since',
+        label: 'Member since',
+        required: false,
+        kind: 'month',
+        past: true,
+        earliest: { value: '2008', message: '4Ps started in 2008. Check the year.' },
+        headers: [],
+        hint: '',
+      },
+    ];
+    const read = (raw: string) => normalizeRow(fields, { fields: { since: 0 }, values: {} }, [raw], '2027-01-02');
+    assert.deepEqual(read('03/2019'), { values: { since: '2019-03' }, errors: [] });
+    assert.deepEqual(read('2008'), { values: { since: '2008' }, errors: [] });
+    assert.deepEqual(read('2027-01'), { values: { since: '2027-01' }, errors: [] }, 'the present month is fine');
+    assert.deepEqual(read(''), { values: { since: null }, errors: [] });
+    assert.deepEqual(read('Dec 2007'), {
+      values: { since: null },
+      errors: ['Member since “Dec 2007”: 4Ps started in 2008. Check the year.'],
+    });
+    assert.deepEqual(read('2027-02'), { values: { since: null }, errors: ['Member since “2027-02”: this month has not come yet.'] });
+    assert.deepEqual(read('2028'), { values: { since: null }, errors: ['Member since “2028”: this year has not come yet.'] });
+    assert.deepEqual(read('soon'), {
+      values: { since: null },
+      errors: ['Member since “soon” is not a month or a year. Write 2019-03, or only the year: 2019.'],
+    });
+    // "Mar 19", typed for March 2019: Excel saves 19 March of the year in which it was typed.
+    for (const s of ['2027-01-02', '2027-03-19', '2027-12-08'])
+      assert.deepEqual(read(s), {
+        values: { since: null },
+        errors: [`Member since “${s}”: Excel may have read a year as a day. Write 2019-03, or only the year: 2019.`],
+      });
+    assert.deepEqual(read('2027-01-01'), { values: { since: '2027-01' }, errors: [] }, 'a cell that holds only the month');
+    assert.deepEqual(read('2019-03-19'), { values: { since: '2019-03' }, errors: [] }, 'a whole date of an earlier year');
   });
 
   it('takes a header named exactly "Incident" as the type, never inside a longer header (QA, 1 Dec 2026)', () => {

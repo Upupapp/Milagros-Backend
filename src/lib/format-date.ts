@@ -52,6 +52,11 @@ export function formatDateTime(v: DateValue): string {
   const p = parts(v);
   return p ? `${p.d} ${SHORT[p.m - 1]} ${p.y}, ${time12(p)}` : raw(v);
 }
+/** A month, or only a year ("4Ps member since"): "2019-03" reads "March 2019" and "2019" stays "2019". Nothing for none. */
+export function formatMonth(v: string | null | undefined): string {
+  const m = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(v ?? '');
+  return m ? `${LONG[Number(m[2]) - 1]} ${m[1]}` : (v ?? '');
+}
 /** Printed documents and certificates: "24 November 2026" (Manila). */
 export function formatLongDate(v: DateValue): string {
   const p = parts(v);

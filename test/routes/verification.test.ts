@@ -141,6 +141,20 @@ describe('registration verification (Sprint 9)', () => {
       filtered.items.map((r: { resident_no: string }) => r.resident_no),
       ['MM-RES-2024-9001'],
     );
+    // 2 Jan 2027: a name is found by any of its words, in any order; the resident number still works as typed.
+    for (const [q, names] of [
+      ['Prueba Ana', ['Ana Prueba']],
+      ['Prueba, Ana', ['Ana Prueba']],
+      [mine.items.at(-1).resident_no.toLowerCase(), ['Ana Prueba']],
+      ['Prueba Danilo', []],
+    ] as [string, string[]][]) {
+      const found = (await call('GET', '/staff/verification-queue?q=' + encodeURIComponent(q), tawad1)).json();
+      assert.deepEqual(
+        found.items.map((r: { name: string }) => r.name),
+        names,
+        q,
+      );
+    }
     const approved = (await call('GET', '/staff/verification-queue?status=Approved', sa)).json();
     assert.deepEqual(approved.items.map((r: { resident_no: string }) => r.resident_no).sort(), [
       'MM-RES-2024-9002',

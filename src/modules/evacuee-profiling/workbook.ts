@@ -21,9 +21,12 @@ const SHEET = 'xl/worksheets/sheet1.xml';
 const BANDS = ['W', 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD', 'AE', 'AF', 'AG', 'AH', 'AI', 'AJ'] as const;
 type Band = (typeof BANDS)[number];
 
-export type Sex = 'MALE' | 'FEMALE' | null;
+export const PREFER_NOT = 'PREFER NOT TO SAY';
+export type Sex = 'MALE' | 'FEMALE' | typeof PREFER_NOT | null;
 /** Column K when no sex is on record (live test D10.5). The template counts nobody without MALE or FEMALE in an age column. */
 const NO_SEX = 'NOT RECORDED';
+/** Whether the template can count this person: its age, disability and solo parent columns are all by male and female. */
+export const isMaleOrFemale = (k: Sex): k is 'MALE' | 'FEMALE' => k === 'MALE' || k === 'FEMALE';
 /** One person's row. Text fields are written as typed; null/false is left blank, except the sex (NO_SEX). */
 export interface PersonRow {
   A: string | null;
@@ -111,7 +114,7 @@ export function templateDifferences(people: Array<Pick<PersonRow, 'H' | 'K'>>, t
     SEX_WITHOUT_BIRTHDATE_COUNTED_SENIOR: 0,
   };
   for (const p of people) {
-    if (!p.K) continue;
+    if (!isMaleOrFemale(p.K)) continue;
     if (!p.H) {
       out.SEX_WITHOUT_BIRTHDATE_COUNTED_SENIOR++;
       continue;

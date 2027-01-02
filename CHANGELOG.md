@@ -5,6 +5,22 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: after the end-to-end test (11 Dec 2026)
 
+- **Two households can be combined into one** (2 Jan 2027, `src/modules/residents/combine.ts`). Staff choose the head; the other
+  household closes and everybody in it comes along with the id they have. What follows it: relief lists (a family on a waiting list
+  is served first, whichever of the two it is; a list made from damage reports takes the family the people are in now), help asked for
+  inside a center, the former head's relief page and house details in the app, and "Same person" in Duplicate accounts
+  (`src/modules/duplicates/combined.ts`: the place in the combined household goes to the account that is kept). Somebody who asked to
+  close the account can't be made the head; once it is closed, the household can still go into another one. The same for an
+  account that was settled as a second one of somebody in the other household; while it is empty, its own household is in no list
+  and no count. Tested in
+  `test/routes/households-combine.test.ts` and `test/routes/duplicates-kept.test.ts`.
+- **"Prefer not to say", 4Ps member since, and who lives in a house** (2 Jan 2027). Staff can save the sex a resident chose in the
+  app, and tables by sex show it under "Not stated" with a line that says who is in it (`notStatedLine()` in
+  `src/lib/display-words.ts`). A 4Ps beneficiary can have the year or month they joined (`four_ps_since`; `keepFourPsSince()` in
+  `src/modules/residents/options.ts` clears it with the 4Ps mark). The Households files name everyone who lives there. More
+  searches find a name by any of its words, also with a comma (`hasWords()`). Somebody listed in another household while their
+  own is empty is one of its people and no second household (`householdsOnPaper()` in `src/modules/registry/people.ts`, read by
+  the list, the counts, the files and the affected families). Tested in `test/routes/households-linked.test.ts`.
 - **A step that needs a second person says who that is, and tells them** (tester's finding, 28 Dec 2026). A tester sent a barangay
   update and waited for a button that only somebody else has. `GET /staff/who-can/:step/:id` names who can take the step a record
   waits for, by the same rules as the step itself; `GET /staff/who-can` names who has which right on a page

@@ -12,7 +12,8 @@ export interface ListPdf {
   office?: string | null;
   subtitle: string[];
   summary?: string[];
-  columns: Array<{ header: string; align?: 'left' | 'right' }>;
+  /** `wide`: the column of long text (the names of a household) that gets up to 40% of the width before the others share the rest. */
+  columns: Array<{ header: string; align?: 'left' | 'right'; wide?: boolean }>;
   rows: string[][];
   totals?: string[];
   empty?: string;
@@ -62,6 +63,44 @@ export function wrapText(text: string, font: PDFFont, size: number, width: numbe
   return out;
 }
 
+/** How wide each column is. `head` and `text` measure a header and a cell in points; `pad` is the room on each side. */
+export function columnWidths(
+  columns: ListPdf['columns'],
+  rows: string[][],
+  usable: number,
+  pad: number,
+  head: (s: string) => number,
+  text: (s: string) => number,
+): number[] {
+  const oneWord = columns.map((c, i) =>
+    Math.min(
+      usable / 4,
+      2 * pad + Math.max(...c.header.split(' ').map(head), ...rows.map((r) => Math.max(0, ...(r[i] ?? '').split(' ').map(text)))),
+    ),
+  );
+  const full = columns.map((c, i) =>
+    Math.min(c.wide ? usable / 2 : usable / 3, 2 * pad + Math.max(head(c.header), ...rows.map((r) => text(r[i] ?? '')))),
+  );
+  // Beside a wide column the others get what they need on one line while the wide one keeps 30%; else each its longest word,
+  // and the wide one what is left (up to 40%), so that no word of the others breaks.
+  const wideAt = columns.findIndex((c) => c.wide);
+  const others = (of: number[]) => of.reduce((s, w, i) => (i === wideAt ? s : s + w), 0);
+  const roomy = wideAt >= 0 && others(full) <= usable * 0.7;
+  const longest = oneWord.map((w, i) =>
+    i === wideAt ? Math.max(w, Math.min(usable * 0.4, full[i]!, usable - others(roomy ? full : oneWord))) : roomy ? full[i]! : w,
+  );
+  const need = longest.reduce((s, w) => s + w, 0);
+  const want = full.reduce((s, w) => s + w, 0);
+  // Room for each column's longest word first; the rest shared by how much each column would like.
+  // Everything fits on one line: scale up. Else each column first gets its longest word, and the rest of the width is
+  // shared by how much more each column would like.
+  return want <= usable
+    ? full.map((w) => (w / want) * usable)
+    : need >= usable
+      ? longest.map((w) => (w / need) * usable)
+      : longest.map((w, i) => w + ((usable - need) * Math.max(0, full[i]! - w)) / Math.max(1, want - need));
+}
+
 export async function listPdf(input: ListPdf, at: Date): Promise<Uint8Array> {
   const keep = input.columns.map((_, i) => !input.rows.length || input.rows.some((r) => (r[i] ?? '').trim() !== ''));
   const t: ListPdf = {
@@ -88,43 +127,14 @@ export async function listPdf(input: ListPdf, at: Date): Promise<Uint8Array> {
   const lh = size + 2.5,
     pad = 3;
   const all = [...t.rows, ...(t.totals ? [t.totals] : [])];
-  const longest = t.columns.map((c, i) =>
-    Math.min(
-      usable / 4,
-      2 * pad +
-        Math.max(
-          ...pdfText(c.header)
-            .split(' ')
-            .map((w) => bold.widthOfTextAtSize(w, size)),
-          ...all.map((r) =>
-            Math.max(
-              0,
-              ...pdfText(r[i] ?? '')
-                .split(' ')
-                .map((w) => font.widthOfTextAtSize(w, size)),
-            ),
-          ),
-        ),
-    ),
+  const widths = columnWidths(
+    t.columns,
+    all,
+    usable,
+    pad,
+    (s) => bold.widthOfTextAtSize(pdfText(s), size),
+    (s) => font.widthOfTextAtSize(pdfText(s), size),
   );
-  const full = t.columns.map((c, i) =>
-    Math.min(
-      usable / 3,
-      2 * pad +
-        Math.max(bold.widthOfTextAtSize(pdfText(c.header), size), ...all.map((r) => font.widthOfTextAtSize(pdfText(r[i] ?? ''), size))),
-    ),
-  );
-  const need = longest.reduce((s, w) => s + w, 0);
-  const want = full.reduce((s, w) => s + w, 0);
-  // Room for each column's longest word first; the rest shared by how much each column would like.
-  // Everything fits on one line: scale up. Else each column first gets its longest word, and the rest of the width is
-  // shared by how much more each column would like.
-  const widths =
-    want <= usable
-      ? full.map((w) => (w / want) * usable)
-      : need >= usable
-        ? longest.map((w) => (w / need) * usable)
-        : longest.map((w, i) => w + ((usable - need) * Math.max(0, full[i]! - w)) / Math.max(1, want - need));
 
   let page: PDFPage = doc.addPage([W, H]);
   let y = H - M;
@@ -178,13 +188,25 @@ export async function listPdf(input: ListPdf, at: Date): Promise<Uint8Array> {
     page.drawText(pdfText(t.empty ?? 'No records match these filters.'), { x: M, y: y - 14, size: 9, font, color: INK });
     y -= 20;
   }
+  // A row that is taller than a whole page (a very large household) goes on over the next pages, so that no line is lost.
+  const linesPerPage = Math.floor((H - 2 * M - 14 - rowHeight(header, bold) - 2 * pad) / lh);
+  const pageParts = (row: string[]): string[][] => {
+    const lines = row.map((c, i) => wrapText(c ?? '', font, size, widths[i]! - 2 * pad));
+    const tallest = Math.max(1, ...lines.map((l) => l.length));
+    if (tallest <= linesPerPage) return [row];
+    return Array.from({ length: Math.ceil(tallest / linesPerPage) }, (_, k) =>
+      lines.map((l) => l.slice(k * linesPerPage, (k + 1) * linesPerPage).join(' ')),
+    );
+  };
   t.rows.forEach((row, idx) => {
-    if (y - rowHeight(row, font) < M + 14) {
-      page = doc.addPage([W, H]);
-      y = H - M;
-      drawRow(header, 'header', false);
+    for (const part of pageParts(row)) {
+      if (y - rowHeight(part, font) < M + 14) {
+        page = doc.addPage([W, H]);
+        y = H - M;
+        drawRow(header, 'header', false);
+      }
+      drawRow(part, 'body', idx % 2 === 1);
     }
-    drawRow(row, 'body', idx % 2 === 1);
   });
   if (t.totals) {
     if (y - rowHeight(t.totals, bold) < M + 14) {

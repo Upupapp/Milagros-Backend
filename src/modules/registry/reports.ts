@@ -9,6 +9,7 @@
  */
 import { AGE_GROUPS, SECTORS, SECTOR_LABELS, isProfiled, type Registry, type RegistryPerson } from './people.ts';
 import { formatLongDate } from '../../lib/format-date.ts';
+import { NOT_STATED, notStatedLine } from '../../lib/display-words.ts';
 
 export interface ReportSection {
   title: string;
@@ -72,7 +73,13 @@ export function populationSummary(reg: Registry, o: ReportOptions): PrintableRep
   const where = o.barangay ? `Barangay ${o.barangay}` : 'the Municipality of Milagros';
   const male = people.filter((p) => p.sex === 'Male').length;
   const female = people.filter((p) => p.sex === 'Female').length;
+  // 2 Jan 2027: one column for everyone without "Male" or "Female", so each row adds up; the line below it says who they are.
   const noSex = people.length - male - female;
+  const prefer = people.filter((p) => p.sex === 'Prefer not').length;
+  const notStated = notStatedLine(noSex - prefer, prefer);
+  const sexGaps: string[] = [];
+  if (noSex > prefer) sexGaps.push(`${n(noSex - prefer)} with sex not recorded`);
+  if (prefer) sexGaps.push(`${n(prefer)} who prefer not to say`);
   const row = (list: RegistryPerson[]) => {
     const m = list.filter((p) => p.sex === 'Male').length,
       f = list.filter((p) => p.sex === 'Female').length;
@@ -89,7 +96,7 @@ export function populationSummary(reg: Registry, o: ReportOptions): PrintableRep
   const summary: string[] = [];
   summary.push(
     `As of ${longDate(o.day)}, ${where} has ${plural(people.length, 'resident', 'residents')} in the registry: ${n(female)} female and ${n(male)} male` +
-      `${noSex ? `, and ${n(noSex)} with sex not recorded` : ''}, in ${plural(households, 'household', 'households')} and ${plural(families, 'family', 'families')}.`,
+      `${sexGaps.length ? `, and ${sexGaps.join(' and ')}` : ''}, in ${plural(households, 'household', 'households')} and ${plural(families, 'family', 'families')}.`,
   );
   if (people.length) {
     summary.push(
@@ -108,10 +115,10 @@ export function populationSummary(reg: Registry, o: ReportOptions): PrintableRep
   const sections: ReportSection[] = [
     {
       title: 'Residents by age and sex',
-      columns: ['Age group', 'Male', 'Female', 'Sex not recorded', 'Total'],
+      columns: ['Age group', 'Male', 'Female', NOT_STATED, 'Total'],
       rows: ageRows,
       total: ['Total', male, female, noSex, people.length],
-      note: 'Living residents in the registry: registered residents and household members. Ages as of the day printed.',
+      note: `${notStated ? `${notStated} ` : ''}Living residents in the registry: registered residents and household members. Ages as of the day printed.`,
     },
     {
       title: 'Sectors',
@@ -135,9 +142,10 @@ export function populationSummary(reg: Registry, o: ReportOptions): PrintableRep
     });
     sections.push({
       title: 'Residents by barangay',
-      columns: ['Barangay', 'Male', 'Female', 'Sex not recorded', 'Total', 'Households'],
+      columns: ['Barangay', 'Male', 'Female', NOT_STATED, 'Total', 'Households'],
       rows: byB,
       total: ['Total', male, female, noSex, people.length, households],
+      ...(notStated ? { note: notStated } : {}),
     });
   }
   return {
@@ -205,7 +213,7 @@ export function profilingCoverage(reg: Registry, o: ReportOptions) {
     );
   }
   summary.push(
-    'A resident counts as profiled when the record has a date of birth, sex, civil status, barangay and household; a household when its housing ownership and house type are filled in.',
+    'A resident counts as profiled when the record has a date of birth, sex (“Prefer not to say” counts), civil status, barangay and household; a household when its housing ownership and house type are filled in.',
   );
   return { rows, total, summary };
 }

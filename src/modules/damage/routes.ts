@@ -40,6 +40,7 @@ import {
 import { evidenceBundle } from './service.ts';
 import type { ContentType } from './schemas.ts';
 import { fullName } from '../../lib/format-name.ts';
+import { OPEN_HOMES } from '../residents/households.ts';
 
 const params = z.object({ id: z.uuid() });
 const paging = { limit: z.coerce.number().int().min(1).max(100).default(50), cursor: z.string().optional() };
@@ -283,7 +284,7 @@ export const damageRoutes: FastifyPluginAsyncZod = async (app) => {
       await store.repo(C.offices).require(req.query.office_id);
       if (ctx.offices && !ctx.offices.includes(req.query.office_id))
         throw new AppError(403, 'OFFICE_OUT_OF_SCOPE', 'This office is outside your assignment');
-      const page = await store.repo(C.families).list({ ...req.query, where: { barangay_id: barangay.id } });
+      const page = await store.repo(C.families).list({ ...req.query, where: { barangay_id: barangay.id }, in: OPEN_HOMES });
       const items = [];
       for (const family of page.items) {
         const head = await store.repo(C.individuals).get(family.head_individual_id);

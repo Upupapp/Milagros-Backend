@@ -1437,6 +1437,8 @@ export interface IndividualRow extends Row {
   is_fisherfolk?: boolean;
   rsbsa_no?: string | null;
   fishr_no?: string | null;
+  /** 2 Jan 2027: 4Ps member since, "YYYY" or "YYYY-MM"; kept only while the 4Ps mark is on. Absent on older rows. */
+  four_ps_since?: string | null;
   photo_file_id: string | null;
   /** Last photo change through the citizen flow; starts the 6-month cooldown (mobile isProfilePhotoOnCooldown). */
   last_photo_change_at: string | null;
@@ -1485,6 +1487,15 @@ export interface HouseholdRow extends Row {
   /** Other families sharing the household: acknowledged by name only (mobile SimpleFamilyRef). */
   other_families: OtherFamilyRef[];
   source: string;
+  /**
+   * 2 Jan 2027: staff combined this household into another one (that household's id). It is closed: left out of lists and
+   * counts, opens the other one when it is looked up, and refuses every change. Absent or null: open. Filter with
+   * `in: OPEN_HOMES` (residents/households.ts), because `where: { combined_into: null }` misses rows without the field.
+   */
+  combined_into?: string | null;
+  combined_at?: string | null;
+  combined_by_user_id?: string | null;
+  combined_by?: string | null;
 }
 export interface FamilyRow extends Row {
   owner_account_id: string;
@@ -1494,6 +1505,8 @@ export interface FamilyRow extends Row {
   family_name: string;
   head_individual_id: string;
   source: string;
+  /** 2 Jan 2027: the family this one was combined into, together with its household (HouseholdRow.combined_into). */
+  combined_into?: string | null;
 }
 /** A family member without (necessarily) an account of their own (mobile: hasMilagrosMasbateAccount false). */
 export interface FamilyMemberRow extends Row {
@@ -1519,6 +1532,8 @@ export interface FamilyMemberRow extends Row {
   is_fisherfolk?: boolean;
   rsbsa_no?: string | null;
   fishr_no?: string | null;
+  /** 2 Jan 2027: 4Ps member since, "YYYY" or "YYYY-MM"; kept only while the 4Ps mark is on. Absent on older rows. */
+  four_ps_since?: string | null;
   /** Set when the member has a resident account of their own (linked by staff or a later match). */
   linked_account_id: string | null;
   source: string;

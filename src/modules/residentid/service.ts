@@ -13,6 +13,7 @@ import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../../lib/format-name.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { recordIdClaim } from '../overview/resident-analytics.ts';
 import { formatDate } from '../../lib/format-date.ts';
 
@@ -220,7 +221,7 @@ export async function listIds(
   const found = [];
   for (const r of rows) {
     const holder = await holderOf(store, r);
-    if (q.q && !`${holder} ${r.number}`.toLowerCase().includes(q.q.toLowerCase())) continue;
+    if (q.q && !hasWords(`${holder} ${r.number}`, q.q)) continue;
     found.push(staffIdDto(r, holder, today));
   }
   found.sort((a, b) => a.number.localeCompare(b.number));

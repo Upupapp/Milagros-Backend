@@ -18,6 +18,7 @@ import { inScope, type Person } from '../access/engine.ts';
 import { assertCan, assertInScope, assertSub, requireStaff } from '../access/service.ts';
 import { accessLevelOf, capabilitiesFor } from '../identity/access-level.ts';
 import { fullName } from '../../lib/format-name.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { assertCanRead, attachFile, signedFileUrl } from '../files/service.ts';
 import { STATUS } from '../reference/data.ts';
 import { ensureIndividual } from '../residents/profile.ts';
@@ -355,8 +356,9 @@ export async function verificationQueue(
   // A closed or blocked account can't be reviewed any more, so it is not waiting (desk-X05, 25 Dec 2026).
   if (status === 'open') list = list.filter((r) => !r.blocked);
   if (q.q) {
-    const needle = q.q.toLowerCase();
-    list = list.filter((r) => r.name.toLowerCase().includes(needle) || r.resident_no.toLowerCase().includes(needle));
+    const typed = q.q;
+    // By any of their names, in any order (2 Jan 2027: "Keith Rosero" did not find a person who has a middle name).
+    list = list.filter((r) => hasWords(r.name, typed) || hasWords(r.resident_no, typed));
   }
   // Oldest first (first come, first served), as the portal queue.
   list.sort((x, y) => x.submitted_at.localeCompare(y.submitted_at) || x.id.localeCompare(y.id));

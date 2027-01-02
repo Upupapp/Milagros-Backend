@@ -26,10 +26,11 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { can, canOpenSub, inScope } from '../access/engine.ts';
 import { subSlug } from '../access/portal/nav.ts';
 import { recordInUse } from '../duplicates/kept.ts';
+import { optionLabel } from '../../lib/display-words.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { STATUS } from '../reference/data.ts';
-import { assertMemberRoom, ensureHousehold, membersOf, nextPosition } from '../residents/households.ts';
-import { OPTIONS } from '../residents/options.ts';
+import { assertMemberRoom, currentHousehold, ensureHousehold, homeName, homeOf, membersOf, nextPosition } from '../residents/households.ts';
+import { FOUR_PS_FIRST_YEAR, FOUR_PS_TOO_EARLY, OPTIONS } from '../residents/options.ts';
 import { completeness, individualFromAccount } from '../residents/profile.ts';
 import { YES, YES_NO_ALIASES, partsFullName, type FieldDef, type Normalized } from './fields.ts';
 import { RowProblem, type CheckResult, type ImportContext, type ImportHandler, type PreparedRow, type WriteResult } from './kinds.ts';
@@ -197,9 +198,19 @@ async function fields(tx: RepositoryFactory): Promise<FieldDef[]> {
       required: false,
       kind: 'enum',
       options: [...OPTIONS.sex],
-      aliases: { m: 'Male', lalaki: 'Male', l: 'Male', f: 'Female', babae: 'Female', b: 'Female' },
+      optionLabels: { 'Prefer not': optionLabel('Prefer not') },
+      aliases: {
+        m: 'Male',
+        lalaki: 'Male',
+        l: 'Male',
+        f: 'Female',
+        babae: 'Female',
+        b: 'Female',
+        'prefer not to say': 'Prefer not',
+        'ayaw sabihin': 'Prefer not',
+      },
       headers: ['gender', 'kasarian'],
-      hint: 'Male or Female.',
+      hint: 'Male, Female or Prefer not to say. Blank when it is not known yet.',
     },
     {
       key: 'birthdate',
@@ -311,6 +322,18 @@ async function fields(tx: RepositoryFactory): Promise<FieldDef[]> {
     yesNo('pwd', 'PWD', ['person with disability', 'with disability', 'may kapansanan']),
     yesNo('solo_parent', 'Solo parent', ['single parent']),
     yesNo('four_ps', '4Ps', ['4ps beneficiary', 'pantawid', 'pantawid pamilya']),
+    {
+      key: 'four_ps_since',
+      label: '4Ps member since',
+      required: false,
+      kind: 'month',
+      past: true,
+      earliest: { value: FOUR_PS_FIRST_YEAR, message: FOUR_PS_TOO_EARLY },
+      headers: ['4ps since', '4ps start', '4ps start date', '4ps date', 'year joined 4ps', 'date joined 4ps', 'pantawid since'],
+      hint:
+        'Optional, for 4Ps members only: the year, or the year and the month (2019, 2019-03, 03/2019, Mar 2019 or Marso 2019). ' +
+        'Write the year with four digits. Where 4Ps is empty, this counts as Yes.',
+    },
     yesNo('farmer', 'Farmer', ['magsasaka']),
     yesNo('fisherfolk', 'Fisherfolk', ['fisherman', 'mangingisda']),
     {
@@ -364,8 +387,13 @@ function rowProblems(c: ImportContext, r: PreparedRow, role: 'holder' | 'member'
   if (v['relationship_to_head'] === CHILD) {
     if (v['sex'] === 'Male') v['relationship_to_head'] = 'Son';
     else if (v['sex'] === 'Female') v['relationship_to_head'] = 'Daughter';
+    else if (v['sex']) out.push('Relationship to head is Child, and Sex is Prefer not to say: write Son or Daughter instead of Child.');
     else out.push('Relationship to head is Child: fill in Sex, or write Son or Daughter.');
   }
+  // The 4Ps office's own list has the date and no Yes or No column: everybody on it is a member (2 Jan 2027). Only a "No" is asked about.
+  if (str(v, 'four_ps_since') && !v['four_ps']) v['four_ps'] = YES;
+  if (str(v, 'four_ps_since') && !flag(v, 'four_ps'))
+    out.push('4Ps member since is filled in, but 4Ps is not Yes: write Yes under 4Ps, or empty 4Ps member since.');
   if (role === 'member' && !v['relationship_to_head']) out.push('Relationship to head is missing (this row is a member of the household).');
   const mobile = str(v, 'mobile');
   if (mobile) {
@@ -394,6 +422,7 @@ const FILLABLE: Array<{ key: string; ind: keyof IndividualRow; acc: keyof Reside
   { key: 'education', ind: 'educational_attainment', acc: null, word: 'education' },
   { key: 'rsbsa_no', ind: 'rsbsa_no', acc: null, word: 'RSBSA no.' },
   { key: 'fishr_no', ind: 'fishr_no', acc: null, word: 'FishR no.' },
+  { key: 'four_ps_since', ind: 'four_ps_since', acc: null, word: '4Ps member since' },
 ];
 async function fillBlanks(
   c: ImportContext,
@@ -409,6 +438,8 @@ async function fillBlanks(
   for (const f of FILLABLE) {
     const value = str(v, f.key);
     if (!value || !blank(ind[f.ind])) continue;
+    // The marks on an existing record are not changed by a file, and the date is kept only beside a 4Ps mark.
+    if (f.key === 'four_ps_since' && !ind.is_four_ps_beneficiary) continue;
     indPatch[f.ind] = value;
     if (f.acc && blank(account[f.acc])) accPatch[f.acc] = value;
     words.push(f.word);
@@ -441,6 +472,22 @@ async function existingPerson(c: ImportContext, v: Normalized): Promise<Resident
   return recordInUse(c.tx, namesakes, brgy?.id);
 }
 
+/**
+ * A head whose household was combined into another one (2 Jan 2027) takes nobody: where they are listed now, who is there already,
+ * and what to do with the rest of the file's household.
+ */
+async function movedInto(c: ImportContext, account: ResidentAccountRow) {
+  const own = await c.tx.repo(C.households).findOne({ owner_account_id: account.id });
+  if (!own?.combined_into) return null;
+  const to = await homeOf(c.tx, await currentHousehold(c.tx, own));
+  const household = `the ${homeName(to)} household`;
+  return {
+    household,
+    members: to.family ? await membersOf(c.tx, to.family.id) : [],
+    why: `${fullName(account)} is now listed in ${household}. Add these people there.`,
+  };
+}
+
 /** Household groups in file order; the holder is the row marked Head, else the first. */
 function groups(rows: PreparedRow[]): Map<string, PreparedRow[]> {
   const out = new Map<string, PreparedRow[]>();
@@ -465,18 +512,24 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
     const people = members.filter((m) => !elsewhere(m)).length;
     const hp = rowProblems(c, holder, 'holder');
     let target: { family: string; members: FamilyMemberRow[] } | null = null;
+    let moved: Awaited<ReturnType<typeof movedInto>> = null;
     if (hp.length) out.set(holder.row_no, { row_no: holder.row_no, outcome: 'error', messages: hp });
     else {
       const existing = await existingPerson(c, holder.values);
       const key = `${accountNameKey({ first_name: str(holder.values, 'first_name') ?? '', last_name: str(holder.values, 'last_name') ?? '' })}|${str(holder.values, 'birthdate')}|${str(holder.values, 'barangay')}`;
       if (existing) {
         const family = await c.tx.repo(C.families).findOne({ owner_account_id: existing.id });
-        target = { family: `${fullName(existing)} (${existing.resident_no})`, members: family ? await membersOf(c.tx, family.id) : [] };
+        moved = await movedInto(c, existing);
+        target = moved
+          ? { family: moved.household, members: moved.members }
+          : { family: `${fullName(existing)} (${existing.resident_no})`, members: family ? await membersOf(c.tx, family.id) : [] };
         out.set(holder.row_no, {
           row_no: holder.row_no,
           outcome: 'duplicate',
           messages: [
-            `Already in the registry as ${existing.resident_no}. Nothing is changed; the rest of the household joins that record.`,
+            moved
+              ? `Already in the registry as ${existing.resident_no}, and now listed in ${moved.household}. Nothing is changed.`
+              : `Already in the registry as ${existing.resident_no}. Nothing is changed; the rest of the household joins that record.`,
           ],
         });
       } else if (holders.has(key)) {
@@ -518,6 +571,10 @@ async function check(c: ImportContext, rows: PreparedRow[]): Promise<CheckResult
         continue;
       }
       seen.add(k);
+      if (moved) {
+        out.set(m.row_no, { row_no: m.row_no, outcome: 'error', messages: [moved.why] });
+        continue;
+      }
       if (++count > 30) {
         out.set(m.row_no, { row_no: m.row_no, outcome: 'error', messages: ['A household can list up to 30 members.'] });
         continue;
@@ -610,6 +667,7 @@ async function writeHolder(c: ImportContext, imp: ImportJobRow, r: PreparedRow):
     is_fisherfolk: flag(v, 'fisherfolk'),
     rsbsa_no: str(v, 'rsbsa_no'),
     fishr_no: str(v, 'fishr_no'),
+    four_ps_since: flag(v, 'four_ps') ? str(v, 'four_ps_since') : null,
     mobile_source: mobile ? 'staff' : null,
     household: { ...base.household, sitio_purok: str(v, 'purok'), complete_address: str(v, 'address') },
   });
@@ -644,7 +702,8 @@ async function writeMember(c: ImportContext, imp: ImportJobRow, r: PreparedRow):
     );
   if (!account) throw new RowProblem(`The head of household ${householdLabel(r)} is no longer in the registry.`);
   const { family } = await ensureHousehold(c.tx, account);
-  const members = await membersOf(c.tx, family.id);
+  const moved = await movedInto(c, account);
+  const members = moved ? moved.members : await membersOf(c.tx, family.id);
   const v = r.values;
   const name = personName(v);
   const birthdate = str(v, 'birthdate');
@@ -654,9 +713,12 @@ async function writeMember(c: ImportContext, imp: ImportJobRow, r: PreparedRow):
       outcome: 'duplicate',
       record_id: dup.id,
       record_ref: account.resident_no,
-      message: `Already listed in the household of ${fullName(account)} (${account.resident_no}).`,
+      message: moved
+        ? `Already listed in ${moved.household}.`
+        : `Already listed in the household of ${fullName(account)} (${account.resident_no}).`,
       created: [],
     };
+  if (moved) throw new RowProblem(moved.why);
   try {
     assertMemberRoom(members.length);
   } catch {
@@ -683,6 +745,7 @@ async function writeMember(c: ImportContext, imp: ImportJobRow, r: PreparedRow):
     is_fisherfolk: flag(v, 'fisherfolk'),
     rsbsa_no: str(v, 'rsbsa_no'),
     fishr_no: str(v, 'fishr_no'),
+    four_ps_since: flag(v, 'four_ps') ? str(v, 'four_ps_since') : null,
     linked_account_id: null,
     source: 'Imported',
     registration_channel: null,
@@ -842,7 +905,8 @@ export const residentsImport: ImportHandler = {
       'Yes',
       'No',
       'No',
-      'No',
+      'Yes',
+      '2019-03',
       'No',
       'No',
       '',
@@ -868,6 +932,7 @@ export const residentsImport: ImportHandler = {
       'No',
       'No',
       'No',
+      '',
       'No',
       'Yes',
       '',

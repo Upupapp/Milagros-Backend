@@ -12,6 +12,7 @@ import { hash } from '../damage/service.ts';
 import { Review, type ReviewBodyType } from './review-schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
 import { displayName } from '../../lib/format-name.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 
 function bound(n: number) {
   assertWithin(n, 500, 'relief records', {
@@ -187,7 +188,12 @@ export async function reviewQueue(
         continue;
       throw e;
     }
-    if (query && ![row.id, row.target.family_id, d.family_label].some((v) => v.toLowerCase().includes(query))) continue;
+    if (
+      query &&
+      ![row.id, row.target.family_id, d.family_label].some((v) => v.toLowerCase().includes(query)) &&
+      !hasWords(d.family_label, query)
+    )
+      continue;
     const r = d.latest_review,
       stale = !!r && r.reviewed_request_version !== row.version;
     if (

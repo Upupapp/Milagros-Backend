@@ -240,7 +240,10 @@ describe('payments: full test of 25 Dec 2026', () => {
     const found = await list('q=9001');
     assert.equal(found.total, 1);
     assert.equal((await list(`q=${found.items[0].request_reference}`)).items[0].request_reference, found.items[0].request_reference);
-    assert.ok((await list('q=perlita%20quiambao')).total > 1);
+    const named = await list('q=perlita%20quiambao');
+    assert.ok(named.total > 1);
+    // As the lists write a name, with a comma (2 Jan 2027).
+    assert.equal((await list(`q=${encodeURIComponent('Quiambao, Perlita')}`)).total, named.total);
     assert.equal((await list('q=nobody-here')).total, 0);
     const all = await list('');
     const page = await list('limit=2');
@@ -333,6 +336,11 @@ describe('payments: full test of 25 Dec 2026', () => {
     const [found, ...more] = (await search(`q=${r.referenceNumber}`)) as { request_id: string; amount: string; method: string }[];
     assert.deepEqual([found!.request_id, found!.amount, found!.method, more.length], [r.id, '₱50.00', 'GCash', 0]);
     assert.equal((await search(`q=${r.referenceNumber}`, treasurer)).length, 1);
+    const byName = (await search(`q=${encodeURIComponent('Quiambao, Perlita')}`)) as { request_id: string }[];
+    assert.ok(
+      byName.some((x) => x.request_id === r.id),
+      'by the name as the lists write it',
+    );
     assert.deepEqual(await search(`q=${r.referenceNumber}`, tawad), [], 'another barangay');
     for (const q of ['', `q=${r.referenceNumber}&status=paid`, `q=${r.referenceNumber}&method=Maya`, 'q=nobody-here'])
       assert.deepEqual(await search(q), [], q);

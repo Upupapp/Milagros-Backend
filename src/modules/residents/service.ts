@@ -4,6 +4,7 @@ import type { Deps } from '../../container.ts';
 import { C, type IndividualRow, type ResidentAccountRow } from '../../data/collections.ts';
 import { AppError } from '../../lib/errors.ts';
 import { AuthError, normalizeMobile } from '../../ports/auth.ts';
+import type { Clock } from '../../ports/clock.ts';
 import type { Patch, RepositoryFactory } from '../../ports/repository.ts';
 import { requireCitizen } from '../../plugins/auth.ts';
 import { appendAudit } from '../audit/audit.ts';
@@ -14,8 +15,8 @@ import { attachFile } from '../files/service.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { resolveBarangayRef } from '../reference/barangay-ref.ts';
-import { CLASSES, type ClassLabel } from './options.ts';
-import { syncHousehold } from './households.ts';
+import { CLASSES, keepFourPsSince, type ClassLabel } from './options.ts';
+import { houseOfAnother, syncHousehold } from './households.ts';
 import {
   accountMirror,
   addMonths,
@@ -41,6 +42,18 @@ type IndividualPatch = Partial<
 > & {
   household?: Partial<IndividualRow['household']>;
 };
+
+/**
+ * 2 Jan 2027: "4Ps member since" follows the 4Ps mark as this save leaves it. A mark that is taken away clears it, also
+ * when an older app sends only the mark. Only a value that really changes goes into the patch, so it adds one history line.
+ */
+function followFourPs(ind: IndividualRow, patch: IndividualPatch, sent: string | null | undefined, clock: Clock): void {
+  const stored = ind.four_ps_since ?? null;
+  const marked = patch.is_four_ps_beneficiary ?? ind.is_four_ps_beneficiary;
+  const next = sent !== undefined ? keepFourPsSince(marked, sent, clock) : marked ? stored : null;
+  delete patch.four_ps_since;
+  if (next !== stored) patch.four_ps_since = next;
+}
 
 /** Applies a patch to the individual, mirrors the account, logs one profile_changes row per changed field. */
 export async function applyIndividualPatch(
@@ -191,8 +204,13 @@ export async function patchCitizenProfile(req: FastifyRequest, body: CitizenProf
         delete patch.barangay;
       }
     }
-    if (body.familyName !== undefined) patch.family_name = body.familyName;
-    if (body.household !== undefined) patch.household = body.household;
+    // Of somebody whose household was combined into another one, only their own personal information is saved here.
+    const own = body.familyName !== undefined || body.household !== undefined;
+    const home = own ? await tx.repo(C.households).findOne({ owner_account_id: account.id }) : null;
+    const another = await houseOfAnother(tx, home, ind, { household: body.household, family_name: body.familyName });
+    if (body.familyName !== undefined && !another) patch.family_name = body.familyName;
+    if (body.household !== undefined && !another) patch.household = body.household;
+    followFourPs(ind, patch, personal.four_ps_since, clock);
     const by = { source: 'citizen' as const, user_id: user.id, label: fullName(account) };
     const applied = await applyIndividualPatch(tx, account, ind, patch, by, body.expected_version);
     let updated = applied.ind;
@@ -373,6 +391,7 @@ export function residentRecord(a: ResidentAccountRow, ind: IndividualRow, now: D
     classes: classesOf(ind),
     rsbsaNo: ind.rsbsa_no ?? null,
     fishrNo: ind.fishr_no ?? null,
+    fourPsSince: ind.four_ps_since ?? null,
     deceasedOn: ind.deceased_on ?? null,
     movedOutOn: ind.moved_out_on ?? null,
     movedTo: ind.moved_to ?? null,
@@ -403,6 +422,7 @@ export async function closedAtRequest(tx: RepositoryFactory, a: ResidentAccountR
 interface StaffResidentPatch {
   rsbsa_no?: string | null;
   fishr_no?: string | null;
+  four_ps_since?: string | null;
   birthdate?: string | null;
   sex?: string | null;
   civilStatus?: string | null;
@@ -465,6 +485,7 @@ export async function staffPatchResident(req: FastifyRequest, id: string, body: 
       }
     if (body.rsbsa_no !== undefined && (ind.rsbsa_no ?? null) !== (body.rsbsa_no || null)) patch.rsbsa_no = body.rsbsa_no || null;
     if (body.fishr_no !== undefined && (ind.fishr_no ?? null) !== (body.fishr_no || null)) patch.fishr_no = body.fishr_no || null;
+    followFourPs(ind, patch, body.four_ps_since, clock);
     const before = residentRecord(account, ind, clock.now());
     const { ind: updated, changed } = await applyIndividualPatch(
       tx,

@@ -10,6 +10,7 @@ import { readTable } from '../../src/lib/xlsx-read.ts';
 import { xlsxBook, type Cell } from '../../src/lib/xlsx.ts';
 import { scanAll } from '../../src/modules/duplicates/matcher.ts';
 import { ManualClock } from '../../src/ports/clock.ts';
+import { pdfTextOf } from '../file-text.ts';
 import { bearer, buildDemoApp, signIn } from '../helpers.ts';
 import { caller, staff, verifiedCitizen, type H } from '../request-helpers.ts';
 
@@ -304,6 +305,99 @@ describe('registry like Esperanza', () => {
     const skip = await importFile(again);
     assert.match(skip.items[0]!.message, /nothing was changed/, 'skip is the default');
   });
+
+  it('2 Jan 2027: "Prefer not to say" is its own choice; the counts put it under Not stated beside the sex not recorded, and say how many', async () => {
+    const profiled = async () =>
+      Number((await call('GET', '/staff/registry/reports/profiling-coverage?barangay=Tawad', sa)).json().rows[0][2]);
+    const add = async (firstName: string, sex: string | null) => {
+      const r = await call('POST', '/staff/residents', sa, {
+        firstName,
+        lastName: 'Hindisabi',
+        birthdate: '1991-05-05',
+        sex,
+        civilStatus: 'Single',
+        barangay: 'Tawad',
+        classes: ['4Ps Beneficiary'],
+        four_ps_since: '2019-03',
+      });
+      assert.equal(r.statusCode, 201, r.body);
+      return r.json().id as string;
+    };
+    const start = await profiled();
+    const kit = await add('Kit', 'Prefer not');
+    assert.equal(await profiled(), start + 1, 'an answer: the record counts as profiled');
+    await add('Ariel', null);
+    assert.equal(await profiled(), start + 1, 'no answer yet: not profiled');
+    const stored = (await app.deps.store.repo(C.individuals).findOne({ account_id: kit }))!;
+    assert.deepEqual([stored.sex, stored.four_ps_since], ['Prefer not', '2019-03']);
+
+    const found = async (sex: string) =>
+      (await call('GET', `/staff/registry/people?barangay=Tawad&q=Hindisabi&sex=${sex}`, sa))
+        .json()
+        .items.map((p: { first_name: string; sex: string | null }) => [p.first_name, p.sex]);
+    assert.deepEqual(await found('Prefer%20not'), [['Kit', 'Prefer not']]);
+    assert.deepEqual(await found('not_recorded'), [['Ariel', null]]);
+    assert.deepEqual([await found('Male'), await found('Female')], [[], []]);
+
+    const count = async (sex: string) =>
+      (await call('GET', `/staff/registry/people?barangay=Tawad&limit=1&sex=${sex}`, sa)).json().total as number;
+    const male = await count('Male'),
+      female = await count('Female'),
+      unknown = await count('not_recorded'),
+      prefer = await count('Prefer%20not');
+    assert.equal(prefer, 1);
+    const rep = (await call('GET', '/staff/registry/reports/population-summary?barangay=Tawad', sa)).json();
+    const ages = rep.sections.find((s: { title: string }) => s.title === 'Residents by age and sex');
+    assert.deepEqual(ages.columns, ['Age group', 'Male', 'Female', 'Not stated', 'Total']);
+    assert.deepEqual(ages.total, ['Total', male, female, unknown + prefer, male + female + unknown + prefer]);
+    assert.ok(ages.note.startsWith(`Not stated: ${unknown} not recorded yet, 1 prefer not to say. `), ages.note);
+    assert.match(rep.summary[0], /, and \d+ with sex not recorded and 1 who prefer not to say, in \d+ households? and /);
+    const all = (await call('GET', '/staff/registry/reports/population-summary', sa)).json();
+    const places = all.sections.find((s: { title: string }) => s.title === 'Residents by barangay');
+    assert.equal(places.columns[3], 'Not stated');
+    assert.match(places.note, /^Not stated: [\d,]+ not recorded yet, 1 prefer not to say\.$/);
+
+    const csv = await app.inject({
+      method: 'GET',
+      url: '/api/v1/staff/registry/exports/people?format=csv&barangay=Tawad&q=Hindisabi',
+      headers: sa,
+    });
+    const [header, ...people] = readTable(csv.rawPayload);
+    assert.equal(header!.at(-1), '4Ps member since');
+    const [sex, since] = [header!.indexOf('Sex'), header!.indexOf('4Ps member since')];
+    assert.deepEqual(
+      people.map((r) => [r[1], r[sex], r[since]]),
+      [
+        ['Hindisabi, Ariel', '', 'March 2019'],
+        ['Hindisabi, Kit', 'Prefer not to say', 'March 2019'],
+      ],
+    );
+  });
+
+  it('2 Jan 2027: adding somebody by hand keeps a 4Ps date only with the 4Ps mark, and refuses a month that has not come', async () => {
+    const body = { firstName: 'Petsa', lastName: 'Walangmarka', birthdate: '1990-02-02', sex: 'Male', barangay: 'Tawad' };
+    const ahead = await call('POST', '/staff/residents', sa, { ...body, classes: ['4Ps Beneficiary'], four_ps_since: '2026-12' });
+    assert.deepEqual([ahead.statusCode, ahead.json().error.message], [400, 'This month has not come yet.']);
+    const r = await call('POST', '/staff/residents', sa, { ...body, classes: [], four_ps_since: '2019' });
+    assert.equal(r.statusCode, 201, r.body);
+    assert.equal((await app.deps.store.repo(C.individuals).findOne({ account_id: r.json().id }))!.four_ps_since, null);
+  });
+
+  it('2 Jan 2027: the Households files name everyone who lives there, as many as Members', async () => {
+    const file = (format: string) =>
+      app.inject({ method: 'GET', url: `/api/v1/staff/registry/exports/households?format=${format}&barangay=Tawad`, headers: sa });
+    const [header, ...rows] = readTable((await file('csv')).rawPayload);
+    assert.equal(header!.at(-1), 'Names of members');
+    const [members, names] = [header!.indexOf('Members'), header!.indexOf('Names of members')];
+    assert.ok(rows.length >= 3);
+    for (const r of rows) assert.equal((r[names] ?? '').split('; ').filter(Boolean).length, Number(r[members]), r.join(' | '));
+    const elena = rows.find((r) => r[names]?.startsWith('Elena'));
+    assert.equal(elena?.[names], 'Elena Cruz Registrado (Head); Paolo Cruz Registrado (Son)');
+    const paper = pdfTextOf((await file('pdf')).rawPayload).replace(/\s+/g, ' ');
+    for (const want of ['Who lives there', 'Elena', 'Paolo']) assert.ok(paper.includes(want), want);
+    assert.ok(!paper.includes('Monthly income'), 'the thin columns are in the CSV only');
+  });
+
   // Last in this describe: it adds records in another barangay.
   it('E2E 10 Dec 2026: reads only the records in view (no whole-table reads) and answers exactly as before', async () => {
     const read = async () => {

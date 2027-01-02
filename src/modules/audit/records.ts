@@ -351,6 +351,20 @@ const PAPERS = [
 /** Files of these have their history there. */
 const ELSEWHERE = new Set(['request', 'request_chat', 'incident', 'command_incident', 'incident_chat']);
 
+/**
+ * The households, with their families, that were combined into this one (2 Jan 2027): what was changed there before belongs to
+ * its history. Their former heads are linked members of it, so they are found by those accounts.
+ */
+async function combinedInto(tx: RepositoryFactory, householdId: string): Promise<string[]> {
+  const members = await tx.repo(C.familyMembers).project({ where: { household_id: householdId } }, ['linked_account_id']);
+  const owners = members.flatMap((m) => m.linked_account_id ?? []);
+  if (!owners.length) return [];
+  const homes = await tx.repo(C.households).find({ where: { combined_into: householdId }, in: { owner_account_id: owners } });
+  const ids = homes.map((h) => h.id);
+  const families = ids.length ? await tx.repo(C.families).project({ in: { household_id: ids } }, ['id']) : [];
+  return [...ids, ...families.map((f) => f.id)];
+}
+
 /** A head and their household: families, members, needs, and what the barangay reported about any of them. */
 async function homeRows(tx: RepositoryFactory, a: ResidentAccountRow): Promise<string[]> {
   const people = [a.id, ...(await keys(tx, C.individuals, { account_id: a.id }))];
@@ -362,6 +376,7 @@ async function homeRows(tx: RepositoryFactory, a: ResidentAccountRow): Promise<s
       ...(await keys(tx, C.families, inside)),
       ...(await keys(tx, C.familyMembers, inside)),
       ...(await keys(tx, C.vulnerability, inside)),
+      ...(await combinedInto(tx, home.id)),
     );
   }
   const reported = await tx.repo(C.barangayUpdates).project({ where: { barangay_id: a.barangay_id } }, ['id', 'person', 'family_id']);

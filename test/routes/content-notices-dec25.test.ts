@@ -284,6 +284,9 @@ describe('content and notification fixes (25 Dec 2026)', () => {
     assert.ok(byName.total > 0 && byName.total < all.total);
     assert.ok(byName.items.every((i: { person: string }) => i.person.startsWith('Perlita')));
     assert.ok(byName.items.some((i: { reference: string | null }) => i.reference === SAMPLE_REFERENCE));
+    // As the lists write a name, with a comma (2 Jan 2027).
+    const byListedName = await ok('GET', `/staff/delivery-log?q=${encodeURIComponent('Quiambao, Perlita')}`, sa);
+    assert.equal(byListedName.total, byName.total);
     assert.equal((await ok('GET', '/staff/delivery-log?q=no%20such%20person', sa)).total, 0);
 
     await reopenDokyu(app);

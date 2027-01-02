@@ -8,6 +8,7 @@ import { QrInvalidError, type IdSigner } from '../../ports/id-signer.ts';
 import { NotFoundError, type RepositoryFactory } from '../../ports/repository.ts';
 import { accessLevelOf } from '../identity/access-level.ts';
 import { cardStatus } from '../residentid/service.ts';
+import { callThem, currentFamily, currentHousehold, homeOf, OPEN_HOMES } from '../residents/households.ts';
 import { fullName, sortedName } from '../../lib/format-name.ts';
 import type { FamilyCheck } from './schemas.ts';
 
@@ -100,6 +101,25 @@ export async function evacuationFamily(tx: RepositoryFactory, familyId: string, 
     },
     identity: accessLevelOf(account.status) === 'Verified' ? ('verified_account' as const) : ('manual_confirmation_required' as const),
   };
+}
+
+/**
+ * Nobody is checked in with a family that was combined into another one (2 Jan 2027): a check-in that was started before is
+ * refused, and says which family it is now and whom to search for.
+ */
+export async function refuseCombined(tx: RepositoryFactory, familyId: string): Promise<void> {
+  const family = await tx.repo(C.families).get(familyId);
+  if (!family?.combined_into) return;
+  const was = await homeOf(tx, await tx.repo(C.households).require(family.household_id));
+  const now = await homeOf(tx, await currentHousehold(tx, was.household));
+  const [before, after] = callThem(was, now);
+  const head = fullName(now.head);
+  throw new AppError(
+    409,
+    'HOUSEHOLD_COMBINED',
+    `The ${before('family')} is now part of the ${after('family')}. Search for ${head} and check them in there.`,
+    { household_id: now.household.id, family_id: now.family?.id ?? null },
+  );
 }
 
 const FAMILY_RECORDS = new Set([C.families, C.households, C.individuals, C.residentAccounts, C.users].map((c) => c.name));
@@ -209,7 +229,8 @@ export async function searchFamilies(
 ): Promise<{ families: FamilyRow[]; next_cursor: string | null }> {
   const needle = foldText(q);
   const repo = tx.repo(C.families);
-  const scope = { barangay_id: barangayIds };
+  // A family that was combined into another one (2 Jan 2027) is found under that one, where its people are now.
+  const scope = { barangay_id: barangayIds, ...OPEN_HOMES };
   const families: FamilyRow[] = [];
   let at = cursor ?? null;
   let read = 0;
@@ -252,15 +273,20 @@ export async function qrFamily(tx: RepositoryFactory, signer: IdSigner, token: s
   const account = await tx.repo(C.residentAccounts).require(card.account_id);
   if (account.blocked || accessLevelOf(account.status) !== 'Verified')
     throw new AppError(422, 'EVAC_QR_NOT_CURRENT', 'Resident account is not currently verified and active');
-  const family = await tx.repo(C.families).findOne({ owner_account_id: account.id });
-  if (!family)
+  const own = await tx.repo(C.families).findOne({ owner_account_id: account.id });
+  if (!own)
     throw new AppError(
       409,
       'EVAC_FAMILY_UNAVAILABLE',
       'No family is recorded for this person, and a search cannot create one. Add the family in the household record first.',
     );
+  // The ID of somebody whose household was combined into another one (2 Jan 2027) opens the family they are in now. Its head may
+  // have no sign-in to the app.
+  const family = own.combined_into
+    ? await evacuationFamily(tx, ((await currentFamily(tx, own.id)) ?? own).id)
+    : await canonicalFamily(tx, own.id);
   return {
-    ...(await canonicalFamily(tx, family.id)),
+    ...family,
     identity: 'verified_resident_qr' as const,
     resident_id: card.id,
     resident_id_version: card.version,

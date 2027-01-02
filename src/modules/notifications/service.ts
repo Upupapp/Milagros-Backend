@@ -22,6 +22,7 @@ import type { Person } from '../access/portal/types.ts';
 import { assertAudienceInScope, assertCan, assertSub, requireStaff, scopeIn, type StaffContext } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { saveChange } from '../audit/no-change.ts';
+import { hasWords } from '../../lib/fold-text.ts';
 import { displayName, fullName } from '../../lib/format-name.ts';
 import { manilaDate } from '../../lib/time.ts';
 import { STATUS } from '../../lib/status-labels.ts';
@@ -514,11 +515,9 @@ async function deliveryLogMatch(tx: RepositoryFactory, p: Person, q: string): Pr
     const notes = r.applicant_user_id ? await tx.repo(C.notifications).all({ user_id: r.applicant_user_id }) : [];
     return { notification_id: notes.filter((n) => links.some((l) => n.deep_link === l || n.deep_link === `${l}/chat`)).map((n) => n.id) };
   }
-  const words = text.toLowerCase().split(' ');
-  const people = (await tx.repo(C.residentAccounts).find({ in: scopeIn<ResidentAccountRow>(p, 'residents') })).filter((a) => {
-    const name = fullName(a).toLowerCase();
-    return words.every((w) => name.includes(w));
-  });
+  const people = (await tx.repo(C.residentAccounts).find({ in: scopeIn<ResidentAccountRow>(p, 'residents') })).filter((a) =>
+    hasWords(fullName(a), text),
+  );
   return { user_id: people.map((a) => a.user_id) };
 }
 export async function deliveryLog(

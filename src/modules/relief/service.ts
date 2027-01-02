@@ -12,6 +12,7 @@ import { hash } from '../damage/service.ts';
 import { canonicalFamily } from '../evacuees/identity.ts';
 import { atoms, positive } from './quantity.ts';
 import { currentUser } from '../relief-intake/service.ts';
+import { assertOpenFamily, assertOwnHouseholdOpen } from '../residents/households.ts';
 import { findTarget } from '../access/admin.ts';
 import type { RequestCreate, RequestEdit, OwnEdit, RequestRow, ReceiptType, WarehouseRow } from './schemas.ts';
 import { assertWithin } from '../../lib/row-limits.ts';
@@ -211,6 +212,7 @@ export async function createRequest(req: FastifyRequest, tx: RepositoryFactory, 
     markNoChange(req);
     return cmd.prior.result;
   }
+  await assertOpenFamily(tx, await tx.repo(C.families).require(identity.family_id));
   bound((await tx.repo(C.reliefRequests).count({ owner_user_id: identity.owner_user_id })) + 1);
   const row = await tx.repo(C.reliefRequests).insert({ ...initial(body.fields, identity), private_note: body.private_note });
   await record(req, tx, ctx.user.id, row, 'draft_create', true);
@@ -300,6 +302,7 @@ export async function createOwn(req: FastifyRequest, tx: RepositoryFactory, body
     markNoChange(req);
     return cmd.prior.result;
   }
+  await assertOwnHouseholdOpen(tx, await tx.repo(C.households).require(who.identity.household_id));
   bound((await tx.repo(C.reliefRequests).count({ owner_user_id: who.user.id })) + 1);
   const row = await tx.repo(C.reliefRequests).insert(initial(body.fields, who.identity));
   await record(req, tx, who.user.id, row, 'citizen_draft_create', false);

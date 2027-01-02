@@ -6,7 +6,8 @@ import type { ImportMapping } from '../../data/collections.ts';
 import { serialToDate } from '../../lib/xlsx-read.ts';
 import { fullName } from '../../lib/format-name.ts';
 
-export type FieldKind = 'text' | 'date' | 'number' | 'enum';
+/** `month`: a month or only a year, "2019-03" or "2019" (2 Jan 2027). */
+export type FieldKind = 'text' | 'date' | 'month' | 'number' | 'enum';
 export interface FieldDef {
   key: string;
   label: string;
@@ -24,8 +25,10 @@ export interface FieldDef {
   /** What to enter (the template's Instructions sheet). */
   hint: string;
   max?: number;
-  /** date: not after today. */
+  /** date and month: not after today. */
   past?: boolean;
+  /** month: the first one that can be right, and what to say about an earlier one. */
+  earliest?: { value: string; message: string };
 }
 export type Value = string | number | null;
 export type Normalized = Record<string, Value>;
@@ -196,6 +199,25 @@ export function parseDate(raw: string): string | null {
   if (m && MONTHS[m[2]!.toLowerCase()]) return ymd(+m[3]!, MONTHS[m[2]!.toLowerCase()]!, +m[1]!);
   return null;
 }
+/**
+ * A month, or only a year, as people write it: 2019, 2019-03, 03/2019, Mar 2019, Marso 2019, Mar-19, or a whole date
+ * (also an Excel date serial), of which the month is kept. A number of four digits is always a year, never a serial.
+ */
+export function parseMonth(raw: string): string | null {
+  const s = raw.trim().replace(/\s+/g, ' ');
+  const of = (y: string, month: number | undefined) => (month ? (ymd(Number(y), month, 1)?.slice(0, 7) ?? null) : null);
+  let m = /^(\d{4})(?:\.0+)?$/.exec(s);
+  if (m) return m[1]!;
+  m = /^(\d{4})[-/. ](\d{1,2})$/.exec(s);
+  if (m) return of(m[1]!, Number(m[2]));
+  m = /^(\d{1,2})[-/. ](\d{4})$/.exec(s);
+  if (m) return of(m[2]!, Number(m[1]));
+  m = /^([a-z]+)\.?[ ,'-]+(\d{2}|\d{4})$/i.exec(s);
+  if (m) return of(m[2]!, MONTHS[m[1]!.toLowerCase()]);
+  m = /^(\d{4})[ ,-]+([a-z]+)\.?$/i.exec(s);
+  if (m) return of(m[1]!, MONTHS[m[2]!.toLowerCase()]);
+  return parseDate(s)?.slice(0, 7) ?? null;
+}
 /** An amount in pesos: "₱1,500.00", "PHP 1500", "1 500" → 1500. */
 export function parseAmount(raw: string): number | null {
   const s = raw
@@ -223,8 +245,12 @@ export const YES_NO_ALIASES: Record<string, string> = {
   wala: NO,
 };
 
-/** What the LGU form holds where nobody answered: its drop-downs start at "Please Choose", and our own export writes "NOT RECORDED". */
-const NO_ANSWER = new Set(['Please choose', 'Not recorded'].map(squash));
+/**
+ * What the LGU form holds where nobody answered: its drop-downs start at "Please Choose", and our own export writes "NOT RECORDED".
+ * It also writes "PREFER NOT TO SAY"; a list that takes only Male and Female (past evacuees) reads that as blank too, so the file
+ * comes back in. Where it is one of the choices (residents), optionOf has found it before this is asked.
+ */
+const NO_ANSWER = new Set(['Please choose', 'Not recorded', 'Prefer not to say'].map(squash));
 
 /** The option a cell means: staff's own remap for this value first, then the option itself, then a known alias. */
 export function optionOf(f: FieldDef, raw: string, remap: Record<string, string> | undefined): string | null {
@@ -267,6 +293,16 @@ export function normalizeRow(
       if (!d) errors.push(`${f.label} “${raw}” is not a date. Write it as YYYY-MM-DD (for example 2023-03-15).`);
       else if (f.past && d > today) errors.push(`${f.label} ${d} is in the future.`);
       else values[f.key] = d;
+    } else if (f.kind === 'month') {
+      const m = parseMonth(raw);
+      // Excel takes "Mar 19", typed for March 2019, as the day 19 March of this year (2 Jan 2027). A cell with only a month has day 1.
+      const day = raw.startsWith(`${today.slice(0, 4)}-`) && /^\d{4}-\d{2}-(?!01)\d{2}$/.test(raw);
+      if (day) errors.push(`${f.label} “${raw}”: Excel may have read a year as a day. Write 2019-03, or only the year: 2019.`);
+      else if (!m) errors.push(`${f.label} “${raw}” is not a month or a year. Write 2019-03, or only the year: 2019.`);
+      else if (f.earliest && m < f.earliest.value) errors.push(`${f.label} “${raw}”: ${f.earliest.message}`);
+      else if (f.past && m > today.slice(0, m.length))
+        errors.push(`${f.label} “${raw}”: this ${m.length === 4 ? 'year' : 'month'} has not come yet.`);
+      else values[f.key] = m;
     } else if (f.kind === 'number') {
       const n = parseAmount(raw);
       if (n === null)
@@ -283,7 +319,7 @@ export function normalizeRow(
       if (o === null)
         errors.push(
           f.options && f.options.length <= 12
-            ? `${f.label} “${raw}” is not one of: ${f.options.join(', ')}.`
+            ? `${f.label} “${raw}” is not one of: ${f.options.map((x) => f.optionLabels?.[x] ?? x).join(', ')}.`
             : `${f.label} “${raw}” is not recognized. Choose what it means in the column settings.`,
         );
       else values[f.key] = o;

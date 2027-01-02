@@ -9,6 +9,7 @@ import {
   formatDateTime,
   formatLongDate,
   formatLongDateTime,
+  formatMonth,
 } from '../../src/lib/format-date.ts';
 import { formatCount, formatPeso, formatPesoAmount, pesoCell } from '../../src/lib/format-money.ts';
 
@@ -65,6 +66,13 @@ describe('format-date', () => {
     assert.equal(formatDateRange('2026-10-14', '2026-10-15'), '14–15 Oct 2026');
     assert.equal(formatDateRange('2026-11-30', '2026-12-01'), '30 Nov – 1 Dec 2026');
     assert.equal(formatDateRange('2026-12-30', '2027-01-02'), '30 Dec 2026 – 2 Jan 2027');
+  });
+  it('writes a month in full, and only a year as that year ("4Ps member since")', () => {
+    assert.equal(formatMonth('2019-03'), 'March 2019');
+    assert.equal(formatMonth('2008-12'), 'December 2008');
+    assert.equal(formatMonth('2019'), '2019');
+    assert.equal(formatMonth(null), '');
+    assert.equal(formatMonth(undefined), '');
   });
   it('gives back a value it cannot read, unchanged', () => {
     assert.equal(formatDate('not a date'), 'not a date');

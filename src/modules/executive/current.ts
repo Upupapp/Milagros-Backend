@@ -10,6 +10,7 @@ import { inScope } from '../access/engine.ts';
 import { access as commandAccess, caseAllowed, filters as commandFilters } from '../command/access.ts';
 import { Phase } from '../command/schemas.ts';
 import { assessmentGroup } from '../preparedness/service.ts';
+import { OPEN_HOMES } from '../residents/households.ts';
 import { aggregate } from '../residents/vulnerability.ts';
 import { access as readinessAccess } from '../centre-readiness/basis.ts';
 import { centres, view } from '../centre-readiness/service.ts';
@@ -253,7 +254,7 @@ export async function makeCurrentManifest(original: FastifyRequest, tx: Reposito
       } else if (name === 'household_support') {
         const { ctx, selected } = await simpleAuthority(req, tx, p, name);
         base.barangay_ids = selected.map((b) => b.id);
-        const families = await tx.repo(C.families).find({ in: { barangay_id: base.barangay_ids } });
+        const families = await tx.repo(C.families).find({ in: { barangay_id: base.barangay_ids, ...OPEN_HOMES } });
         /** This family's records, read with those of the families around it. */
         let ahead = new ReadAhead(tx);
         let membersOf = new Map<string, FamilyMemberRow[]>();

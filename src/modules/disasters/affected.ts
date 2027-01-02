@@ -23,6 +23,8 @@ import { requireStaff, scopeList, staffGuard } from '../access/service.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { damageOffices } from '../damage/access.ts';
 import { toCsv } from '../reports/service.ts';
+import { householdsOnPaper } from '../registry/people.ts';
+import { currentFamily } from '../residents/households.ts';
 import { asDisaster } from './routes.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { exportFileName, fileSlug } from '../../lib/file-names.ts';
@@ -94,21 +96,43 @@ const CHUNK = 500;
  * The families named in `valid`, their heads and their members, read a chunk of ids at a time: a few queries for a
  * disaster that named thousands of families, where it used to be three queries per family (inside the SitRep's write
  * unit, holding the write lock all the while). Every family is read; nothing is cut.
+ * `now`: the family that has the people of a named one today, when its household was combined into another (2 Jan 2027).
+ * `own`: the own record of somebody whose family was named beside the one they are listed in. Their own is empty then, so it is
+ * not a second family: they count in the other one (registry/people.ts `householdsOnPaper`), with what their own record says.
  */
 async function namedFamilies(tx: RepositoryFactory, valid: DamageRow[]) {
   const ids = [...new Set(valid.flatMap((r) => r.data.family_ids))];
   const chunks = <T>(xs: T[]) => Array.from({ length: Math.ceil(xs.length / CHUNK) }, (_, i) => xs.slice(i * CHUNK, (i + 1) * CHUNK));
   const families = new Map<string, FamilyRow>();
   for (const part of chunks(ids)) for (const f of await tx.repo(C.families).find({ in: { id: part } })) families.set(f.id, f);
+  const now = new Map<string, string>();
+  for (const named of [...families.values()]) {
+    if (!named.combined_into) continue;
+    const family = await currentFamily(tx, named.id);
+    if (!family || family.id === named.id) continue;
+    now.set(named.id, family.id);
+    families.delete(named.id);
+    families.set(family.id, family);
+  }
   const heads = new Map<string, IndividualRow>();
   for (const part of chunks([...new Set([...families.values()].map((f) => f.head_individual_id))]))
     for (const h of await tx.repo(C.individuals).find({ in: { id: part } })) heads.set(h.id, h);
+  const own = new Map<string, IndividualRow>();
+  const atHome = new Map([...families.values()].map((f) => [f.household_id, f]));
+  for (const part of chunks([...new Set([...families.values()].map((f) => f.owner_account_id))]))
+    for (const [id, { lives_in }] of await householdsOnPaper(tx, part)) {
+      const family = atHome.get(id);
+      if (!family || !atHome.has(lives_in)) continue;
+      const head = heads.get(family.head_individual_id);
+      if (head) own.set(head.account_id, head);
+      families.delete(family.id);
+    }
   const members = new Map<string, FamilyMemberRow[]>();
   for (const part of chunks([...families.keys()])) {
     for (const m of await tx.repo(C.familyMembers).find({ in: { family_id: part } }))
       members.set(m.family_id, [...(members.get(m.family_id) ?? []), m]);
   }
-  return { families, heads, members };
+  return { families, heads, members, now, own };
 }
 
 /** Who the disaster affected, as this person may see it; null without access to Damage & needs. */
@@ -139,7 +163,8 @@ export async function affected(person: Person, tx: RepositoryFactory, eventId: s
       ...(Object.fromEntries(SECTORS.map((s) => [s, 0])) as Record<Sector, number>),
     };
     acc.set(r.barangay, a);
-    for (const fid of r.data.family_ids) {
+    for (const id of r.data.family_ids) {
+      const fid = named.now.get(id) ?? id;
       if (seen.has('family:' + fid)) continue;
       seen.add('family:' + fid);
       const family = named.families.get(fid);
@@ -159,7 +184,7 @@ export async function affected(person: Person, tx: RepositoryFactory, eventId: s
         people.push({
           key: m.linked_account_id ? 'account:' + m.linked_account_id : 'member:' + m.id,
           name: m.full_name,
-          row: m as unknown as Record<string, unknown>,
+          row: (named.own.get(m.linked_account_id ?? '') ?? m) as unknown as Record<string, unknown>,
         });
       for (const p of people) {
         if (seen.has(p.key)) continue;

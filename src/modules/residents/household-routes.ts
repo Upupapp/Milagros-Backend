@@ -15,19 +15,28 @@ import { markNoChange } from '../audit/no-change.ts';
 import { markResidentChanged } from '../audit/personal.ts';
 import { fullName } from '../../lib/format-name.ts';
 import { manilaDate, manilaDays } from '../../lib/time.ts';
-import { SECTORS, sectorMembers } from '../registry/people.ts';
+import { householdsOnPaper, SECTORS, sectorMembers } from '../registry/people.ts';
+import { CombineAnswer, CombineBody, CombineQuery, combineHouseholds, previewCombine } from './combine.ts';
 import {
   assertMemberRoom,
   assertNotDuplicate,
+  assertOpenHousehold,
+  assertOwnHouseholdOpen,
+  combinedAlready,
+  currentHousehold,
   ensureHousehold,
+  homeOf,
+  houseOfAnother,
   householdBundle,
   membersOf,
   myMember,
   nextPosition,
+  OPEN_HOMES,
+  RELATIONSHIPS,
   toMobileMember,
 } from './households.ts';
 import { STATUS } from '../reference/data.ts';
-import { OPTIONS } from './options.ts';
+import { fourPsSince, keepFourPsSince, OPTIONS } from './options.ts';
 import { ageOn, ensureIndividual } from './profile.ts';
 import { applyIndividualPatch, findResident } from './service.ts';
 
@@ -37,19 +46,6 @@ const text = (max = 200) => z.string().trim().max(max).nullable().optional();
 /** Nested objects: camelCase keys are accepted and normalized to snake_case (decision 4). */
 const snakeObject = <T extends z.ZodType>(schema: T) =>
   z.preprocess((v) => (v && typeof v === 'object' && !Array.isArray(v) ? normalizeAnswerKeys(v as Record<string, unknown>) : v), schema);
-
-const RELATIONSHIPS = [
-  'Spouse',
-  'Son',
-  'Daughter',
-  'Father',
-  'Mother',
-  'Parent',
-  'Sibling',
-  'Grandchild',
-  'Other Relative',
-  'Non-Relative',
-] as const;
 
 const HouseholdFields = z.object({
   sitio_purok: text(100),
@@ -103,6 +99,7 @@ const memberFields = {
   is_fisherfolk: z.boolean().optional(),
   rsbsa_no: text(40),
   fishr_no: text(40),
+  four_ps_since: fourPsSince,
 };
 const MemberCreate = z.object(memberFields);
 const MemberPatch = z.object({
@@ -140,6 +137,10 @@ const MobileMember = z
     isFisherfolk: z.boolean(),
     rsbsaNo: z.string().nullable(),
     fishrNo: z.string().nullable(),
+    fourPsSince: z
+      .string()
+      .nullable()
+      .meta({ description: '4Ps member since: "YYYY" or "YYYY-MM"; null when not recorded or without the 4Ps mark' }),
     relationshipToHead: z.string(),
     hasMilagrosMasbateAccount: z.boolean(),
     linkedCitizenAccountId: z.string().nullable(),
@@ -215,7 +216,12 @@ const STAFF_MEMBER = z.object({
   classes: z.array(z.string()),
   rsbsa_no: z.string().nullable(),
   fishr_no: z.string().nullable(),
+  four_ps_since: z
+    .string()
+    .nullable()
+    .meta({ description: '4Ps member since: "YYYY" or "YYYY-MM"; null when not recorded or without the 4Ps mark' }),
   linked_account_id: z.string().nullable(),
+  uses_app: z.boolean().meta({ description: 'Whether the linked account signs in to the app; false without one, or when staff made it' }),
   registration_channel: z
     .enum(['walk_in', 'outreach'])
     .nullable()
@@ -232,7 +238,12 @@ const StaffHousehold = z
     barangay_id: z.string(),
     address: z.string(),
     purok: z.string(),
-    head: z.object({ account_id: z.string(), resident_no: z.string(), name: z.string() }),
+    head: z.object({
+      account_id: z.string(),
+      resident_no: z.string(),
+      name: z.string(),
+      uses_app: z.boolean().meta({ description: 'Whether this person signs in to the app; false for a record that staff made' }),
+    }),
     info: z.object({
       housing_ownership: z.string().nullable(),
       housing_type: z.string().nullable(),
@@ -253,6 +264,18 @@ const StaffHousehold = z
       }),
     ),
     counts: z.object({ families: z.number().int(), residents: z.number().int() }),
+    combined: z
+      .array(
+        z.object({
+          household_id: z.string(),
+          family_name: z.string(),
+          head_name: z.string(),
+          head_account_id: z.string(),
+          at: z.string().nullable(),
+        }),
+      )
+      .optional()
+      .meta({ description: 'Households that were combined into this one; left out when there are none' }),
     updated_at: z.string(),
     version: z.number().int().meta({ description: 'v1.1.1: send back as `expected_version` on the staff household writes' }),
   })
@@ -351,9 +374,33 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     return store.run(async (tx) => {
       const account = await tx.repo(C.residentAccounts).require(accountId);
       const { household, family, ind } = await ensureHousehold(tx, account);
-      return { ...householdBundle(household, family, ind, await membersOf(tx, family.id)), options: OPTION_LISTS };
+      const shown = { ...household, other_families: await shownFamilies(tx, household) };
+      return { ...householdBundle(shown, family, ind, await membersOf(tx, family.id)), options: OPTION_LISTS };
     });
   }
+  /**
+   * The families sharing the house, as the app lists them. The former head of a household that was combined into another one
+   * (2 Jan 2027) still reads their OWN household here, with one line about the family they are part of now. It is never answered
+   * with the other household: the app copies the head's name into the signed-in person's own profile.
+   */
+  async function shownFamilies(tx: Tx, h: HouseholdRow): Promise<OtherFamilyRef[]> {
+    if (!h.combined_into) return h.other_families;
+    const to = await homeOf(tx, await currentHousehold(tx, h));
+    return to.family
+      ? [{ family_id: to.family.id, family_name: to.family.family_name, head_name: fullName(to.head), members: [] }]
+      : h.other_families;
+  }
+  /**
+   * 2 Jan 2027: "4Ps member since" follows the 4Ps mark as this save leaves it: a mark that is taken away clears it, also when an
+   * older app sends only the mark. Only a value that really changes stays in the patch.
+   */
+  const followFourPs = (m: FamilyMemberRow, patch: Partial<FamilyMemberRow>) => {
+    const stored = m.four_ps_since ?? null;
+    const marked = patch.is_four_ps_beneficiary ?? m.is_four_ps_beneficiary;
+    const next = patch.four_ps_since !== undefined ? keepFourPsSince(marked, patch.four_ps_since, clock) : marked ? stored : null;
+    delete patch.four_ps_since;
+    if (next !== stored) patch.four_ps_since = next;
+  };
 
   // ---------------------------------------------------------------- citizen
 
@@ -404,8 +451,10 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
           });
         const by = { source: 'citizen' as const, user_id: user.id, label: fullName(account) };
         const patch: Parameters<typeof applyIndividualPatch>[3] = {};
-        if (b.family_name !== undefined) patch.family_name = b.family_name;
-        if (b.household)
+        // Combined into another household: the house is that head's to change now.
+        const another = await houseOfAnother(tx, household, ind, b);
+        if (b.family_name !== undefined && !another) patch.family_name = b.family_name;
+        if (b.household && !another)
           patch.household = Object.fromEntries(
             Object.entries(b.household)
               .filter(([, v]) => v !== undefined)
@@ -416,10 +465,11 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         const different = [...changed];
         if (b.other_families !== undefined) {
           const fresh = await tx.repo(C.households).require(household.id);
+          const shown = await shownFamilies(tx, fresh);
           const unchanged =
-            b.other_families.length === fresh.other_families.length &&
+            b.other_families.length === shown.length &&
             b.other_families.every((o, i) => {
-              const f = fresh.other_families[i]!;
+              const f = shown[i]!;
               return (
                 (!o.family_id || o.family_id === f.family_id) &&
                 o.family_name === f.family_name &&
@@ -429,13 +479,17 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
             });
           if (stale && !unchanged) throw conflict();
           if (stale) return markNoChange(req);
+          // Combined into another household: the list is that household's now. Sent back as it was shown, it changes nothing.
+          if (!unchanged) await assertOwnHouseholdOpen(tx, fresh);
           const known = new Set(fresh.other_families.map((o) => o.family_id));
-          const next: OtherFamilyRef[] = b.other_families.map((o) => ({
-            family_id: o.family_id && known.has(o.family_id) ? o.family_id : ids.uuid(),
-            family_name: o.family_name,
-            head_name: o.head_name,
-            members: o.members,
-          }));
+          const next: OtherFamilyRef[] = fresh.combined_into
+            ? fresh.other_families
+            : b.other_families.map((o) => ({
+                family_id: o.family_id && known.has(o.family_id) ? o.family_id : ids.uuid(),
+                family_name: o.family_name,
+                head_name: o.head_name,
+                members: o.members,
+              }));
           if (!isDeepStrictEqual(next, fresh.other_families)) {
             await tx.repo(C.households).update(fresh.id, { other_families: next });
             await logChange(tx, account.id, 'household.other_families', fresh.other_families, next, { id: user.id, label: by.label });
@@ -468,6 +522,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       assertBirthdate(b.birthdate);
       const out = await store.run(async (tx) => {
         const { household, family } = await ensureHousehold(tx, account);
+        await assertOwnHouseholdOpen(tx, household);
         const members = await membersOf(tx, family.id);
         assertMemberRoom(members.length);
         assertNotDuplicate(members, b.full_name, b.birthdate ?? null);
@@ -492,6 +547,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
           is_fisherfolk: b.is_fisherfolk ?? false,
           rsbsa_no: b.rsbsa_no ?? null,
           fishr_no: b.fishr_no ?? null,
+          four_ps_since: keepFourPsSince(b.is_four_ps_beneficiary, b.four_ps_since, clock),
           linked_account_id: null,
           source: 'Mobile App',
         });
@@ -529,6 +585,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       return store.run(async (tx) => {
         const m = await myMember(tx, account.id, req.params.id);
         const patch = definedOnly(b) as Partial<FamilyMemberRow>;
+        followFourPs(m, patch);
         if (patch.registration_channel !== undefined && m.source !== 'Admin Portal')
           throw new AppError(400, 'VALIDATION_FAILED', 'Only a person entered by staff has a registration channel', {
             field: 'registration_channel',
@@ -607,6 +664,12 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       let residents = 0;
       for (const f of families) {
         const members = await membersOf(tx, f.id);
+        const linked = members.flatMap((m) => m.linked_account_id ?? []);
+        const signsIn = new Set(
+          (linked.length ? await tx.repo(C.residentAccounts).find({ in: { id: linked } }) : [])
+            .filter((a) => a.user_id !== null)
+            .map((a) => a.id),
+        );
         residents += 1 + members.length;
         out.push({
           id: f.id,
@@ -625,7 +688,9 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
             classes: CLASS_OF.filter(([k]) => m[k] === true).map(([, l]) => l),
             rsbsa_no: m.rsbsa_no ?? null,
             fishr_no: m.fishr_no ?? null,
+            four_ps_since: m.four_ps_since ?? null,
             linked_account_id: m.linked_account_id,
+            uses_app: !!m.linked_account_id && signsIn.has(m.linked_account_id),
             registration_channel: m.registration_channel ?? null,
             version: m.version,
             deceased_on: m.deceased_on ?? null,
@@ -635,6 +700,17 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         });
       }
       residents += h.other_families.reduce((n, o) => n + o.members.length + (o.head_name ? 1 : 0), 0);
+      const combined = [];
+      for (const closed of await tx.repo(C.households).find({ where: { combined_into: h.id } })) {
+        const was = await homeOf(tx, closed);
+        combined.push({
+          household_id: closed.id,
+          family_name: was.family?.family_name ?? '',
+          head_name: fullName(was.head),
+          head_account_id: was.head.id,
+          at: closed.combined_at ?? null,
+        });
+      }
       const { sitio_purok, complete_address, ...info } = h.info;
       return {
         id: h.id,
@@ -642,11 +718,12 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         barangay_id: h.barangay_id,
         address: complete_address ?? ind.complete_address ?? '',
         purok: sitio_purok ?? ind.sitio_purok ?? '',
-        head: { account_id: account.id, resident_no: account.resident_no, name: fullName(account) },
+        head: { account_id: account.id, resident_no: account.resident_no, name: fullName(account), uses_app: account.user_id !== null },
         info,
         families: out,
         other_families: h.other_families,
         counts: { families: families.length + h.other_families.length, residents },
+        ...(combined.length ? { combined } : {}),
         updated_at: h.updated_at,
         version: h.version,
       };
@@ -683,7 +760,11 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
                 family_name: z.string(),
                 head_name: z.string(),
                 resident_no: z.string(),
+                purok: z.string().meta({ description: 'Purok or sitio; empty when not recorded' }),
                 members: z.number().int(),
+                found_member: z.string().nullable().meta({
+                  description: 'With `q`: the member who has the searched name or resident number, when it is not the head; null otherwise',
+                }),
                 updated_at: z.string(),
               }),
             ),
@@ -696,8 +777,13 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     },
     async (req) => {
       const ctx = await requireStaff(req);
-      let rows = await store.repo(C.households).all(req.query.barangay ? { barangay: req.query.barangay } : {});
+      // A household that was combined into another one is listed there.
+      const where = req.query.barangay ? { barangay: req.query.barangay } : {};
+      let rows = await store.repo(C.households).find({ where, in: OPEN_HOMES });
       rows = scopeList(ctx.person, 'residents', rows, (h) => h.barangay);
+      // The empty household of somebody who is listed in another one is left out, as in the counts and the files (2 Jan 2027).
+      const onPaper = await householdsOnPaper(store);
+      rows = rows.filter((h) => !onPaper.has(h.id));
       if (req.query.sector && rows.length) {
         // Sectors filter: the heads, the residents linked as members (within the person's barangays) and the members.
         const members = await store.repo(C.familyMembers).find({ in: { household_id: rows.map((h) => h.id) } });
@@ -723,16 +809,34 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
           family_name: f.family_name,
           head_name: fullName(a),
           resident_no: a.resident_no,
+          purok: h.info.sitio_purok || a.purok || '',
           members: (await store.repo(C.familyMembers).count({ family_id: f.id })) + 1,
+          found_member: null as string | null,
           updated_at: h.updated_at,
         });
       }
       const needle = req.query.q?.toLowerCase();
-      const filtered = needle
-        ? items.filter(
-            (i) => hasWords(i.family_name, needle) || hasWords(i.head_name, needle) || i.resident_no.toLowerCase().includes(needle),
-          )
-        : items;
+      let filtered = items;
+      if (needle) {
+        // Anybody who lives there is found too, not only the head (2 Jan 2027: after two households are combined, the former head is a member).
+        const living = new Map<string, Array<{ name: string; no: string }>>();
+        const listed = items.length ? await store.repo(C.familyMembers).find({ in: { household_id: items.map((i) => i.id) } }) : [];
+        const linked = [...new Set(listed.flatMap((m) => m.linked_account_id ?? []))];
+        const numbers = new Map(
+          (linked.length ? await store.repo(C.residentAccounts).find({ in: { id: linked } }) : []).map((a) => [a.id, a.resident_no]),
+        );
+        for (const m of listed) {
+          if (m.deceased_on || m.moved_out_on) continue;
+          const own = living.get(m.household_id) ?? [];
+          own.push({ name: m.full_name, no: numbers.get(m.linked_account_id ?? '') ?? '' });
+          living.set(m.household_id, own);
+        }
+        filtered = items.flatMap((i) => {
+          if (hasWords(i.family_name, needle) || hasWords(i.head_name, needle) || i.resident_no.toLowerCase().includes(needle)) return [i];
+          const who = living.get(i.id)?.find((m) => hasWords(m.name, needle) || m.no.toLowerCase().includes(needle));
+          return who ? [{ ...i, found_member: who.name }] : [];
+        });
+      }
       filtered.sort((x, y) => x.family_name.localeCompare(y.family_name) || x.id.localeCompare(y.id));
       return { ...pageAfterId(filtered, req.query.cursor, req.query.limit), total: filtered.length };
     },
@@ -747,7 +851,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         operationId: 'getHousehold',
         summary: 'One household (read-only page)',
         description:
-          "Scoped by the household's barangay. The check-in desk opens only a family staff added in the last 24 hours. `id` is the household id, or the head's account id / resident number.",
+          "Scoped by the household's barangay. The check-in desk opens only a family staff added in the last 24 hours. `id` is the household id, or the head's account id / resident number. A household that was combined into another one opens that one.",
         security: bearer,
         params: z.object({ id: z.string().min(1) }),
         response: { 200: StaffHousehold, ...errorResponses(401, 403, 404) },
@@ -767,6 +871,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         }
       }
       if (!h) throw new AppError(404, 'NOT_FOUND', `No household "${req.params.id}"`);
+      h = await currentHousehold(store, h);
       assertInScope(ctx.person, 'residents', h.barangay);
       if (!canOpenSub(ctx.person, 'residents', 'households')) await assertJustAdded(store, h);
       return staffView(h);
@@ -844,6 +949,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         if (account) h = await store.repo(C.households).findOne({ owner_account_id: account.id });
       }
       if (!h) throw new AppError(404, 'NOT_FOUND', `No household "${req.params.id}"`);
+      h = await currentHousehold(store, h);
       assertInScope(ctx.person, 'residents', h.barangay);
       const now = clock.now();
       const kinds = (['dokyu', 'tulong'] as const).filter((k) => canOpenTab(ctx.person, k));
@@ -946,6 +1052,12 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     if (!h) throw new AppError(404, 'NOT_FOUND', `No household "${id}"`);
     return h;
   }
+  /** The household a save changes: one that was combined into another is changed there (409 HOUSEHOLD_COMBINED). */
+  async function openHousehold(tx: Tx, id: string): Promise<HouseholdRow> {
+    const h = await householdOf(tx, id);
+    await assertOpenHousehold(tx, h);
+    return h;
+  }
   const assertVersion = (expected: number | undefined, actual: number, what: string) => {
     if (expected !== undefined && expected !== actual)
       throw new AppError(409, 'VERSION_CONFLICT', `The ${what} changed since you opened it. Reload and try again.`, { expected, actual });
@@ -990,13 +1102,16 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       const ctx = await editor(req, account.barangay);
       const h = await store.run(async (tx) => {
         const existing = await tx.repo(C.households).findOne({ owner_account_id: account.id });
-        if (existing) throw new AppError(409, 'HOUSEHOLD_EXISTS', `${fullName(account)} already heads a household`, { id: existing.id });
+        // Somebody whose own household was combined into another one is a member there: removed there first, theirs opens again.
+        if (existing && !existing.combined_into)
+          throw new AppError(409, 'HOUSEHOLD_EXISTS', `${fullName(account)} already heads a household`, { id: existing.id });
         const asMember = await tx.repo(C.familyMembers).findOne({ linked_account_id: account.id });
         if (asMember)
           throw new AppError(409, 'ALREADY_LINKED', `${fullName(account)} is already a member of a household`, {
             member_id: asMember.id,
             household_id: asMember.household_id,
           });
+        if (existing) throw await combinedAlready(tx, existing);
         const { ind } = await ensureHousehold(tx, account);
         const patch: Parameters<typeof applyIndividualPatch>[3] = {};
         if (b.family_name !== undefined) patch.family_name = b.family_name;
@@ -1042,7 +1157,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       const h0 = await householdOf(store, req.params.id);
       const ctx = await editor(req, h0.barangay);
       await store.run(async (tx) => {
-        const h = await householdOf(tx, req.params.id);
+        const h = await openHousehold(tx, req.params.id);
         assertVersion(b.expected_version, h.version, 'household');
         const account = await tx.repo(C.residentAccounts).require(h.owner_account_id);
         const before = { info: h.info, other_families: h.other_families };
@@ -1123,7 +1238,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       const ctx = desk ? staff : await editor(req, h0.barangay);
       assertBirthdate(b.birthdate);
       await store.run(async (tx) => {
-        const h = await householdOf(tx, req.params.id);
+        const h = await openHousehold(tx, req.params.id);
         assertVersion(expected_version, h.version, 'household');
         const family = await tx.repo(C.families).findOne({ household_id: h.id, owner_account_id: h.owner_account_id });
         if (!family) throw new AppError(404, 'NOT_FOUND', 'The household has no family yet');
@@ -1158,6 +1273,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
           is_fisherfolk: b.is_fisherfolk ?? false,
           rsbsa_no: b.rsbsa_no ?? null,
           fishr_no: b.fishr_no ?? null,
+          four_ps_since: keepFourPsSince(b.is_four_ps_beneficiary, b.four_ps_since, clock),
           linked_account_id: linked?.id ?? null,
           source: 'Admin Portal',
           registration_channel: registration_channel ?? null,
@@ -1199,11 +1315,12 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       const ctx = await editor(req, h0.barangay);
       assertBirthdate(b.birthdate);
       await store.run(async (tx) => {
-        const h = await householdOf(tx, req.params.id);
+        const h = await openHousehold(tx, req.params.id);
         const m = await tx.repo(C.familyMembers).get(req.params.memberId);
         if (!m || m.household_id !== h.id) throw new AppError(404, 'NOT_FOUND', 'No such member in this household');
         assertVersion(expected_version, m.version, 'member');
         const patch = definedOnly(b) as Partial<FamilyMemberRow>;
+        followFourPs(m, patch);
         if (patch.registration_channel !== undefined && m.source !== 'Admin Portal')
           throw new AppError(400, 'VALIDATION_FAILED', 'Only a person entered by staff has a registration channel', {
             field: 'registration_channel',
@@ -1263,7 +1380,7 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
       const h0 = await householdOf(store, req.params.id);
       const ctx = await editor(req, h0.barangay);
       await store.run(async (tx) => {
-        const h = await householdOf(tx, req.params.id);
+        const h = await openHousehold(tx, req.params.id);
         const m = await tx.repo(C.familyMembers).get(req.params.memberId);
         if (!m || m.household_id !== h.id) throw new AppError(404, 'NOT_FOUND', 'No such member in this household');
         assertVersion(req.query.expected_version, m.version, 'member');
@@ -1286,6 +1403,55 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
         });
       });
       return staffView(await store.repo(C.households).require(req.params.id));
+    },
+  );
+
+  // ---------------------------------------------------------------- two households into one (2 Jan 2027, combine.ts)
+
+  app.get(
+    '/staff/households/:id/combine',
+    {
+      preHandler: staffGuard(HH),
+      schema: {
+        tags: ['residents'],
+        operationId: 'previewHouseholdCombine',
+        summary: 'What combining two households into one would do',
+        description:
+          'Changes nothing. Needs Edit on Households and both barangays in scope. `with` is the other household; the household of `head` stays. ' +
+          '`blocks` lists everything that stops it, each with what has to happen first; `joining[].match` says who is listed in both households. ' +
+          '409 COMBINE_SAME_HOUSEHOLD, or HOUSEHOLD_COMBINED when one of the two was already combined with another one.',
+        security: bearer,
+        params: z.object({ id: z.string().min(1) }),
+        querystring: CombineQuery,
+        response: { 200: CombineAnswer, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req) => previewCombine(req, req.params.id, req.query),
+  );
+
+  app.post(
+    '/staff/households/:id/combine',
+    {
+      preHandler: staffGuard(HH),
+      schema: {
+        tags: ['residents'],
+        operationId: 'combineHouseholds',
+        summary: 'Combine two households into one',
+        description:
+          'The household of `head_account_id` stays and answers (its id can differ from `:id`). Everybody of the other one moves into it with the id they have, and its head joins as a member linked to their own account. ' +
+          'The other household is closed: it leaves the lists and counts, opens the one that stays, and its records are kept. It opens again when its former head is removed from the household. ' +
+          'Send `seen` from the preview, one `people` entry for everybody in `joining` without a `same` match, and in `remove_named` the name-only families to take away. ' +
+          '409 COMBINE_OTHER_BARANGAY, COMBINE_HEAD_UNAVAILABLE, COMBINE_HEAD_LEAVING, COMBINE_DUPLICATE, ALREADY_LINKED, COMBINE_INSIDE_CENTER, COMBINE_RELIEF_OPEN, COMBINE_RELIEF_LIST, COMBINE_UPDATE_WAITING, MEMBER_LIMIT, OTHER_FAMILIES_LIMIT, MEMBER_EXISTS or VERSION_CONFLICT; nothing is written then. ' +
+          'The same save sent again by the same person answers 200 and writes nothing; by anybody else, or with the other head, it is 409 HOUSEHOLD_COMBINED. Needs Edit on Households for both barangays. Audited.',
+        security: bearer,
+        params: z.object({ id: z.string().min(1) }),
+        body: CombineBody,
+        response: { 200: StaffHousehold, ...errorResponses(400, 401, 403, 404, 409) },
+      },
+    },
+    async (req) => {
+      const staying = await combineHouseholds(req, req.params.id, req.body);
+      return staffView(await store.repo(C.households).require(staying));
     },
   );
 };

@@ -1,5 +1,6 @@
 import type { FastifyRequest } from 'fastify';
-import { C, SEX_VALUES, type ResidentIdRow } from '../../data/collections.ts';
+import { C, type ResidentIdRow } from '../../data/collections.ts';
+import { NOT_STATED, notStatedLine } from '../../lib/display-words.ts';
 import { AppError } from '../../lib/errors.ts';
 import { DAY_MS, manilaDate, manilaDays } from '../../lib/time.ts';
 import { canOpenSub, canOpenTab, inScope, type Person } from '../access/engine.ts';
@@ -28,7 +29,8 @@ import { hoursBetween, residentSummary } from './summary.ts';
 import { canExportOverview } from './policy.ts';
 import { SERIES_MIN_N, dayOf, endOfDay, medianPerDay, perDay, shiftDay, type Spark } from './series.ts';
 import { tooManyRecords } from '../../lib/row-limits.ts';
-import { SECTOR_FIELDS, sectorMembers, type Sector } from '../registry/people.ts';
+import { householdsOnPaper, SECTOR_FIELDS, sectorMembers, type Sector } from '../registry/people.ts';
+import { OPEN_HOMES } from '../residents/households.ts';
 
 /**
  * DB-30 (API-DASHBOARDS §3): registered residents, verification, the sign-up funnel, Digital IDs (issued and claimed),
@@ -103,10 +105,14 @@ async function sectorSet(tx: RepositoryFactory, names: string[], sector: Sector,
         .repo(C.individuals)
         .project({ in: { account_id: accounts.map((a) => a.id) }, limit: ANALYTICS_LIMIT + 1 }, ['account_id', ...SECTOR_FIELDS])
     : [];
-  const homes = names.length
-    ? await tx.repo(C.households).project({ in: { barangay: names } as never, limit: ANALYTICS_LIMIT + 1 }, ['id', 'owner_account_id'])
+  const open = names.length
+    ? await tx
+        .repo(C.households)
+        .project({ in: { barangay: names, ...OPEN_HOMES } as never, limit: ANALYTICS_LIMIT + 1 }, ['id', 'owner_account_id'])
     : [];
-  if (homes.length > ANALYTICS_LIMIT) throw tooMany('households');
+  if (open.length > ANALYTICS_LIMIT) throw tooMany('households');
+  const onPaper = await householdsOnPaper(tx);
+  const homes = open.filter((h) => !onPaper.has(h.id));
   const members = homes.length
     ? await tx
         .repo(C.familyMembers)
@@ -157,7 +163,8 @@ async function registrations(tx: RepositoryFactory, s: Scope, range: Range) {
 /** Staff-entered people are members of households in scope; read in the query, never filtered afterwards. */
 async function householdIds(tx: RepositoryFactory, s: Scope) {
   const k = await sectorIn(s);
-  const rows = await tx.repo(C.households).project({ in: { ...within(s), ...k.household } as never, limit: ANALYTICS_LIMIT + 1 }, ['id']);
+  const open = { ...within(s), ...k.household, ...OPEN_HOMES };
+  const rows = await tx.repo(C.households).project({ in: open as never, limit: ANALYTICS_LIMIT + 1 }, ['id']);
   if (rows.length > ANALYTICS_LIMIT) throw tooMany('households');
   return rows.map((h) => h.id);
 }
@@ -255,10 +262,12 @@ async function channels(tx: RepositoryFactory, s: Scope, range: Range) {
 async function households(tx: RepositoryFactory, s: Scope) {
   // Under a sector: the households with at least one member (the head included) in it.
   const k = await sectorIn(s);
-  const total = Object.values(await tx.repo(C.households).countBy('barangay', { in: { ...within(s), ...k.household } as never })).reduce(
-    (a, b) => a + b,
-    0,
-  );
+  // A household that was combined into another one (2 Jan 2027) is not counted beside it.
+  const open = { ...within(s), ...k.household, ...OPEN_HOMES };
+  const all = Object.values(await tx.repo(C.households).countBy('barangay', { in: open as never })).reduce((a, b) => a + b, 0);
+  // Nor is the empty household of somebody who is listed in another one (under a sector, `sectorSet` has left it out already).
+  const onPaper = s.sector ? [] : [...(await householdsOnPaper(tx)).values()].filter((h) => s.names.includes(h.barangay));
+  const total = all - onPaper.length;
   let withMember: number | null = null,
     reason: string | null = null;
   try {
@@ -454,7 +463,11 @@ const AGE_BANDS: Array<[string, number, number]> = [
   ['60+', 60, 200],
 ];
 const AGE_ROWS = [...AGE_BANDS.map(([l]) => l), 'Not recorded'];
-const SEX_COLUMNS = [...SEX_VALUES, 'Not recorded'];
+/**
+ * 2 Jan 2027: people whose sex is not recorded yet and people who prefer not to say stand in one last column, as in the
+ * registry's reports; `notStated` says who they are.
+ */
+const SEX_COLUMNS = ['Male', 'Female', NOT_STATED];
 export function ageOn(birthdate: string, today: string) {
   const [y, m, d] = birthdate.split('-').map(Number) as [number, number, number];
   const [ty, tm, td] = today.split('-').map(Number) as [number, number, number];
@@ -471,10 +484,32 @@ function ageSexCounts(rows: Array<{ birthdate: string | null; sex: string | null
   }
   return counts;
 }
+/** One barangay's people without "Male" or "Female"; `exact` when both numbers may be shown (none of them 1 to 4). */
+function notStatedIn(rows: Array<{ sex: string | null }>, table: SuppressedTable) {
+  const prefer = rows.filter((a) => a.sex === 'Prefer not').length;
+  const gaps = rows.filter((a) => a.sex !== 'Male' && a.sex !== 'Female').length - prefer;
+  const showable = (k: number) => k === 0 || k >= SERIES_MIN_N;
+  return { gaps, prefer, exact: table.column_totals.at(-1)!.value !== null && showable(gaps) && showable(prefer) };
+}
+/**
+ * The line under the table. As the table itself, a number is given only when every barangay's own number may be shown;
+ * otherwise it says in words who is in the column. Null when nobody is, or when the table is not shown.
+ */
+function notStated(table: SuppressedTable, parts: Array<ReturnType<typeof notStatedIn>>): string | null {
+  if (table.hidden_table || table.column_totals.at(-1)!.value === 0) return null;
+  const sum = (pick: (p: ReturnType<typeof notStatedIn>) => number) => parts.reduce((a, p) => a + pick(p), 0);
+  return parts.every((p) => p.exact)
+    ? notStatedLine(
+        sum((p) => p.gaps),
+        sum((p) => p.prefer),
+      )
+    : `${NOT_STATED}: sex not recorded yet, or prefer not to say.`;
+}
 /** Age × sex: each barangay suppressed on its own, then combined from the published barangay tables only (QA1-01/02). */
 async function demographics(req: FastifyRequest, tx: RepositoryFactory, s: Scope) {
   const today = manilaDate(req.server.deps.clock.now());
   const parts: SuppressedTable[] = [];
+  const others: Array<ReturnType<typeof notStatedIn>> = [];
   const unavailable: string[] = [];
   const k = await sectorIn(s);
   for (const name of s.names) {
@@ -485,7 +520,9 @@ async function demographics(req: FastifyRequest, tx: RepositoryFactory, s: Scope
       unavailable.push(name);
       continue;
     }
-    parts.push(suppressTable(AGE_ROWS, SEX_COLUMNS, ageSexCounts(rows, today)));
+    const own = suppressTable(AGE_ROWS, SEX_COLUMNS, ageSexCounts(rows, today));
+    parts.push(own);
+    others.push(notStatedIn(rows, own));
   }
   if (unavailable.length) throw tooMany(`residents in ${unavailable.join(', ')}`);
   const table = parts.length ? combineTables(parts) : suppressTable(AGE_ROWS, SEX_COLUMNS, ageSexCounts([], today));
@@ -495,6 +532,7 @@ async function demographics(req: FastifyRequest, tx: RepositoryFactory, s: Scope
     barangays: s.names.length,
     hidden_barangays: parts.filter((p) => p.hidden_table).length,
     age_by_sex: table,
+    not_stated: notStated(table, others),
   };
 }
 

@@ -10,7 +10,15 @@ import { appendAudit } from '../audit/audit.ts';
 import { assertVersion, markNoChange } from '../audit/no-change.ts';
 import { hash } from '../damage/service.ts';
 import { barangayFilter } from '../reference/barangay-ref.ts';
-import { canonicalFamily, evacuationFamily, familyIdsNamed, familyRecordFault, qrFamily, recordBarangays } from './identity.ts';
+import {
+  canonicalFamily,
+  evacuationFamily,
+  familyIdsNamed,
+  familyRecordFault,
+  qrFamily,
+  recordBarangays,
+  refuseCombined,
+} from './identity.ts';
 import {
   activeOutsideFamily,
   arrive,
@@ -175,11 +183,17 @@ export async function listFamilies(req: FastifyRequest, tx: RepositoryFactory, q
       );
       if (!left.length) return left;
       const ids = left.map((r) => r.family_id);
+      // A family that was combined into another one is checked in there. Its own registration stays in the history, and is listed
+      // only while somebody of it is still inside or on the way.
       const home = new Map(
-        (await tx.repo(C.families).project({ in: { id: ids } }, ['id', 'barangay_id'])).map((f) => [f.id, f.barangay_id]),
+        (await tx.repo(C.families).project({ in: { id: ids } }, ['id', 'barangay_id', 'combined_into'])).map((f) => [f.id, f]),
       );
       const named = q.q ? await familyIdsNamed(tx, ids, q.q) : null;
-      return left.filter((r) => allowed.has(home.get(r.family_id) ?? '') && (!named || named.has(r.family_id)));
+      return left.filter((r) => {
+        const family = home.get(r.family_id);
+        if (!family || !allowed.has(family.barangay_id) || (named && !named.has(r.family_id))) return false;
+        return !family.combined_into || STATUS.inside(r.state) || STATUS.transit(r.state);
+      });
     },
     async (row) => {
       try {
@@ -325,6 +339,7 @@ export async function register(req: FastifyRequest, tx: RepositoryFactory, body:
       current: await bundle(req, tx, await tx.repo(C.evacuationFamilies).require(cmd.prior.aggregate_id)),
     };
   }
+  await refuseCombined(tx, body.family_id);
   if (await tx.repo(C.evacuationFamilies).findOne({ family_id: body.family_id }))
     throw new AppError(409, 'EVAC_FAMILY_EXISTS', 'Family already has an evacuation registry record');
   const row = await tx.repo(C.evacuationFamilies).insert({
@@ -355,6 +370,7 @@ export async function register(req: FastifyRequest, tx: RepositoryFactory, body:
   return { snapshot: row, current: await bundle(req, tx, row) };
 }
 async function fingerprint(tx: RepositoryFactory, row: EvacuationRow, ids: string[]) {
+  await refuseCombined(tx, row.family_id);
   const identity = await evacuationFamily(tx, row.family_id);
   if (
     identity.owner_account_id !== row.owner_account_id ||
@@ -780,11 +796,14 @@ async function own(req: FastifyRequest, tx: RepositoryFactory) {
   const row = await tx.repo(C.evacuationFamilies).findOne({ family_id: family.id });
   if (row && (row.owner_account_id !== account.id || row.owner_user_id !== user.id))
     throw new AppError(404, 'NOT_FOUND', 'No own evacuation record');
-  return { ...who, family, identity, row };
+  // Somebody whose household was combined into another one (2 Jan 2027) is inside with that family, and asks for help from there.
+  const stay = family.combined_into ? await tx.repo(C.evacuationMembers).findOne({ identity_key: `account:${account.id}` }) : null;
+  const joined = stay && stay.family_id === family.combined_into ? await tx.repo(C.evacuationFamilies).get(stay.aggregate_id) : null;
+  return { ...who, family, identity, row, joined };
 }
 /** Own assistance remains readable independently of legacy physical-state compatibility. */
 export async function ownAssistance(req: FastifyRequest, tx: RepositoryFactory) {
-  const { user: authenticated, account, family, identity, row } = await own(req, tx);
+  const { user: authenticated, account, family, identity, row, joined } = await own(req, tx);
   const user = await tx.repo(C.users).require(authenticated.id),
     session = req.auth?.session;
   if (
@@ -798,7 +817,8 @@ export async function ownAssistance(req: FastifyRequest, tx: RepositoryFactory) 
   if (records.length > 500) throw new AppError(503, 'EVAC_ASSISTANCE_INCOMPLETE', 'Complete own assistance is unavailable');
   return {
     family_id: family.id,
-    version: row?.version ?? 0,
+    // Of the other family only that there is a record: what its people were given stays theirs to read.
+    version: Math.max(row?.version ?? 0, joined?.version ?? 0),
     assistance: records
       .filter((r) => !!r.citizen_summary.trim())
       .map((r) => ({
@@ -814,14 +834,15 @@ export async function ownAssistance(req: FastifyRequest, tx: RepositoryFactory) 
   };
 }
 export async function ownBundle(req: FastifyRequest, tx: RepositoryFactory) {
-  const { family, identity, row } = await own(req, tx);
-  if (row && (await tx.repo(C.normalArrivalCommands).findOne({ aggregate_id: row.id, kind: 'arrive' })))
-    throw new AppError(426, 'EVAC_CLIENT_UPDATE_REQUIRED', 'Normal arrival records require the versioned family arrival view');
+  const { family, identity, row, joined } = await own(req, tx);
+  for (const r of [row, joined])
+    if (r && (await tx.repo(C.normalArrivalCommands).findOne({ aggregate_id: r.id, kind: 'arrive' })))
+      throw new AppError(426, 'EVAC_CLIENT_UPDATE_REQUIRED', 'Normal arrival records require the versioned family arrival view');
   const records = row ? await tx.repo(C.evacuationAssistance).find({ where: { aggregate_id: row.id }, limit: 501 }) : [];
   bound(records.length);
   return {
     family_id: family.id,
-    version: row?.version ?? 0,
+    version: Math.max(row?.version ?? 0, joined?.version ?? 0),
     member_states:
       row?.state.stays
         .filter((s) => identity.member_ids.includes(s.member_id))
@@ -864,9 +885,10 @@ export async function ownHistory(req: FastifyRequest, tx: RepositoryFactory, que
 }
 /** Own current family and owner are established before paging. Never returns staff fields. */
 export async function ownRequests(req: FastifyRequest, tx: RepositoryFactory, query: { limit: number; cursor?: string }) {
-  const { user, row } = await own(req, tx);
-  if (!row) return { items: [], next_cursor: null };
-  const page = await tx.repo(C.evacuationRequests).list({ ...query, where: { aggregate_id: row.id, owner_user_id: user.id } });
+  const { user, row, joined } = await own(req, tx);
+  const ids = [row, joined].flatMap((r) => (r ? [r.id] : []));
+  if (!ids.length) return { items: [], next_cursor: null };
+  const page = await tx.repo(C.evacuationRequests).list({ ...query, where: { owner_user_id: user.id }, in: { aggregate_id: ids } });
   return {
     ...page,
     items: page.items.map((r) => ({ id: r.id, version: r.version, request: r.request, state: r.state, created_at: r.created_at })),
@@ -874,15 +896,16 @@ export async function ownRequests(req: FastifyRequest, tx: RepositoryFactory, qu
 }
 /** UUID-only reconciliation after private request payload is cleared; no replay or raw command result. */
 export async function commandReceipt(req: FastifyRequest, tx: RepositoryFactory, uuid: string, citizen: boolean) {
-  const actor = citizen ? await own(req, tx) : { ...(await access(req, tx, 'Record evacuee assistance')), row: null };
+  const actor = citizen ? await own(req, tx) : { ...(await access(req, tx, 'Record evacuee assistance')), row: null, joined: null };
   const command = await tx.repo(C.evacuationCommands).findOne({ actor_user_id: actor.user.id, client_uuid: uuid });
   const missing = () => new AppError(404, 'NOT_FOUND', 'No recoverable own assistance command');
   if (!command) throw missing();
   let result;
   if (citizen) {
-    if (!actor.row || command.aggregate_id !== actor.row.id) throw missing();
+    if (![actor.row?.id, actor.joined?.id].includes(command.aggregate_id)) throw missing();
     const parsed = AssistanceRequest.safeParse(command.result);
-    if (!parsed.success || parsed.data.owner_user_id !== actor.user.id || parsed.data.aggregate_id !== actor.row.id) throw missing();
+    if (!parsed.success || parsed.data.owner_user_id !== actor.user.id || parsed.data.aggregate_id !== command.aggregate_id)
+      throw missing();
     result = parsed.data;
   } else {
     const parsed = Assistance.safeParse(command.result);
@@ -906,15 +929,17 @@ export async function safeEvacuationExport(tx: RepositoryFactory, userId: string
   const row = family
     ? await tx.repo(C.evacuationFamilies).findOne({ family_id: family.id, owner_user_id: userId, owner_account_id: account!.id })
     : null;
-  if (!family || !row) return { current: null, assistance: [], requests: [] };
+  // Their own requests, also those sent while they were inside with the family that their household was combined into.
+  const asked = await tx.repo(C.evacuationRequests).find({ where: { owner_user_id: userId }, limit: 501 });
+  bound(asked.length);
+  const requests = asked.map((r) => ({ id: r.id, request: r.request, state: r.state, created_at: r.created_at }));
+  if (!family || !row) return { current: null, assistance: [], requests };
   const memberIds = [
     family.head_individual_id,
     ...(await tx.repo(C.familyMembers).find({ where: { family_id: family.id, owner_account_id: account!.id } })).map((m) => m.id),
   ];
   const records = await tx.repo(C.evacuationAssistance).find({ where: { aggregate_id: row.id }, limit: 501 });
   bound(records.length);
-  const requests = await tx.repo(C.evacuationRequests).find({ where: { aggregate_id: row.id, owner_user_id: userId }, limit: 501 });
-  bound(requests.length);
   return {
     current: {
       family_id: family.id,
@@ -933,11 +958,13 @@ export async function safeEvacuationExport(tx: RepositoryFactory, userId: string
         state: r.state,
         relief_dependency: r.relief_dependency,
       })),
-    requests: requests.map((r) => ({ id: r.id, request: r.request, state: r.state, created_at: r.created_at })),
+    requests,
   };
 }
 export async function requestAssistance(req: FastifyRequest, tx: RepositoryFactory, body: z.infer<typeof RequestInput>) {
-  const { user, row } = await own(req, tx);
+  const mine = await own(req, tx);
+  const { user } = mine;
+  const row = mine.joined ?? mine.row;
   if (!row)
     throw new AppError(409, 'EVAC_REGISTRY_REQUIRED', 'Staff family registry is not yet available; request cannot create admission');
   const cmd = await replay(req, tx, user.id, body.client_uuid, body, row.id);
