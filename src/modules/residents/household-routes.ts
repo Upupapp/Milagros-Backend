@@ -438,6 +438,8 @@ export const householdRoutes: FastifyPluginAsyncZod = async (app) => {
     async (req) => {
       const { account, user } = await requireCitizen(req);
       const b = req.body;
+      // The app has no box for the income: an older one sends it empty with every save, and what the barangay wrote would be gone.
+      if (b.household && !b.household.monthly_income) delete b.household.monthly_income;
       await store.run(async (tx) => {
         const { household, ind } = await ensureHousehold(tx, account);
         // E2E 10 Dec 2026: a save whose reply was lost, sent again with the version read before it, used to be refused

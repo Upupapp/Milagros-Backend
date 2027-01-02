@@ -932,6 +932,107 @@ describe('two households into one', () => {
     );
   });
 
+  /** Duplicate accounts settled the two as one person: `kept` goes on, `second` is blocked. */
+  async function settled(kept: string, second: string, ref: string) {
+    const { store, clock } = app.deps;
+    await store.repo(C.duplicateCandidates).insert({
+      ref,
+      a_account_id: kept,
+      b_account_id: second,
+      barangay: 'Tawad',
+      barangay_id: (await store.repo(C.residentAccounts).require(kept)).barangay_id,
+      match: { rule: 'mobile', fields: ['mobile'], score: 90 },
+      detected_by: 'scan',
+      status: 'settled',
+      resolution: 'same',
+      citizen_response: null,
+      citizen_responded_at: null,
+      merged_request_ids: [],
+      decided_by_user_id: null,
+      decided_by: null,
+      decided_at: clock.now().toISOString(),
+      history: [],
+    });
+    await store.repo(C.residentAccounts).update(second, { blocked: true });
+  }
+
+  it('a member listed with a record that was settled as a second one is removed there first: no pair is ever listed again', async () => {
+    const pino = await k.made('Pedro', 'Pino', { sex: 'Male' });
+    const old = await k.made('Anselma', 'Yakal');
+    const row = await k.add(pino, 'Anselma Yakal', { birthdate: '1984-06-02', sex: 'Female', linked_account_id: old.account });
+    const now = await k.signedUp('Anselma', 'Yakal');
+    await settled(now.accountId, old.account, 'DUP-2026-9011');
+    const said =
+      'Anselma Yakal is listed in the Pino household with a record that was already settled as a second one. Remove her there first, then combine.';
+    for (const head of [pino, now.home]) {
+      const e = await k.refused(pino, await k.bodyOf(pino, now.home, { head }), 'ALREADY_LINKED');
+      assert.equal(e.message, said);
+    }
+    assert.equal((await call('DELETE', `/staff/households/${pino.id}/members/${row}`, sa)).statusCode, 200);
+    const page = await k.combined(pino, now.home, { head: pino });
+    assert.deepEqual(
+      peopleOf(page).map((m) => [m.full_name, m.linked_account_id]),
+      [['Anselma Yakal', now.accountId]],
+    );
+  });
+
+  it('somebody who came back is not "moved out" any more, and can be the head; a record that was not kept says nothing about it', async () => {
+    const rows = app.deps.store.repo(C.familyMembers);
+    const away = { moved_out_on: '2025-03-01', moved_to: 'Cebu City' };
+    const born = { birthdate: '1990-03-04', sex: 'Male' };
+    const lauan = await k.made('Pablo', 'Lauan');
+    const line = await k.add(lauan, 'Jaime Lauan', born);
+    await rows.update(line, away);
+    const jaime = await k.made('Jaime', 'Lauan', born);
+    await k.combined(lauan, jaime, { head: lauan });
+    const back = await rows.require(line);
+    assert.deepEqual([back.moved_out_on, back.moved_to, back.linked_account_id], [null, null, jaime.account]);
+    const found = (await call('GET', '/staff/households?barangay=Tawad&q=Jaime%20Lauan', sa)).json().items;
+    assert.deepEqual(
+      found.map((h: { id: string }) => h.id),
+      [lauan.id],
+    );
+
+    const molave = await k.made('Paula', 'Molave');
+    await rows.update(await k.add(molave, 'Jonas Molave', born), away);
+    const jonas = await k.made('Jonas', 'Molave', born);
+    assert.deepEqual((await k.looked(molave, jonas, jonas)).blocks, []);
+    assert.equal((await k.combined(molave, jonas, { head: jonas })).id, jonas.id);
+
+    const tindalo = await k.made('Teodora', 'Tindalo');
+    const simona = await k.made('Simona', 'Tindalo', { birthdate: '1991-05-06' });
+    const hers = await k.add(tindalo, 'Simona Tindalo', { birthdate: '1991-05-06', linked_account_id: simona.account });
+    const second = await k.made('Simona', 'Tindalo-Cruz', { birthdate: '1991-05-07' });
+    await k.add(second, 'Bino Tindalo');
+    await settled(simona.account, second.account, 'DUP-2026-9012');
+    await app.deps.store.repo(C.individuals).update(second.head, { moved_out_on: '2025-03-01' });
+    await k.combined(tindalo, second, { head: tindalo });
+    assert.ok(!(await rows.require(hers)).moved_out_on, 'the kept account’s own record says she lives here');
+  });
+
+  it('the former head reads the evacuation plan of the family they live with now, without its remarks', async () => {
+    const perla = await k.signedUp('Perlita', 'Kamagong');
+    const mara = await k.signedUp('Mara', 'Ipil');
+    const plan = async (home: Home, pickup: string, centre: string) => {
+      const family = await app.deps.store.repo(C.families).require(home.family);
+      await app.deps.store.run(async (tx) => {
+        const row = await ensureVulnerability(tx, family);
+        await tx
+          .repo(C.vulnerability)
+          .update(row.id, { plan: { ...row.plan, pickup, centre, support: `SYNTHETIC: remarks of ${pickup}` } });
+      });
+    };
+    await plan(perla.home, 'Covered court', 'Municipal Gym');
+    await plan(mara.home, 'Chapel', 'Poblacion Elementary School');
+    const read = async (who: { h: H }) => (await call('GET', '/citizen/household/vulnerability', who.h)).json();
+    assert.equal((await read(mara)).state.plan.pickup, 'Chapel');
+    await k.combined(perla.home, mara.home, { head: perla.home });
+    const now = await read(mara);
+    assert.deepEqual([now.state.plan.pickup, now.state.plan.centre, now.state.plan.support], ['Covered court', 'Municipal Gym', '']);
+    assert.deepEqual(now.member_ids, [mara.home.head], 'nothing else of the other family');
+    assert.equal((await read(perla)).state.plan.support, 'SYNTHETIC: remarks of Covered court');
+  });
+
   it('two accounts of one person are settled first, and nobody is listed in a third household', async () => {
     const papaya = await k.made('Perla', 'Papaya');
     const pili = await k.made('Pura', 'Pili');

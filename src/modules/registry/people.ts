@@ -256,10 +256,11 @@ export async function householdsOnPaper(
   const joined = await homes.project({ in: { id: there.map((m) => m.household_id), ...OPEN_HOMES } }, ['id', 'barangay']);
   const barangayOf = new Map(joined.map((h) => [h.id, h.barangay]));
   const livesIn = new Map(there.map((m) => [`${m.linked_account_id} ${barangayOf.get(m.household_id)}`, m.household_id]));
+  // The household of the kept account may have been combined into another one since: then they live in that one.
   const kept = second.size
-    ? await homes.project({ in: { owner_account_id: [...new Set(second.values())], ...OPEN_HOMES } }, ['id', 'owner_account_id'])
+    ? await homes.project({ in: { owner_account_id: [...new Set(second.values())] } }, ['id', 'owner_account_id', 'combined_into'])
     : [];
-  const homeOfKept = new Map(kept.map((h) => [h.owner_account_id, h.id]));
+  const homeOfKept = new Map(kept.map((h) => [h.owner_account_id, h.combined_into ?? h.id]));
   const owners = new Set([...there.map((m) => m.linked_account_id!), ...second.keys()]);
   const own = await homes.find({ in: { owner_account_id: [...owners], ...OPEN_HOMES } });
   const listed = await members.project({ in: { household_id: own.map((h) => h.id) } }, ['household_id']);

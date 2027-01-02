@@ -277,6 +277,21 @@ describe('a person listed in another household, with an empty household of their
     const now = await counted();
     assert.deepEqual([now.homes, now.people], [was.homes, was.people]);
     assert.equal((await call('GET', `/staff/residents/${second.account}`, sa)).json().householdId, kept.id);
+
+    // The household of the kept account goes into another one: one household less, and the empty one doesn't come back for it.
+    const third = await made('Tomasa', 'Kalumpang');
+    const before = await counted();
+    const look = (await call('GET', `/staff/households/${third.id}/combine?with=${kept.id}&head=${third.account}`, sa)).json();
+    const r = await call('POST', `/staff/households/${third.id}/combine`, sa, {
+      other_id: kept.id,
+      head_account_id: third.account,
+      seen: look.seen,
+      people: look.joining.map((j: { person: string }) => ({ person: j.person, relationship_to_head: 'Other Relative' })),
+      remove_named: [],
+    });
+    assert.equal(r.statusCode, 200, r.body);
+    const after = await counted();
+    assert.deepEqual([after.homes, after.people], [plus(before.homes, -1), before.people]);
   });
 
   it('combining the empty household into the one they live in changes no number', async () => {

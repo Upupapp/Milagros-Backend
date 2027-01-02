@@ -12,8 +12,9 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
   (`src/modules/duplicates/combined.ts`: the place in the combined household goes to the account that is kept). Somebody who asked to
   close the account can't be made the head; once it is closed, the household can still go into another one. The same for an
   account that was settled as a second one of somebody in the other household; while it is empty, its own household is in no list
-  and no count. Tested in
-  `test/routes/households-combine.test.ts` and `test/routes/duplicates-kept.test.ts`.
+  and no count. A former head reads the evacuation plan of the family they live with now. The app's empty income never clears what
+  the barangay wrote (`PUT /citizen/household`). Tested in `test/routes/households-combine.test.ts` and
+  `test/routes/duplicates-kept.test.ts`.
 - **"Prefer not to say", 4Ps member since, and who lives in a house** (2 Jan 2027). Staff can save the sex a resident chose in the
   app, and tables by sex show it under "Not stated" with a line that says who is in it (`notStatedLine()` in
   `src/lib/display-words.ts`). A 4Ps beneficiary can have the year or month they joined (`four_ps_since`; `keepFourPsSince()` in

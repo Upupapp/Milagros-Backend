@@ -255,6 +255,8 @@ interface Pairs {
   /** Settled as one person: that is certain, whatever the two records say. */
   same: Set<string>;
   open: DuplicateCandidateRow[];
+  /** Each account of the two households with the one that was kept for that person: itself, unless it was settled as a second one. */
+  kept: Map<string, string>;
 }
 async function pairsOf(tx: RepositoryFactory, sides: readonly Side[]): Promise<Pairs> {
   const heads = sides.map((side) => side.head.id);
@@ -262,10 +264,13 @@ async function pairsOf(tx: RepositoryFactory, sides: readonly Side[]): Promise<P
   const repo = tx.repo(C.duplicateCandidates);
   const found = [...(await repo.find({ in: { a_account_id: accounts } })), ...(await repo.find({ in: { b_account_id: accounts } }))];
   const rows = [...new Map(found.map((d) => [d.id, d])).values()];
+  const kept = new Map<string, string>();
+  for (const a of await tx.repo(C.residentAccounts).find({ in: { id: accounts } })) kept.set(a.id, (await keptAccount(tx, a)).id);
   return {
     different: new Set(rows.filter((d) => d.resolution === 'different').map((d) => pairOf(d.a_account_id, d.b_account_id))),
-    same: new Set(sides.flatMap((side) => (side.kept ? [pairOf(side.head.id, side.kept)] : []))),
+    same: new Set(accounts.flatMap((a) => accounts.filter((b) => a < b && kept.get(a) === kept.get(b)).map((b) => pairOf(a, b)))),
     open: rows.filter((d) => d.status === 'open' && (heads.includes(d.a_account_id) || heads.includes(d.b_account_id))),
+    kept,
   };
 }
 
@@ -381,7 +386,8 @@ async function stops(tx: RepositoryFactory, c: Case): Promise<Note[]> {
     );
 
   const asMember = plan.once.find((p) => !p.match.there.row)?.row;
-  const state = stateOf(staying.ind) ?? (asMember ? stateOf(asMember) : null);
+  // "Moved out" on their line in the household that closes doesn't count: their own record says where they live.
+  const state = stateOf(staying.ind) ?? (asMember?.deceased_on ? ('deceased' as const) : null);
   const other = available(closing)
     ? `. Choose ${former} as the head.`
     : closing.leaving === 'asked'
@@ -425,6 +431,17 @@ async function stops(tx: RepositoryFactory, c: Case): Promise<Note[]> {
     if (!a.account || !b.account || a.account === b.account || asked.has(pairOf(a.account, b.account))) continue;
     if (gone.includes(a.account) || gone.includes(b.account)) continue;
     asked.add(pairOf(a.account, b.account));
+    // Settled already, so it is never listed there again. What is left is the line with the record that was not kept.
+    const kept = pairs.kept.get(a.account);
+    if (kept && kept === pairs.kept.get(b.account)) {
+      const [old, called, side] = kept === a.account ? ([b, is, staying] as const) : ([a, was, closing] as const);
+      const sex = side.members.find((m) => m.linked_account_id === old.account)?.sex ?? null;
+      stop(
+        'ALREADY_LINKED',
+        `${old.name} is listed in the ${called('household')} with a record that was already settled as a second one. Remove ${them(sex)} there first, then combine.`,
+      );
+      continue;
+    }
     const listedBy =
       a.birthdate && a.birthdate === b.birthdate
         ? 'A new pair is listed there by the next morning.'
@@ -792,7 +809,13 @@ export async function combineHouseholds(req: FastifyRequest, id: string, body: z
         removed.push(p.row.id);
       } else if (there.row) {
         // Listed in both: the row of the household that stays is kept, with what it left blank. The account link goes there too.
-        const more = missing<Facts>(there.row, p.row ?? factsOf(closing.ind), [...DETAILS, ...WHEREABOUTS]);
+        // Somebody with a record of their own lives here when that record says so: "moved out" on a line alone is from before they
+        // came back. A death stays wherever it was written.
+        const theirs = there.who.account ?? p.who.account;
+        const own = theirs ? await tx.repo(C.individuals).findOne({ account_id: theirs }) : null;
+        const livesHere = !!own && !stateOf(own) && !there.row.deceased_on && !p.row?.deceased_on;
+        const more = missing<Facts>(there.row, p.row ?? factsOf(closing.ind), livesHere ? DETAILS : [...DETAILS, ...WHEREABOUTS]);
+        if (livesHere && there.row.moved_out_on) Object.assign(more, { moved_out_on: null, moved_to: null });
         if (p.who.account && !there.row.linked_account_id) more['linked_account_id'] = p.who.account;
         const account = p.who.account ?? there.who.account;
         if (!account) await rememberSamePerson(tx, there.id, p.id);

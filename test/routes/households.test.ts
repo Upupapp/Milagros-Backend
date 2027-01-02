@@ -112,6 +112,10 @@ describe('households and families (Sprint 10)', () => {
       expected_version: first.version,
     });
     assert.equal(families.json().error.code, 'VERSION_CONFLICT');
+    // 2 Jan 2027: the app has no box for the income, and an older one sends it empty with every save.
+    const older = await call('PUT', '/citizen/household', ana.h, { household: { monthly_income: '', number_of_rooms: 3 } });
+    assert.equal(older.statusCode, 200, older.body);
+    assert.equal(older.json().household.monthlyIncome, '₱12,000');
     const kept = (await call('GET', '/citizen/household', ana.h)).json();
     assert.equal(kept.household.toiletFacility, 'Water-Sealed (Own Use)');
     assert.equal(kept.household.otherFamilies[0].headName, 'Jun Reyes');
