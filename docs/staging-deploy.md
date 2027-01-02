@@ -221,12 +221,12 @@ on the VM shows every run.
 appearing on screen, in the shell history or in a log:
 
 ```sh
-ssh -t root@<staging> /opt/milagros/set-setting.sh BREVO_API_KEY      # paste the value at the prompt; it is not shown
-echo brevo | ssh root@<staging> /opt/milagros/set-setting.sh MAIL_PROVIDER
+ssh -t root@<staging> /opt/milagros/set-setting.sh SMTP_PASSWORD      # paste the value at the prompt; it is not shown
+echo smtp | ssh root@<staging> /opt/milagros/set-setting.sh MAIL_PROVIDER
 ```
 
 The change takes effect at the next deploy of a new commit; the deploy log lists the setting names it applied, never
-the values. A setting the new code rejects (say `MAIL_PROVIDER=brevo` without `BREVO_API_KEY`) fails the health
+the values. A setting the new code rejects (say `MAIL_PROVIDER=smtp` without `SMTP_PASSWORD`) fails the health
 check, and the previous container comes back with its old settings.
 
 ## Rolling back by hand

@@ -29,21 +29,22 @@ still made and the number stays unverified, to verify later from Profile.
 ## Settings
 
 - `SIGNUP_CONTACT_VERIFICATION=required` makes the pass mandatory. Default `off`: a pass is checked only when sent.
-- `MAIL_PROVIDER=brevo` (Kim, 22 Dec 2026), with `BREVO_API_KEY` and `MAIL_FROM_EMAIL` (and `MAIL_FROM_NAME`, default
-  `Milagros, Masbate`): the server sends each email itself through Brevo's transactional API. The sender must be verified
-  in Brevo, or be on a domain authenticated there; Brevo rewrites a free address such as Gmail to one of its own domains,
-  so codes from a Gmail sender may land in spam. If Brevo restricts the API key to known addresses, add the server's
-  address under Security › Authorised IPs. Brevo's Transactional › Logs show each email's delivery.
+- `MAIL_PROVIDER=smtp` (Kim, 2 Jan 2027; used on staging), with `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USER`,
+  `SMTP_PASSWORD` and `MAIL_FROM_EMAIL` (and `MAIL_FROM_NAME`, default `Milagros, Masbate`): the server sends each email
+  itself. The password is a secret and is never logged.
 - `MAIL_PROVIDER=firebase-trigger-email` with `MAIL_FIRESTORE_COLLECTION` (default `milagros_mail`): one Firestore
   document `{to, message: {subject, text, html}}` per email, which the Firebase **Trigger Email from Firestore**
   extension sends through its SMTP account and marks with `delivery.state`. The server's Firebase Admin identity needs
   Firestore write access. `log` (local and tests only) sends nothing and returns the code as `dev_code`.
 
-## Brevo setup
+## Gmail setup (staging)
 
-1. A Brevo account; the free plan sends 300 emails a day.
-2. **Senders, Domains & Dedicated IPs › Senders:** add and verify the sender address.
-3. **SMTP & API › API keys:** generate a key and put it only in the host's settings as `BREVO_API_KEY`.
+1. The sending account is `milagros.masbate.noreply@gmail.com`, with 2-Step Verification on.
+2. Make an app password at myaccount.google.com/apppasswords. Changing the account's password cancels it.
+3. On the host: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`, `SMTP_USER` and `MAIL_FROM_EMAIL` = the address,
+   `SMTP_PASSWORD` = the app password without spaces.
+
+Gmail limits a personal account to about 500 recipients a day. Real residents need the LGU's own mail service.
 
 ## Firebase setup (project `milagros-mdrrmo`)
 
