@@ -334,9 +334,12 @@ named). "Secret" = keep it in the host's secret store; never commit, log or bake
 | `SIGNUP_CONTACT_VERIFICATION` | | `off` | | `required`: sign-up needs a verified email or mobile (docs/signup-codes.md) |
 | `FIREBASE_PASSWORD_RESET` | | `off` | | `on`: forgotten passwords and the first password of staff. The server's Google identity needs the role Firebase Authentication Admin (`firebaseauth.users.update`) |
 | `PORTAL_URL` | | | | The admin portal's address, for the password link in the email to staff |
-| `MAIL_PROVIDER` | | `none` | | Sign-up email codes: `brevo` or `firebase-trigger-email` (`log` refused) |
-| `BREVO_API_KEY` | with `MAIL_PROVIDER=brevo` | | yes | Never logged |
-| `MAIL_FROM_EMAIL` | with `MAIL_PROVIDER=brevo` | | | A sender verified in Brevo |
+| `MAIL_PROVIDER` | | `none` | | Sign-up and password emails: `smtp` or `firebase-trigger-email` (`log` refused) |
+| `SMTP_HOST` | with `MAIL_PROVIDER=smtp` | | | e.g. `smtp.gmail.com` |
+| `SMTP_PORT` | | `587` | | STARTTLS required; `465` is TLS from the start |
+| `SMTP_USER` | with `MAIL_PROVIDER=smtp` | | | Gmail: the address |
+| `SMTP_PASSWORD` | with `MAIL_PROVIDER=smtp` | | yes | Gmail: an app password. Never logged |
+| `MAIL_FROM_EMAIL` | with `MAIL_PROVIDER=smtp` | | | Gmail: the same as the login |
 | `MAIL_FROM_NAME` | | `Milagros, Masbate` | | The sender name residents see |
 | `MAIL_FIRESTORE_COLLECTION` | | `milagros_mail` | | The Trigger Email extension's collection |
 | `FILES_URL_SECRET` | yes | generated outside production | yes | Section 1 |

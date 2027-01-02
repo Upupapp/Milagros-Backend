@@ -367,15 +367,22 @@ export const ConfigSchema = z
      * How sign-up email codes are sent. `none` (default): POST /citizen/register/email-code answers 501.
      * `firebase-trigger-email`: one Firestore document per email in MAIL_FIRESTORE_COLLECTION, which the Firebase
      * "Trigger Email from Firestore" extension sends (needs FIREBASE_PROJECT_ID). `log`: nothing is sent and the code is
-     * returned as `dev_code` (local and test only; refused with NODE_ENV=production). `brevo` (Kim, 22 Dec 2026): the
-     * server sends through Brevo's transactional API (needs BREVO_API_KEY and MAIL_FROM_EMAIL).
+     * returned as `dev_code` (local and test only; refused with NODE_ENV=production). `smtp` (Kim, 2 Jan 2027): the
+     * server sends through an SMTP server, on staging the Milagros Gmail account (needs SMTP_HOST, SMTP_USER,
+     * SMTP_PASSWORD and MAIL_FROM_EMAIL).
      */
-    MAIL_PROVIDER: z.enum(['none', 'log', 'firebase-trigger-email', 'brevo']).default('none'),
-    /** Brevo API key (SMTP & API › API keys). A secret: set it on the host, never in the repo; it is never logged. */
-    BREVO_API_KEY: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().min(16, 'BREVO_API_KEY looks too short').optional()),
-    /** `brevo`: the sender address, verified in Brevo (or on a domain authenticated there). */
+    MAIL_PROVIDER: z.enum(['none', 'log', 'firebase-trigger-email', 'smtp']).default('none'),
+    /** `smtp`: the server's host name, e.g. smtp.gmail.com. */
+    SMTP_HOST: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().min(1).optional()),
+    /** `smtp`: 587 (STARTTLS, required) by default; 465 is TLS from the start. */
+    SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+    /** `smtp`: the login (Gmail: the address). */
+    SMTP_USER: z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().min(1).optional()),
+    /** `smtp`: the password (Gmail: an app password). A secret: set it on the host, never in the repo; it is never logged. */
+    SMTP_PASSWORD: z.preprocess((v) => (v === '' ? undefined : v), z.string().min(8, 'SMTP_PASSWORD looks too short').optional()),
+    /** `smtp`: the sender address (Gmail: the same as the login). */
     MAIL_FROM_EMAIL: z.preprocess((v) => (v === '' ? undefined : v), z.email('MAIL_FROM_EMAIL must be an email address').optional()),
-    /** `brevo`: the sender name residents see. */
+    /** `smtp`: the sender name residents see. */
     MAIL_FROM_NAME: z.string().trim().min(1).max(70).default('Milagros, Masbate'),
     /** `firebase-trigger-email`: the collection chosen when the extension was installed. */
     MAIL_FIRESTORE_COLLECTION: z
@@ -723,18 +730,14 @@ export const ConfigSchema = z
         path: ['FIREBASE_PROJECT_ID'],
         message: 'MAIL_PROVIDER=firebase-trigger-email needs FIREBASE_PROJECT_ID (the project where the extension is installed)',
       });
-    if (c.MAIL_PROVIDER === 'brevo' && !c.BREVO_API_KEY)
-      ctx.addIssue({
-        code: 'custom',
-        path: ['BREVO_API_KEY'],
-        message: 'MAIL_PROVIDER=brevo needs BREVO_API_KEY (set it as a secret on the host)',
-      });
-    if (c.MAIL_PROVIDER === 'brevo' && !c.MAIL_FROM_EMAIL)
-      ctx.addIssue({
-        code: 'custom',
-        path: ['MAIL_FROM_EMAIL'],
-        message: 'MAIL_PROVIDER=brevo needs MAIL_FROM_EMAIL (a sender verified in Brevo)',
-      });
+    if (c.MAIL_PROVIDER === 'smtp')
+      for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'MAIL_FROM_EMAIL'] as const)
+        if (!c[key])
+          ctx.addIssue({
+            code: 'custom',
+            path: [key],
+            message: `MAIL_PROVIDER=smtp needs ${key}${key === 'SMTP_PASSWORD' ? ' (set it as a secret on the host)' : ''}`,
+          });
     if (c.MAIL_PROVIDER === 'log' && c.NODE_ENV === 'production')
       ctx.addIssue({
         code: 'custom',

@@ -5,6 +5,9 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: after the end-to-end test (11 Dec 2026)
 
+- **Email codes go out from a Gmail account, and Brevo is gone** (Kim, 2 Jan 2027). `MAIL_PROVIDER=smtp` with `SMTP_HOST`,
+  `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM_EMAIL`; `MAIL_PROVIDER=brevo` and `BREVO_API_KEY` are removed. See
+  `docs/signup-codes.md`. Tested in `test/unit/smtp-mail.test.ts`.
 - **A step that needs a second person says who that is, and tells them** (tester's finding, 28 Dec 2026). A tester sent a barangay
   update and waited for a button that only somebody else has. `GET /staff/who-can/:step/:id` names who can take the step a record
   waits for, by the same rules as the step itself; `GET /staff/who-can` names who has which right on a page
