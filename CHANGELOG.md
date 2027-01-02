@@ -21,6 +21,9 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
   searches find a name by any of its words, also with a comma (`hasWords()`). Somebody listed in another household while their
   own is empty is one of its people and no second household (`householdsOnPaper()` in `src/modules/registry/people.ts`, read by
   the list, the counts, the files and the affected families). Tested in `test/routes/households-linked.test.ts`.
+- **The emails the server sends are in the Milagros green** (Kim, 2 Jan 2027). The sign-up code, the code for a new password and the
+  staff password link share one layout in `src/modules/identity/emails.ts`; the plain text versions are unchanged. Tested in
+  `test/unit/identity-emails.test.ts`.
 - **Email codes go out from a Gmail account, and Brevo is gone** (Kim, 2 Jan 2027). `MAIL_PROVIDER=smtp` with `SMTP_HOST`,
   `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM_EMAIL`; `MAIL_PROVIDER=brevo` and `BREVO_API_KEY` are removed. See
   `docs/signup-codes.md`. Tested in `test/unit/smtp-mail.test.ts`.

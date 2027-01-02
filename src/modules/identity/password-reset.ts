@@ -10,6 +10,7 @@ import type { RepositoryFactory } from '../../ports/repository.ts';
 import { appendAudit } from '../audit/audit.ts';
 import { findTarget } from '../access/admin.ts';
 import { requireStaff } from '../access/service.ts';
+import { passwordCodeMail, staffLinkMail } from './emails.ts';
 import { revokeAllSessions } from './sessions.ts';
 import { CODE_TTL_S, codeChallenge, maskEmail, openCodeChallenge, provedMobile, RESEND_WAIT_S } from './signup-contact.ts';
 
@@ -66,7 +67,7 @@ export async function startResetCode(req: FastifyRequest, config: Config, rawEma
   // Not awaited: the time an email takes would tell that the account exists.
   if (known)
     void deps.mail
-      .send(`reset-${nonce}`, { to: email, ...codeMail(code) })
+      .send(`reset-${nonce}`, { to: email, ...passwordCodeMail(code, CODE_TTL_S / 60) })
       .catch((err: unknown) => req.log.error({ err }, 'the password code could not be emailed'));
   return {
     challenge_id,
@@ -197,7 +198,7 @@ export async function sendStaffLink(req: FastifyRequest, config: Config, id: str
   try {
     await deps.mail.send(`staff-link-${randomBytes(12).toString('base64url')}`, {
       to: t.user.email!,
-      ...linkMail(t.profile.display_name, link),
+      ...staffLinkMail(t.profile.display_name, link),
     });
   } catch {
     throw new AppError(503, 'MAIL_UNAVAILABLE', 'The email could not be sent. Try again, or give a one-time password.');
@@ -229,33 +230,4 @@ export async function giveOneTimePassword(req: FastifyRequest, id: string) {
   const until = new Date(deps.clock.now().getTime() + ONE_TIME_TTL_MS).toISOString();
   await setPassword(req, t.user, password, 'staff_user.one_time_password', until);
   return { password, expires_at: until };
-}
-
-const box = (inner: string) =>
-  `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#1f2937;line-height:1.5">${inner}</div>`;
-const escape = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-function codeMail(code: string) {
-  const minutes = CODE_TTL_S / 60,
-    ignore = 'If you did not ask for this, ignore this email: your password stays as it is. Never share this code with anyone.';
-  return {
-    subject: `${code} is your Milagros code for a new password`,
-    text: `Your Milagros, Masbate code for a new password is ${code}.\n\nEnter it in the app. It expires in ${minutes} minutes.\n\n${ignore}`,
-    html: box(
-      `<p>Your Milagros, Masbate code for a new password is:</p>` +
-        `<p style="font-size:28px;font-weight:bold;letter-spacing:6px;margin:12px 0">${code}</p>` +
-        `<p>Enter it in the app. It expires in ${minutes} minutes.</p><p style="color:#6b7280">${ignore}</p>`,
-    ),
-  };
-}
-function linkMail(name: string, link: string) {
-  const how = 'The link works once, for 24 hours. If it no longer works, ask the Super Admin for a new one.',
-    ignore = 'If you do not work at the Municipality of Milagros, ignore this email.';
-  return {
-    subject: 'Choose your password for the Milagros admin portal',
-    text: `Hello ${name},\n\nChoose your password for the Milagros admin portal:\n${link}\n\n${how}\n\n${ignore}`,
-    html: box(
-      `<p>Hello ${escape(name)},</p><p>Choose your password for the Milagros admin portal:</p>` +
-        `<p style="margin:16px 0"><a href="${escape(link)}">Choose my password</a></p><p>${how}</p><p style="color:#6b7280">${ignore}</p>`,
-    ),
-  };
 }

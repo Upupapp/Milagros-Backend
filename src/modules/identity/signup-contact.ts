@@ -4,6 +4,7 @@ import type { Config } from '../../config/env.ts';
 import { AppError } from '../../lib/errors.ts';
 import { JwtError, signJwt, verifyJwt } from '../../lib/jwt.ts';
 import { AuthError, normalizeEmail, normalizeMobile } from '../../ports/auth.ts';
+import { signupCodeMail } from './emails.ts';
 
 /**
  * Sign-up contact check (Kim, 15 Dec 2026). Before an account is made, the person proves the email OR the mobile
@@ -52,22 +53,6 @@ export function maskEmail(email: string): string {
   return at < 2 ? email : `${email.slice(0, 2)}•••${email.slice(at)}`;
 }
 
-function emailBody(code: string) {
-  const minutes = CODE_TTL_S / 60;
-  const text =
-    `Your Milagros, Masbate sign-up code is ${code}.\n\n` +
-    `Enter it in the app to confirm your email. It expires in ${minutes} minutes.\n\n` +
-    `If you did not try to create an account, you can ignore this email. Never share this code with anyone.`;
-  const html =
-    `<div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#1f2937;line-height:1.5">` +
-    `<p>Your Milagros, Masbate sign-up code is:</p>` +
-    `<p style="font-size:28px;font-weight:bold;letter-spacing:6px;margin:12px 0">${code}</p>` +
-    `<p>Enter it in the app to confirm your email. It expires in ${minutes} minutes.</p>` +
-    `<p style="color:#6b7280">If you did not try to create an account, you can ignore this email. Never share this code with anyone.</p>` +
-    `</div>`;
-  return { subject: `${code} is your Milagros sign-up code`, text, html };
-}
-
 /** What a code is for: a code sent for one is never good for the other. */
 type Purpose = 'signup' | 'reset';
 const SUB: Record<Purpose, string> = { signup: 'signup-email-code', reset: 'reset-email-code' };
@@ -102,7 +87,7 @@ export async function startEmailCode(deps: Deps, config: Config, rawEmail: strin
   if (deps.mail.kind === 'none') throw new AppError(501, 'NOT_SUPPORTED', 'Email codes are not available yet. Use your mobile number.');
   const { challenge_id, code, nonce, sent, expires_at } = codeChallenge(deps, 'signup', email);
   try {
-    await deps.mail.send(`signup-${nonce}`, { to: email, ...emailBody(code) });
+    await deps.mail.send(`signup-${nonce}`, { to: email, ...signupCodeMail(code, CODE_TTL_S / 60) });
   } catch {
     throw new AppError(503, 'MAIL_UNAVAILABLE', 'The code could not be sent. Try again, or use your mobile number.');
   }
