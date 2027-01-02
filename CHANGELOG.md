@@ -5,6 +5,9 @@ API contract history lives in [`docs/api-changelog.md`](docs/api-changelog.md); 
 
 ## Unreleased: after the end-to-end test (11 Dec 2026)
 
+- **The emails the server sends are in the Milagros green** (Kim, 2 Jan 2027). The sign-up code, the code for a new password and the
+  staff password link share one layout in `src/modules/identity/emails.ts`; the plain text versions are unchanged. Tested in
+  `test/unit/identity-emails.test.ts`.
 - **Email codes go out from a Gmail account, and Brevo is gone** (Kim, 2 Jan 2027). `MAIL_PROVIDER=smtp` with `SMTP_HOST`,
   `SMTP_USER`, `SMTP_PASSWORD` and `MAIL_FROM_EMAIL`; `MAIL_PROVIDER=brevo` and `BREVO_API_KEY` are removed. See
   `docs/signup-codes.md`. Tested in `test/unit/smtp-mail.test.ts`.
